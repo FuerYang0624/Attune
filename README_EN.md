@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>Inspired by the ancient tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.5.1)</a> ·
+    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.5.2)</a> ·
     <a href="./README.md">中文说明</a>
   </p>
 </div>

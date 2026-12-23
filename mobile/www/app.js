@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.5.2';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

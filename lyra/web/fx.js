@@ -712,9 +712,14 @@
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (ctx) ctx.clearRect(0, 0, w, h);
       canvas.style.opacity = '0';
+      canvas.style.display = 'none';
+      canvas.hidden = true;
       return;
     }
+    canvas.hidden = false;
+    canvas.style.display = 'block';
     canvas.style.opacity = '1';
+    if (!w || !h) { resize(); initPools(); }
     if (!rafId) rafId = requestAnimationFrame(frame);
   }
 

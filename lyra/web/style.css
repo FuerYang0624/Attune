@@ -582,7 +582,7 @@ html[data-theme="vinyl_noir"] .scene-backdrop{
 }
 
 .app-wallpaper{
-  position:fixed; inset:-24px; z-index:0; pointer-events:none; opacity:0;
+  position:fixed; inset:-24px; z-index:1; pointer-events:none; opacity:0;
   background-size:cover; background-position:center;
   filter:blur(var(--wp-blur)) saturate(1.12); transform:scale(1.04);
   transition:opacity .4s ease, filter .2s ease;
@@ -591,9 +591,15 @@ html[data-theme="vinyl_noir"] .scene-backdrop{
   content:''; position:absolute; inset:0;
   background:rgba(14,16,24,var(--wp-dim));
 }
-html.has-wallpaper .app-wallpaper{opacity:1}
+html.has-wallpaper .app-wallpaper{opacity:1 !important}
+html.has-wallpaper .scene-backdrop{opacity:0 !important}
+html.has-wallpaper,
+html.has-wallpaper .main-stage{
+  --ink:transparent !important;
+  background:transparent !important;
+}
 html.has-wallpaper{
-  --ink:transparent;
+  --ink:transparent !important;
   --surface:rgba(22,24,32,.52);
   --surface-2:rgba(255,255,255,.11);
   --surface-soft:rgba(255,255,255,.065);
@@ -1649,10 +1655,10 @@ html[data-polarity="light"] .t-btn.play{background:#14161F !important;color:#FFF
 html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#12141E !important}
 
 /* Built-in HD Wallpaper Gallery */
-.wp-cat-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px}
-.builtin-wp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:6px}
+.wp-cat-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px;flex-shrink:0}
+.builtin-wp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:84px;gap:8px;margin-bottom:6px;flex-shrink:0;width:100%}
 .wp-thumb-card{
-  position:relative;aspect-ratio:16/10;border-radius:10px;overflow:hidden;
+  position:relative;width:100%;height:84px;border-radius:10px;overflow:hidden;
   border:2px solid transparent;cursor:pointer;background:var(--surface-2);
   transition:transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
@@ -2209,8 +2215,9 @@ body.immersive-active.immersive-player-hidden .player{
 .prefs-tab{padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--muted);transition:all .12s}
 .prefs-tab:hover{color:var(--text)}
 .prefs-tab.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
-.prefs-pane{display:none;flex-direction:column;gap:10px}
+.prefs-pane{display:none;flex-direction:column;gap:10px;flex-shrink:0}
 .prefs-pane.active{display:flex}
+.prefs-pane > *{flex-shrink:0}
 .pref-section-label{font-size:11.5px;font-weight:600;color:var(--muted)}
 
 .theme-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
@@ -2446,7 +2453,7 @@ body.immersive-active.immersive-player-hidden .player{
 }
 .player-icon-btn.mini-only-btn{display:none}
 
-.np-quick-acts{display:inline-flex;align-items:center;gap:2px;margin-left:2px;flex-shrink:0}
+.np-quick-acts{display:inline-flex;align-items:center;gap:3px;margin-left:3px;flex-shrink:0}
 .np-mini-act{
   width:24px;height:24px;border-radius:6px;display:grid;place-items:center;
   color:var(--muted);transition:background .12s, color .12s, transform .12s;
@@ -2459,23 +2466,37 @@ body.immersive-active.immersive-player-hidden .player{
 .np-mini-act.np-dl-btn.busy{opacity:.5;animation:pulseDl .9s ease-in-out infinite}
 .np-mini-act.left-lrc-cap{width:24px;height:24px}
 .np-mini-act.left-lrc-cap span{
-  display:grid;place-items:center;width:19px;height:18px;border-radius:5px;
-  border:1.4px solid currentColor;font-size:10.5px;font-weight:700;line-height:1;
+  display:grid;place-items:center;width:18px;height:17px;border-radius:4.5px;
+  border:1.3px solid currentColor;background:transparent;
+  font-size:10px;font-weight:600;line-height:1;opacity:.82;
+  transition:background .14s ease, color .14s ease, border-color .14s ease, opacity .14s ease;
 }
+.np-mini-act.left-lrc-cap:hover span{opacity:1}
 .np-mini-act.left-lrc-cap.on{color:var(--accent)}
-.np-mini-act.left-lrc-cap.on span{background:var(--accent);color:var(--btn-ink);border-color:var(--accent)}
+.np-mini-act.left-lrc-cap.on span{
+  opacity:1;
+  background:color-mix(in srgb, var(--accent) 14%, transparent);
+  color:var(--accent);
+  border-color:color-mix(in srgb, var(--accent) 52%, transparent);
+}
 
 .play-qual-pill{
-  height:24px;padding:0 8.5px;border-radius:7px;flex-shrink:0;
-  font-size:11px;font-weight:650;letter-spacing:.15px;
-  background:var(--accent-soft);color:var(--accent);
-  border:1px solid rgba(var(--accent-rgb,94,92,230),.28);
+  height:21px;padding:0 6.5px;border-radius:5.5px;flex-shrink:0;
+  font-size:10.5px;font-weight:600;letter-spacing:.2px;
+  background:transparent;color:var(--muted);
+  border:1px solid var(--line-2);
   transition:all .14s ease;white-space:nowrap;
 }
-.play-qual-pill:hover{background:var(--accent);color:var(--btn-ink);border-color:transparent}
+.play-qual-pill:hover{background:var(--surface-hover);color:var(--text);border-color:var(--muted)}
 .play-qual-pill.is-hires{
-  background:linear-gradient(135deg, rgba(245,185,66,.22), rgba(234,136,42,.18));
-  color:#D98A16;border-color:rgba(245,185,66,.45);
+  background:rgba(196,144,32,.07);
+  color:#B8860B;border-color:rgba(196,144,32,.38);
+}
+html[data-theme="dark"] .play-qual-pill.is-hires,
+html[data-polarity="dark"] .play-qual-pill.is-hires,
+html.has-wallpaper .play-qual-pill.is-hires{
+  background:rgba(245,196,81,.10);
+  color:#E5C158;border-color:rgba(245,196,81,.36);
 }
 .play-qual-pop{
   position:fixed;z-index:44;width:244px;padding:9px;border-radius:14px;

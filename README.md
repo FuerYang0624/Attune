@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>巍巍乎志在高山，洋洋乎志在流水 —— 伯牙鼓琴，所念皆有回响。</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">下载最新版 (v2.5.1)</a> ·
+    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">下载最新版 (v2.5.2)</a> ·
     <a href="./README_EN.md">English</a>
   </p>
 </div>

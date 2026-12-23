@@ -652,7 +652,7 @@ const THEME_NAMES = {
 };
 const DARK_THEMES = new Set(['dark', 'cosmos', 'quantum', 'cyber_neon', 'starlight_gold', 'aurora', 'sunset', 'kyoto', 'vinyl_noir']);
 const LIGHT_THEMES = new Set(['light', 'paper', 'mist_blue', 'sakura_glass', 'mint_dew', 'lavender_frost']);
-const THEME_AUTO_FX = { cosmos: 'cosmos_mist', quantum: 'piano_keys', cyber_neon: 'silk_wave', sakura_glass: 'sakura_petals' };
+const THEME_AUTO_FX = { cosmos: 'radial_halo', quantum: 'piano_keys', cyber_neon: 'silk_wave', sakura_glass: 'sakura_petals' };
 
 let lastLightTheme = localStorage.getItem('lyra_last_light_theme') || 'light';
 let lastDarkTheme = localStorage.getItem('lyra_last_dark_theme') || 'dark';
