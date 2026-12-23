@@ -145,14 +145,14 @@ CATEGORY_META = [
 ]
 
 SOURCE_METADATA = {
-    # 国内主流
-    'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': True},
+    # 国内主流（默认开启五大核心平台：QQ音乐 / 网易云 / 汽水 / 酷我 / 酷狗）
+    'QQMusicClient':          {'label': 'QQ音乐',     'short': 'QQ',       'cat': 'cn_main', 'featured': True,  'default': True},
+    'NeteaseMusicClient':     {'label': '网易云音乐', 'short': '网易云',   'cat': 'cn_main', 'featured': True,  'default': True},
+    'SodaMusicClient':        {'label': '汽水音乐',   'short': '汽水',     'cat': 'cn_main', 'featured': True,  'default': True},
     'KuwoMusicClient':        {'label': '酷我音乐',   'short': '酷我',     'cat': 'cn_main', 'featured': True,  'default': True},
-    'NeteaseMusicClient':     {'label': '网易云音乐', 'short': '网易云',   'cat': 'cn_main', 'featured': True,  'default': False},
-    'QQMusicClient':          {'label': 'QQ音乐',     'short': 'QQ',       'cat': 'cn_main', 'featured': True,  'default': False},
-    'KugouMusicClient':       {'label': '酷狗音乐',   'short': '酷狗',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'KugouMusicClient':       {'label': '酷狗音乐',   'short': '酷狗',     'cat': 'cn_main', 'featured': True,  'default': True},
+    'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': False},
     'QianqianMusicClient':    {'label': '千千静听',   'short': '千千',     'cat': 'cn_main', 'featured': True,  'default': False},
-    'SodaMusicClient':        {'label': '汽水音乐',   'short': '汽水',     'cat': 'cn_main', 'featured': True,  'default': False},
     'BodianMusicClient':      {'label': '波点音乐',   'short': '波点',     'cat': 'cn_main', 'featured': True,  'default': False},
     'BilibiliMusicClient':    {'label': '哔哩哔哩',   'short': 'B站',      'cat': 'cn_main', 'featured': False, 'default': False},
     'FiveSingMusicClient':    {'label': '5SING原创',  'short': '5SING',    'cat': 'cn_main', 'featured': False, 'default': False},
@@ -4492,7 +4492,114 @@ LYRA_CURATED_PLAZA = [
             '生活因你而火热 新裤子', '没有理想的人不伤心 新裤子', '仙儿 二手玫瑰', '私奔 郑钧',
         ],
     },
+    {
+        'id': 'lyra_jazz_lounge', 'name': '微醺蓝调 · 城市爵士夜酒廊', 'creator': 'Attune 策展',
+        'tag': '爵士 / 蓝调', 'hours': [19, 20, 21, 22, 23, 0, 1],
+        'desc': '萨克斯与低音贝斯在暖黄灯光下流淌，放松一整天的神经',
+        'cover': '/static/assets/wallpapers/vinyl_warm.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'Fly Me to the Moon Frank Sinatra', 'Autumn Leaves Chet Baker', 'Take Five Dave Brubeck',
+            'Come Away With Me Norah Jones', 'Don\'t Know Why Norah Jones', 'La Vie En Rose Louis Armstrong',
+            'What a Wonderful World Louis Armstrong', 'Blue in Green Miles Davis', 'My Funny Valentine Chet Baker',
+            '梦醒时分 陈淑桦', '情人的眼泪 蔡琴', '渡口 蔡琴', '爱的箴言 罗大佑',
+            '月光小夜曲 蔡琴', 'L-O-V-E Nat King Cole', 'Feeling Good Michael Buble',
+        ],
+    },
+    {
+        'id': 'lyra_classical_piano', 'name': '古典琴韵 · 肖邦德彪西与钢琴诗', 'creator': 'Attune 策展',
+        'tag': '古典 / 纯音', 'hours': [7, 8, 9, 10, 14, 15, 22, 23],
+        'desc': '零人声打扰，精选夜曲、月光与印象派钢琴名作，深度思考伴侣',
+        'cover': '/static/assets/wallpapers/minimal_arch.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'Clair de Lune Debussy', 'Nocturne Op. 9 No. 2 Chopin', 'Gymnopedie No. 1 Erik Satie',
+            'Moonlight Sonata Beethoven', 'Canon in D Pachelbel', 'River Flows In You Yiruma',
+            'Kiss The Rain Yiruma', 'Merry Christmas Mr. Lawrence 坂本龙一', 'Summer 久石让',
+            'Mariage d\'Amour 理查德克莱德曼', '天空之城 钢琴', '千与千寻 永远同在 钢琴',
+            'Nuvole Bianche Ludovico Einaudi', 'Experience Ludovico Einaudi', '高山流水 古琴', '平沙落雁 古琴',
+        ],
+    },
 ]
+
+_HOME_ERAS = {
+    '00s': {'label': '00年代华语巅峰', 'queries': ['晴天 周杰伦', '江南 林俊杰', '遇见 孙燕姿', '十年 陈奕迅', '夜曲 周杰伦', '稻香 周杰伦', '七里香 周杰伦', '曹操 林俊杰', '倔强 五月天', '素颜 许嵩']},
+    '90s': {'label': '90年代港台金曲', 'queries': ['海阔天空 Beyond', '千千阙歌 陈慧娴', '光辉岁月 Beyond', '红日 李克勤', '吻别 张学友', '红豆 王菲', '月半小夜曲 李克勤', '容易受伤的女人 王菲', '朋友 周华健', '梦醒时分 陈淑桦']},
+    '10s': {'label': '10年代青春记忆', 'queries': ['演员 薛之谦', '消愁 毛不易', '起风了 买辣椒也用券', '平凡之路 朴树', '泡沫 邓紫棋', '成都 赵雷', '南山南 马頔', '体面 于文文', '追光者 岑宁儿', '光年之外 邓紫棋']},
+    'ost': {'label': '影视动漫神曲',   'queries': ['一生所爱 卢冠廷', '青花瓷 周杰伦', '凉凉 张碧晨', '大鱼 周深', '红颜旧 刘涛', 'My Heart Will Go On', 'See You Again Wiz Khalifa', 'Lemon 米津玄师', '打上花火', '天空之城 久石让']},
+    'global': {'label': '欧美流行经典', 'queries': ['Hotel California Eagles', 'Shape of You Ed Sheeran', 'Blinding Lights The Weeknd', 'Yesterday Once More', 'Someone Like You Adele', 'Counting Stars OneRepublic', 'Faded Alan Walker', 'Viva La Vida Coldplay', 'Sugar Maroon 5', 'Lemon Tree']},
+    'pure': {'label': '纯音乐心流',    'queries': ['River Flows In You Yiruma', 'Summer 久石让', 'Clair de Lune Debussy', '城南花已开 三亩地', '卡农 钢琴', '高山流水 古琴', '菊次郎的夏天 久石让', 'Kiss The Rain Yiruma', '所念皆星河', '风居住的街道']},
+}
+_ERA_CACHE = {}
+
+
+@app.route('/api/home-era')
+def api_home_era():
+    era = (request.args.get('era') or '00s').strip()
+    if era not in _HOME_ERAS:
+        era = '00s'
+    refresh = request.args.get('refresh') == '1'
+    meta = _HOME_ERAS[era]
+    now = time.time()
+    cached = _ERA_CACHE.get(era)
+    if not refresh and cached and (now - cached['ts'] < 1800) and cached.get('tracks'):
+        return jsonify({'ok': True, 'era': era, 'label': meta['label'], 'tracks': cached['tracks']})
+    pool = list(meta['queries'])
+    if refresh:
+        random.shuffle(pool)
+    chosen = pool[:6]
+    tracks = []
+
+    def _one(q):
+        try:
+            res = _fast_quick_track(q)
+            return res
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for t in ex.map(_one, chosen):
+            if t:
+                tracks.append(t)
+    if tracks:
+        META_CACHE.put_many(tracks)
+        _ERA_CACHE[era] = {'ts': now, 'tracks': tracks}
+    return jsonify({'ok': bool(tracks), 'era': era, 'label': meta['label'], 'tracks': tracks})
+
+
+def _fast_quick_track(query):
+    """Ultra-fast single track metadata resolver for Era Time Machine & Blind Box."""
+    try:
+        r = requests.get(
+            'https://music.163.com/api/search/get/web',
+            params={'s': query, 'type': 1, 'offset': 0, 'limit': 2},
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+            timeout=3.5,
+        )
+        songs = ((r.json().get('result') or {}).get('songs') or []) if r.status_code == 200 else []
+        if songs:
+            s = songs[0]
+            sid = str(s.get('id') or '')
+            name = s.get('name') or query
+            artists = ' / '.join(a.get('name', '') for a in (s.get('artists') or []) if a.get('name')) or '未知艺人'
+            alb = (s.get('album') or {}).get('name') or '单曲'
+            pic = (s.get('album') or {}).get('picUrl') or ''
+            dur = int((s.get('duration') or 0) / 1000)
+            return {
+                'track_id': f'NeteaseMusicClient:{sid}',
+                'source_id': 'NeteaseMusicClient',
+                'source': 'NeteaseMusicClient',
+                'source_label': '网易云音乐',
+                'identifier': sid,
+                'song_name': name,
+                'singers': artists,
+                'album': alb,
+                'cover_url': pic,
+                'duration_sec': dur,
+                'duration': f'{dur // 60}:{dur % 60:02d}' if dur > 0 else '—',
+                'lossless': True,
+            }
+    except Exception:
+        pass
+    return None
 _CURATED_CACHE = {}
 _CURATED_MANUAL_SEED = {}
 
@@ -4945,9 +5052,133 @@ def _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec=0):
     return out
 
 
+_T2S_TRAD = (
+    '妳愛說聽夢風雲歲月經過為這個來時間還沒點誰讓對錯覺得總會開關門裡邊遠近無盡處聲音歌詞燈淚離別記憶擁抱溫柔快樂寂寞傷心'
+    '回憶從前永遠願望曾經承諾飛翔飄落閃爍選擇改變離開等待遇見發現世界生命靈魂心跳呼吸眼神微笑孤單溫暖燦爛迷茫執著遺憾錯過'
+    '緣分青春年華故鄉遠方陽光星辰月亮黑夜黎明黃昏微風細雨落葉飛雪花開春天秋天冬天萬里千山江河大海藍天白雲紅塵人間煙火故事'
+    '終究還是能夠應該什麼時候怎麼樣這樣那樣真的可以不要只是因為所以如果但是雖然然而可是已經正在將要繼續堅持放棄忘記記得思念'
+    '牽掛守候陪伴相遇相愛相見相擁相依深情溫存癡心真心傷痛眼淚笑顏臉龐肩膀雙手手指腳步背影身影輪廓氣息味道溫度熱度光陰歲數'
+    '瞬間片刻永遠長久短暫消逝流逝飄散散落殘留痕跡印記風景畫卷詩篇旋律節奏音符琴弦鋼琴吉他鼓聲歌聲掌聲歡呼寂靜安靜沉睡甦醒'
+    '睜開雙眼閉上眼睛望著看著聽著想著念著唱著寫著走著跑著飛著笑著哭著活著愛著恨著等著盼著找著追著問著答著說著聊著夢著醒著'
+    '獨自一人兩個人彼此互相一起共同所有一切全部任何每個幾個多少幾許紛紛漫漫輕輕悄悄默默緩緩漸漸慢慢深深遠遠緊緊靜靜淡淡'
+    '美麗漂亮可愛動人迷人溫順純真善良勇敢堅強倔強驕傲脆弱敏感細膩複雜簡單輕鬆自由自在無奈無助無所謂不願不敢不能不懂不想'
+    '無法無天無論無數無窮無邊無限無聲無息無影無蹤不知不覺不言不語不離不棄不後悔不回頭不放手不停留不變換不褪色不斷線'
+    '關於終於屬於幾乎似乎甚至特別非常格外十分相當極度如此這般原來其實竟然居然果然確實的確當然必須需要值得願意喜歡討厭'
+    '討好委屈感動驚喜驚訝慶幸幸運幸福美滿圓滿完美完整徹底完全乾脆乾乾淨淨簡簡單單平平凡凡安安穩穩順順利利開開心心'
+    '長大成熟衰老消瘦疲憊倦怠煩惱憂愁悲傷難過失落沮喪焦慮恐懼害怕緊張慌張猶豫徘徊掙扎折磨煎熬忍耐承受承擔負擔責任'
+    '夢想理想信念信仰目標方向道路路途旅途旅程起點終點車站機場碼頭港口橋樑街道巷口轉角路口燈火霓虹櫥窗玻璃窗台屋頂天花板'
+    '房間客廳臥室書桌椅子床頭枕頭被窩衣領袖口口袋書頁信紙日記照片相框舊物紀念品禮物戒指項鍊手錶鑰匙雨傘外套圍巾鞋子'
+    '號場體會頭臉髮鬚齒頸胸腰背腳跡躍跳轉彎迴繞環節聯繫連結結構建築橋樓閣廟宇庭園廣場公園樹林森林草原沙漠山谷山峰懸崖'
+    '湖泊溪流瀑布浪花海灘沙灘島嶼船隻帆船燈塔星河銀河宇宙太空軌道光芒光輝光彩光線光影陰影黑暗漆黑明亮耀眼刺眼昏暗朦朧'
+    '霧氣雲霧霞光晚霞朝霞彩虹閃電雷聲暴雨陣雨小雨毛毛雨雪花冰霜寒風暖風春風秋風晚風海風山風空氣氣溫氣候季節時光光景'
+    '經歷體驗感受體味回味品嚐嘗盡歷經飽經滄桑變化變遷流轉輪迴重逢重聚重來重新重複重疊交錯交織融合匯聚聚集分散分離'
+    '結束終結開始開啟打開關閉鎖上解開釋放束縛綑綁逃離逃避躲藏隱藏掩飾偽裝真實虛假誠實謊言欺騙背叛原諒寬恕理解體諒包容'
+    '感謝感激感恩報答回報付出奉獻犧牲珍惜珍重珍藏寶貴珍貴昂貴廉價普通特別獨特唯一單純純粹潔白純潔清澈透明清晰模糊'
+    '親愛寶貝朋友夥伴知己知音戀人愛人情人伴侶家人父母母親父親孩子少年少女青年男人女人老人眾人世人路人過客陌生人'
+    '電話手機訊號訊息消息簡訊郵件網路螢幕鍵盤耳機音響唱片黑膠磁帶電台頻道節目電影戲劇舞台劇本角色主角配角觀眾聽眾'
+    '咖啡奶茶酒杯紅酒啤酒微醺醉意清醒昏沉迷醉沉醉陶醉沉浸投入專注認真努力奮鬥拼搏爭取贏得勝利成功失敗挫折困難挑戰'
+    '問題答案理由藉口原因結果後果意義價值標準原則底線規矩規則秩序混亂瘋狂理智冷靜衝動熱情冷漠冷淡疏離親近貼近靠近'
+    '擁擠空曠寬廣狹窄高大矮小強壯虛弱健康生病傷口癒合結痂疤痕痛苦折騰鬧鐘時間錶盤指針滴答響起響徹迴盪飄蕩瀰漫'
+    '壓抑釋懷豁達從容淡定坦然自然偶然必然突然驟然猛然悄然依然依舊照舊仍然還是依賴依靠信任懷疑猜測推測想像幻想'
+    '誇張樸實華麗優雅精緻粗糙細緻仔細馬虎隨便隨意隨性隨緣緣起緣滅聚散離合陰晴圓缺花謝花飛春去秋來物是人非時過境遷'
+    '與其寧願不如與為於與從嚮往飛奔馳騁奔跑漫步散步駐足停留回眸凝望遙望仰望俯瞰注視盯著瞧見窺見聽見聞見觸碰撫摸'
+    '繪畫描繪塗鴉色彩顏色鮮豔柔和素雅沉穩絢麗繽紛璀璨奪目耀眼微弱黯淡灰暗蒼白慘白漆黑湛藍蔚藍翠綠嫩綠金黃橙紅緋紅'
+)
+_T2S_SIMP = (
+    '你爱说听梦风云岁月经过为这个来时间还没点谁让对错觉得总会开关门里边远近无尽处声音歌词灯泪离别记忆拥抱温柔快乐寂寞伤心'
+    '回忆从前永远愿望曾经承诺飞翔飘落闪烁选择改变离开等待遇见发现世界生命灵魂心跳呼吸眼神微笑孤单温暖灿烂迷茫执着遗憾错过'
+    '缘分青春年华故乡远方阳光星辰月亮黑夜黎明黄昏微风细雨落叶飞雪花开春天秋天冬天万里千山江河大海蓝天白云红尘人间烟火故事'
+    '终究还是能够应该什么时候怎么样这样那样真的可以不要只是因为所以如果但是虽然然而可是已经正在将要继续坚持放弃忘记记得思念'
+    '牵挂守候陪伴相遇相爱相见相拥相依深情温存痴心真心伤痛眼泪笑颜脸庞肩膀双手手指脚步背影身影轮廓气息味道温度热度光阴岁数'
+    '瞬间片刻永远长久短暂消逝流逝飘散散落残留痕迹印记风景画卷诗篇旋律节奏音符琴弦钢琴吉他鼓声歌声掌声欢呼寂静安静沉睡苏醒'
+    '睁开双眼闭上眼睛望着看着听着想着念着唱着写着走着跑着飞着笑着哭着活着爱着恨着等着盼着找着追着问着答着说着聊着梦着醒着'
+    '独自一人两个人彼此互相一起共同所有一切全部任何每个几个多少几许纷纷漫漫轻轻悄悄默默缓缓渐渐慢慢深深远远紧紧静静淡淡'
+    '美丽漂亮可爱动人迷人温顺纯真善良勇敢坚强倔强骄傲脆弱敏感细腻复杂简单轻松自由自在无奈无助无所谓不愿不敢不能不懂不想'
+    '无法无天无论无数无穷无边无限无声无息无影无踪不知不觉不言不语不离不弃不后悔不回头不放手不停留不变换不褪色不断线'
+    '关于终于属于几乎似乎甚至特别非常格外十分相当极度如此这般原来其实竟然居然果然确实的确当然必须需要值得愿意喜欢讨厌'
+    '讨好委屈感动惊喜惊讶庆幸幸运幸福美满圆满完美完整彻底完全干脆干干净净简简单单平平凡凡安安稳稳顺顺利利开开心心'
+    '长大成熟衰老消瘦疲惫倦怠烦恼忧愁悲伤难过失落沮丧焦虑恐惧害怕紧张慌张犹豫徘徊挣扎折磨煎熬忍耐承受承担负担责任'
+    '梦想理想信念信仰目标方向道路路途旅途旅程起点终点车站机场码头港口桥梁街道巷口转角路口灯火霓虹橱窗玻璃窗台屋顶天花板'
+    '房间客厅卧室书桌椅子床头枕头被窝衣领袖口口袋书页信纸日记照片相框旧物纪念品礼物戒指项链手表钥匙雨伞外套围巾鞋子'
+    '号场体会头脸发须齿颈胸腰背脚迹跃跳转弯回绕环节联系连结结构建筑桥楼阁庙宇庭园广场公园树林森林草原沙漠山谷山峰悬崖'
+    '湖泊溪流瀑布浪花海滩沙滩岛屿船只帆船灯塔星河银河宇宙太空轨道光芒光辉光彩光线光影阴影黑暗漆黑明亮耀眼刺眼昏暗朦胧'
+    '雾气云雾霞光晚霞朝霞彩虹闪电雷声暴雨阵雨小雨毛毛雨雪花冰霜寒风暖风春风秋风晚风海风山风空气气温气候季节时光光景'
+    '经历体验感受体味回味品尝尝尽历经饱经沧桑变化变迁流转轮回重逢重聚重来重新重复重叠交错交织融合汇聚聚集分散分离'
+    '结束终结开始开启打开关闭锁上解开释放束缚捆绑逃离逃避躲藏隐藏掩饰伪装真实虚假诚实谎言欺骗背叛原谅宽恕理解体谅包容'
+    '感谢感激感恩报答回报付出奉献牺牲珍惜珍重珍藏宝贵珍贵昂贵廉价普通特别独特唯一单纯纯粹洁白纯洁清澈透明清晰模糊'
+    '亲爱宝贝朋友伙伴知己知音恋人爱人情人伴侣家人父母母亲父亲孩子少年少女青年男人女人老人众人世人路人过客陌生人'
+    '电话手机信号讯息消息简讯邮件网络屏幕键盘耳机音响唱片黑胶磁带电台频道节目电影戏剧舞台剧本角色主角配角观众听众'
+    '咖啡奶茶酒杯红酒啤酒微醺醉意清醒昏沉迷醉沉醉陶醉沉浸投入专注认真努力奋斗拼搏争取赢得胜利成功失败挫折困难挑战'
+    '问题答案理由借口原因结果后果意义价值标准原则底线规矩规则秩序混乱疯狂理智冷静冲动热情冷漠冷淡疏离亲近贴近靠近'
+    '拥挤空旷宽广狭窄高大矮小强壮虚弱健康生病伤口愈合结痂疤痕痛苦折腾闹钟时间表盘指针滴答响起响彻回荡飘荡弥漫'
+    '压抑释怀豁达从容淡定坦然自然偶然必然突然骤然猛然悄然依然依旧照旧仍然还是依赖依靠信任怀疑猜测推测想像幻想'
+    '夸张朴实华丽优雅精致粗糙细致仔细马虎随便随意随性随缘缘起缘灭聚散离合阴晴圆缺花谢花飞春去秋来物是人非时过境迁'
+    '与其宁愿不如与为于与从向往飞奔驰骋奔跑漫步散步驻足停留回眸凝望遥望仰望俯瞰注视盯着瞧见窥见听见闻见触碰抚摸'
+    '绘画描绘涂鸦色彩颜色鲜艳柔和素雅沉稳绚丽缤纷璀璨夺目耀眼微弱黯淡灰暗苍白惨白漆黑湛蓝蔚蓝翠绿嫩绿金黄橙红绯红'
+)
+_T2S_TABLE = str.maketrans(dict(zip(_T2S_TRAD, _T2S_SIMP)))
+_TRAD_CHARS_SET = {t for t, s in zip(_T2S_TRAD, _T2S_SIMP) if t != s}
+
+
+def _to_simplified_zh(text):
+    return text.translate(_T2S_TABLE) if text else text
+
+
+def _trad_penalty(text):
+    if not text:
+        return 0
+    hits = sum(1 for ch in text[:600] if ch in _TRAD_CHARS_SET)
+    return 0 if hits <= 2 else min(10, hits // 2)
+
+
+def _fetch_kugou_synced_lyrics(song_name, singers, duration_sec=0):
+    """Lightning-fast Kugou synced LRC search & download (great Simplified Chinese coverage!)."""
+    import base64
+    out = []
+    if not song_name:
+        return out
+    try:
+        kw = f'{song_name} {singers.split("/")[0].split(",")[0]}'.strip() if singers else song_name
+        params = {'ver': 1, 'man': 'yes', 'client': 'pc', 'keyword': kw}
+        if duration_sec and duration_sec > 20:
+            params['duration'] = int(duration_sec * 1000)
+        r = requests.get('http://lyrics.kugou.com/search', params=params, headers={'User-Agent': 'Mozilla/5.0'}, timeout=3.2)
+        cands = (r.json().get('candidates') or [])[:3] if r.status_code == 200 else []
+        for c in cands:
+            cid, akey = c.get('id'), c.get('accesskey')
+            if not cid or not akey:
+                continue
+            cand_dur = (c.get('duration') or 0) / 1000.0
+            sc = _score_lyric_candidate(c.get('song', ''), c.get('singer', ''), cand_dur, song_name, singers, duration_sec)
+            if sc < 10:
+                continue
+            dl = requests.get(
+                'http://lyrics.kugou.com/download',
+                params={'ver': 1, 'client': 'pc', 'id': cid, 'accesskey': akey, 'fmt': 'lrc', 'charset': 'utf8'},
+                headers={'User-Agent': 'Mozilla/5.0'},
+                timeout=3.0,
+            )
+            if dl.status_code != 200:
+                continue
+            b64 = (dl.json() or {}).get('content') or ''
+            if not b64:
+                continue
+            lrc_raw = base64.b64decode(b64).decode('utf-8', errors='ignore')
+            cleaned = _clean_lyric_text(lrc_raw)
+            cnt, _ = _lrc_stats(cleaned)
+            if cnt >= 4:
+                bonus = _timeline_alignment_bonus(cleaned, duration_sec)
+                out.append((sc + 14 + bonus - _trad_penalty(cleaned), _to_simplified_zh(cleaned), '酷狗同步歌词'))
+                if len(out) >= 2:
+                    break
+    except Exception:
+        pass
+    return out
+
+
 def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False, source_id='', identifier=''):
     dur_bucket = int(round((duration_sec or 0) / 3.0) * 3) if (duration_sec and duration_sec > 20) else 0
-    cache_key = f"{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{dur_bucket}::{source_id if identifier else ''}"
+    cache_key = f"s2::{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{dur_bucket}::{source_id if identifier else ''}"
     if not force_online:
         with _LYRIC_CACHE_LOCK:
             cached = _LYRIC_CACHE.get(cache_key)
@@ -4961,9 +5192,9 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
     if raw_cnt >= 6:
         raw_bonus = _timeline_alignment_bonus(cleaned_raw, duration_sec)
         if raw_bonus > 0:
-            candidates.append((135 + raw_bonus, cleaned_raw, '原曲时间轴'))
+            candidates.append((135 + raw_bonus - _trad_penalty(cleaned_raw), _to_simplified_zh(cleaned_raw), '原曲时间轴'))
 
-    # Concurrent 5-way race: exact source ID + QQ + NetEase + LRCLIB simultaneously (~0.5–1.5s total!)
+    # Concurrent 6-way race: exact source ID + QQ + NetEase + Kugou + LRCLIB (~0.4–1.8s total!)
     if song_name:
         tasks = []
         if source_id == 'NeteaseMusicClient' and identifier:
@@ -4972,16 +5203,29 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
             tasks.append(lambda: _fetch_kuwo_by_id(identifier))
         tasks.append(lambda: _fetch_qq_synced_lyrics(song_name, singers, duration_sec))
         tasks.append(lambda: _fetch_netease_synced_lyrics(song_name, singers, duration_sec))
+        tasks.append(lambda: _fetch_kugou_synced_lyrics(song_name, singers, duration_sec))
         tasks.append(lambda: _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec))
 
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
             futs = [pool.submit(fn) for fn in tasks]
-            for fut in as_completed(futs, timeout=5.5):
-                try:
-                    for item in (fut.result() or []):
-                        candidates.append(item)
-                except Exception:
-                    continue
+            try:
+                for fut in as_completed(futs, timeout=4.2):
+                    try:
+                        for sc, lrc, src_label in (fut.result() or []):
+                            pen = _trad_penalty(lrc)
+                            candidates.append((sc - pen, _to_simplified_zh(lrc), src_label))
+                    except Exception:
+                        continue
+            except Exception:
+                # Harvest any already-completed futures cleanly without failing!
+                for fut in futs:
+                    if fut.done():
+                        try:
+                            for sc, lrc, src_label in (fut.result() or []):
+                                pen = _trad_penalty(lrc)
+                                candidates.append((sc - pen, _to_simplified_zh(lrc), src_label))
+                        except Exception:
+                            pass
 
     if candidates:
         candidates.sort(key=lambda x: -x[0])
@@ -4993,7 +5237,7 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
                 continue
             seen_sigs.add(sig)
             alternatives.append({'lyric': lrc, 'source': src_label})
-            if len(alternatives) >= 4:
+            if len(alternatives) >= 5:
                 break
         best = alternatives[0]
         res = {'lyric': best['lyric'], 'timed': True, 'source': best['source'], 'alternatives': alternatives}
@@ -5005,7 +5249,7 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
         return res
 
     res = {
-        'lyric': cleaned_raw,
+        'lyric': _to_simplified_zh(cleaned_raw),
         'timed': raw_cnt >= 2,
         'source': '原曲歌词' if raw_cnt >= 2 else ('纯文本歌词' if cleaned_raw else ''),
     }

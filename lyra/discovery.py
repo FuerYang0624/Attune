@@ -2099,34 +2099,37 @@ PLAZA_PLATFORMS = [
 
 PLAZA_CATEGORIES = [
     '全部精选', '华语', '流行', '经典老歌', '抖音热歌', '粤语',
-    '欧美', '日韩', 'ACG动漫', '古风', '说唱', '电子',
-    '民谣', '摇滚', '轻音乐', '学习专注', '深夜治愈', '运动燃脂',
-    '驾车兜风', '影视原声', 'KTV必点',
+    '欧美', '日韩', 'ACG动漫', '古风', '说唱', 'R&B', '电子',
+    '爵士', '民谣', '摇滚', '纯音乐', '学习专注', '深夜治愈',
+    '助眠白噪', '咖啡下午茶', '运动燃脂', '驾车兜风', '影视原声', 'KTV必点',
 ]
 
 _NETEASE_CAT_MAP = {
     '全部精选': '全部', '华语': '华语', '流行': '流行', '经典老歌': '怀旧', '抖音热歌': '网络歌曲',
     '粤语': '粤语', '欧美': '欧美', '日韩': '日语', 'ACG动漫': 'ACG', '古风': '古风',
-    '说唱': '说唱', '电子': '电子', '民谣': '民谣', '摇滚': '摇滚', '轻音乐': '轻音乐',
-    '学习专注': '学习', '深夜治愈': '夜晚', '运动燃脂': '运动', '驾车兜风': '驾车',
+    '说唱': '说唱', 'R&B': 'R&B/Soul', '电子': '电子', '爵士': '爵士', '民谣': '民谣',
+    '摇滚': '摇滚', '纯音乐': '轻音乐', '轻音乐': '轻音乐', '学习专注': '学习', '深夜治愈': '夜晚',
+    '助眠白噪': '安静', '咖啡下午茶': '下午茶', '运动燃脂': '运动', '驾车兜风': '驾车',
     '影视原声': '影视原声', 'KTV必点': 'KTV',
 }
 
 _QQ_CAT_ID_MAP = {
     '全部精选': 10000000, '华语': 165, '流行': 6, '经典老歌': 136, '抖音热歌': 3216,
     '粤语': 166, '欧美': 167, '日韩': 168, 'ACG动漫': 39, '古风': 194,
-    '说唱': 10, '电子': 24, '民谣': 28, '摇滚': 11, '轻音乐': 15,
-    '学习专注': 101, '深夜治愈': 70, '运动燃脂': 99, '驾车兜风': 85,
+    '说唱': 10, 'R&B': 8, '电子': 24, '爵士': 21, '民谣': 28,
+    '摇滚': 11, '纯音乐': 15, '轻音乐': 15, '学习专注': 101, '深夜治愈': 70,
+    '助眠白噪': 78, '咖啡下午茶': 76, '运动燃脂': 99, '驾车兜风': 85,
     '影视原声': 133, 'KTV必点': 64,
 }
 
 _GLOBAL_CAT_QUERY = {
     '全部精选': '', '华语': 'mandopop chinese', '流行': 'pop hits', '经典老歌': '80s 90s classics',
     '抖音热歌': 'tiktok viral hits', '粤语': 'cantopop', '欧美': 'billboard top hits', '日韩': 'k-pop j-pop',
-    'ACG动漫': 'anime ost', '古风': 'chinese instrumental', '说唱': 'hip hop rap', '电子': 'electronic edm',
-    '民谣': 'acoustic indie folk', '摇滚': 'rock classics', '轻音乐': 'piano ambient', '学习专注': 'lofi study focus',
-    '深夜治愈': 'chill night sleep', '运动燃脂': 'workout running gym', '驾车兜风': 'road trip drive',
-    '影视原声': 'movie soundtrack ost', 'KTV必点': 'sing along party',
+    'ACG动漫': 'anime ost', '古风': 'chinese instrumental', '说唱': 'hip hop rap', 'R&B': 'rnb soul chill',
+    '电子': 'electronic edm', '爵士': 'smooth jazz lounge', '民谣': 'acoustic indie folk', '摇滚': 'rock classics',
+    '纯音乐': 'piano ambient instrumental', '轻音乐': 'piano ambient', '学习专注': 'lofi study focus',
+    '深夜治愈': 'chill night sleep', '助眠白噪': 'sleep relaxing ambient', '咖啡下午茶': 'cafe acoustic jazz',
+    '运动燃脂': 'workout running gym', '驾车兜风': 'road trip drive', '影视原声': 'movie soundtrack ost', 'KTV必点': 'sing along party',
 }
 
 _PLAZA_BROWSE_CACHE = {}

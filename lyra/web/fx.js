@@ -20,22 +20,25 @@
  */
 (function (global) {
   const FX_MODES = [
-    { id: 'off',            name: '关闭动效', desc: '极简静谧，极致省电' },
-    { id: 'ink_ripples',    name: '高山流水', desc: '知音专属 · 水墨远山与声波涟漪' },
-    { id: 'prism_ribbons',  name: '棱镜音波', desc: '叠层流光丝带 · 随人声呼吸律动' },
-    { id: 'mesh_lava',      name: '流体极光', desc: '液态渐变光球 · 丝滑氛围流动' },
-    { id: 'constellation',  name: '知音星图', desc: '几何星轨粒子 · 鼠标互动与鼓点连线' },
-    { id: 'lantern_embers', name: '孔明暖灯', desc: '夜空暖光灯火 · 随旋律缓缓升腾' },
-    { id: 'piano_keys',     name: '琴键声浪', desc: '悬浮立体琴键 · 随音跃动' },
-    { id: 'silk_wave',      name: '全息丝带', desc: '多层频谱光波 · 柔滑流动' },
-    { id: 'radial_halo',    name: '脉冲声环', desc: '黑胶光环频谱 · 鼓点扩散' },
-    { id: 'nebula_warp',    name: '星海跃迁', desc: '3D 宇宙星尘 · 节拍加速' },
-    { id: 'cyber_grid',     name: '赛博天际', desc: '霓虹透视网格 · 频谱山脉' },
-    { id: 'aurora_curtain', name: '极光光幕', desc: '北欧流光幕布 · 旋律摇曳' },
-    { id: 'fireflies',      name: '仲夏萤火', desc: '星尘萤火粒子 · 星座连线' },
-    { id: 'winter_snow',    name: '节气飘雪', desc: '冬至细雪晶体 · 微风轻落' },
-    { id: 'sakura_petals',  name: '暮春落樱', desc: '立体花瓣轻舞 · 柔光漫飘' },
-    { id: 'rain_ripples',   name: '细雨涟漪', desc: '斜风细雨丝 · 水面轻涟' },
+    { id: 'off',             name: '关闭动效', desc: '极简静谧，极致省电' },
+    { id: 'fluid_silk',      name: '丝绸流体', desc: '旗舰光缎 · 苹果级柔和流体光波' },
+    { id: 'starlight_orbit', name: '星轨光环', desc: '3D 奢华星盘 · 鎏金星轨随鼓轻震' },
+    { id: 'sound_lotus',     name: '水墨声莲', desc: '东方意境 · 涟漪青莲随旋律绽放' },
+    { id: 'ink_ripples',     name: '高山流水', desc: '知音专属 · 水墨远山与声波涟漪' },
+    { id: 'prism_ribbons',   name: '棱镜音波', desc: '叠层流光丝带 · 随人声呼吸律动' },
+    { id: 'mesh_lava',       name: '流体极光', desc: '液态渐变光球 · 丝滑氛围流动' },
+    { id: 'constellation',   name: '知音星图', desc: '几何星轨粒子 · 鼠标互动与鼓点连线' },
+    { id: 'lantern_embers',  name: '孔明暖灯', desc: '夜空暖光灯火 · 随旋律缓缓升腾' },
+    { id: 'piano_keys',      name: '琴键声浪', desc: '悬浮立体琴键 · 随音跃动' },
+    { id: 'silk_wave',       name: '全息丝带', desc: '多层频谱光波 · 柔滑流动' },
+    { id: 'radial_halo',     name: '脉冲声环', desc: '黑胶光环频谱 · 鼓点扩散' },
+    { id: 'nebula_warp',     name: '星海跃迁', desc: '3D 宇宙星尘 · 节拍加速' },
+    { id: 'cyber_grid',      name: '霓虹星穹', desc: '氛围霓虹光雾 · 柔和地平频谱' },
+    { id: 'aurora_curtain',  name: '极光光幕', desc: '北欧流光幕布 · 旋律摇曳' },
+    { id: 'fireflies',       name: '仲夏萤火', desc: '星尘萤火粒子 · 星座连线' },
+    { id: 'winter_snow',     name: '节气飘雪', desc: '冬至细雪晶体 · 微风轻落' },
+    { id: 'sakura_petals',   name: '暮春落樱', desc: '立体花瓣轻舞 · 柔光漫飘' },
+    { id: 'rain_ripples',    name: '细雨涟漪', desc: '斜风细雨丝 · 水面轻涟' },
   ];
 
   let canvas = null;
@@ -522,37 +525,151 @@
     }
   }
 
-  /* 10. Synthwave Perspective Cyber Grid */
+  /* 10. Atmospheric Neon Horizon Mist & Soft Spectrum Skyline (Upgraded Luxury Look!) */
   function drawCyberGrid(gain, c1, c2, light) {
-    const horizon = h - 188, bot = h - 88, gridH = bot - horizon;
-    if (gridH <= 20) return;
-    ctx.lineWidth = 1;
-    for (let i = -18; i <= 18; i++) {
+    const horizon = h - 150, bot = h - 72;
+    const haze = ctx.createLinearGradient(0, horizon - 110, 0, bot);
+    const ha = Math.min(0.24, (light ? 0.11 : 0.18) * (0.85 + smoothBass * 0.7) * gain);
+    haze.addColorStop(0, 'rgba(0,0,0,0)');
+    haze.addColorStop(0.55, `rgba(${c1},${ha})`);
+    haze.addColorStop(0.82, `rgba(${c2},${ha * 0.85})`);
+    haze.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, horizon - 110, w, bot - horizon + 110);
+
+    // Soft glowing frequency waves instead of sharp cheap grid lines
+    for (let layer = 0; layer < 2; layer++) {
       ctx.beginPath();
-      ctx.moveTo(w * 0.5 + i * (w / 26), horizon);
-      ctx.lineTo(w * 0.5 + i * (w / 9), bot);
-      ctx.strokeStyle = `rgba(${c1},${Math.min(0.28, (light ? 0.16 : 0.22) * gain)})`;
+      const base = horizon + layer * 22;
+      for (let i = 0; i <= 72; i++) {
+        const frac = i / 72;
+        const x = frac * w;
+        const bin = freqData ? Math.floor(frac * freqData.length * 0.52) : 0;
+        const spec = freqData ? freqData[bin] / 255 : (0.08 + 0.06 * Math.sin(t * 1.4 + i * 0.25 + layer));
+        const env = Math.sin(frac * Math.PI);
+        const y = base - (spec * (54 - layer * 16) + Math.sin(frac * 7 + t * (1.1 - layer * 0.35)) * 10) * env * gain;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, bot); ctx.lineTo(0, bot); ctx.closePath();
+      const fg = ctx.createLinearGradient(0, horizon - 60, 0, bot);
+      const col = layer === 0 ? c1 : c2;
+      fg.addColorStop(0, `rgba(${col},${Math.min(0.28, (light ? 0.14 : 0.22) * gain)})`);
+      fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.55, (light ? 0.28 : 0.44) * gain)})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
-    const scroll = (t * (0.55 + smoothBass * 1.4)) % 1;
-    for (let j = 0; j < 7; j++) {
-      const frac = ((j + scroll) / 7);
-      const y = horizon + Math.pow(frac, 1.7) * gridH;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y);
-      ctx.strokeStyle = `rgba(${c2},${Math.min(0.32, frac * (light ? 0.22 : 0.28) * gain)})`;
+  }
+
+  /* 16. Flagship Fluid Silk (Apple-Music-Inspired Translucent Luminous Ribbons) */
+  function drawFluidSilk(gain, c1, c2, light) {
+    ctx.save();
+    ctx.globalCompositeOperation = light ? 'source-over' : 'screen';
+    const bands = [
+      { yFrac: 0.26, amp: 58, freq: 0.0022, sp: 0.48, ph: 0.0, col: c1, hFrac: 0.24 },
+      { yFrac: 0.50, amp: 68, freq: 0.0018, sp: -0.38, ph: 2.1, col: c2, hFrac: 0.26 },
+      { yFrac: 0.74, amp: 48, freq: 0.0026, sp: 0.56, ph: 4.0, col: c1, hFrac: 0.22 },
+    ];
+    for (const b of bands) {
+      const cy = h * b.yFrac;
+      const thick = h * b.hFrac * (0.88 + smoothBass * 0.35 * gain);
+      ctx.beginPath();
+      for (let x = 0; x <= w + 28; x += 28) {
+        const y = cy + Math.sin(x * b.freq + t * b.sp + b.ph) * (b.amp + smoothMid * 36 * gain)
+                     + Math.cos(x * b.freq * 1.9 - t * b.sp * 0.7) * 18;
+        if (x === 0) ctx.moveTo(x, y - thick * 0.5); else ctx.lineTo(x, y - thick * 0.5);
+      }
+      for (let x = w + 28; x >= 0; x -= 28) {
+        const y = cy + Math.sin(x * b.freq + t * b.sp + b.ph + 0.55) * (b.amp + smoothBass * 42 * gain);
+        ctx.lineTo(x, y + thick * 0.5);
+      }
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, cy - thick, w, cy + thick);
+      const a = Math.min(0.24, (light ? 0.10 : 0.16) * (0.82 + smoothBass * 0.65) * gain);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.28, `rgba(${b.col},${a})`);
+      g.addColorStop(0.72, `rgba(${b.col === c1 ? c2 : c1},${a * 0.88})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* 17. Starlight Orbit (3D Tilted Luxury Celestial Astrolabe Rings + Stardust) */
+  function drawStarlightOrbit(gain, c1, c2, light) {
+    const cx = w * 0.52, cy = h * 0.50;
+    const minD = Math.min(w, h);
+    ctx.save();
+    for (let k = 0; k < 3; k++) {
+      const rx = minD * (0.24 + k * 0.11) * (1 + smoothBass * 0.08 * gain);
+      const ry = rx * (0.36 + k * 0.08);
+      const tilt = -0.32 + k * 0.24 + Math.sin(t * 0.22 + k) * 0.06;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(tilt);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      const col = k === 1 ? '245,208,122' : (k === 0 ? c1 : c2);
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.45, (light ? 0.20 : 0.30) * gain)})`;
+      ctx.lineWidth = k === 1 ? 1.5 : 1.1;
       ctx.stroke();
+
+      // Orbiting luminous pearl stars along each ring
+      const dots = 4 + k * 2;
+      for (let d = 0; d < dots; d++) {
+        const ang = t * (0.28 - k * 0.07) * (k % 2 === 0 ? 1 : -1) + (d / dots) * Math.PI * 2;
+        const px = Math.cos(ang) * rx;
+        const py = Math.sin(ang) * ry;
+        const r = (2.2 + beatPulse * 2.5) * gain;
+        const sg = ctx.createRadialGradient(px, py, 0, px, py, r * 4.2);
+        sg.addColorStop(0, `rgba(255,255,255,${Math.min(0.95, 0.72 * gain)})`);
+        sg.addColorStop(0.35, `rgba(${col},${Math.min(0.65, 0.45 * gain)})`);
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(px, py, r * 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.beginPath();
-    for (let i = 0; i <= 64; i++) {
-      const x = (i / 64) * w;
-      const bin = freqData ? Math.floor((i / 64) * freqData.length * 0.6) : 0;
-      const v = freqData ? freqData[bin] / 255 : (0.08 + 0.05 * Math.sin(t * 2 + i * 0.4));
-      const y = horizon - v * 68 * Math.sin((i / 64) * Math.PI) * gain;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    ctx.restore();
+  }
+
+  /* 18. Sound Lotus (Poetic Ink-Wash Blooming Lotus & Water Caustics) */
+  function drawSoundLotus(gain, c1, c2, light) {
+    const cx = w * 0.52, cy = h * 0.54;
+    const baseR = Math.min(w, h) * 0.16 * (1 + smoothBass * 0.22 * gain);
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let ring = 0; ring < 2; ring++) {
+      const petalsN = ring === 0 ? 10 : 14;
+      const rLen = baseR * (ring === 0 ? 1.05 : 1.52);
+      const rot0 = t * (ring === 0 ? 0.14 : -0.10);
+      const col = ring === 0 ? c1 : c2;
+      for (let i = 0; i < petalsN; i++) {
+        const a = rot0 + (i / petalsN) * Math.PI * 2;
+        const bin = freqData ? Math.floor((i / petalsN) * freqData.length * 0.45) : 0;
+        const spec = freqData ? freqData[bin] / 255 : (0.15 + 0.08 * Math.sin(t * 1.5 + i));
+        const len = rLen * (0.85 + spec * 0.36 * gain);
+        const wid = len * 0.24;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(wid, -len * 0.55, 0, -len);
+        ctx.quadraticCurveTo(-wid, -len * 0.55, 0, 0);
+        ctx.fillStyle = `rgba(${col},${Math.min(0.18, (light ? 0.07 : 0.11) * gain)})`;
+        ctx.strokeStyle = `rgba(${col},${Math.min(0.42, (light ? 0.18 : 0.28) * gain)})`;
+        ctx.lineWidth = 1.1;
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
-    ctx.strokeStyle = `rgba(${c2},${Math.min(0.76, (light ? 0.45 : 0.65) * gain)})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    ctx.restore();
   }
 
   /* 11. Aurora Curtain */
@@ -676,7 +793,10 @@
     const light = isLightMode();
 
     switch (mode) {
-      case 'ink_ripples':    drawInkRipples(gain, c1, c2, light); break;
+      case 'fluid_silk':      drawFluidSilk(gain, c1, c2, light); break;
+      case 'starlight_orbit': drawStarlightOrbit(gain, c1, c2, light); break;
+      case 'sound_lotus':     drawSoundLotus(gain, c1, c2, light); break;
+      case 'ink_ripples':     drawInkRipples(gain, c1, c2, light); break;
       case 'prism_ribbons':  drawPrismRibbons(gain, c1, c2, light); break;
       case 'mesh_lava':      drawMeshLava(gain, c1, c2, light); break;
       case 'constellation':  drawConstellation(gain, c1, c2, light); break;

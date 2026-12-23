@@ -121,15 +121,34 @@
 
         <div class="card mob-fun-card" id="mobAmbientCard">
           <div class="card-head">
-            <h2>伴听白噪音</h2>
+            <h2>伴听白噪音 · 8 声景</h2>
             <button type="button" class="btn-ghost btn-xs" id="mobAmbStopBtn" hidden>全部静音</button>
           </div>
           <div class="mob-amb-grid" id="mobAmbGrid">
-            <button type="button" class="mob-amb-btn" data-mamb="rain"><span class="amb-dot"></span><span>细雨落窗</span></button>
-            <button type="button" class="mob-amb-btn" data-mamb="ocean"><span class="amb-dot"></span><span>深海潮汐</span></button>
-            <button type="button" class="mob-amb-btn" data-mamb="fire"><span class="amb-dot"></span><span>壁炉微火</span></button>
-            <button type="button" class="mob-amb-btn" data-mamb="wind"><span class="amb-dot"></span><span>山间清风</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="rain"><span class="amb-eq"><i></i><i></i><i></i></span><span>细雨落窗</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="ocean"><span class="amb-eq"><i></i><i></i><i></i></span><span>深海潮汐</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="fire"><span class="amb-eq"><i></i><i></i><i></i></span><span>壁炉微火</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="wind"><span class="amb-eq"><i></i><i></i><i></i></span><span>山间清风</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="birds"><span class="amb-eq"><i></i><i></i><i></i></span><span>林间鸟鸣</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="night"><span class="amb-eq"><i></i><i></i><i></i></span><span>夏夜虫鸣</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="cafe"><span class="amb-eq"><i></i><i></i><i></i></span><span>咖啡馆声</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="focus"><span class="amb-eq"><i></i><i></i><i></i></span><span>深潜专注</span></button>
           </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>音乐时光机 · 黄金年代</h2>
+          <small>轻点直达经典曲库</small>
+        </div>
+        <div class="chip-grid" id="mobEraChips" style="margin-bottom:0">
+          <button type="button" class="tag-chip" data-mera="周杰伦 晴天 七里香">00年代巅峰</button>
+          <button type="button" class="tag-chip" data-mera="Beyond 张国荣 粤语经典">90年代港台</button>
+          <button type="button" class="tag-chip" data-mera="陈奕迅 薛之谦 邓紫棋">10年代青春</button>
+          <button type="button" class="tag-chip" data-mera="起风了 大鱼 影视原声">影视动漫</button>
+          <button type="button" class="tag-chip" data-mera="Coldplay Adele 欧美经典">欧美经典</button>
+          <button type="button" class="tag-chip" data-mera="久石让 坂本龙一 纯音乐">纯音心流</button>
         </div>
       </div>
 
@@ -293,7 +312,7 @@
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
       <h1>设置与同步</h1>
-      <span class="top-sub">Attune v2.5.3</span>
+      <span class="top-sub">Attune v2.6.0</span>
     </header>
 
     <div class="card">
@@ -329,6 +348,10 @@
         <button type="button" class="th-btn" data-th="vinyl_noir"><span class="th-dot" style="background:linear-gradient(135deg,#E5BF68,#1C1917)"></span>暗夜黑胶</button>
         <button type="button" class="th-btn active" data-th="dark"><span class="th-dot" style="background:linear-gradient(135deg,#3A3A44,#1C1C1E)"></span>深空石墨</button>
         <button type="button" class="th-btn" data-th="light"><span class="th-dot" style="background:linear-gradient(135deg,#FFFFFF,#D1D5DB)"></span>云端瓷白</button>
+      </div>
+      <div class="set-row" style="margin-top:8px">
+        <div><strong>显示顶部咖啡打赏图标</strong><small>关闭后界面更纯净，随时可在此恢复</small></div>
+        <label class="switch-label"><input type="checkbox" id="mobShowCoffeeChk" checked></label>
       </div>
     </div>
 
@@ -507,7 +530,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.5.3</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.6.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -889,7 +912,7 @@
     <div class="coffee-head">
       <img src="./icon.png" alt="Lyra">
       <div>
-        <h3>Attune · 知音 v2.5.3</h3>
+        <h3>Attune · 知音 v2.6.0</h3>
         <p class="top-sub">Attune: music that understands you.</p>
       </div>
     </div>

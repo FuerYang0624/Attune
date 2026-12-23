@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.5.3';
+const APP_VERSION = '2.6.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -754,14 +754,43 @@ const MobAmbient = (() => {
     return ctx;
   }
   function makeBuf(c, kind) {
-    const len = c.sampleRate * 3;
-    const buf = c.createBuffer(1, len, c.sampleRate);
+    const sr = c.sampleRate || 44100;
+    const len = sr * 3;
+    const buf = c.createBuffer(1, len, sr);
     const d = buf.getChannelData(0);
     let b0 = 0, b1 = 0, b2 = 0, last = 0;
     for (let i = 0; i < len; i++) {
       const w = Math.random() * 2 - 1;
-      if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.1; }
-      else { b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2 + w * 0.05) * 0.4; }
+      const t = i / sr;
+      if (kind === 'ocean' || kind === 'fire') {
+        last = (last + 0.024 * w) / 1.024;
+        const cr = (kind === 'fire' && Math.random() < 0.0005) ? ((Math.random() * 2 - 1) * 0.65) : 0;
+        d[i] = Math.max(-1, Math.min(1, last * 3.8 + cr));
+      } else if (kind === 'focus') {
+        last = (last + 0.016 * w) / 1.016;
+        d[i] = Math.max(-1, Math.min(1, last * 4.6 + Math.sin(2 * Math.PI * 138 * t) * 0.04));
+      } else if (kind === 'night') {
+        const pulse = Math.pow(Math.max(0, Math.sin(2 * Math.PI * 2.2 * t)), 6);
+        const trill = Math.sin(2 * Math.PI * 4180 * t) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 25 * t));
+        last = (last + 0.02 * w) / 1.02;
+        d[i] = Math.max(-1, Math.min(1, trill * pulse * 0.22 + last * 1.4));
+      } else if (kind === 'birds') {
+        b0 = 0.996 * b0 + w * 0.04;
+        const slot = t % 2.0;
+        let chirp = 0;
+        if (slot > 0.35 && slot < 0.56) {
+          const p = (slot - 0.35) / 0.21;
+          chirp = Math.sin(2 * Math.PI * (2200 + 900 * Math.sin(Math.PI * p)) * slot) * Math.sin(Math.PI * p) * 0.24;
+        }
+        d[i] = Math.max(-1, Math.min(1, b0 * 0.8 + chirp));
+      } else if (kind === 'cafe') {
+        b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048;
+        const murmur = (b0 + b1 + b2) * (0.36 + 0.14 * Math.sin(2 * Math.PI * 0.5 * t));
+        d[i] = Math.max(-1, Math.min(1, murmur));
+      } else {
+        b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048;
+        d[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.05) * 0.48));
+      }
     }
     return buf;
   }
@@ -776,13 +805,13 @@ const MobAmbient = (() => {
     }
     const c = getCtx();
     const src = c.createBufferSource();
-    src.buffer = makeBuf(c, key === 'rain' ? 'pink' : 'brown');
+    src.buffer = makeBuf(c, key);
     src.loop = true;
     const flt = c.createBiquadFilter();
-    flt.type = key === 'rain' ? 'bandpass' : 'lowpass';
-    flt.frequency.value = { rain: 1400, ocean: 320, fire: 460, wind: 620 }[key] || 700;
+    flt.type = (key === 'rain' || key === 'cafe' || key === 'wind') ? 'bandpass' : ((key === 'birds' || key === 'night') ? 'highpass' : 'lowpass');
+    flt.frequency.value = { rain: 1400, ocean: 460, fire: 680, wind: 620, birds: 280, night: 280, cafe: 700, focus: 340 }[key] || 700;
     const gain = c.createGain();
-    gain.gain.value = 0.16;
+    gain.gain.value = 0.28;
     src.connect(flt); flt.connect(gain); gain.connect(c.destination);
     src.start();
     active[key] = { src, gain };
@@ -794,8 +823,33 @@ const MobAmbient = (() => {
 })();
 $$('#mobAmbGrid [data-mamb]').forEach(b => { b.onclick = () => MobAmbient.toggle(b.dataset.mamb); });
 if ($('#mobAmbStopBtn')) $('#mobAmbStopBtn').onclick = () => MobAmbient.stopAll();
+$$('#mobEraChips [data-mera]').forEach(b => {
+  b.onclick = () => {
+    const q = b.dataset.mera || '';
+    if (!q) return;
+    $('#searchInput').value = q;
+    $('#searchClearBtn').hidden = false;
+    runSearch(q);
+  };
+});
 
-const MOB_PLAZA_CATS = ['全部精选', '华语', '经典老歌', '抖音热歌', '粤语', '欧美', '日韩ACG', '古风', '说唱电音', '民谣摇滚', '学习专注', '深夜治愈', '运动驾车'];
+// Toggleable top coffee icon on mobile/tablet
+function applyMobCoffeeVis(show) {
+  const vis = show !== false;
+  if ($('#mobSearchCoffeeBtn')) $('#mobSearchCoffeeBtn').hidden = !vis;
+  if ($('#mobCoffeeBtn')) $('#mobCoffeeBtn').hidden = !vis;
+  if ($('#mobShowCoffeeChk')) $('#mobShowCoffeeChk').checked = vis;
+  localStorage.setItem('attune_mob_show_coffee', vis ? '1' : '0');
+}
+applyMobCoffeeVis(localStorage.getItem('attune_mob_show_coffee') !== '0');
+if ($('#mobShowCoffeeChk')) {
+  $('#mobShowCoffeeChk').onchange = () => {
+    applyMobCoffeeVis($('#mobShowCoffeeChk').checked);
+    toast($('#mobShowCoffeeChk').checked ? '已显示咖啡打赏图标' : '已隐藏顶部咖啡图标');
+  };
+}
+
+const MOB_PLAZA_CATS = ['全部精选', '华语', '经典老歌', '抖音热歌', '粤语', '欧美', '日韩ACG', '古风', 'R&B', '爵士', '纯音乐', '说唱电音', '民谣摇滚', '助眠白噪', '咖啡下午茶', '学习专注', '深夜治愈', '运动驾车'];
 function renderMobPlazaCats() {
   const box = $('#mobPlazaCatChips');
   if (!box) return;

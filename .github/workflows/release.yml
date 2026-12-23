@@ -247,17 +247,29 @@ jobs:
           files: release-assets/*
 
   publish-macos-release:
-    needs: [build-macos, build-ios]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.build-macos.result == 'success' || needs.build-ios.result == 'success')
+    needs: [build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: release-apple
-          merge-multiple: true
+          name: Lyra-macOS-arm64
+          path: release-macos
       - uses: softprops/action-gh-release@v2
         with:
           name: "Attune · 知音 ${{ github.ref_name }}"
-          files: |
-            release-apple/Lyra-macOS-*.dmg
-            release-apple/Lyra-iOS-*.ipa
+          files: release-macos/Lyra-macOS-*.dmg
+
+  publish-ios-release:
+    needs: [build-ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lyra-iOS-IPA
+          path: release-ios
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: "Attune · 知音 ${{ github.ref_name }}"
+          files: release-ios/Lyra-iOS-*.ipa

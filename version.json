@@ -1,24 +1,24 @@
 {
-  "version": "2.5.3",
-  "tag": "v2.5.3",
+  "version": "2.6.0",
+  "tag": "v2.6.0",
   "released_at": "2026-12-23",
-  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.5.3",
-  "notes": "v2.5.3 全端精修与独立完整版发布：1) 彻底修复独立打包后端 `/api/bootstrap` 报错导致 30 张高清壁纸缩略图与 9 款极简图标空白的问题，壁纸与全部主题完美兼容；2) 彻底恢复全局 15 款音乐联动动效实时渲染；3) 修复搜索结果页返回灵感主页（支持左上角返回键、侧栏搜索、清空与返回按钮）；4) 重写 4 路伴听白噪音混音引擎（细雨/潮汐/壁炉/清风即点即响、拖滑块自动唤醒）；5) 侧边栏左下角「偏好设置」升级为彩色流光动态棱镜齿轮图标，播控栏「词」与「极高」徽章同步精修为极简细线风格；6) macOS `Attune.app` 内置完整独立后端与 57 音源，任意 Mac 双击开箱即用不转圈！",
+  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.6.0",
+  "notes": "v2.6.0 全端旗舰美学与体验跃升：1) 主题与高清壁纸自然融合（壁纸自动继承主题主色与柔和磨砂质感，亮暗切换柔和平衡，移除刺眼紫色榜单标签）；2) 侧栏分栏独立返回栈（热榜 / 搜索 / 歌单广场各自独立返回前进，搜索页 100% 稳定回到灵感主页）；3) 默认音源精选 5 大主力（QQ音乐 / 网易云 / 汽水 / 酷我 / 酷狗）；4) 并发 6 路多源极速歌词配准（新增酷狗源 + 内置简体中文优先转换，侧栏支持 A-/A+ 字号调节，侧栏与全屏歌词全面提亮清晰）；5) 全屏沉浸式大升级（修正黑胶唱臂精准落于黑胶纹路、去除杂乱排名与 MP3 标识换上精致音质徽章、顶部新增「歌词精准重搜/调轴」与「18 款实时动效切换」面板）；6) 新增 3 款旗舰动效（丝绸流体 / 星轨光环 / 水墨声莲）并重构赛博霓虹星穹；7) 底部播控栏完美 7 键对称（左移桌面词「词」至随机左侧、右增睡眠定时「⏱」至循环右侧，队列数精修为极简内联胶囊）；8) 歌曲列表每行新增直达下载按钮，左下角底栏更紧凑且支持在设置中隐藏咖啡按钮；9) 搜索灵感主页新增「此刻热搜 6 首即播」、「音乐时光机 6 大黄金年代」、双列 8 声景动画白噪音与一键组合声景预设；10) 同步更新 Android / 平板 / 车机与 Windows / Linux / macOS 独立开箱安装包！",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Android.apk",
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Android.apk"
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Android.apk",
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.3/Lyra-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.6.0/Lyra-Linux-x86_64.tar.gz"
   ]
 }
