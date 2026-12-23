@@ -1,26 +1,13 @@
-# Third-Party Notices
+# Third-Party Open-Source Notices / 第三方开源组件致谢
 
-Lyra (天琴) is licensed under the **MIT License** (see `LICENSE`).  
-It builds upon the following open-source libraries and public open-data services:
+Lyra (天琴) is built as an independent cross-platform desktop/mobile workspace and gratefully builds upon the following open-source libraries:
 
-1. **Flask** — <https://github.com/pallets/flask>  
-   - License: BSD-3-Clause  
-   - Usage: Local desktop HTTP server (`lyra/server.py`).
+1. **musicdl** — <https://github.com/CharlesPikachu/musicdl>  
+   - License: Apache License 2.0  
+   - Usage: Installed as a Python dependency (`musicdl>=2.14.2`) providing multi-platform search and audio stream extraction clients. The web player interface structure originally drew inspiration from musicdl's modern web player example and has been extensively rewritten into the independent `Lyra` architecture (native Swift 6 macOS client, CoreGraphics Karaoke desktop lyrics studio, 6 custom icon packs, NetEase hot comments engine, tri-engine cloud sync, Web Audio vocal reducer, cinema immersive mode, and cross-platform packaging).
 
-2. **Requests** — <https://github.com/psf/requests>  
-   - License: Apache-2.0  
-   - Usage: Personal cloud (WebDAV / Subsonic) client, cloud sync client, and SSRF-protected plugin HTTP relay.
-
-3. **TinyTag** — <https://github.com/tinytag/tinytag>  
-   - License: MIT  
-   - Usage: Local FLAC/MP3/WAV/M4A metadata & embedded album artwork extraction.
-
-4. **Capacitor** — <https://github.com/ionic-team/capacitor>  
-   - License: MIT  
-   - Usage: Native Android & iOS mobile app container (`mobile/`).
-
-5. **Radio Browser Public API** — <https://www.radio-browser.info/>  
-   - Open community internet radio directory used for built-in legal open radio stations and the example plugin (`plugins/open-radio-browser.js`).
-
-6. **LRCLIB** — <https://lrclib.net/>  
-   - Open-source community synced lyrics API used as an optional fallback for local tracks without sidecar `.lrc` files.
+2. **Flask** — <https://github.com/pallets/flask> (BSD-3-Clause License)
+3. **Requests** — <https://github.com/psf/requests> (Apache License 2.0)
+4. **TinyTag** — <https://github.com/tinytag/tinytag> (MIT License)
+5. **Capacitor** — <https://github.com/ionic-team/capacitor> (MIT License, optional mobile packaging)
+6. **pywebview** — <https://github.com/r0x0r/pywebview> (BSD-3-Clause License, optional Windows/Linux native window shell)

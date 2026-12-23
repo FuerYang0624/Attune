@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Lyra (天琴) v2.0.0 — Linux Standalone Package Builder (x86_64 / arm64)
+# Lyra (天琴) — Linux Standalone Package Builder (x86_64 / arm64)
 # ============================================================================
 set -euo pipefail
 
@@ -13,7 +13,7 @@ python3 -m pip install -r requirements.txt pyinstaller
 pyinstaller --noconfirm --clean \
   --name "Lyra" \
   --add-data "lyra/web:lyra/web" \
-  --add-data "plugins:plugins" \
+  --collect-all "musicdl" \
   --collect-submodules "lyra" \
   --hidden-import "tinytag" \
   desktop/cross_platform/lyra_desktop.py

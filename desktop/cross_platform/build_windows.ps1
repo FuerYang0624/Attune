@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# Lyra (天琴) v2.0.0 — Windows Standalone Executable Builder (PowerShell)
+# Lyra (天琴) — Windows Standalone Executable Builder (PowerShell)
 # Usage: pwsh desktop/cross_platform/build_windows.ps1
 # ============================================================================
 $ErrorActionPreference = "Stop"
@@ -12,7 +12,7 @@ pip install -r requirements.txt pywebview pyinstaller
 pyinstaller --noconfirm --clean --windowed `
   --name "Lyra" `
   --add-data "lyra/web;lyra/web" `
-  --add-data "plugins;plugins" `
+  --collect-all "musicdl" `
   --collect-submodules "lyra" `
   --hidden-import "tinytag" `
   desktop/cross_platform/lyra_desktop.py

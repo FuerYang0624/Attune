@@ -1,181 +1,604 @@
 """
-Lyra (天琴) v2.0.0 — Pure Local Hi-Fi, Personal Cloud & Plugin-Extensible Backend Server
-========================================================================================
-Zero built-in commercial music scrapers, zero hardcoded keys, zero monetization.
-Provides:
-  1. Multi-folder Local Hi-Fi Library scanner (FLAC/WAV/MP3/M4A/ALAC, embedded art, sidecar LRC, dedup)
-  2. Personal Cloud Audio Engine (WebDAV + Subsonic/Navidrome)
-  3. 100% Legal Open Radio Browser & Open LRCLIB Synced Lyrics
-  4. SSRF-Protected Outbound HTTP & Audio Relay for user-imported MusicFree-compatible JS plugins
-  5. Persistent Local Playlists, History, Listening Stats & Tri-Engine Cross-Device Sync (incl. plugin subscriptions)
-
-Author: Fuer Yang (https://github.com/FuerYang0624)
-License: MIT
+Lyra (天琴) — Backend Audio, Discovery, Comments & Cloud Sync Server
+====================================================================
+An independent, modular music workspace server built by Fuer Yang,
+powered upstream by `musicdl` (Apache-2.0) for multi-platform search & extraction.
 """
-
 import os
 import re
 import sys
-import json
 import time
 import uuid
+import json
 import queue
-import base64
-import socket
+import shutil
 import hashlib
-import ipaddress
+import inspect
 import threading
 import subprocess
-from datetime import datetime
-from urllib.parse import urlparse, quote, urljoin
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import urlparse, quote
 import requests
 from tinytag import TinyTag
 from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
 
+from musicdl import musicdl
+from musicdl.modules import MusicClientBuilder
+from musicdl.modules.sources.base import BaseMusicClient
+
 from lyra import APP_NAME, APP_ZH_NAME, __version__
-from lyra.cloud_library import CloudLibraryManager, AUDIO_EXTS, fetch_open_lrclib_lyric
+from lyra.discovery import (
+    ChartAggregator,
+    TasteStore,
+    RadioCoverCache,
+    build_daily_picks,
+    fast_fetch_playlist,
+    search_public_playlists,
+    suggest_search_terms,
+    extract_url_from_text,
+    make_norm_key,
+    MOOD_RADIOS,
+    CHART_CATEGORIES,
+    PLAZA_PLATFORMS,
+    PLAZA_CATEGORIES,
+    get_category_charts,
+    browse_plaza_playlists,
+)
+from lyra.comments import CommentsService, format_comments_export
 from lyra.sync import SyncManager, detect_lan_ip
 
+
 # ---------------------------------------------------------------------------
-# Configuration & Persistent User Data Directory (~/.lyra)
+# configuration & persistent user data directory (~/.lyra)
 # ---------------------------------------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 _FROZEN_BASE = getattr(sys, '_MEIPASS', None)
 REPO_ROOT = _FROZEN_BASE if _FROZEN_BASE else os.path.abspath(os.path.join(HERE, '..'))
 STATIC_DIR = os.path.join(_FROZEN_BASE, 'lyra', 'web') if _FROZEN_BASE else os.path.join(HERE, 'web')
-PLUGINS_EXAMPLES_DIR = os.path.join(REPO_ROOT, 'plugins')
-
 DATA_DIR = os.path.expanduser(os.environ.get('LYRA_DATA_DIR', '~/.lyra'))
 DOWNLOAD_DIR = os.path.expanduser(os.environ.get('LYRA_DOWNLOAD_DIR', os.path.join(DATA_DIR, 'downloads')))
 PLAYLISTS_FILE = os.path.join(DATA_DIR, 'playlists.json')
+SETTINGS_FILE = os.path.join(DATA_DIR, 'settings.json')
+CHARTS_CACHE_FILE = os.path.join(DATA_DIR, 'charts_cache.json')
+RADIO_COVERS_FILE = os.path.join(DATA_DIR, 'radio_covers.json')
 HISTORY_FILE = os.path.join(DATA_DIR, 'history.json')
 TASTE_FILE = os.path.join(DATA_DIR, 'taste.json')
 SYNC_FILE = os.path.join(DATA_DIR, 'sync.json')
-CLOUD_FILE = os.path.join(DATA_DIR, 'cloud.json')
-FOLDERS_FILE = os.path.join(DATA_DIR, 'folders.json')
-PLUGINS_DIR = os.path.join(DATA_DIR, 'plugins')
-PLUGINS_SCRIPTS_DIR = os.path.join(PLUGINS_DIR, 'scripts')
-PLUGINS_REGISTRY_FILE = os.path.join(PLUGINS_DIR, 'registry.json')
 COVER_CACHE_DIR = os.path.join(DATA_DIR, 'covers')
+
+ICON_CATALOG = [
+    {'id': 'mac_classic',         'name': '星波琉璃', 'desc': '极简曜石 · 纯彩色声波（默认）', 'tier': 'classic',  'preview': '/static/assets/icons/mac_classic.png'},
+    {'id': 'porcelain_luxe',      'name': '白瓷虹波', 'desc': '极简瓷白 · 棱镜彩色声波',     'tier': 'classic',  'preview': '/static/assets/icons/porcelain_luxe.png'},
+    {'id': 'horology_gold',       'name': '曜石金波', 'desc': '极简黑金 · 18K 鎏金声波',     'tier': 'classic',  'preview': '/static/assets/icons/horology_gold.png'},
+    {'id': 'minimal_porcelain',   'name': '留白墨弦', 'desc': '经典典藏 · 纯白雕塑天琴',     'tier': 'classic',  'preview': '/static/assets/icons/minimal_porcelain.png'},
+    {'id': 'liquid_glass',        'name': '液态玻璃', 'desc': '经典典藏 · 棱镜极光晶透',     'tier': 'classic',  'preview': '/static/assets/icons/liquid_glass.png'},
+    {'id': 'midnight_indigo',     'name': '黛青星夜', 'desc': '经典典藏 · 银月天琴',         'tier': 'classic',  'preview': '/static/assets/icons/midnight_indigo.png'},
+    {'id': 'luxury_gold',         'name': '鎏金天琴', 'desc': '臻享典藏 · 24K 金弦',         'tier': 'prestige', 'preview': '/static/assets/icons/luxury_gold.png'},
+    {'id': 'imperial_black_gold', 'name': '尊享黑金', 'desc': '臻享典藏 · 太阳纹表盘',       'tier': 'prestige', 'preview': '/static/assets/icons/imperial_black_gold.png'},
+    {'id': 'platinum_diamond',    'name': '铂金钻耀', 'desc': '臻享典藏 · 瑞士铂银星钻',     'tier': 'prestige', 'preview': '/static/assets/icons/platinum_diamond.png'},
+    {'id': 'emerald_velvet',      'name': '翡翠绒金', 'desc': '臻享典藏 · 祖母绿釉香槟金',   'tier': 'prestige', 'preview': '/static/assets/icons/emerald_velvet.png'},
+    {'id': 'crimson_royal',       'name': '绯红殿堂', 'desc': '臻享典藏 · 勃艮第歌剧院',     'tier': 'prestige', 'preview': '/static/assets/icons/crimson_royal.png'},
+]
+
 WALLPAPER_FILE = os.path.join(DATA_DIR, 'wallpaper.img')
 WALLPAPER_META_FILE = os.path.join(DATA_DIR, 'wallpaper.json')
 
-for _d in (DATA_DIR, DOWNLOAD_DIR, COVER_CACHE_DIR, PLUGINS_DIR, PLUGINS_SCRIPTS_DIR):
-    os.makedirs(_d, exist_ok=True)
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+os.makedirs(DATA_DIR, exist_ok=True)
+os.makedirs(COVER_CACHE_DIR, exist_ok=True)
 
+DEFAULT_SEARCH_SIZE = 10
+PER_SOURCE_TIMEOUT = 35
+RESOLVED_TTL_SEC = 5400  # 90 minutes in-memory live token cache
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'mp4': 'audio/mp4', 'aac': 'audio/aac',
     'ape': 'audio/x-ape', 'ogg': 'audio/ogg', 'opus': 'audio/opus',
-    'webm': 'audio/webm', 'alac': 'audio/mp4',
+    'webm': 'audio/webm',
 }
 
-ICON_CATALOG = [
-    {'id': 'mac_classic',         'name': '星波琉璃', 'desc': '曜石极简 · 虹彩流动声波',   'tier': 'classic',  'preview': '/static/assets/icons/mac_classic.png'},
-    {'id': 'porcelain_luxe',      'name': '白瓷虹波', 'desc': '温润瓷白 · 棱镜彩色声波',   'tier': 'classic',  'preview': '/static/assets/icons/porcelain_luxe.png'},
-    {'id': 'minimal_porcelain',   'name': '留白墨弦', 'desc': '苹果极简 · 纯白雕塑徽标',   'tier': 'classic',  'preview': '/static/assets/icons/minimal_porcelain.png'},
-    {'id': 'liquid_glass',        'name': '液态玻璃', 'desc': '棱镜折射 · 极光晶透',       'tier': 'classic',  'preview': '/static/assets/icons/liquid_glass.png'},
-    {'id': 'midnight_indigo',     'name': '黛青星夜', 'desc': '浮世黛青 · 银月徽标',       'tier': 'classic',  'preview': '/static/assets/icons/midnight_indigo.png'},
-    {'id': 'horology_gold',       'name': '曜石金波', 'desc': '暗黑磨砂 · 18K 鎏金声波',   'tier': 'prestige', 'preview': '/static/assets/icons/horology_gold.png'},
-    {'id': 'luxury_gold',         'name': '鎏金天琴', 'desc': '钢琴烤漆 · 24K 金弦',       'tier': 'prestige', 'preview': '/static/assets/icons/luxury_gold.png'},
-    {'id': 'imperial_black_gold', 'name': '尊享黑金', 'desc': '太阳纹表盘 · 皇冠玫瑰金',   'tier': 'prestige', 'preview': '/static/assets/icons/imperial_black_gold.png'},
-    {'id': 'platinum_diamond',    'name': '铂金钻耀', 'desc': '瑞士铂银 · 蓝宝石星钻',     'tier': 'prestige', 'preview': '/static/assets/icons/platinum_diamond.png'},
-    {'id': 'emerald_velvet',      'name': '翡翠绒金', 'desc': '祖母绿釉 · 滚花香槟金',     'tier': 'prestige', 'preview': '/static/assets/icons/emerald_velvet.png'},
-    {'id': 'crimson_royal',       'name': '绯红殿堂', 'desc': '勃艮第绒 · 歌剧院徽章',     'tier': 'prestige', 'preview': '/static/assets/icons/crimson_royal.png'},
+
+# ---------------------------------------------------------------------------
+# source catalog: dynamically covers ALL registered musicdl clients (57+)
+# ---------------------------------------------------------------------------
+CATEGORY_META = [
+    {'id': 'cn_main',   'label': '国内主流'},
+    {'id': 'cn_free',   'label': '免费聚合 / 无损站'},
+    {'id': 'global',    'label': '海外 / 开源曲库'},
+    {'id': 'audio',     'label': '有声书 / 电台'},
+]
+
+SOURCE_METADATA = {
+    # 国内主流
+    'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': True},
+    'KuwoMusicClient':        {'label': '酷我音乐',   'short': '酷我',     'cat': 'cn_main', 'featured': True,  'default': True},
+    'NeteaseMusicClient':     {'label': '网易云音乐', 'short': '网易云',   'cat': 'cn_main', 'featured': True,  'default': False},
+    'QQMusicClient':          {'label': 'QQ音乐',     'short': 'QQ',       'cat': 'cn_main', 'featured': True,  'default': False},
+    'KugouMusicClient':       {'label': '酷狗音乐',   'short': '酷狗',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'QianqianMusicClient':    {'label': '千千静听',   'short': '千千',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'SodaMusicClient':        {'label': '汽水音乐',   'short': '汽水',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'BodianMusicClient':      {'label': '波点音乐',   'short': '波点',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'BilibiliMusicClient':    {'label': '哔哩哔哩',   'short': 'B站',      'cat': 'cn_main', 'featured': False, 'default': False},
+    'FiveSingMusicClient':    {'label': '5SING原创',  'short': '5SING',    'cat': 'cn_main', 'featured': False, 'default': False},
+    'StreetVoiceMusicClient': {'label': '街声',       'short': '街声',     'cat': 'cn_main', 'featured': False, 'default': False},
+    'JooxMusicClient':        {'label': 'JOOX',       'short': 'JOOX',     'cat': 'cn_main', 'featured': False, 'default': False},
+    'MOOVMusicClient':        {'label': 'MOOV',       'short': 'MOOV',     'cat': 'cn_main', 'featured': False, 'default': False},
+
+    # 免费聚合 / 无损站
+    'GDStudioMusicClient':    {'label': 'GD音乐台',   'short': 'GD音乐',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'TuneHubMusicClient':     {'label': 'TuneHub',    'short': 'TuneHub',  'cat': 'cn_free', 'featured': False, 'default': False},
+    'JBSouMusicClient':       {'label': 'JB搜',       'short': 'JB搜',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'MyFreeMP3MusicClient':   {'label': 'MyFreeMP3',  'short': 'FreeMP3',  'cat': 'cn_free', 'featured': False, 'default': False},
+    'FangpiMusicClient':      {'label': '放屁音乐网', 'short': '放屁网',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'GequbaoMusicClient':     {'label': '歌曲宝',     'short': '歌曲宝',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'GequhaiMusicClient':     {'label': '歌曲海',     'short': '歌曲海',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'GequkeMusicClient':      {'label': '歌曲客',     'short': '歌曲客',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'MituMusicClient':        {'label': '米兔音乐',   'short': '米兔',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'YinyuedaoMusicClient':   {'label': '音乐岛',     'short': '音乐岛',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'YinyuekuMusicClient':    {'label': '音乐库',     'short': '音乐库',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'BuguyyMusicClient':      {'label': '布谷音乐',   'short': '布谷',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'FiveSongMusicClient':    {'label': '5Song',      'short': '5Song',    'cat': 'cn_free', 'featured': False, 'default': False},
+    'HTQYYMusicClient':       {'label': '好听轻音乐', 'short': '轻音乐',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'HeishanMusicClient':     {'label': '黑山音乐',   'short': '黑山',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'KKWSMusicClient':        {'label': 'KKWS',       'short': 'KKWS',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'LeedodoMusicClient':     {'label': 'Leedodo',    'short': 'Leedodo',  'cat': 'cn_free', 'featured': False, 'default': False},
+    'MGMP3MusicClient':       {'label': 'MGMP3',      'short': 'MGMP3',    'cat': 'cn_free', 'featured': False, 'default': False},
+    'SgogoMusicClient':       {'label': 'Sgogo',      'short': 'Sgogo',    'cat': 'cn_free', 'featured': False, 'default': False},
+    'TwoT58MusicClient':      {'label': '2T58音乐',   'short': '2T58',     'cat': 'cn_free', 'featured': False, 'default': False},
+    'XMFWAVMusicClient':      {'label': 'XMF无损',    'short': 'XMF无损',  'cat': 'cn_free', 'featured': False, 'default': False},
+    'XiagebaMusicClient':     {'label': '下歌吧',     'short': '下歌吧',   'cat': 'cn_free', 'featured': False, 'default': False},
+    'XiaoBaiMusicClient':     {'label': '小白音乐',   'short': '小白',     'cat': 'cn_free', 'featured': False, 'default': False},
+
+    # 海外 / 开源曲库
+    'YouTubeMusicClient':     {'label': 'YouTube Music', 'short': 'YouTube',    'cat': 'global', 'featured': False, 'default': False},
+    'SpotifyMusicClient':     {'label': 'Spotify',       'short': 'Spotify',    'cat': 'global', 'featured': False, 'default': False},
+    'AppleMusicClient':       {'label': 'Apple Music',   'short': 'Apple',      'cat': 'global', 'featured': False, 'default': False},
+    'QobuzMusicClient':       {'label': 'Qobuz',         'short': 'Qobuz',      'cat': 'global', 'featured': False, 'default': False},
+    'TIDALMusicClient':       {'label': 'TIDAL',         'short': 'TIDAL',      'cat': 'global', 'featured': False, 'default': False},
+    'DeezerMusicClient':      {'label': 'Deezer',        'short': 'Deezer',     'cat': 'global', 'featured': False, 'default': False},
+    'SoundCloudMusicClient':  {'label': 'SoundCloud',    'short': 'SoundCloud', 'cat': 'global', 'featured': False, 'default': False},
+    'ITunesMusicClient':      {'label': 'iTunes',        'short': 'iTunes',     'cat': 'global', 'featured': False, 'default': False},
+    'JamendoMusicClient':     {'label': 'Jamendo',       'short': 'Jamendo',    'cat': 'global', 'featured': False, 'default': False},
+    'AudiusMusicClient':      {'label': 'Audius',        'short': 'Audius',     'cat': 'global', 'featured': False, 'default': False},
+    'SunoMusicClient':        {'label': 'Suno AI',       'short': 'Suno',       'cat': 'global', 'featured': False, 'default': False},
+    'JioSaavnMusicClient':    {'label': 'JioSaavn',      'short': 'JioSaavn',   'cat': 'global', 'featured': False, 'default': False},
+    'FMAMusicClient':         {'label': 'FMA',           'short': 'FMA',        'cat': 'global', 'featured': False, 'default': False},
+    'CCMixterMusicClient':    {'label': 'ccMixter',      'short': 'ccMixter',   'cat': 'global', 'featured': False, 'default': False},
+    'MP3JuiceMusicClient':    {'label': 'MP3Juice',      'short': 'MP3Juice',   'cat': 'global', 'featured': False, 'default': False},
+    'OpenGameArtMusicClient': {'label': 'OpenGameArt',   'short': 'OGA',        'cat': 'global', 'featured': False, 'default': False},
+    'WikimediaCommonsMusicClient': {'label': '维基共享', 'short': 'Wiki',       'cat': 'global', 'featured': False, 'default': False},
+
+    # 有声书 / 电台
+    'XimalayaMusicClient':    {'label': '喜马拉雅',   'short': '喜马拉雅', 'cat': 'audio',  'featured': False, 'default': False},
+    'QingtingMusicClient':    {'label': '蜻蜓FM',     'short': '蜻蜓FM',   'cat': 'audio',  'featured': False, 'default': False},
+    'LizhiMusicClient':       {'label': '荔枝FM',     'short': '荔枝FM',   'cat': 'audio',  'featured': False, 'default': False},
+    'LRTSMusicClient':        {'label': '懒人听书',   'short': '懒人听书', 'cat': 'audio',  'featured': False, 'default': False},
+}
+
+PLAYLIST_URL_PATTERNS = [
+    (r'music\.163\.com|163cn\.tv',                     'NeteaseMusicClient'),
+    (r'y\.qq\.com|c\.y\.qq\.com|c6\.y\.qq\.com',       'QQMusicClient'),
+    (r'h5app\.kuwo\.cn.*bodian|bodian',                'BodianMusicClient'),
+    (r'kuwo\.cn',                                      'KuwoMusicClient'),
+    (r'5sing\.kugou\.com',                             'FiveSingMusicClient'),
+    (r'kugou\.com',                                    'KugouMusicClient'),
+    (r'music\.migu\.cn|migu\.cn',                      'MiguMusicClient'),
+    (r'qishui\.douyin\.com|music\.douyin\.com|qishui', 'SodaMusicClient'),
+    (r'music\.91q\.com|taihe\.com',                    'QianqianMusicClient'),
+    (r'music\.apple\.com',                             'AppleMusicClient'),
+    (r'open\.spotify\.com|spotify\.com',               'SpotifyMusicClient'),
+    (r'open\.qobuz\.com|qobuz\.com',                   'QobuzMusicClient'),
+    (r'tidal\.com',                                    'TIDALMusicClient'),
+    (r'deezer\.com',                                   'DeezerMusicClient'),
+    (r'soundcloud\.com',                               'SoundCloudMusicClient'),
+    (r'jamendo\.com',                                  'JamendoMusicClient'),
+    (r'joox\.com',                                     'JooxMusicClient'),
+    (r'streetvoice\.cn|streetvoice\.com',              'StreetVoiceMusicClient'),
+    (r'audius\.co',                                    'AudiusMusicClient'),
+    (r'suno\.com',                                     'SunoMusicClient'),
+    (r'moov\.hk',                                      'MOOVMusicClient'),
+    (r'jiosaavn\.com',                                 'JioSaavnMusicClient'),
+    (r'freemusicarchive\.org',                         'FMAMusicClient'),
+    (r'ccmixter\.org',                                 'CCMixterMusicClient'),
 ]
 
 
-# ---------------------------------------------------------------------------
-# Strict SSRF Outbound URL Validator (for user plugin HTTP & audio relays)
-# ---------------------------------------------------------------------------
-_BLOCKED_NETS = (
-    ipaddress.ip_network('0.0.0.0/8'),
-    ipaddress.ip_network('10.0.0.0/8'),
-    ipaddress.ip_network('100.64.0.0/10'),
-    ipaddress.ip_network('127.0.0.0/8'),
-    ipaddress.ip_network('169.254.0.0/16'),
-    ipaddress.ip_network('172.16.0.0/12'),
-    ipaddress.ip_network('192.168.0.0/16'),
-    ipaddress.ip_network('224.0.0.0/4'),
-    ipaddress.ip_network('240.0.0.0/4'),
-    ipaddress.ip_network('::1/128'),
-    ipaddress.ip_network('fc00::/7'),
-    ipaddress.ip_network('fe80::/10'),
-    ipaddress.ip_network('ff00::/8'),
-)
-_FAKE_IP_NET = ipaddress.ip_network('198.18.0.0/15')
+def _build_source_catalog():
+    registered = MusicClientBuilder.REGISTERED_MODULES
+    catalog = {}
+    ordered = []
+
+    def add_entry(sid):
+        cls = registered[sid]
+        meta = SOURCE_METADATA.get(sid)
+        clean_name = sid.replace('MusicClient', '')
+        has_playlist = cls.parseplaylist is not BaseMusicClient.parseplaylist
+        info = {
+            'id': sid,
+            'label': meta['label'] if meta else clean_name,
+            'short': meta['short'] if meta else clean_name,
+            'cat': meta['cat'] if meta else 'global',
+            'featured': bool(meta.get('featured', False)) if meta else False,
+            'default': bool(meta.get('default', False)) if meta else False,
+            'supports_playlist': has_playlist,
+        }
+        catalog[sid] = info
+        ordered.append(sid)
+
+    for sid in SOURCE_METADATA:
+        if sid in registered:
+            add_entry(sid)
+    for sid in sorted(registered):
+        if sid not in catalog:
+            add_entry(sid)
+    return catalog, ordered
 
 
-def _validate_outbound_url(url: str) -> str:
-    """Reject non-http(s) URLs and any hostname resolving to loopback/private/link-local/LAN IPs."""
-    raw = str(url or '').strip()
-    parsed = urlparse(raw)
-    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
-        raise ValueError('仅允许 http/https 外部地址')
-    host = parsed.hostname.strip().lower()
-    if host in ('localhost', 'localhost.localdomain') or host.endswith('.local'):
-        raise ValueError('安全策略禁止插件访问本机地址')
-    is_literal_ip = False
+SUPPORTED_SOURCES, SOURCE_ORDER = _build_source_catalog()
+
+
+def detect_playlist_source(url: str):
+    u = extract_url_from_text(url)
+    for pat, sid in PLAYLIST_URL_PATTERNS:
+        if re.search(pat, u, re.I) and sid in SUPPORTED_SOURCES:
+            return sid
+    return None
+
+
+# ---------------------------------------------------------------------------
+# settings (optional per-source cookies)
+# ---------------------------------------------------------------------------
+class SettingsStore:
+    def __init__(self, path):
+        self._path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self):
+        if os.path.exists(self._path):
+            try:
+                with open(self._path, 'r', encoding='utf-8') as f:
+                    d = json.load(f)
+                    if isinstance(d, dict):
+                        d.setdefault('cookies', {})
+                        return d
+            except Exception:
+                pass
+        return {'cookies': {}}
+
+    def _save(self):
+        tmp = self._path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(self._data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self._path)
+
+    def get_cookies(self):
+        with self._lock:
+            return dict(self._data.get('cookies', {}))
+
+    def get_cookie_for(self, source):
+        with self._lock:
+            return (self._data.get('cookies', {}).get(source) or '').strip()
+
+    def set_cookies(self, mapping: dict):
+        with self._lock:
+            clean = {}
+            for k, v in (mapping or {}).items():
+                if k in SUPPORTED_SOURCES and isinstance(v, str) and v.strip():
+                    clean[k] = v.strip()
+            self._data['cookies'] = clean
+            self._save()
+
+
+SETTINGS = SettingsStore(SETTINGS_FILE)
+
+
+# ---------------------------------------------------------------------------
+# lazy per-source musicdl client manager
+# ---------------------------------------------------------------------------
+class ClientManager:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._clients = {}
+        self._build_locks = {}
+
+    def _lock_for(self, source):
+        with self._lock:
+            return self._build_locks.setdefault(source, threading.Lock())
+
+    def reset(self, source=None):
+        with self._lock:
+            if source:
+                self._clients.pop(source, None)
+            else:
+                self._clients.clear()
+
+    def client(self, source, search_size=None):
+        if source not in SUPPORTED_SOURCES:
+            raise ValueError(f'Unsupported source: {source}')
+        with self._lock_for(source):
+            c = self._clients.get(source)
+            if c is None:
+                cfg = {
+                    'search_size_per_source': search_size or DEFAULT_SEARCH_SIZE,
+                    'disable_print': True,
+                }
+                ck = SETTINGS.get_cookie_for(source)
+                if ck:
+                    cfg['default_search_cookies'] = ck
+                    cfg['default_download_cookies'] = ck
+                    cfg['default_parse_cookies'] = ck
+                mc = musicdl.MusicClient(
+                    music_sources=[source],
+                    init_music_clients_cfg={source: cfg},
+                )
+                c = mc.music_clients[source]
+                self._clients[source] = c
+            elif search_size:
+                try:
+                    c.search_size_per_source = int(search_size)
+                except Exception:
+                    pass
+            return c
+
+
+MANAGER = ClientManager()
+CHARTS = ChartAggregator(CHARTS_CACHE_FILE)
+
+
+# ---------------------------------------------------------------------------
+# metadata cache (for lazy tracks from charts, daily picks, fast playlists)
+# ---------------------------------------------------------------------------
+class MetaTrackCache:
+    def __init__(self, max_items=4000):
+        self._lock = threading.Lock()
+        self._map = {}
+        self._order = []
+        self._max = max_items
+
+    def put_many(self, tracks):
+        with self._lock:
+            for t in (tracks or []):
+                tid = t.get('track_id')
+                if not tid:
+                    continue
+                if tid not in self._map:
+                    self._order.append(tid)
+                self._map[tid] = dict(t)
+            while len(self._order) > self._max:
+                old = self._order.pop(0)
+                self._map.pop(old, None)
+
+    def get(self, track_id):
+        with self._lock:
+            rec = self._map.get(track_id)
+            return dict(rec) if rec else None
+
+
+META_CACHE = MetaTrackCache()
+TASTE = TasteStore(TASTE_FILE)
+COMMENTS = CommentsService()
+SYNC = SyncManager(SYNC_FILE)
+RADIO_COVERS = RadioCoverCache(RADIO_COVERS_FILE)
+
+
+# ---------------------------------------------------------------------------
+# track registry: holds resolved playable tracks in memory with TTL lookup
+# ---------------------------------------------------------------------------
+def _safe_str(v):
+    return '' if v is None else str(v)
+
+
+def _normalize_headers(h):
+    if not isinstance(h, dict):
+        return {}
+    return {str(k): str(v) for k, v in h.items() if v is not None}
+
+
+def _normalize_cookies(c):
+    if isinstance(c, dict):
+        return {str(k): str(v) for k, v in c.items() if v is not None}
+    return {}
+
+
+def _is_playable_song_info(song_info):
+    if song_info is None:
+        return False
+    raw_bytes = getattr(song_info, 'downloaded_contents', None)
+    if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
+        return True
+    url = getattr(song_info, 'download_url', None)
+    if isinstance(url, str) and url.startswith('http'):
+        return True
+    return False
+
+
+def _clean_album_name(v):
+    s = _safe_str(v).strip()
+    if s.lower() in ('', 'null', 'none', 'nil', 'n/a', 'unknown', '未知', '未知专辑', '无'):
+        return ''
+    return s
+
+
+def _clean_duration_and_secs(raw):
+    s = _safe_str(raw).strip()
+    if not s or s.lower() in ('null', 'none', 'n/a', '--:--', '-'):
+        return '', 0
+    parts = [p.strip() for p in s.split(':')]
     try:
-        ipaddress.ip_address(host)
-        is_literal_ip = True
-    except ValueError:
-        is_literal_ip = False
-    try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == 'https' else 80), proto=socket.IPPROTO_TCP)
-    except Exception as err:
-        raise ValueError(f'无法解析域名: {host} ({err})')
-    if not infos:
-        raise ValueError(f'无法解析域名: {host}')
-    for info in infos:
-        ip_str = info[4][0]
-        ip = ipaddress.ip_address(ip_str)
-        # Allow TUN/Clash Fake-IP (198.18.0.0/15) ONLY for real domain hostnames, never literal IP URLs
-        if ip.version == 4 and ip in _FAKE_IP_NET:
-            if is_literal_ip or '.' not in host:
-                raise ValueError(f'安全策略禁止插件直接访问保留 IP ({ip_str})')
-            continue
-        if any(ip in net for net in _BLOCKED_NETS) or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-            raise ValueError(f'安全策略禁止插件访问内网/本机 IP ({ip_str})')
-    return raw
+        nums = [int(float(p)) for p in parts]
+        if len(nums) == 3:
+            total = nums[0] * 3600 + nums[1] * 60 + nums[2]
+        elif len(nums) == 2:
+            total = nums[0] * 60 + nums[1]
+        elif len(nums) == 1:
+            total = nums[0]
+        else:
+            return s, 0
+        if total <= 0:
+            return '', 0
+        h, rem = divmod(total, 3600)
+        m, sec = divmod(rem, 60)
+        fmt = f'{h}:{m:02d}:{sec:02d}' if h > 0 else f'{m}:{sec:02d}'
+        return fmt, total
+    except Exception:
+        return s, 0
 
 
-def _ssrf_safe_request(method: str, url: str, headers=None, data=None, timeout=12, stream=False, max_redirects=5):
-    """Execute an HTTP request validating every redirect hop against SSRF rules."""
-    cur_url = _validate_outbound_url(url)
-    req_headers = dict(headers or {})
-    if not any(k.lower() == 'user-agent' for k in req_headers):
-        req_headers['User-Agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+def _serialize_track(song_info, source, token, track_id=None):
+    ext = _safe_str(getattr(song_info, 'ext', '')).lower().lstrip('.') or 'mp3'
+    src_id = _safe_str(getattr(song_info, 'source', '')) or source
+    meta = SUPPORTED_SOURCES.get(src_id, SUPPORTED_SOURCES.get(source, {}))
+    identifier = _safe_str(getattr(song_info, 'identifier', ''))
+    song_name = _safe_str(getattr(song_info, 'song_name', '')) or '未知曲目'
+    singers = _safe_str(getattr(song_info, 'singers', '')) or '未知艺人'
+    if singers.strip().lower() in ('null', 'none', 'n/a'):
+        singers = '未知艺人'
+    album = _clean_album_name(getattr(song_info, 'album', ''))
+    dur_fmt, dur_sec = _clean_duration_and_secs(getattr(song_info, 'duration', ''))
+    low_name = song_name.lower()
+    is_preview = (0 < dur_sec < 62) or any(w in low_name for w in ('彩铃', '铃声', '高潮版', '片段'))
+    protocol = (_safe_str(getattr(song_info, 'protocol', '')) or 'HTTP').upper()
+    bitrate = _safe_str(getattr(song_info, 'bitrate', ''))
+    tid = track_id or (f"{src_id}:{identifier}" if identifier else f"{src_id}:{song_name}:{singers}")
+    return {
+        'token': token,
+        'track_id': tid,
+        'identifier': identifier,
+        'source_id': src_id,
+        'source': meta.get('short', src_id),
+        'source_label': meta.get('label', src_id),
+        'song_name': song_name,
+        'singers': singers,
+        'album': album,
+        'ext': ext,
+        'file_size': _safe_str(getattr(song_info, 'file_size', '')),
+        'duration': dur_fmt,
+        'duration_sec': dur_sec,
+        'is_preview': is_preview,
+        'bitrate': bitrate,
+        'cover_url': _safe_str(getattr(song_info, 'cover_url', '')),
+        'has_lyric': bool(_safe_str(getattr(song_info, 'lyric', '')).strip()),
+        'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+        'protocol': protocol,
+        'needs_resolve': False,
+    }
 
-    cur_method = method.upper()
-    cur_data = data
-    for _ in range(max_redirects + 1):
-        resp = requests.request(
-            cur_method,
-            cur_url,
-            headers=req_headers,
-            data=cur_data,
-            timeout=timeout,
-            allow_redirects=False,
-            stream=stream,
-        )
-        if resp.status_code in (301, 302, 303, 307, 308):
-            loc = resp.headers.get('Location')
-            if not loc:
-                return resp
-            next_url = urljoin(cur_url, loc)
-            cur_url = _validate_outbound_url(next_url)
-            resp.close()
-            if resp.status_code == 303:
-                cur_method = 'GET'
-                cur_data = None
-            continue
-        return resp
-    raise ValueError('重定向次数过多')
+
+class TrackRegistry:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._tracks = {}
+        self._by_tid = {}  # track_id -> (token, ts)
+
+    def add_song_info(self, song_info, source, override_track_id=None, fallback_meta=None):
+        token = uuid.uuid4().hex[:16]
+        client = MANAGER.client(source)
+        headers = _normalize_headers(getattr(client, 'default_download_headers', None))
+        headers.update(_normalize_headers(getattr(song_info, 'default_download_headers', None)))
+        cookies = _normalize_cookies(getattr(client, 'default_download_cookies', None))
+        cookies.update(_normalize_cookies(getattr(song_info, 'default_download_cookies', None)))
+        payload = _serialize_track(song_info, source, token, track_id=override_track_id)
+        if fallback_meta:
+            if not payload['cover_url'] and fallback_meta.get('cover_url'):
+                payload['cover_url'] = fallback_meta['cover_url']
+            if not payload['album'] and fallback_meta.get('album'):
+                payload['album'] = fallback_meta['album']
+        entry = {
+            'token': token,
+            'source': payload['source_id'],
+            'payload': payload,
+            'download_url': _safe_str(getattr(song_info, 'download_url', '')),
+            'downloaded_contents': getattr(song_info, 'downloaded_contents', None),
+            'protocol': payload['protocol'],
+            'ext': payload['ext'],
+            'file_size_bytes': int(getattr(song_info, 'file_size_bytes', 0) or 0),
+            'lyric': _safe_str(getattr(song_info, 'lyric', '')),
+            'cover_url': payload['cover_url'],
+            'headers': headers,
+            'cookies': cookies,
+            'created_at': time.time(),
+        }
+        with self._lock:
+            self._tracks[token] = entry
+            self._by_tid[payload['track_id']] = (token, entry['created_at'])
+        return token, payload
+
+    def add_persisted(self, record):
+        token = uuid.uuid4().hex[:16]
+        payload = dict(record)
+        payload['token'] = token
+        payload['needs_resolve'] = False
+        for k in ('download_url', 'headers', 'cookies', 'lyric'):
+            payload.pop(k, None)
+        entry = {
+            'token': token,
+            'source': record.get('source_id', ''),
+            'payload': payload,
+            'download_url': record.get('download_url', ''),
+            'downloaded_contents': None,
+            'protocol': (record.get('protocol') or 'HTTP').upper(),
+            'ext': (record.get('ext') or 'mp3').lower().lstrip('.'),
+            'file_size_bytes': int(record.get('file_size_bytes', 0) or 0),
+            'lyric': record.get('lyric', ''),
+            'cover_url': record.get('cover_url', ''),
+            'headers': _normalize_headers(record.get('headers')),
+            'cookies': _normalize_cookies(record.get('cookies')),
+            'created_at': time.time(),
+        }
+        with self._lock:
+            self._tracks[token] = entry
+            # Only cache in _by_tid if this entry has a genuine playable URL or audio bytes!
+            has_playable = bool(
+                (entry['download_url'] and str(entry['download_url']).startswith('http'))
+                or entry.get('downloaded_contents')
+            )
+            if payload.get('track_id') and has_playable:
+                self._by_tid[payload['track_id']] = (token, entry['created_at'])
+        return token, payload
+
+    def find_cached_by_tid(self, track_id):
+        with self._lock:
+            pair = self._by_tid.get(track_id)
+            if not pair:
+                return None, None
+            tok, ts = pair
+            if (time.time() - ts) > RESOLVED_TTL_SEC:
+                return None, None
+            entry = self._tracks.get(tok)
+            if not entry:
+                return None, None
+            has_playable = bool(
+                (entry.get('download_url') and str(entry.get('download_url')).startswith('http'))
+                or entry.get('downloaded_contents')
+            )
+            if not has_playable:
+                return None, None
+            return tok, dict(entry['payload'])
+
+    def to_persisted(self, token):
+        entry = self.get(token)
+        if not entry:
+            return None
+        rec = dict(entry['payload'])
+        rec.pop('token', None)
+        rec['download_url'] = entry.get('download_url', '')
+        rec['file_size_bytes'] = entry.get('file_size_bytes', 0)
+        rec['lyric'] = entry.get('lyric', '')
+        rec['headers'] = entry.get('headers', {})
+        rec['cookies'] = entry.get('cookies', {})
+        return rec
+
+    def get(self, token):
+        with self._lock:
+            return self._tracks.get(token)
+
+
+REGISTRY = TrackRegistry()
 
 
 # ---------------------------------------------------------------------------
-# Persistent Stores (Playlists, History, Taste/Stats, Local Folders, Plugins)
+# persistent local playlists & listening history stores
 # ---------------------------------------------------------------------------
 class PlaylistStore:
     FAV_ID = 'favorites'
@@ -221,8 +644,9 @@ class PlaylistStore:
 
     def _public_track(self, rec):
         t = dict(rec)
-        for k in ('cookies',):
+        for k in ('download_url', 'headers', 'cookies', 'lyric'):
             t.pop(k, None)
+        t['has_lyric'] = bool((rec.get('lyric') or '').strip()) or bool(rec.get('has_lyric'))
         return t
 
     def list_playlists(self, include_tracks=False):
@@ -322,6 +746,27 @@ class PlaylistStore:
                     return [dict(r) for r in p.get('tracks', [])]
         return []
 
+    def find_track_record(self, track_id, pid=None):
+        with self._lock:
+            for p in self._data['playlists']:
+                if pid and p['id'] != pid:
+                    continue
+                for r in p.get('tracks', []):
+                    if r.get('track_id') == track_id:
+                        return dict(r)
+        return None
+
+    def update_track_record(self, track_id, updates: dict):
+        with self._lock:
+            changed = False
+            for p in self._data['playlists']:
+                for r in p.get('tracks', []):
+                    if r.get('track_id') == track_id:
+                        r.update(updates)
+                        changed = True
+            if changed:
+                self._save_unlocked()
+
     def create_playlist(self, name, tracks=None):
         name = (name or '').strip()
         if not name:
@@ -330,8 +775,6 @@ class PlaylistStore:
         deduped = []
         seen = set()
         for r in (tracks or []):
-            if not isinstance(r, dict):
-                continue
             tid = r.get('track_id')
             if tid and tid not in seen:
                 seen.add(tid)
@@ -380,8 +823,6 @@ class PlaylistStore:
                 if p['id'] == pid:
                     existing = {r.get('track_id') for r in p['tracks']}
                     for rec in records:
-                        if not isinstance(rec, dict):
-                            continue
                         tid = rec.get('track_id')
                         if not tid or tid in existing:
                             continue
@@ -406,7 +847,7 @@ class PlaylistStore:
         return None, 0
 
     def toggle_favorite(self, record=None, track_id=None):
-        tid = track_id or (record.get('track_id') if isinstance(record, dict) else None)
+        tid = track_id or (record.get('track_id') if record else None)
         if not tid:
             raise ValueError('缺少曲目信息')
         with self._lock:
@@ -418,15 +859,15 @@ class PlaylistStore:
                 fav['tracks'].pop(idx)
                 self._save_unlocked()
                 return False, len(fav['tracks'])
-            if not isinstance(record, dict):
-                raise ValueError('缺少曲目详情，无法收藏')
+            if record is None:
+                raise ValueError('曲目已过期，无法收藏')
             fav['tracks'].insert(0, record)
             self._save_unlocked()
             return True, len(fav['tracks'])
 
 
 class HistoryStore:
-    def __init__(self, path, max_items=150):
+    def __init__(self, path, max_items=100):
         self._path = path
         self._max = max_items
         self._lock = threading.Lock()
@@ -451,14 +892,27 @@ class HistoryStore:
 
     def list(self):
         with self._lock:
-            return [dict(r) for r in self._items]
+            out = []
+            for r in self._items:
+                t = dict(r)
+                for k in ('download_url', 'headers', 'cookies', 'lyric'):
+                    t.pop(k, None)
+                out.append(t)
+            return out
+
+    def find(self, track_id):
+        with self._lock:
+            for r in self._items:
+                if r.get('track_id') == track_id:
+                    return dict(r)
+        return None
 
     def record(self, rec):
-        if not isinstance(rec, dict) or not rec.get('track_id'):
+        tid = rec.get('track_id')
+        if not tid:
             return
         entry = dict(rec)
         entry['played_at'] = int(time.time())
-        tid = entry['track_id']
         with self._lock:
             self._items = [x for x in self._items if x.get('track_id') != tid]
             self._items.insert(0, entry)
@@ -478,450 +932,969 @@ class HistoryStore:
             self._save_unlocked()
 
 
-class TasteStore:
-    """Tracks local play events for the monthly & all-time listening report."""
-
-    def __init__(self, path):
-        self._path = path
-        self._lock = threading.Lock()
-        self._data = self._load()
-
-    def _default(self):
-        return {
-            'onboarded': True,
-            'preferred_artists': [],
-            'preferred_styles': [],
-            'disliked_keys': [],
-            'disliked_artists': {},
-            'artist_weights': {},
-            'play_events': [],
-        }
-
-    def _load(self):
-        if os.path.exists(self._path):
-            try:
-                with open(self._path, 'r', encoding='utf-8') as f:
-                    d = json.load(f)
-                if isinstance(d, dict):
-                    base = self._default()
-                    base.update(d)
-                    return base
-            except Exception:
-                pass
-        return self._default()
-
-    def _save_unlocked(self):
-        tmp = self._path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self._path)
-
-    def snapshot(self):
-        with self._lock:
-            return json.loads(json.dumps(self._data, ensure_ascii=False))
-
-    def replace_all(self, data):
-        if not isinstance(data, dict):
-            return
-        with self._lock:
-            base = self._default()
-            base.update(data)
-            self._data = base
-            self._save_unlocked()
-
-    def update_profile(self, preferred_artists=None, preferred_styles=None, onboarded=True):
-        with self._lock:
-            if isinstance(preferred_artists, list):
-                self._data['preferred_artists'] = [str(x).strip() for x in preferred_artists if str(x).strip()][:20]
-            if isinstance(preferred_styles, list):
-                self._data['preferred_styles'] = [str(x).strip() for x in preferred_styles if str(x).strip()][:12]
-            self._data['onboarded'] = bool(onboarded)
-            self._save_unlocked()
-            return json.loads(json.dumps(self._data, ensure_ascii=False))
-
-    def record_signal(self, signal_type: str, track: dict):
-        if not isinstance(track, dict):
-            return
-        now = datetime.now()
-        with self._lock:
-            if signal_type in ('complete', 'play', 'repeat', 'favorite'):
-                ev = {
-                    'ts': int(time.time()),
-                    'month': now.strftime('%Y-%m'),
-                    'hour': now.hour,
-                    'song_name': str(track.get('song_name') or ''),
-                    'singers': str(track.get('singers') or ''),
-                    'album': str(track.get('album') or ''),
-                    'duration_sec': int(track.get('duration_sec') or 210),
-                    'lossless': bool(track.get('lossless')),
-                }
-                self._data.setdefault('play_events', []).insert(0, ev)
-                self._data['play_events'] = self._data['play_events'][:600]
-            self._save_unlocked()
-
-
-class PluginStore:
-    """Stores user-imported `.js` plugins and `.json` subscription URLs in `~/.lyra/plugins/`."""
-
-    def __init__(self, reg_file: str, scripts_dir: str):
-        self._reg_file = reg_file
-        self._scripts_dir = scripts_dir
-        self._lock = threading.Lock()
-        self._data = self._load()
-
-    def _load(self):
-        if os.path.exists(self._reg_file):
-            try:
-                with open(self._reg_file, 'r', encoding='utf-8') as f:
-                    d = json.load(f)
-                if isinstance(d, dict):
-                    return {
-                        'plugins': d.get('plugins') if isinstance(d.get('plugins'), list) else [],
-                        'subscriptions': d.get('subscriptions') if isinstance(d.get('subscriptions'), list) else [],
-                    }
-            except Exception:
-                pass
-        return {'plugins': [], 'subscriptions': []}
-
-    def _save_unlocked(self):
-        tmp = self._reg_file + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self._reg_file)
-
-    def _safe_id(self, pid: str) -> str:
-        clean = re.sub(r'[^a-zA-Z0-9_\-\u4e00-\u9fa5]+', '_', str(pid or '').strip())
-        return clean[:64] or ('plg_' + uuid.uuid4().hex[:8])
-
-    def list_all(self, include_code=True):
-        with self._lock:
-            out = []
-            for p in self._data['plugins']:
-                item = dict(p)
-                if include_code:
-                    spath = os.path.join(self._scripts_dir, f"{item['id']}.js")
-                    if os.path.isfile(spath):
-                        try:
-                            with open(spath, 'r', encoding='utf-8') as fp:
-                                item['code'] = fp.read()
-                        except Exception:
-                            item['code'] = ''
-                    else:
-                        item['code'] = ''
-                out.append(item)
-            return out, list(self._data['subscriptions'])
-
-    def upsert_plugin(self, payload: dict):
-        pid = self._safe_id(payload.get('id') or payload.get('platform'))
-        code = str(payload.get('code') or '')
-        if not code.strip():
-            raise ValueError('插件脚本代码不能为空')
-        if len(code.encode('utf-8')) > 2 * 1024 * 1024:
-            raise ValueError('单个插件脚本不能超过 2 MB')
-        meta = {
-            'id': pid,
-            'platform': str(payload.get('platform') or pid)[:80],
-            'version': str(payload.get('version') or '1.0.0')[:32],
-            'author': str(payload.get('author') or '')[:80],
-            'description': str(payload.get('description') or '')[:240],
-            'srcUrl': str(payload.get('srcUrl') or '')[:500],
-            'enabled': payload.get('enabled', True) is not False,
-            'updatedAt': int(time.time()),
-        }
-        spath = os.path.join(self._scripts_dir, f'{pid}.js')
-        with self._lock:
-            with open(spath, 'w', encoding='utf-8') as fp:
-                fp.write(code)
-            self._data['plugins'] = [p for p in self._data['plugins'] if p.get('id') != pid]
-            self._data['plugins'].append(meta)
-            self._save_unlocked()
-        return meta
-
-    def delete_plugin(self, pid: str):
-        safe = self._safe_id(pid)
-        spath = os.path.join(self._scripts_dir, f'{safe}.js')
-        with self._lock:
-            self._data['plugins'] = [p for p in self._data['plugins'] if p.get('id') != safe]
-            if os.path.isfile(spath):
-                try:
-                    os.remove(spath)
-                except Exception:
-                    pass
-            self._save_unlocked()
-        return True
-
-    def get_subscriptions(self):
-        with self._lock:
-            return list(self._data['subscriptions'])
-
-    def set_subscriptions(self, subs: list):
-        clean = []
-        seen = set()
-        for s in (subs or []):
-            if not isinstance(s, dict):
-                continue
-            u = str(s.get('url') or '').strip()
-            if not u.startswith(('http://', 'https://')) or u in seen:
-                continue
-            seen.add(u)
-            clean.append({
-                'url': u,
-                'name': str(s.get('name') or '插件订阅源')[:100],
-                'updatedAt': int(s.get('updatedAt') or time.time()),
-                'count': int(s.get('count') or 0),
-            })
-        with self._lock:
-            self._data['subscriptions'] = clean
-            self._save_unlocked()
-        return clean
-
-
-class LocalFolderStore:
-    """Manages extra user-added local music folders (e.g. ~/Music) alongside ~/.lyra/downloads."""
-
-    def __init__(self, path: str):
-        self._path = path
-        self._lock = threading.Lock()
-        self._folders = self._load()
-
-    def _load(self):
-        if os.path.exists(self._path):
-            try:
-                with open(self._path, 'r', encoding='utf-8') as f:
-                    d = json.load(f)
-                if isinstance(d, list):
-                    return [os.path.realpath(os.path.expanduser(p)) for p in d if isinstance(p, str)]
-            except Exception:
-                pass
-        return []
-
-    def _save_unlocked(self):
-        tmp = self._path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(self._folders, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self._path)
-
-    def list_folders(self):
-        with self._lock:
-            return [p for p in self._folders if os.path.isdir(p)]
-
-    def add_folder(self, folder_path: str):
-        p = os.path.realpath(os.path.expanduser(str(folder_path or '').strip()))
-        if not p or not os.path.isdir(p):
-            raise ValueError('文件夹路径不存在')
-        if p == os.path.realpath(DOWNLOAD_DIR):
-            return self.list_folders()
-        with self._lock:
-            if p not in self._folders:
-                self._folders.append(p)
-                self._save_unlocked()
-            return list(self._folders)
-
-    def remove_folder(self, folder_path: str):
-        p = os.path.realpath(os.path.expanduser(str(folder_path or '').strip()))
-        with self._lock:
-            self._folders = [x for x in self._folders if x != p]
-            self._save_unlocked()
-            return list(self._folders)
-
-
 PLAYLISTS = PlaylistStore(PLAYLISTS_FILE)
 HISTORY = HistoryStore(HISTORY_FILE)
-TASTE = TasteStore(TASTE_FILE)
-SYNC = SyncManager(SYNC_FILE)
-CLOUD = CloudLibraryManager(CLOUD_FILE)
-PLUGINS = PluginStore(PLUGINS_REGISTRY_FILE, PLUGINS_SCRIPTS_DIR)
-FOLDERS = LocalFolderStore(FOLDERS_FILE)
-
-# In-memory safe lookup map: file_key -> absolute audio file path
-_LOCAL_INDEX_LOCK = threading.Lock()
-_LOCAL_INDEX = {}
-
-# Download job queues
-_DL_JOBS = {}
-_DL_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
-# Local Hi-Fi Library Scanner & Embedded Artwork Extractor
+# musicdl streaming search & smart concurrent multi-source resolver
 # ---------------------------------------------------------------------------
-def _clean_tag_str(val: str) -> str:
-    s = str(val or '').strip()
-    s = re.sub(r'\s*\[(?:https?://)?[a-z0-9.-]+\.[a-z]{2,}\]\s*', '', s, flags=re.I)
-    return s.strip()
+class _NullProgress:
+    def add_task(self, *a, **k): return 0
+    def update(self, *a, **k): pass
+    def advance(self, *a, **k): pass
+    def __getattr__(self, _): return lambda *a, **k: None
 
 
-def _dl_dedup_key(song_name: str, singers: str) -> str:
-    s = _clean_tag_str(song_name).lower()
-    a = _clean_tag_str(singers).lower()
-    a_first = re.split(r'[/,&、，]+', a)[0].strip() if a else ''
-    s_norm = re.sub(r'[^\w\u4e00-\u9fff]+', '', s)
-    a_norm = re.sub(r'[^\w\u4e00-\u9fff]+', '', a_first)
-    if not s_norm:
-        return ''
-    return f'{s_norm}::{a_norm}'
+def _safe_search(client, keyword, url, bucket, progress):
+    try:
+        kwargs = {
+            'keyword': keyword,
+            'search_url': url,
+            'request_overrides': {},
+            'song_infos': bucket,
+            'progress': progress,
+        }
+        fn = inspect.unwrap(client._search)
+        if 'progress_id' in inspect.signature(fn).parameters:
+            kwargs['progress_id'] = 0
+        client._search(**kwargs)
+    except Exception as err:
+        app.logger.warning('search failed for %s: %s', getattr(client, 'source', '?'), err)
 
 
-def _scan_local_library():
-    """Scan ~/.lyra/downloads PLUS all user-added local folders cleanly."""
-    roots = [(os.path.realpath(DOWNLOAD_DIR), 'downloads', True)]
-    for extra in FOLDERS.list_folders():
-        label = os.path.basename(extra) or '本地文件夹'
-        roots.append((extra, label, False))
+def _flatten_song_infos(items):
+    out = []
+    for item in items:
+        if _is_playable_song_info(item):
+            out.append(item)
+        eps = getattr(item, 'episodes', None)
+        if isinstance(eps, list):
+            for ep in eps:
+                if _is_playable_song_info(ep):
+                    out.append(ep)
+    return out
 
-    items = []
-    index_map = {}
-    seen_real = set()
 
-    for root_real, root_label, is_writable in roots:
-        if not os.path.isdir(root_real):
-            continue
-        for dirpath, _, filenames in os.walk(root_real):
-            for fn in filenames:
-                ext = os.path.splitext(fn)[1].lower()
-                if ext not in AUDIO_EXTS:
-                    continue
-                full = os.path.realpath(os.path.join(dirpath, fn))
-                if full in seen_real:
-                    continue
-                seen_real.add(full)
+def _drain(buckets, cursors, source, seen, lock, emit):
+    emitted = 0
+    for i, bucket in enumerate(buckets):
+        while cursors[i] < len(bucket):
+            raw_info = bucket[cursors[i]]
+            cursors[i] += 1
+            for song_info in _flatten_song_infos([raw_info]):
                 try:
-                    st = os.stat(full)
-                    size_bytes = int(st.st_size)
-                    mtime = int(st.st_mtime)
+                    ident = f"{source}:{getattr(song_info, 'identifier', None)}:{getattr(song_info, 'song_name', '')}"
+                    with lock:
+                        if ident in seen:
+                            continue
+                        seen.add(ident)
+                    _, payload = REGISTRY.add_song_info(song_info, source)
+                    emit('result', payload)
+                    emitted += 1
                 except Exception:
                     continue
-                rel = os.path.relpath(full, root_real).replace(os.sep, '/')
-                file_key = hashlib.md5(full.encode('utf-8')).hexdigest()[:16]
-                index_map[file_key] = full
+    return emitted
 
-                stem = os.path.splitext(fn)[0]
-                parts = stem.split(' - ', 1)
-                song_name = parts[0].strip() if len(parts) == 2 else stem
-                singers = parts[1].strip() if len(parts) == 2 else '本地音乐'
-                album = ''
-                dur_sec = 0
-                dur_str = ''
-                has_embedded_art = False
+
+_KUWO_EXPIRED_VOICE_RIDS = {'399760698'}
+_MIGU_KEY = b'Jk8qzuePiJ1qE3mDYhLQ3T73DtDoAhLP'
+_MIGU_HDRS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Origin': 'https://h5.nf.migu.cn',
+    'Referer': 'https://h5.nf.migu.cn/',
+    'ua': 'Android_migu',
+    'version': '6.8.8',
+    'channel': '014021I',
+    'subchannel': '014021I',
+}
+
+
+def _probe_audio_bytes(url, headers=None, min_bytes=420000):
+    '''Verify a candidate audio stream is a genuine full track (rejects 98KB Kuwo "登录已过期" voice traps!).'''
+    if not url or not str(url).startswith('http'):
+        return False
+    if '923755598.mp3' in url or 'bitrate$48' in url:
+        return False
+    try:
+        hdrs = {'User-Agent': 'Mozilla/5.0', 'Range': 'bytes=0-15'}
+        if headers:
+            hdrs.update(headers)
+        r = requests.get(url, headers=hdrs, timeout=4, allow_redirects=True)
+        if r.status_code not in (200, 206):
+            return False
+        ct = (r.headers.get('Content-Type') or '').lower()
+        if 'text/html' in ct or 'application/json' in ct:
+            return False
+        cr = r.headers.get('Content-Range', '')
+        total = int(cr.split('/')[-1]) if '/' in cr and cr.split('/')[-1].isdigit() else int(r.headers.get('Content-Length') or 0)
+        if total > 0 and total < min_bytes:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _direct_migu_search_records(keyword, limit=10):
+    '''Fast (~1.0s) direct Migu search + official H5 listen-url resolver (full studio MP3/FLAC, zero VIP voice traps!).'''
+    out = []
+    try:
+        r = requests.get(
+            'https://c.musicapp.migu.cn/v1.0/content/search_all.do',
+            params={'text': keyword, 'pageNo': 1, 'pageSize': max(8, limit + 4), 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
+            headers=_MIGU_HDRS,
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return out
+        raw_items = ((r.json().get('songResultData') or {}).get('result') or [])[: limit + 4]
+        if not raw_items:
+            return out
+
+        def _build(it):
+            cid = str(it.get('copyrightId') or '').strip()
+            content_id = str(it.get('contentId') or '').strip()
+            sname = _safe_str(it.get('name'))
+            if not cid or not content_id or not sname:
+                return None
+            fmts = (it.get('rateFormats') or []) + (it.get('newRateFormats') or [])
+            # Prefer HQ (320k MP3) or PQ (128k MP3) for instant smooth streaming, SQ (FLAC) if present
+            want_order = [('SQ', 'E', 'flac'), ('HQ', '2', 'mp3'), ('PQ', '2', 'mp3')]
+            chosen = []
+            avail_map = {str(f.get('formatType') or ''): str(f.get('resourceType') or '2') for f in fmts if isinstance(f, dict)}
+            for ft, def_rt, ext in want_order:
+                if ft in avail_map:
+                    chosen.append((ft, avail_map[ft] or def_rt, ext))
+            if not chosen:
+                chosen = [('PQ', '2', 'mp3')]
+
+            stream_url, ext = '', 'mp3'
+            for ft, rt, ex_name in chosen:
                 try:
-                    tag = TinyTag.get(full, image=False)
-                    if tag.title:
-                        song_name = str(tag.title).strip()
-                    if tag.artist:
-                        singers = str(tag.artist).strip()
-                    if tag.album:
-                        album = str(tag.album).strip()
-                    if tag.duration:
-                        dur_sec = int(tag.duration)
-                        m, s = divmod(dur_sec, 60)
-                        dur_str = f'{m}:{s:02d}'
-                    has_embedded_art = True
+                    lr = requests.get(
+                        'https://c.musicapp.migu.cn/strategy/listen-url/h5/v2.4',
+                        params={'contentId': content_id, 'copyrightId': cid, 'resourceType': rt, 'netType': '01', 'toneFlag': ft, 'scene': ''},
+                        headers={**_MIGU_HDRS, 'birth': 'h5page'},
+                        timeout=4,
+                    )
+                    raw_b = lr.content
+                    if raw_b.startswith(b'\xab\xcd\x01') and len(raw_b) > 4:
+                        seed = raw_b[3]
+                        plain = bytes((b + seed - _MIGU_KEY[i % len(_MIGU_KEY)]) & 0xFF for i, b in enumerate(raw_b[4:]))
+                        jd = json.loads(plain.decode('utf-8', errors='ignore'))
+                    else:
+                        jd = lr.json()
+                    u = str(((jd.get('data') or {}).get('url')) or '').strip()
+                    if u.startswith('http') and _probe_audio_bytes(u, min_bytes=350000):
+                        stream_url, ext = u, ex_name
+                        break
                 except Exception:
-                    pass
+                    continue
+            if not stream_url:
+                return None
+            singers = ' / '.join(a.get('name', '') for a in (it.get('singers') or []) if a.get('name')) or '未知艺人'
+            albums = it.get('albums') or []
+            album = albums[0].get('name', '') if albums and isinstance(albums[0], dict) else ''
+            imgs = it.get('imgItems') or []
+            cover = imgs[-1].get('img', '') if imgs and isinstance(imgs[-1], dict) else ''
+            return {
+                'track_id': f'MiguMusicClient:{cid}',
+                'identifier': cid,
+                'song_name': sname,
+                'singers': singers,
+                'album': _clean_album_name(album),
+                'duration_sec': 0,
+                'duration': '—',
+                'source': '咪咕',
+                'source_id': 'MiguMusicClient',
+                'source_label': '咪咕音乐',
+                'ext': ext,
+                'lossless': ext == 'flac',
+                'file_size': '',
+                'cover_url': cover,
+                'download_url': stream_url,
+                'headers': {'User-Agent': _MIGU_HDRS['User-Agent']},
+                'cookies': {},
+                'lyric': '',
+            }
 
-                song_name = _clean_tag_str(song_name) or stem
-                singers = _clean_tag_str(singers) or '本地音乐'
-                album = _clean_tag_str(album)
-                clean_ext = ext.lstrip('.')
-                lrc_exists = os.path.isfile(os.path.splitext(full)[0] + '.lrc')
-                folder_tag = (rel.split('/')[0] if '/' in rel else '缓存曲库') if is_writable else root_label
-
-                items.append({
-                    'track_id': f'local:{rel}' if is_writable else f'folder:{file_key}',
-                    'file_key': file_key,
-                    'local_path': rel if is_writable else '',
-                    'abs_folder': root_label,
-                    'writable': is_writable,
-                    'source': 'local',
-                    'source_label': f'本地 Hi-Fi · {folder_tag}',
-                    'song_name': song_name,
-                    'singers': singers,
-                    'album': album,
-                    'duration': dur_str,
-                    'duration_sec': dur_sec,
-                    'file_size': f'{size_bytes / 1048576:.2f} MB',
-                    'size_bytes': size_bytes,
-                    'ext': clean_ext,
-                    'lossless': clean_ext in {'flac', 'wav', 'ape', 'alac'},
-                    'cover_url': f'/api/local/cover/{file_key}' if has_embedded_art else '',
-                    'stream_url': f'/api/local/stream/{file_key}',
-                    'dl_key': _dl_dedup_key(song_name, singers),
-                    'has_lyric': lrc_exists,
-                    'is_local': True,
-                    'mtime': mtime,
-                })
-
-    with _LOCAL_INDEX_LOCK:
-        _LOCAL_INDEX.clear()
-        _LOCAL_INDEX.update(index_map)
-
-    items.sort(key=lambda x: -x['mtime'])
-    return items
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for rec in ex.map(_build, raw_items):
+                if rec:
+                    out.append(rec)
+                    if len(out) >= limit:
+                        break
+    except Exception:
+        pass
+    return out
 
 
-def _find_existing_download(song_name: str, singers: str):
-    target_key = _dl_dedup_key(song_name, singers)
-    if not target_key:
+def _direct_migu_resolve_for_quality(song_name, singers, quality='high'):
+    '''Resolve a specific quality ('standard' 128k, 'high' 320k, 'lossless' FLAC, 'hires' 24-bit) via Migu Direct.'''
+    q = f"{_strip_source_watermark(song_name)} {_strip_source_watermark(singers).split('/')[0].strip()}".strip()
+    if not q:
         return None
-    for item in _scan_local_library():
-        if item.get('writable') and item.get('dl_key') == target_key and item.get('size_bytes', 0) >= 50000:
-            return item
+    want_map = {
+        'standard': [('PQ', '2', 'mp3'), ('HQ', '2', 'mp3')],
+        'high':     [('HQ', '2', 'mp3'), ('PQ', '2', 'mp3'), ('SQ', 'E', 'flac')],
+        'lossless': [('SQ', 'E', 'flac'), ('HQ', '2', 'mp3'), ('PQ', '2', 'mp3')],
+        'hires':    [('ZQ', 'E', 'flac'), ('SQ', 'E', 'flac'), ('HQ', '2', 'mp3'), ('PQ', '2', 'mp3')],
+    }
+    want_order = want_map.get(quality, want_map['high'])
+    try:
+        r = requests.get(
+            'https://c.musicapp.migu.cn/v1.0/content/search_all.do',
+            params={'text': q, 'pageNo': 1, 'pageSize': 4, 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
+            headers=_MIGU_HDRS, timeout=5,
+        )
+        items = ((r.json().get('songResultData') or {}).get('result') or []) if r.status_code == 200 else []
+        for it in items[:3]:
+            cid = str(it.get('copyrightId') or '').strip()
+            content_id = str(it.get('contentId') or '').strip()
+            if not cid or not content_id:
+                continue
+            fmts = (it.get('rateFormats') or []) + (it.get('newRateFormats') or [])
+            avail = {str(f.get('formatType') or ''): str(f.get('resourceType') or '2') for f in fmts if isinstance(f, dict)}
+            for ft, def_rt, ext in want_order:
+                rt = avail.get(ft) or def_rt
+                if ft not in avail and ft in ('SQ', 'ZQ'):
+                    continue
+                try:
+                    lr = requests.get(
+                        'https://c.musicapp.migu.cn/strategy/listen-url/h5/v2.4',
+                        params={'contentId': content_id, 'copyrightId': cid, 'resourceType': rt, 'netType': '01', 'toneFlag': ft, 'scene': ''},
+                        headers={**_MIGU_HDRS, 'birth': 'h5page'}, timeout=4,
+                    )
+                    raw_b = lr.content
+                    if raw_b.startswith(b'\xab\xcd\x01') and len(raw_b) > 4:
+                        seed = raw_b[3]
+                        plain = bytes((b + seed - _MIGU_KEY[i % len(_MIGU_KEY)]) & 0xFF for i, b in enumerate(raw_b[4:]))
+                        jd = json.loads(plain.decode('utf-8', errors='ignore'))
+                    else:
+                        jd = lr.json()
+                    u = str(((jd.get('data') or {}).get('url')) or '').strip()
+                    if u.startswith('http') and _probe_audio_bytes(u, min_bytes=300000):
+                        tier = 'hires' if ft == 'ZQ' else ('lossless' if ft == 'SQ' else ('high' if ft == 'HQ' else 'standard'))
+                        return {'url': u, 'ext': ext, 'headers': {'User-Agent': _MIGU_HDRS['User-Agent']}, 'source': 'MiguMusicClient', 'actual_quality': tier}
+                except Exception:
+                    continue
+    except Exception:
+        pass
     return None
 
 
-def _stream_local_file(full: str):
-    if not full or not os.path.isfile(full):
-        return 'not found', 404
-    ext = os.path.splitext(full)[1].lower().lstrip('.')
-    mime = RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream')
-    total = os.path.getsize(full)
-    range_header = request.headers.get('Range')
-    if range_header and range_header.startswith('bytes='):
-        parts = range_header[6:].split(',')[0].split('-')
-        start = int(parts[0]) if parts[0] else 0
-        end = int(parts[1]) if len(parts) > 1 and parts[1] else total - 1
-        start = max(0, min(start, total - 1))
-        end = max(start, min(end, total - 1))
-        length = end - start + 1
+def _direct_kuwo_resolve_url(rid, dur_sec=0, quality='high'):
+    '''Verified Kuwo stream resolver — hard-rejects 98KB / rid=399760698 / bitrate=48 "登录已过期" voice traps!'''
+    rid = str(rid or '').replace('MUSIC_', '').strip()
+    if not rid or rid in _KUWO_EXPIRED_VOICE_RIDS:
+        return '', 'mp3'
+    min_bytes = 420000 if (not dur_sec or dur_sec >= 55) else 160000
+    try:
+        from musicdl.modules.sources.kuwo import KuwoMusicClientUtils
+    except Exception:
+        KuwoMusicClientUtils = None
+    fmt_order = ('flac', '320kmp3', 'mp3') if quality in ('lossless', 'hires') else (('128kmp3', 'mp3') if quality == 'standard' else ('320kmp3', 'mp3', 'flac'))
+    if KuwoMusicClientUtils:
+        for fmt in fmt_order:
+            try:
+                q = f'user=0&corp=kuwo&source=kwplayer_ar_5.1.0.0_B_jiakong_vh.apk&p2p=1&type=convert_url2&sig=0&format={fmt}&rid={rid}'
+                enc = KuwoMusicClientUtils.encryptquery(q)
+                sr = requests.get('http://mobi.kuwo.cn/mobi.s', params={'f': 'kuwo', 'q': enc}, headers={'User-Agent': 'okhttp/3.10.0'}, timeout=4)
+                txt = sr.text or ''
+                rm = re.search(r'rid=(\d+)', txt)
+                bm = re.search(r'bitrate=(\d+)', txt)
+                if (rm and rm.group(1) != rid) or (bm and int(bm.group(1)) <= 64):
+                    continue
+                m = re.search(r'url=(https?://[^\s\r\n]+)', txt)
+                if m:
+                    u = m.group(1).strip()
+                    if _probe_audio_bytes(u, {'User-Agent': 'okhttp/3.10.0'}, min_bytes=min_bytes):
+                        return u, ('flac' if 'flac' in fmt else 'mp3')
+            except Exception:
+                continue
+    try:
+        sr = requests.get(
+            'http://antiserver.kuwo.cn/anti.s',
+            params={'type': 'convert_url', 'rid': f'MUSIC_{rid}', 'format': 'mp3', 'response': 'url'},
+            headers={'User-Agent': 'Mozilla/5.0'},
+            timeout=4,
+        )
+        u = sr.text.strip()
+        if u.startswith('http') and _probe_audio_bytes(u, min_bytes=min_bytes):
+            return u, 'mp3'
+    except Exception:
+        pass
+    return '', 'mp3'
 
-        def gen():
-            with open(full, 'rb') as fp:
-                fp.seek(start)
-                left = length
-                while left > 0:
-                    buf = fp.read(min(64 * 1024, left))
-                    if not buf:
+
+def _direct_kuwo_search_records(keyword, limit=12):
+    '''Verified direct Kuwo search — filters out VIP "登录已过期" voice traps and tiny trial clips.'''
+    out = []
+    try:
+        r = requests.get(
+            'http://search.kuwo.cn/r.s',
+            params={'all': keyword, 'ft': 'music', 'rformat': 'json', 'encoding': 'utf8', 'rn': str(max(8, limit + 6)), 'pn': '0'},
+            headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'},
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return out
+        try:
+            data = r.json()
+        except Exception:
+            data = json.loads(r.text.replace("'", '"'))
+        raw_items = (data.get('abslist') or [])[: limit + 6]
+        if not raw_items:
+            return out
+
+        def _build(it):
+            rid = str(it.get('MUSICRID') or it.get('DC_TARGETID') or '').replace('MUSIC_', '').strip()
+            sname = _safe_str(it.get('SONGNAME') or it.get('NAME')).replace('&nbsp;', ' ').strip()
+            sart = _safe_str(it.get('ARTIST')).replace('&nbsp;', ' ').replace('&', ' / ').strip()
+            salbum = _safe_str(it.get('ALBUM')).replace('&nbsp;', ' ').strip()
+            dur = int(float(it.get('DURATION') or 0))
+            if not rid or not sname or (0 < dur < 35):
+                return None
+            url, ext = _direct_kuwo_resolve_url(rid, dur_sec=dur)
+            if not url:
+                return None
+            pic = str(it.get('web_albumpic_short') or it.get('hts_MVPIC') or '')
+            cover = pic if pic.startswith('http') else (f"https://img4.kuwo.cn/star/albumcover/{pic.replace('120/', '500/', 1)}" if pic else '')
+            return {
+                'track_id': f'KuwoMusicClient:{rid}',
+                'identifier': rid,
+                'song_name': sname,
+                'singers': sart or '未知艺人',
+                'album': _clean_album_name(salbum),
+                'duration_sec': dur,
+                'duration': f'{dur//60}:{dur%60:02d}' if dur > 0 else '—',
+                'source': '酷我',
+                'source_id': 'KuwoMusicClient',
+                'source_label': '酷我音乐',
+                'ext': ext,
+                'lossless': ext == 'flac',
+                'file_size': '',
+                'cover_url': cover,
+                'download_url': url,
+                'headers': {'User-Agent': 'okhttp/3.10.0'},
+                'cookies': {},
+                'lyric': '',
+            }
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for rec in ex.map(_build, raw_items):
+                if rec:
+                    out.append(rec)
+                    if len(out) >= limit:
                         break
-                    left -= len(buf)
-                    yield buf
+    except Exception:
+        pass
+    return out
 
-        return Response(stream_with_context(gen()), status=206, headers={
-            'Content-Type': mime,
-            'Accept-Ranges': 'bytes',
-            'Content-Range': f'bytes {start}-{end}/{total}',
-            'Content-Length': str(length),
-            'Cache-Control': 'no-cache',
-        })
-    return send_from_directory(os.path.dirname(full), os.path.basename(full), mimetype=mime)
+
+def _direct_netease_search_records(keyword, limit=8):
+    '''Ultra-fast (~0.4s) direct NetEase Cloud search verifying real playable audio URLs.'''
+    out = []
+    hdrs = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Referer': 'https://music.163.com/'}
+    try:
+        r = requests.get(
+            'https://music.163.com/api/cloudsearch/pc',
+            params={'s': keyword, 'type': 1, 'limit': str(max(6, limit + 4))},
+            headers=hdrs,
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return out
+        songs = (r.json().get('result') or {}).get('songs') or []
+        if not songs:
+            return out
+
+        def _probe(s):
+            sid = str(s.get('id') or '').strip()
+            sname = _safe_str(s.get('name'))
+            if not sid or not sname:
+                return None
+            # Quick range probe on outer/url to verify it's real audio (skips VIP 404 HTML!)
+            outer = f'https://music.163.com/song/media/outer/url?id={sid}.mp3'
+            try:
+                pr = requests.get(outer, headers={**hdrs, 'Range': 'bytes=0-15'}, timeout=4, allow_redirects=True)
+                ct = (pr.headers.get('Content-Type') or '').lower()
+                if pr.status_code not in (200, 206) or ('audio' not in ct and 'octet-stream' not in ct):
+                    return None
+                final_url = pr.url
+            except Exception:
+                return None
+            sart = ' / '.join(a.get('name', '') for a in (s.get('ar') or s.get('artists') or []) if a.get('name'))
+            al = s.get('al') or s.get('album') or {}
+            cover = str(al.get('picUrl') or '')
+            if cover and 'param=' not in cover:
+                cover = cover + '?param=500y500'
+            dur = int(round((s.get('dt') or s.get('duration') or 0) / 1000.0))
+            return {
+                'track_id': f'NeteaseMusicClient:{sid}',
+                'identifier': sid,
+                'song_name': sname,
+                'singers': sart or '未知艺人',
+                'album': _clean_album_name(al.get('name') or ''),
+                'duration_sec': dur,
+                'duration': f'{dur//60}:{dur%60:02d}' if dur > 0 else '—',
+                'source': '网易云',
+                'source_id': 'NeteaseMusicClient',
+                'source_label': '网易云音乐',
+                'ext': 'mp3',
+                'lossless': False,
+                'file_size': '',
+                'cover_url': cover,
+                'download_url': final_url,
+                'headers': hdrs,
+                'cookies': {},
+                'lyric': '',
+            }
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for rec in ex.map(_probe, songs[: limit + 4]):
+                if rec:
+                    out.append(rec)
+                    if len(out) >= limit:
+                        break
+    except Exception:
+        pass
+    return out
+
+
+def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
+    out = queue.Queue()
+    seen_identifiers = set()
+    seen_lock = threading.Lock()
+    active = {'n': 0}
+
+    def emit(event, data):
+        out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
+
+    def emit_direct_records(recs, source):
+        cnt = 0
+        for rec in recs:
+            ident = f"{source}:{rec.get('identifier')}:{rec.get('song_name')}"
+            with seen_lock:
+                if ident in seen_identifiers:
+                    continue
+                seen_identifiers.add(ident)
+            _, payload = REGISTRY.add_persisted(rec)
+            emit('result', payload)
+            cnt += 1
+        return cnt
+
+    def run_source(source):
+        try:
+            # Ultra-fast verified direct paths: Migu (genuine full studio!), NetEase, and voice-trap-filtered Kuwo!
+            if source == 'MiguMusicClient':
+                recs = _direct_migu_search_records(keyword, limit=search_size)
+                if recs:
+                    cnt = emit_direct_records(recs, source)
+                    emit('source_done', {'source': source, 'count': cnt, 'timed_out': False})
+                    return
+            elif source == 'KuwoMusicClient':
+                recs = _direct_kuwo_search_records(keyword, limit=search_size)
+                if recs:
+                    cnt = emit_direct_records(recs, source)
+                    emit('source_done', {'source': source, 'count': cnt, 'timed_out': False})
+                    return
+            elif source == 'NeteaseMusicClient':
+                recs = _direct_netease_search_records(keyword, limit=search_size)
+                if recs:
+                    cnt = emit_direct_records(recs, source)
+                    emit('source_done', {'source': source, 'count': cnt, 'timed_out': False})
+                    return
+
+            client = MANAGER.client(source, search_size=search_size)
+            progress = _NullProgress()
+            try:
+                search_urls = client._constructsearchurls(keyword=keyword, rule={}, request_overrides={})
+            except Exception as err:
+                emit('source_error', {'source': source, 'label': SUPPORTED_SOURCES[source]['label'], 'message': str(err)})
+                return
+            if not search_urls:
+                emit('source_done', {'source': source, 'count': 0, 'timed_out': False})
+                return
+            buckets = [[] for _ in search_urls]
+            threads = []
+            for i, url in enumerate(search_urls):
+                t = threading.Thread(
+                    target=_safe_search,
+                    args=(client, keyword, url, buckets[i], progress),
+                    daemon=True,
+                )
+                t.start()
+                threads.append(t)
+
+            deadline = time.time() + PER_SOURCE_TIMEOUT
+            cursors = [0] * len(buckets)
+            count = 0
+            while True:
+                drained = _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
+                count += drained
+                alive = any(t.is_alive() for t in threads)
+                if not alive or time.time() > deadline:
+                    break
+                time.sleep(0.12)
+            count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
+            timed_out = any(t.is_alive() for t in threads)
+            emit('source_done', {'source': source, 'count': count, 'timed_out': timed_out})
+        except Exception as err:
+            emit('source_error', {'source': source, 'label': SUPPORTED_SOURCES.get(source, {}).get('label', source), 'message': str(err)})
+        finally:
+            with seen_lock:
+                active['n'] -= 1
+                if active['n'] == 0:
+                    out.put(None)
+
+    valid = [s for s in sources if s in SUPPORTED_SOURCES]
+    if not valid:
+        yield 'event: done\ndata: {"count": 0}\n\n'
+        return
+
+    active['n'] = len(valid)
+    for source in valid:
+        emit('source_start', {'source': source, 'label': SUPPORTED_SOURCES[source]['label']})
+        threading.Thread(target=run_source, args=(source,), daemon=True).start()
+
+    total = 0
+    while True:
+        msg = out.get()
+        if msg is None:
+            break
+        if msg.startswith('event: result'):
+            total += 1
+        yield msg
+
+    # Automatic rescue fallback if all selected sources returned 0 (prioritize Migu -> NetEase -> Verified Kuwo)
+    if total == 0:
+        rescue = _direct_migu_search_records(keyword, limit=min(search_size, 10))
+        if not rescue:
+            rescue = _direct_netease_search_records(keyword, limit=min(search_size, 8))
+        if not rescue:
+            rescue = _direct_kuwo_search_records(keyword, limit=min(search_size, 8))
+        for rec in rescue:
+            _, payload = REGISTRY.add_persisted(rec)
+            yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+            total += 1
+
+    yield f'event: done\ndata: {{"count": {total}}}\n\n'
+
+
+def _url_looks_alive(url, headers, cookies):
+    if not url or not url.startswith('http'):
+        return False
+    try:
+        h = dict(headers or {})
+        h['Range'] = 'bytes=0-1'
+        with requests.get(url, headers=h, cookies=cookies or {}, stream=True, timeout=(5, 8), verify=False) as r:
+            return r.status_code in (200, 206)
+    except Exception:
+        return False
+
+
+def _score_candidate(song_info, target_title, target_artist, target_ident, orig_source, src):
+    score = 0
+    cand_title = _safe_str(getattr(song_info, 'song_name', ''))
+    cand_artist = _safe_str(getattr(song_info, 'singers', ''))
+    cand_ident = _safe_str(getattr(song_info, 'identifier', ''))
+    ext = _safe_str(getattr(song_info, 'ext', '')).lower().lstrip('.')
+    size_bytes = int(getattr(song_info, 'file_size_bytes', 0) or 0)
+
+    if src == orig_source and target_ident and cand_ident == target_ident:
+        score += 140
+
+    tk, ak = make_norm_key(target_title, target_artist).split('__', 1) if '__' in make_norm_key(target_title, target_artist) else (target_title.lower(), '')
+    ck_full = make_norm_key(cand_title, cand_artist)
+    ctk, cak = ck_full.split('__', 1) if '__' in ck_full else (cand_title.lower(), '')
+
+    if tk and ctk == tk:
+        score += 70
+    elif tk and (tk in ctk or ctk in tk):
+        score += 35
+
+    if ak and cak and (ak == cak or ak in cak or cak in ak):
+        score += 45
+
+    # Penalize karaoke / DJ / cover / ringtone unless requested
+    low_target = target_title.lower()
+    low_cand = cand_title.lower()
+    for bad in ('伴奏', '铃声', 'dj', '翻唱', '纯音乐', 'remix', 'live'):
+        if bad in low_cand and bad not in low_target:
+            score -= 35
+
+    # Quality bonuses (prefer full tracks & lossless)
+    if ext in ('flac', 'wav'):
+        score += 14
+    elif ext == 'mp3':
+        score += 8
+    if size_bytes >= 2_500_000:
+        score += 16
+    elif 0 < size_bytes < 900_000:
+        score -= 25  # likely short 30s VIP preview
+
+    return score
+
+
+def _find_any_record(track_id, pid=None):
+    return (
+        PLAYLISTS.find_track_record(track_id, pid=pid)
+        or PLAYLISTS.find_track_record(track_id)
+        or META_CACHE.get(track_id)
+        or HISTORY.find(track_id)
+    )
+
+
+_RESOLVE_LOCKS = {}
+_RESOLVE_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for_tid(tid):
+    with _RESOLVE_LOCKS_GUARD:
+        return _RESOLVE_LOCKS.setdefault(tid, threading.Lock())
+
+
+def smart_resolve_track(record, quality='high', force_quality=False):
+    '''Resolve any lazy/saved track into a fast, high-quality playable token.
+    Supports live 4-tier quality ('standard' / 'high' / 'lossless' / 'hires') + 90-min cache.'''
+    q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
+    tid = record.get('track_id') or ''
+    cache_tid = f'{tid}@@{q_tier}' if (tid and (force_quality or q_tier != 'high')) else tid
+    if cache_tid and not force_quality:
+        cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
+        if cached_tok and cached_payload:
+            return cached_tok, cached_payload
+
+    with _lock_for_tid(cache_tid or uuid.uuid4().hex):
+        if cache_tid and not force_quality:
+            cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
+            if cached_tok and cached_payload:
+                return cached_tok, cached_payload
+
+        # When user explicitly asks for a specific quality tier (e.g., Hi-Res / Lossless / Standard switch),
+        # resolve via quality-aware Migu/Kuwo first before falling back to generic streams!
+        song_name = (record.get('song_name') or '').strip()
+        singers = (record.get('singers') or '').strip()
+        if (force_quality or q_tier in ('lossless', 'hires', 'standard')) and song_name:
+            mq = _direct_migu_resolve_for_quality(song_name, singers, quality=q_tier)
+            if mq and mq.get('url'):
+                merged = dict(record)
+                merged['track_id'] = cache_tid or tid or f'MiguMusicClient:{make_norm_key(song_name, singers)}'
+                merged['download_url'] = mq['url']
+                merged['headers'] = mq.get('headers') or {}
+                merged['cookies'] = {}
+                merged['ext'] = mq.get('ext') or 'mp3'
+                merged['lossless'] = (merged['ext'] in ('flac', 'wav', 'ape'))
+                merged['source_id'] = 'MiguMusicClient'
+                merged['source'] = '咪咕'
+                merged['quality_tier'] = mq.get('actual_quality') or q_tier
+                tok, payload = REGISTRY.add_persisted(merged)
+                payload['quality_tier'] = merged['quality_tier']
+                return tok, payload
+
+        if (not force_quality) and q_tier == 'high' and record.get('download_url') and _url_looks_alive(
+            record.get('download_url'), record.get('headers'), record.get('cookies')
+        ):
+            tok, payload = REGISTRY.add_persisted(record)
+            payload['quality_tier'] = 'lossless' if payload.get('lossless') else 'high'
+            return tok, payload
+        target_ident = (record.get('identifier') or '').strip()
+        orig_source = record.get('source_id') or ''
+        primary_artist = re.split(r'[/,&、，]', singers)[0].strip() if singers and singers != '未知艺人' else ''
+        keyword = f'{song_name} {primary_artist}'.strip() if primary_artist else song_name
+
+        def _score_rec(rec, src):
+            sc = 0
+            nt = _norm_lyric_token(song_name)
+            ct = _norm_lyric_token(rec.get('song_name'))
+            if nt and ct:
+                if ct == nt:
+                    sc += 65
+                elif nt in ct or ct in nt:
+                    sc += 35
+            na = _norm_lyric_token(primary_artist)
+            ca = _norm_lyric_token(rec.get('singers'))
+            if na and ca and (na in ca or ca in na):
+                sc += 45
+            if rec.get('lossless'):
+                sc += 8
+            if src == orig_source:
+                sc += 5
+            if '伴奏' in str(rec.get('song_name') or '') and '伴奏' not in song_name:
+                sc -= 40
+            return sc
+
+        def query_direct_migu():
+            recs = _direct_migu_search_records(keyword, limit=4)
+            # Small bonus (+14) for genuine full studio Migu streams over Kuwo
+            return [(_score_rec(r, 'MiguMusicClient') + 14, 'direct', r) for r in recs]
+
+        def query_direct_netease():
+            recs = _direct_netease_search_records(keyword, limit=4)
+            return [(_score_rec(r, 'NeteaseMusicClient') + 8, 'direct', r) for r in recs]
+
+        def query_direct_kuwo():
+            recs = _direct_kuwo_search_records(keyword, limit=4)
+            return [(_score_rec(r, 'KuwoMusicClient'), 'direct', r) for r in recs]
+
+        best = None
+        pool = ThreadPoolExecutor(max_workers=3)
+        try:
+            futs = [
+                pool.submit(query_direct_migu),
+                pool.submit(query_direct_netease),
+                pool.submit(query_direct_kuwo),
+            ]
+            for fut in as_completed(futs, timeout=12):
+                try:
+                    scored_list = fut.result()
+                except Exception:
+                    continue
+                for item in scored_list:
+                    if best is None or item[0] > best[0]:
+                        best = item
+                if best and best[0] >= 100:
+                    break
+        except Exception:
+            pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if best is not None:
+            _, chosen_src, chosen_obj = best
+            if chosen_src == 'direct':
+                merged = dict(chosen_obj)
+                if tid:
+                    merged['track_id'] = tid
+                if not merged.get('cover_url') and record.get('cover_url'):
+                    merged['cover_url'] = record['cover_url']
+                if not merged.get('album') and record.get('album'):
+                    merged['album'] = record['album']
+                token, payload = REGISTRY.add_persisted(merged)
+            else:
+                token, payload = REGISTRY.add_song_info(
+                    chosen_obj, chosen_src,
+                    override_track_id=tid or None,
+                    fallback_meta=record,
+                )
+            entry = REGISTRY.get(token)
+            if tid and entry and entry.get('download_url'):
+                PLAYLISTS.update_track_record(tid, {
+                    'download_url': entry['download_url'],
+                    'headers': entry['headers'],
+                    'cookies': entry['cookies'],
+                    'lyric': entry['lyric'] or record.get('lyric', ''),
+                    'cover_url': entry['cover_url'] or record.get('cover_url', ''),
+                    'ext': entry['ext'],
+                    'file_size': entry['payload'].get('file_size', ''),
+                    'protocol': entry['protocol'],
+                })
+            return token, payload
+
+        # NEVER poison cache with empty download_url!
+        return None, None
 
 
 # ---------------------------------------------------------------------------
-# Flask App & Routes
+# downloads: chunked HTTP / cached bytes / HLS via ffmpeg
+# ---------------------------------------------------------------------------
+DOWNLOADS = {}
+DL_LOCK = threading.Lock()
+
+
+def _safe_name(name):
+    name = re.sub(r'[\\/:*?"<>|]', '_', name or 'track').strip()
+    return name[:120] or 'track'
+
+
+def _set_dl(download_id, **fields):
+    with DL_LOCK:
+        rec = DOWNLOADS.setdefault(download_id, {})
+        rec.update(fields)
+        rec['updated'] = time.time()
+
+
+def _get_dl(download_id):
+    with DL_LOCK:
+        return dict(DOWNLOADS.get(download_id, {}))
+
+
+def run_download(download_id, token, quality='high'):
+    entry = REGISTRY.get(token)
+    if not entry:
+        _set_dl(download_id, status='error', message='曲目已过期，请重新搜索')
+        return
+    payload = entry['payload']
+    source = entry['source']
+    clean_song = _strip_source_watermark(payload.get('song_name'))
+    clean_singers = _strip_source_watermark(payload.get('singers'))
+    ext = (entry.get('ext') or 'mp3').lstrip('.')
+    raw_bytes = entry.get('downloaded_contents')
+    url = entry.get('download_url') or ''
+    req_headers = dict(entry.get('headers') or {})
+    protocol = (entry.get('protocol') or 'HTTP').upper()
+
+    # Honor explicit user quality preference ('standard' 128k / 'high' 320k default / 'lossless' FLAC)
+    quality = str(quality or 'high').lower()
+    if quality in ('standard', 'high', 'lossless') and not (isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0):
+        need_reselect = (
+            (quality == 'lossless' and ext != 'flac')
+            or (quality == 'standard' and ext == 'flac')
+            or (quality == 'high' and ext == 'flac')
+        )
+        if need_reselect:
+            qhit = _direct_migu_resolve_for_quality(clean_song, clean_singers, quality=quality)
+            if qhit and qhit.get('url'):
+                url = qhit['url']
+                ext = qhit['ext']
+                req_headers = qhit['headers']
+                protocol = 'HTTP'
+            elif source == 'KuwoMusicClient' and entry.get('identifier'):
+                ku, ke = _direct_kuwo_resolve_url(entry.get('identifier'), quality=quality)
+                if ku:
+                    url, ext, protocol = ku, ke, 'HTTP'
+                    req_headers = {'User-Agent': 'okhttp/3.10.0'}
+
+    sub = os.path.join(DOWNLOAD_DIR, SUPPORTED_SOURCES.get(source, {}).get('short', source))
+    os.makedirs(sub, exist_ok=True)
+    if protocol == 'HLS':
+        ext = 'mp3'
+    fname = f"{_safe_name(clean_song)} - {_safe_name(clean_singers)}.{ext}"
+    path = os.path.join(sub, fname)
+
+    try:
+        if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
+            total = len(raw_bytes)
+            _set_dl(download_id, status='downloading', total=total, downloaded=0, name=fname, path=path)
+            with open(path, 'wb') as fp:
+                fp.write(raw_bytes)
+            _set_dl(download_id, status='done', downloaded=total, total=total, speed=0, name=fname, path=path)
+            return
+
+        if not url.startswith('http'):
+            _set_dl(download_id, status='error', message='该曲目没有可用的下载地址')
+            return
+
+        if protocol == 'HLS':
+            ffmpeg = shutil.which('ffmpeg')
+            if not ffmpeg:
+                _set_dl(download_id, status='error', message='未找到 ffmpeg，无法下载 HLS 流')
+                return
+            _set_dl(download_id, status='downloading', total=0, downloaded=0, name=fname, path=path)
+            hdrs = ''.join(f'{k}: {v}\r\n' for k, v in entry['headers'].items())
+            cmd = [ffmpeg, '-y', '-loglevel', 'error']
+            if hdrs:
+                cmd += ['-headers', hdrs]
+            cmd += ['-i', url, '-vn', '-c:a', 'libmp3lame', '-b:a', '320k', path]
+            subprocess.run(cmd, check=True, timeout=180)
+            size = os.path.getsize(path)
+            _set_dl(download_id, status='done', downloaded=size, total=size, speed=0, name=fname, path=path)
+            return
+
+        with requests.get(url, headers=req_headers, cookies=entry['cookies'],
+                          stream=True, timeout=(10, 30), verify=False) as resp:
+            resp.raise_for_status()
+            total = int(float(resp.headers.get('Content-Length', 0) or 0))
+            if total <= 0:
+                total = int(entry.get('file_size_bytes', 0) or 0)
+            _set_dl(download_id, status='downloading', total=total, downloaded=0, name=fname, path=path)
+            done = 0
+            last = time.time()
+            last_bytes = 0
+            tmp = path + '.part'
+            with open(tmp, 'wb') as fp:
+                for chunk in resp.iter_content(chunk_size=256 * 1024):
+                    if not chunk:
+                        continue
+                    fp.write(chunk)
+                    done += len(chunk)
+                    now = time.time()
+                    if now - last >= 0.25:
+                        speed = (done - last_bytes) / (now - last)
+                        _set_dl(download_id, downloaded=done, total=total, speed=speed)
+                        last, last_bytes = now, done
+            os.replace(tmp, path)
+            _set_dl(download_id, status='done', downloaded=done, total=total or done, speed=0, name=fname, path=path)
+    except Exception as err:
+        _set_dl(download_id, status='error', message=str(err))
+
+
+# ---------------------------------------------------------------------------
+# Flask app + routes
 # ---------------------------------------------------------------------------
 app = Flask(__name__, static_folder=None)
 
 
 @app.after_request
-def _add_cors(resp):
-    resp.headers.setdefault('Access-Control-Allow-Origin', '*')
-    resp.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range')
-    resp.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+def _add_cors_headers(resp):
+    if request.path.startswith('/api/'):
+        resp.headers.setdefault('Access-Control-Allow-Origin', '*')
+        resp.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
+        resp.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type, Authorization')
     return resp
+requests.packages.urllib3.disable_warnings()
+
+ACCESS_KEY = (os.environ.get('MUSICDL_ACCESS_KEY') or '').strip()
+
+
+@app.before_request
+def _optional_access_gate():
+    if not ACCESS_KEY:
+        return None
+    if request.path in ('/api/health', '/favicon.ico', '/auth'):
+        return None
+    provided = request.cookies.get('soundtrack_key') or request.args.get('key') or request.headers.get('X-Access-Key')
+    if provided == ACCESS_KEY:
+        return None
+    if request.path.startswith('/api/'):
+        return jsonify({'error': '需要访问口令'}), 401
+    return Response(
+        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>声轨 · 访问验证</title><style>body{margin:0;height:100vh;display:grid;place-items:center;background:#12101a;color:#efeaf9;font-family:-apple-system,sans-serif}'
+        'form{background:#191624;border:1px solid rgba(255,255,255,.12);padding:28px;border-radius:16px;width:min(340px,90vw);display:flex;flex-direction:column;gap:12px}'
+        'input{padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#12101a;color:#fff;font-size:14px}'
+        'button{padding:10px;border-radius:10px;border:none;background:linear-gradient(100deg,#FFB46B,#FF6B9D);color:#1a1020;font-weight:600;cursor:pointer}</style></head>'
+        '<body><form method="POST" action="/auth"><h3 style="margin:0">🎵 声轨私人音乐空间</h3>'
+        '<input type="password" name="key" placeholder="输入访问口令" autofocus required><button type="submit">进入听歌</button></form></body></html>',
+        status=401, mimetype='text/html'
+    )
+
+
+@app.route('/auth', methods=['POST'])
+def auth_login():
+    key = (request.form.get('key') or '').strip()
+    if ACCESS_KEY and key == ACCESS_KEY:
+        resp = Response('', status=302, headers={'Location': '/'})
+        resp.set_cookie('soundtrack_key', key, max_age=30 * 86400, httponly=True, samesite='Lax')
+        return resp
+    return Response('口令错误，请返回重试', status=403, mimetype='text/plain; charset=utf-8')
+
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<defs>'
+    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#22304C"/><stop offset="100%" stop-color="#121826"/>'
+    '</linearGradient>'
+    '<linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#7DD3FC"/><stop offset="100%" stop-color="#5EEAD4"/>'
+    '</linearGradient>'
+    '</defs>'
+    '<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>'
+    '<circle cx="32" cy="32" r="20" fill="#0B0F19" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>'
+    '<circle cx="32" cy="32" r="14" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>'
+    '<circle cx="32" cy="32" r="10.5" fill="url(#ring)"/>'
+    '<path d="M29.8 36.2V26.8l6.6-1.5v8.2" fill="none" stroke="#0E1726" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<circle cx="28.1" cy="36.4" r="2.1" fill="#0E1726"/>'
+    '<circle cx="34.7" cy="34.9" r="2.1" fill="#0E1726"/>'
+    '</svg>'
+)
 
 
 @app.route('/favicon.ico')
 def favicon():
-    return send_from_directory(os.path.join(STATIC_DIR, 'assets', 'icons'), 'mac_classic.png')
+    return Response(FAVICON_SVG, mimetype='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
 
 
 @app.route('/')
@@ -930,32 +1903,18 @@ def index():
 
 
 @app.route('/manifest.json')
-def manifest():
-    return send_from_directory(STATIC_DIR, 'manifest.json')
+def pwa_manifest():
+    return send_from_directory(STATIC_DIR, 'manifest.json', mimetype='application/manifest+json')
 
 
 @app.route('/sw.js')
-def service_worker():
-    return send_from_directory(STATIC_DIR, 'sw.js')
+def pwa_sw():
+    return send_from_directory(STATIC_DIR, 'sw.js', mimetype='application/javascript')
 
 
 @app.route('/static/<path:fname>')
 def static_files(fname):
     return send_from_directory(STATIC_DIR, fname)
-
-
-@app.route('/api/health')
-def api_health():
-    plugins, subs = PLUGINS.list_all(include_code=False)
-    return jsonify({
-        'ok': True,
-        'name': APP_NAME,
-        'zh_name': APP_ZH_NAME,
-        'version': __version__,
-        'mode': 'clean-shell-plugin',
-        'plugins_count': len(plugins),
-        'subscriptions_count': len(subs),
-    })
 
 
 @app.route('/api/icons')
@@ -974,8 +1933,10 @@ def api_check_update():
     latest = ''
     notes = ''
     release_url = 'https://github.com/FuerYang0624/Lyra/releases/latest'
+    assets = []
     manifest_dl = ''
     plat = sys.platform
+    # 0. Try China-accessible jsDelivr version.json manifest first (<100ms, no GitHub API rate limit!)
     for v_url in (
         f'https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={int(time.time())}',
         f'https://fastly.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={int(time.time())}',
@@ -995,6 +1956,7 @@ def api_check_update():
                     break
         except Exception:
             pass
+    # 1. Fallback to GitHub Releases API
     if not latest:
         try:
             r = requests.get(
@@ -1007,68 +1969,51 @@ def api_check_update():
                 latest = str(d.get('tag_name') or '').lstrip('vV')
                 notes = str(d.get('body') or '')[:420]
                 release_url = d.get('html_url') or release_url
+                assets = d.get('assets') or []
+        except Exception:
+            pass
+    # 2. Rate-limit-proof fallback via GitHub web redirect Location header
+    if not latest:
+        try:
+            r = requests.get(
+                'https://github.com/FuerYang0624/Lyra/releases/latest',
+                headers={'User-Agent': 'Mozilla/5.0'},
+                allow_redirects=False,
+                timeout=6,
+            )
+            loc = r.headers.get('Location', '')
+            m = re.search(r'/tag/v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)', loc)
+            if m:
+                latest = m.group(1)
+                release_url = f'https://github.com/FuerYang0624/Lyra/releases/tag/v{latest}'
         except Exception:
             pass
     if not latest:
         return jsonify({'ok': False, 'current_version': cur, 'has_update': False, 'message': '检查更新超时，请稍后再试'})
-    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
-    dl_url = manifest_dl or f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
+
+    want = '.dmg' if plat == 'darwin' else ('.zip' if plat.startswith('win') else '.tar.gz')
+    dl_url = manifest_dl or release_url
+    for a in assets:
+        nm = str(a.get('name') or '')
+        if nm.endswith(want) and a.get('browser_download_url'):
+            dl_url = a['browser_download_url']
+            break
+    if dl_url == release_url and latest:
+        fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+        dl_url = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
+
+    has_update = _parse_ver_tuple(latest) > _parse_ver_tuple(cur)
     return jsonify({
         'ok': True,
         'current_version': cur,
         'latest_version': latest,
-        'has_update': _parse_ver_tuple(latest) > _parse_ver_tuple(cur),
+        'has_update': has_update,
         'release_url': release_url,
         'download_url': dl_url,
         'notes': notes,
     })
 
 
-@app.route('/api/bootstrap')
-def api_bootstrap():
-    """Instant first-paint bootstrap returning local stats, open radios, playlists, icons, cloud & plugins summary."""
-    pls = PLAYLISTS.list_playlists(include_tracks=False)
-    favs = PLAYLISTS.get_favorite_tracks()
-    hist = HISTORY.list()
-    local_items = _scan_local_library()
-    plugins, subs = PLUGINS.list_all(include_code=False)
-
-    local_key_counts = {}
-    for it in local_items:
-        if it.get('writable'):
-            k = it.get('dl_key') or ''
-            if k:
-                local_key_counts[k] = local_key_counts.get(k, 0) + 1
-    dup_extra = sum(c - 1 for c in local_key_counts.values() if c > 1)
-
-    return jsonify({
-        'version': __version__,
-        'playlists': pls,
-        'favorite_ids': PLAYLISTS.get_favorite_ids(),
-        'radios': CLOUD.list_radio_presets(),
-        'icons': ICON_CATALOG,
-        'has_wallpaper': os.path.exists(WALLPAPER_FILE),
-        'local_keys': list(local_key_counts.keys()),
-        'local_duplicate_count': dup_extra,
-        'local_folders': FOLDERS.list_folders(),
-        'cloud_config': CLOUD.get_public_config(),
-        'plugins_count': len([p for p in plugins if p.get('enabled', True)]),
-        'subscriptions_count': len(subs),
-        'recent_local': local_items[:30],
-        'taste': TASTE.snapshot(),
-        'stats': {
-            'favorites_count': len(favs),
-            'playlists_count': len(pls),
-            'history_count': len(hist),
-            'local_count': len(local_items),
-            'plugins_count': len(plugins),
-        },
-    })
-
-
-# ---------------------------------------------------------------------------
-# Wallpaper API
-# ---------------------------------------------------------------------------
 @app.route('/api/theme/wallpaper', methods=['GET', 'POST', 'DELETE'])
 def api_theme_wallpaper():
     if request.method == 'DELETE':
@@ -1107,211 +2052,733 @@ def api_theme_wallpaper():
     return Response(data, status=200, headers={'Content-Type': mime, 'Cache-Control': 'no-cache'})
 
 
-# ---------------------------------------------------------------------------
-# User Plugin Management & SSRF-Guarded Outbound Relay
-# ---------------------------------------------------------------------------
-@app.route('/api/plugins', methods=['GET', 'POST'])
-def api_plugins():
+@app.route('/api/sources')
+def api_sources():
+    return jsonify([SUPPORTED_SOURCES[sid] for sid in SOURCE_ORDER])
+
+
+@app.route('/api/categories')
+def api_categories():
+    return jsonify(CATEGORY_META)
+
+
+@app.route('/api/settings/cookies', methods=['GET', 'POST'])
+def api_cookies():
     if request.method == 'GET':
-        plugins, subs = PLUGINS.list_all(include_code=True)
-        return jsonify({'ok': True, 'plugins': plugins, 'subscriptions': subs})
+        return jsonify({'cookies': SETTINGS.get_cookies()})
     data = request.get_json(force=True, silent=True) or {}
-    try:
-        meta = PLUGINS.upsert_plugin(data)
-        return jsonify({'ok': True, 'plugin': meta})
-    except Exception as err:
-        return jsonify({'ok': False, 'error': str(err)}), 400
+    SETTINGS.set_cookies(data.get('cookies') or {})
+    MANAGER.reset()
+    return jsonify({'ok': True, 'configured': list(SETTINGS.get_cookies().keys())})
 
 
-@app.route('/api/plugins/subscriptions', methods=['GET', 'POST'])
-def api_plugin_subscriptions():
-    if request.method == 'GET':
-        return jsonify({'ok': True, 'subscriptions': PLUGINS.get_subscriptions()})
-    data = request.get_json(force=True, silent=True) or {}
-    subs = PLUGINS.set_subscriptions(data.get('subscriptions') or [])
-    return jsonify({'ok': True, 'subscriptions': subs})
-
-
-@app.route('/api/plugins/example-open-radio')
-def api_plugin_example_open_radio():
-    """Return the official 100% legal Open Radio Browser example plugin code."""
-    ex_path = os.path.join(PLUGINS_EXAMPLES_DIR, 'open-radio-browser.js')
-    if os.path.isfile(ex_path):
-        with open(ex_path, 'r', encoding='utf-8') as fp:
-            return jsonify({'ok': True, 'name': 'Open Radio', 'code': fp.read()})
-    return jsonify({'ok': False, 'error': '示例插件文件未找到'}), 404
-
-
-@app.route('/api/plugins/official-pack')
-def api_plugin_official_pack():
-    """Return all official 100% legal open-API plugins bundled in `plugins/`."""
-    files = [
-        'audius-open-music.js',
-        'open-radio-browser.js',
-        'open-podcasts-rss.js',
-        'internet-archive-audio.js',
-    ]
-    out = []
-    for fn in files:
-        fp = os.path.join(PLUGINS_EXAMPLES_DIR, fn)
-        if os.path.isfile(fp):
-            with open(fp, 'r', encoding='utf-8') as f:
-                out.append({'file': fn, 'srcUrl': f'builtin://{fn}', 'code': f.read()})
+# ---------------------------------------------------------------------------
+# discovery: Cross-Platform Hot Top 50, Daily 10 Picks, Mood Radios, Public Playlists
+# ---------------------------------------------------------------------------
+@app.route('/api/health')
+def api_health():
     return jsonify({
         'ok': True,
-        'subscription_url': 'https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/plugins/open-subscription.json',
-        'plugins': out,
+        'name': APP_NAME,
+        'zh_name': APP_ZH_NAME,
+        'version': __version__,
+        'sources': len(SUPPORTED_SOURCES),
     })
 
 
-@app.route('/api/plugins/<pid>', methods=['DELETE'])
-def api_plugin_delete(pid):
-    PLUGINS.delete_plugin(pid)
-    return jsonify({'ok': True})
+@app.route('/api/bootstrap')
+def api_bootstrap():
+    '''Single fast round-trip returning everything needed for instant first paint.'''
+    charts_data = CHARTS.get_charts(force_refresh=False)
+    META_CACHE.put_many(charts_data.get('top50') or [])
+    META_CACHE.put_many(charts_data.get('extra_pool') or [])
+    favs = PLAYLISTS.get_favorite_tracks()
+    hist = HISTORY.list()
+    taste_snap = TASTE.snapshot()
+    picks = build_daily_picks(
+        charts_data, favorite_tracks=favs, history_tracks=hist,
+        seed_offset=0, taste_profile=taste_snap, target_count=20,
+    )
+    META_CACHE.put_many(picks.get('tracks') or [])
+    picks['updated_str'] = charts_data.get('updated_str', '')
+    picks['active_platforms'] = charts_data.get('active_platforms', 0)
+
+    pls = PLAYLISTS.list_playlists(include_tracks=False)
+    artist_counts = {}
+    for t in favs:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+        if a and a != '未知艺人':
+            artist_counts[a] = artist_counts.get(a, 0) + 2
+    for t in hist[:60]:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+        if a and a != '未知艺人':
+            artist_counts[a] = artist_counts.get(a, 0) + 1
+    top_artists = [{'name': k, 'score': v} for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]]
+
+    from . import vocal_ai
+    local_items = _scan_local_downloads()
+    local_key_counts = {}
+    for it in local_items:
+        k = it.get('dl_key') or ''
+        if k:
+            local_key_counts[k] = local_key_counts.get(k, 0) + 1
+    dup_extra = sum(c - 1 for c in local_key_counts.values() if c > 1)
+    return jsonify({
+        'sources': [SUPPORTED_SOURCES[sid] for sid in SOURCE_ORDER],
+        'categories': CATEGORY_META,
+        'playlists': pls,
+        'favorite_ids': PLAYLISTS.get_favorite_ids(),
+        'radios': RADIO_COVERS.get_radios(),
+        'icons': ICON_CATALOG,
+        'has_wallpaper': os.path.exists(WALLPAPER_FILE),
+        'ai_vocal': vocal_ai.runtime_capabilities(),
+        'local_keys': list(local_key_counts.keys()),
+        'local_duplicate_count': dup_extra,
+        'taste': {
+            'onboarded': taste_snap['onboarded'],
+            'preferred_artists': taste_snap['preferred_artists'],
+            'preferred_styles': taste_snap['preferred_styles'],
+        },
+        'stats': {
+            'favorites_count': len(favs),
+            'playlists_count': len(pls),
+            'history_count': len(hist),
+            'local_count': len(local_items),
+            'sources_count': len(SUPPORTED_SOURCES),
+            'top_artists': top_artists,
+        },
+        'daily': picks,
+        'charts': {
+            'date': charts_data.get('date'),
+            'updated_at': charts_data.get('updated_at'),
+            'updated_str': charts_data.get('updated_str'),
+            'platform_stats': charts_data.get('platform_stats', []),
+            'active_platforms': charts_data.get('active_platforms', 0),
+            'total_candidates': charts_data.get('total_candidates', 0),
+            'top100': charts_data.get('top100') or charts_data.get('top50', []),
+            'top50': charts_data.get('top50', []),
+            'categories': CHART_CATEGORIES,
+        },
+        'plaza_meta': {
+            'platforms': PLAZA_PLATFORMS,
+            'categories': PLAZA_CATEGORIES,
+        },
+    })
 
 
-@app.route('/api/plugin/http', methods=['POST'])
-def api_plugin_http():
-    """SSRF-protected outbound HTTP relay so desktop JS plugins bypass browser CORS cleanly."""
-    payload = request.get_json(force=True, silent=True) or {}
-    url = (payload.get('url') or '').strip()
-    method = str(payload.get('method') or 'GET').upper()
-    if method not in ('GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'PATCH'):
-        return jsonify({'ok': False, 'error': '不支持的 HTTP 方法'}), 400
-    headers = payload.get('headers') if isinstance(payload.get('headers'), dict) else {}
-    body = payload.get('data')
-    response_type = str(payload.get('responseType') or 'json').lower()
-    timeout = max(2, min(20, int(payload.get('timeout') or 12)))
+@app.route('/api/stats')
+def api_stats():
+    pls = PLAYLISTS.list_playlists(include_tracks=False)
+    favs = PLAYLISTS.get_favorite_tracks()
+    hist = HISTORY.list()
+    artist_counts = {}
+    for t in favs:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+        if a and a != '未知艺人':
+            artist_counts[a] = artist_counts.get(a, 0) + 2
+    for t in hist[:60]:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+        if a and a != '未知艺人':
+            artist_counts[a] = artist_counts.get(a, 0) + 1
+    top_artists = [
+        {'name': k, 'score': v}
+        for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]
+    ]
+    local_count = len(_scan_local_downloads())
+    return jsonify({
+        'favorites_count': len(favs),
+        'playlists_count': len(pls),
+        'history_count': len(hist),
+        'local_count': local_count,
+        'sources_count': len(SUPPORTED_SOURCES),
+        'top_artists': top_artists,
+    })
 
-    try:
-        resp = _ssrf_safe_request(
-            method,
-            url,
-            headers=headers,
-            data=body.encode('utf-8') if isinstance(body, str) else body,
-            timeout=timeout,
-            stream=True,
-        )
-        # Cap relay payload to 5 MB to protect memory
-        chunks = []
-        total = 0
-        for chunk in resp.iter_content(chunk_size=32768):
-            if not chunk:
+
+@app.route('/api/roam')
+def api_roam():
+    '''Private Roam FM: endless personalized discovery queue mixing taste, charts & soaring.'''
+    import random
+    skip_raw = (request.args.get('skip') or '').strip()
+    skip_ids = {s for s in skip_raw.split(',') if s}
+    charts_data = CHARTS.get_charts(force_refresh=False)
+    disliked_keys = set(TASTE.snapshot().get('disliked_keys') or [])
+    pool = [
+        x for x in (list(charts_data.get('top50') or []) + list(charts_data.get('extra_pool') or []))
+        if x.get('norm_key') not in disliked_keys
+    ]
+    favs = PLAYLISTS.get_favorite_tracks()
+    hist = HISTORY.list()
+
+    # Build weighted taste artists
+    taste_artists = set()
+    for t in favs + hist[:25]:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip().lower()
+        if a and a != '未知艺人':
+            taste_artists.add(a)
+
+    rng = random.Random()
+    rng.shuffle(pool)
+    liked_matches = []
+    soaring_picks = []
+    other_picks = []
+    for item in pool:
+        if item.get('track_id') in skip_ids:
+            continue
+        a = (item.get('singers') or '').split('/')[0].split(',')[0].strip().lower()
+        copy_item = dict(item)
+        if a and a in taste_artists:
+            copy_item['recommend_reason'] = f'漫游匹配 · {item["singers"].split("/")[0].strip()}'
+            liked_matches.append(copy_item)
+        elif item.get('soaring'):
+            copy_item['recommend_reason'] = '漫游发现 · 飙升新歌'
+            soaring_picks.append(copy_item)
+        else:
+            copy_item['recommend_reason'] = f'漫游精选 · 综合 #{item.get("rank", "?")}'
+            other_picks.append(copy_item)
+
+    result = []
+    seen = set()
+    for bucket, quota in ((liked_matches, 6), (soaring_picks, 6), (other_picks, 12)):
+        for it in bucket:
+            if len(result) >= 20:
+                break
+            tid = it.get('track_id')
+            if tid in seen:
                 continue
-            total += len(chunk)
-            if total > 5 * 1024 * 1024:
-                resp.close()
-                return jsonify({'ok': False, 'error': '响应体积超过 5 MB 限制'}), 413
-            chunks.append(chunk)
-        raw = b''.join(chunks)
-        resp.close()
-        out_headers = {k.lower(): v for k, v in resp.headers.items()}
-        if response_type == 'arraybuffer':
-            return jsonify({
-                'ok': True,
-                'status': resp.status_code,
-                'headers': out_headers,
-                'data': base64.b64encode(raw).decode('ascii'),
-                'isBase64': True,
-            })
-        text = raw.decode(resp.encoding or 'utf-8', errors='replace')
-        return jsonify({
-            'ok': True,
-            'status': resp.status_code,
-            'headers': out_headers,
-            'data': text,
-            'isBase64': False,
-        })
-    except ValueError as err:
-        return jsonify({'ok': False, 'error': str(err)}), 403
-    except Exception as err:
-        return jsonify({'ok': False, 'error': f'请求失败: {err}'}), 502
+            seen.add(tid)
+            result.append(it)
+            quota -= 1
+            if quota <= 0:
+                break
+    rng.shuffle(result)
+    META_CACHE.put_many(result)
+    return jsonify({'tracks': result[:20], 'count': len(result[:20])})
 
 
-@app.route('/api/proxy/audio')
-def api_proxy_audio():
-    """SSRF-guarded audio streaming relay with custom headers and Range seeking support."""
-    url = (request.args.get('u') or '').strip()
-    h_b64 = (request.args.get('h') or '').strip()
-    custom_headers = {}
-    if h_b64:
+@app.route('/api/alternatives', methods=['POST'])
+def api_alternatives():
+    '''Find alternate playable versions/sources (e.g. lossless FLAC vs MP3) for a song.'''
+    data = request.get_json(force=True, silent=True) or {}
+    song_name = (data.get('song_name') or '').strip()
+    singers = (data.get('singers') or '').strip()
+    if not song_name:
+        return jsonify({'error': '缺少歌曲名称'}), 400
+    primary_artist = re.split(r'[/,&、，]', singers)[0].strip() if singers and singers != '未知艺人' else ''
+    keyword = f'{song_name} {primary_artist}'.strip() if primary_artist else song_name
+
+    alt_sources = [s for s in ('MiguMusicClient', 'KuwoMusicClient', 'NeteaseMusicClient') if s in SUPPORTED_SOURCES]
+
+    def query_src(src):
+        out = []
         try:
-            pad = '=' * (-len(h_b64) % 4)
-            decoded = base64.urlsafe_b64decode((h_b64 + pad).encode('ascii')).decode('utf-8')
-            parsed_h = json.loads(decoded)
-            if isinstance(parsed_h, dict):
-                custom_headers = {str(k): str(v) for k, v in parsed_h.items()}
+            client = MANAGER.client(src, search_size=4)
+            urls = client._constructsearchurls(keyword=keyword, rule={}, request_overrides={})
+            if not urls:
+                return out
+            bucket = []
+            _safe_search(client, keyword, urls[0], bucket, _NullProgress())
+            for si in _flatten_song_infos(bucket)[:4]:
+                score = _score_candidate(si, song_name, singers, '', '', src)
+                _, payload = REGISTRY.add_song_info(si, src)
+                payload['_score'] = score
+                out.append(payload)
         except Exception:
             pass
-    if request.headers.get('Range'):
-        custom_headers['Range'] = request.headers['Range']
+        return out
+
+    items = []
+    done_sources = 0
+    pool = ThreadPoolExecutor(max_workers=len(alt_sources))
     try:
-        r = _ssrf_safe_request('GET', url, headers=custom_headers, timeout=18, stream=True)
-    except ValueError as err:
-        return str(err), 403
-    except Exception as err:
-        return f'Upstream audio error: {err}', 502
+        futs = [pool.submit(query_src, s) for s in alt_sources]
+        for fut in as_completed(futs, timeout=9):
+            try:
+                res = fut.result()
+                if res:
+                    items.extend(res)
+                    done_sources += 1
+            except Exception:
+                pass
+            if done_sources >= 2 and len(items) >= 6:
+                break
+    except Exception:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
-    ct = r.headers.get('Content-Type') or 'audio/mpeg'
-    resp_headers = {
-        'Content-Type': ct,
-        'Accept-Ranges': r.headers.get('Accept-Ranges', 'bytes'),
-        'Cache-Control': 'no-cache',
-    }
-    for hk in ('Content-Length', 'Content-Range'):
-        if r.headers.get(hk):
-            resp_headers[hk] = r.headers[hk]
+    items.sort(key=lambda x: (-x.get('_score', 0), not x.get('lossless', False)))
+    for it in items:
+        it.pop('_score', None)
+    return jsonify({'alternatives': items[:12], 'count': len(items[:12])})
 
-    def gen():
+
+_ACCOMP_RE = re.compile(r'(伴奏|纯伴奏|和声伴奏|消音|instrumental|karaoke|off\s*vocal|\binst\.?\b|ktv版|ktv|无声版)', re.I)
+
+
+def _strip_accomp_title(s):
+    s = re.sub(r'[\(\[（【][^)\]）】]*[\)\]）】]', '', str(s or ''))
+    s = re.sub(r'[-–—·\s]*(原版伴奏|官方伴奏|纯伴奏|和声伴奏|降调伴奏|升调伴奏|ktv版伴奏|ktv伴奏|伴奏版|伴奏|消音|instrumental|karaoke|off\s*vocal|inst\.?)\s*$', '', s, flags=re.I)
+    return _norm_lyric_token(s)
+
+
+def _accomp_title_matches(sname, nt):
+    base_ct = _strip_accomp_title(sname)
+    if not nt:
+        return True
+    if base_ct == nt:
+        return True
+    if nt in base_ct and len(base_ct) <= len(nt) + 6:
+        return True
+    return False
+
+
+def _direct_netease_accomp_search(kw, nt, na, target_dur):
+    out = []
+    recs = _direct_netease_search_records(kw, limit=8)
+    for rec in recs:
+        sname = rec.get('song_name') or ''
+        salbum = rec.get('album') or ''
+        sart = rec.get('singers') or ''
+        if not (_ACCOMP_RE.search(sname) or _ACCOMP_RE.search(salbum)):
+            continue
+        if not _accomp_title_matches(sname, nt):
+            continue
+        dur = float(rec.get('duration_sec') or 0)
+        sc = 65
+        if '原版伴奏' in sname or '官方伴奏' in sname or '纯伴奏' in sname or 'ktv' in sname.lower():
+            sc += 26
+        if na:
+            if na in _norm_lyric_token(sart) or na in _norm_lyric_token(sname):
+                sc += 65
+            else:
+                sc -= 15
+        if target_dur > 25 and dur > 25:
+            diff = abs(dur - target_dur)
+            if diff <= 6:
+                sc += 42
+            elif diff <= 15:
+                sc += 20
+            elif diff > 35:
+                sc -= 35
+        rec['track_id'] = f"accomp:ne:{rec.get('identifier')}"
+        rec['source_label'] = '网易云伴奏'
+        _, payload = REGISTRY.add_persisted(rec)
+        payload['_score'] = sc
+        out.append(payload)
+    return out
+
+
+def _direct_kuwo_accomp_search(kw, clean_song, nt, na, target_dur):
+    out = []
+    try:
+        r = requests.get(
+            'http://search.kuwo.cn/r.s',
+            params={'all': kw, 'ft': 'music', 'rformat': 'json', 'encoding': 'utf8', 'rn': '12', 'pn': '0'},
+            headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'},
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return out
         try:
-            for chunk in r.iter_content(chunk_size=65536):
-                if chunk:
-                    yield chunk
-        finally:
-            r.close()
-
-    return Response(stream_with_context(gen()), status=r.status_code, headers=resp_headers)
-
-
-# ---------------------------------------------------------------------------
-# Local Hi-Fi Library, Multi-Folder, Embedded Cover & Deduplication
-# ---------------------------------------------------------------------------
-@app.route('/api/local/folders', methods=['GET', 'POST', 'DELETE'])
-def api_local_folders():
-    if request.method == 'GET':
-        return jsonify({'ok': True, 'download_dir': DOWNLOAD_DIR, 'folders': FOLDERS.list_folders()})
-    data = request.get_json(force=True, silent=True) or {}
-    if request.method == 'DELETE':
-        return jsonify({'ok': True, 'folders': FOLDERS.remove_folder(data.get('path') or '')})
-    folder_path = (data.get('path') or '').strip()
-    if not folder_path and data.get('pick') and sys.platform == 'darwin':
-        try:
-            out = subprocess.check_output(
-                ['osascript', '-e', 'POSIX path of (choose folder with prompt "选择要导入 Lyra 曲库的本地音乐文件夹")'],
-                stderr=subprocess.DEVNULL,
-                timeout=60,
-            ).decode('utf-8').strip()
-            folder_path = out
+            data = r.json()
         except Exception:
-            return jsonify({'ok': False, 'cancelled': True})
-    if not folder_path:
-        return jsonify({'ok': False, 'error': '请提供文件夹路径'}), 400
+            data = json.loads(r.text.replace("'", '"'))
+        for it in (data.get('abslist') or [])[:12]:
+            rid = str(it.get('MUSICRID') or it.get('DC_TARGETID') or '').replace('MUSIC_', '')
+            sname = _safe_str(it.get('SONGNAME') or it.get('NAME')).replace('&nbsp;', ' ').strip()
+            salbum = _safe_str(it.get('ALBUM')).replace('&nbsp;', ' ').strip()
+            sart = _safe_str(it.get('ARTIST')).replace('&nbsp;', ' ').replace('&', ' / ').strip()
+            if not rid or not (_ACCOMP_RE.search(sname) or _ACCOMP_RE.search(salbum)):
+                continue
+            if not _accomp_title_matches(sname, nt):
+                continue
+            dur = float(it.get('DURATION') or 0)
+            sc = 60
+            if '原版伴奏' in sname or '官方伴奏' in sname or 'ktv' in sname.lower() or '纯伴奏' in sname:
+                sc += 25
+            if na:
+                if na in _norm_lyric_token(sart) or na in _norm_lyric_token(sname):
+                    sc += 60
+                else:
+                    sc -= 18
+            if target_dur > 25 and dur > 25:
+                diff = abs(dur - target_dur)
+                if diff <= 6:
+                    sc += 38
+                elif diff <= 15:
+                    sc += 18
+                elif diff > 35:
+                    sc -= 35
+            stream_url, ext = _direct_kuwo_resolve_url(rid)
+            if not stream_url:
+                continue
+            pic = str(it.get('web_albumpic_short') or '')
+            cover = pic if pic.startswith('http') else (f"https://img4.kuwo.cn/star/albumcover/{pic.replace('120/', '500/', 1)}" if pic else '')
+            rec = {
+                'track_id': f'accomp:kuwo:{rid}',
+                'song_name': sname,
+                'singers': sart or '未知艺人',
+                'album': _clean_album_name(salbum),
+                'duration_sec': int(dur),
+                'duration': f'{int(dur)//60}:{int(dur)%60:02d}' if dur > 0 else '—',
+                'source': '酷我',
+                'source_id': 'KuwoMusicClient',
+                'source_label': '酷我伴奏',
+                'ext': ext,
+                'lossless': ext == 'flac',
+                'file_size': '',
+                'cover_url': cover,
+                'download_url': stream_url,
+                'headers': {'User-Agent': 'okhttp/3.10.0'},
+                'cookies': {},
+                'lyric': '',
+            }
+            _, payload = REGISTRY.add_persisted(rec)
+            payload['_score'] = sc
+            out.append(payload)
+            if len(out) >= 4:
+                break
+    except Exception:
+        pass
+    return out
+
+
+@app.route('/api/accompaniment', methods=['POST'])
+def api_accompaniment():
+    '''Search for genuine studio accompaniment / instrumental tracks across NetEase, Kuwo, Migu.'''
+    data = request.get_json(force=True, silent=True) or {}
+    song_name = (data.get('song_name') or '').strip()
+    singers = (data.get('singers') or '').strip()
+    target_dur = float(data.get('duration_sec') or 0)
+    if not song_name:
+        return jsonify({'ok': False, 'error': '缺少歌曲名称'}), 400
+
+    clean_song = re.sub(r'[\(\[（【][^)\]）】]*[\)\]）】]', '', song_name).strip() or song_name
+    primary_artist = re.split(r'[/,&、，]', singers)[0].strip() if singers and singers != '未知艺人' else ''
+    queries = [f'{clean_song} {primary_artist} 伴奏'.strip(), f'{clean_song} 伴奏']
+    nt = _norm_lyric_token(clean_song)
+    na = _norm_lyric_token(primary_artist)
+
+    def query_migu(kw):
+        out = []
+        if 'MiguMusicClient' not in SUPPORTED_SOURCES:
+            return out
+        try:
+            client = MANAGER.client('MiguMusicClient', search_size=6)
+            urls = client._constructsearchurls(keyword=kw, rule={}, request_overrides={})
+            if not urls:
+                return out
+            bucket = []
+            _safe_search(client, kw, urls[0], bucket, _NullProgress())
+            for si in _flatten_song_infos(bucket)[:6]:
+                sname = _safe_str(getattr(si, 'song_name', ''))
+                salbum = _safe_str(getattr(si, 'album', ''))
+                sart = _safe_str(getattr(si, 'singers', ''))
+                if not (_ACCOMP_RE.search(sname) or _ACCOMP_RE.search(salbum)):
+                    continue
+                if not _accomp_title_matches(sname, nt):
+                    continue
+                _, payload = REGISTRY.add_song_info(si, 'MiguMusicClient')
+                sc = 50
+                if '原版伴奏' in sname or '官方伴奏' in sname or 'ktv' in sname.lower() or '纯伴奏' in sname:
+                    sc += 24
+                if na:
+                    if na in _norm_lyric_token(sart) or na in _norm_lyric_token(sname):
+                        sc += 55
+                    else:
+                        sc -= 20
+                dur = float(payload.get('duration_sec') or 0)
+                if target_dur > 25 and dur > 25:
+                    diff = abs(dur - target_dur)
+                    if diff <= 6:
+                        sc += 38
+                    elif diff <= 14:
+                        sc += 18
+                    elif diff > 30:
+                        sc -= 35
+                payload['_score'] = sc
+                out.append(payload)
+        except Exception:
+            pass
+        return out
+
+    items = []
+    seen = set()
+    pool = ThreadPoolExecutor(max_workers=5)
     try:
-        folders = FOLDERS.add_folder(folder_path)
-        return jsonify({'ok': True, 'folders': folders})
-    except Exception as err:
-        return jsonify({'ok': False, 'error': str(err)}), 400
+        futs = [
+            pool.submit(_direct_netease_accomp_search, queries[0], nt, na, target_dur),
+            pool.submit(_direct_netease_accomp_search, queries[1], nt, na, target_dur),
+            pool.submit(_direct_kuwo_accomp_search, queries[0], clean_song, nt, na, target_dur),
+            pool.submit(_direct_kuwo_accomp_search, queries[1], clean_song, nt, na, target_dur),
+            pool.submit(query_migu, queries[0]),
+        ]
+        for fut in as_completed(futs, timeout=7):
+            try:
+                for it in fut.result():
+                    key = f"{it.get('source_id')}::{it.get('song_name')}::{it.get('singers')}::{it.get('duration_sec')}"
+                    if key not in seen:
+                        seen.add(key)
+                        items.append(it)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    items.sort(key=lambda x: (-x.get('_score', 0), not x.get('lossless', False)))
+    for it in items:
+        it.pop('_score', None)
+    return jsonify({'ok': bool(items), 'tracks': items[:8], 'count': len(items[:8])})
+
+
+@app.route('/api/ai-vocal/capabilities')
+def api_ai_vocal_capabilities():
+    from . import vocal_ai
+    return jsonify({'ok': True, **vocal_ai.runtime_capabilities()})
+
+
+@app.route('/api/ai-vocal/separate', methods=['POST'])
+def api_ai_vocal_separate():
+    '''Start or return cached local AI neural vocal/accompaniment separation (UVR-MDX-Net).'''
+    from . import vocal_ai
+    data = request.get_json(force=True, silent=True) or {}
+    token = (data.get('token') or '').strip()
+    local_rel = (data.get('local_relpath') or '').strip()
+    audio_url = (data.get('audio_url') or '').strip()
+    song_name = (data.get('song_name') or '').strip()
+    singers = (data.get('singers') or '').strip()
+    track_id = (data.get('track_id') or '').strip()
+
+    input_source = ''
+    headers = None
+    id_seed = ''
+
+    if local_rel:
+        root_real = os.path.realpath(DOWNLOAD_DIR)
+        full = os.path.realpath(os.path.join(root_real, local_rel))
+        if full.startswith(root_real + os.sep) and os.path.isfile(full):
+            input_source = full
+            id_seed = f'local::{local_rel}::{os.path.getsize(full)}'
+    elif token:
+        entry = REGISTRY.get(token)
+        if not entry:
+            return jsonify({'ok': False, 'error': '当前音轨链接已过期，请重新点击播放后再分离'}), 404
+        raw_bytes = entry.get('downloaded_contents')
+        if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 4096:
+            ext = (entry.get('ext') or 'mp3').lstrip('.').lower()
+            seed_str = track_id or f'{song_name}::{singers}::{len(raw_bytes)}'
+            stem_key_tmp = vocal_ai.make_stem_key(seed_str)
+            tmp_file = vocal_ai.stems_dir() / f'_src_{stem_key_tmp}.{ext}'
+            if not tmp_file.is_file():
+                tmp_file.write_bytes(bytes(raw_bytes))
+            input_source = str(tmp_file)
+            id_seed = seed_str
+        else:
+            url = entry.get('download_url') or ''
+            if not url.startswith('http'):
+                return jsonify({'ok': False, 'error': '无法获取有效音频流地址'}), 400
+            input_source = url
+            headers = dict(entry.get('headers') or {})
+            id_seed = track_id or f'{song_name}::{singers}::{entry.get("source_id") or ""}' or url
+    elif audio_url.startswith('http://') or audio_url.startswith('https://'):
+        input_source = audio_url
+        id_seed = track_id or f'{song_name}::{singers}' or audio_url
+    else:
+        return jsonify({'ok': False, 'error': '缺少可分离的音频来源'}), 400
+
+    try:
+        start_sec = max(0.0, float(data.get('start_sec') or 0.0))
+    except Exception:
+        start_sec = 0.0
+    stem_key = vocal_ai.make_stem_key(id_seed or input_source)
+    job = vocal_ai.start_separation_job(
+        stem_key=stem_key,
+        input_source=input_source,
+        headers=headers,
+        title=f'{song_name} - {singers}'.strip(' -'),
+        start_sec=start_sec,
+    )
+    return jsonify({'ok': job.get('status') != 'error', **job})
+
+
+@app.route('/api/ai-vocal/status/<job_id>')
+def api_ai_vocal_status(job_id):
+    from . import vocal_ai
+    safe_id = re.sub(r'[^a-zA-Z0-9_-]', '', job_id or '')
+    if not safe_id:
+        return jsonify({'ok': False, 'status': 'not_found'}), 404
+    st = vocal_ai.get_job_status(safe_id)
+    return jsonify({'ok': st.get('status') not in ('error', 'not_found'), **st})
+
+
+@app.route('/api/ai-vocal/stem/<stem_key>/<kind>')
+def api_ai_vocal_stem(stem_key, kind):
+    from . import vocal_ai
+    safe_key = re.sub(r'[^a-zA-Z0-9_-]', '', stem_key or '')
+    if not safe_key or kind not in ('accomp', 'vocal', 'preview_accomp', 'preview_vocal'):
+        return 'not found', 404
+    stem_file = vocal_ai.stems_dir() / safe_key / f'{kind}.mp3'
+    if not stem_file.is_file():
+        return 'stem not ready', 404
+    full = str(stem_file)
+    total = os.path.getsize(full)
+    range_header = request.headers.get('Range')
+    if range_header and range_header.startswith('bytes='):
+        parts = range_header[6:].split(',')[0].split('-')
+        start = int(parts[0]) if parts[0] else 0
+        end = int(parts[1]) if len(parts) > 1 and parts[1] else total - 1
+        start = max(0, min(start, total - 1))
+        end = max(start, min(end, total - 1))
+        length = end - start + 1
+
+        def gen():
+            with open(full, 'rb') as fp:
+                fp.seek(start)
+                left = length
+                while left > 0:
+                    buf = fp.read(min(64 * 1024, left))
+                    if not buf:
+                        break
+                    left -= len(buf)
+                    yield buf
+
+        return Response(gen(), status=206, headers={
+            'Content-Type': 'audio/mpeg',
+            'Accept-Ranges': 'bytes',
+            'Content-Range': f'bytes {start}-{end}/{total}',
+            'Content-Length': str(length),
+            'Cache-Control': 'public, max-age=86400',
+        })
+    return send_file(full, mimetype='audio/mpeg', conditional=True)
+
+
+@app.route('/api/playlists/export')
+def api_playlists_export():
+    data = PLAYLISTS.export_all()
+    data['exported_at'] = int(time.time())
+    body = json.dumps(data, ensure_ascii=False, indent=2)
+    return Response(body, mimetype='application/json', headers={
+        'Content-Disposition': 'attachment; filename="soundtrack-playlists-backup.json"'
+    })
+
+
+@app.route('/api/playlists/import-json', methods=['POST'])
+def api_playlists_import_json():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        n_pl, n_tr = PLAYLISTS.import_backup(data)
+        return jsonify({'ok': True, 'imported_playlists': n_pl, 'imported_tracks': n_tr})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+_WM_RE = re.compile(r'\s*[\[\(【（]\s*(?:music\.migu\.cn|migu\.cn|migu\s*music|kuwo\.cn|kugou\.com|music\.163\.com|y\.qq\.com)\s*[\]\)】）]\s*', re.IGNORECASE)
+
+
+def _strip_source_watermark(val):
+    return _WM_RE.sub('', str(val or '')).strip()
+
+
+def _dl_dedup_key(song_name, singers):
+    s = _strip_source_watermark(song_name).lower()
+    a = _strip_source_watermark(singers).lower()
+    a_first = re.split(r'[/,&、，]+', a)[0].strip() if a else ''
+    s_norm = re.sub(r'[^\w\u4e00-\u9fff]+', '', s)
+    a_norm = re.sub(r'[^\w\u4e00-\u9fff]+', '', a_first)
+    if not s_norm:
+        return ''
+    return f'{s_norm}::{a_norm}'
+
+
+def _find_existing_download(song_name, singers):
+    target_key = _dl_dedup_key(song_name, singers)
+    if not target_key:
+        return None
+    for item in _scan_local_downloads():
+        if item.get('dl_key') == target_key and item.get('size_bytes', 0) >= 50000:
+            return item
+    return None
+
+
+def _scan_local_downloads():
+    AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape'}
+    root_real = os.path.realpath(DOWNLOAD_DIR)
+    items = []
+    if not os.path.isdir(root_real):
+        return items
+    for dirpath, _, filenames in os.walk(root_real):
+        for fn in filenames:
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in AUDIO_EXTS:
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, root_real).replace(os.sep, '/')
+            try:
+                st = os.stat(full)
+                size_bytes = int(st.st_size)
+                size_mb = f'{size_bytes / 1048576:.2f} MB'
+                mtime = int(st.st_mtime)
+            except Exception:
+                continue
+            stem = os.path.splitext(fn)[0]
+            parts = stem.split(' - ', 1)
+            song_name = parts[0].strip() if len(parts) == 2 else stem
+            singers = parts[1].strip() if len(parts) == 2 else '本地音乐'
+            album = ''
+            dur_str = ''
+            try:
+                tag = TinyTag.get(full)
+                if tag.title:
+                    song_name = str(tag.title).strip()
+                if tag.artist:
+                    singers = str(tag.artist).strip()
+                if tag.album:
+                    album = str(tag.album).strip()
+                if tag.duration:
+                    m, s = divmod(int(tag.duration), 60)
+                    dur_str = f'{m:02d}:{s:02d}'
+            except Exception:
+                pass
+            song_name = _strip_source_watermark(song_name) or stem
+            singers = _strip_source_watermark(singers) or '本地音乐'
+            album = _strip_source_watermark(album)
+            folder = rel.split('/')[0] if '/' in rel else '本地'
+            clean_ext = ext.lstrip('.')
+            items.append({
+                'track_id': f'local:{rel}',
+                'local_path': rel,
+                'source_id': 'LocalLibrary',
+                'source': folder,
+                'source_label': f'本地离线 · {folder}',
+                'song_name': song_name,
+                'singers': singers,
+                'album': album,
+                'duration': dur_str,
+                'file_size': size_mb,
+                'size_bytes': size_bytes,
+                'ext': clean_ext,
+                'lossless': clean_ext in {'flac', 'wav', 'ape', 'alac'},
+                'cover_url': f'/api/cover/lookup?song={quote(song_name)}&artist={quote(singers)}',
+                'dl_key': _dl_dedup_key(song_name, singers),
+                'has_lyric': False,
+                'is_local': True,
+                'mtime': mtime,
+            })
+    items.sort(key=lambda x: -x['mtime'])
+    return items
 
 
 @app.route('/api/downloads/local')
 def api_downloads_local():
-    tracks = _scan_local_library()
+    tracks = _scan_local_downloads()
     counts = {}
     for t in tracks:
-        if t.get('writable'):
-            k = t.get('dl_key') or ''
-            if k:
-                counts[k] = counts.get(k, 0) + 1
+        k = t.get('dl_key') or ''
+        if k:
+            counts[k] = counts.get(k, 0) + 1
     dup_count = sum(c - 1 for c in counts.values() if c > 1)
     return jsonify({
         'tracks': tracks,
@@ -1319,19 +2786,7 @@ def api_downloads_local():
         'duplicate_count': dup_count,
         'local_keys': list(counts.keys()),
         'dir': DOWNLOAD_DIR,
-        'folders': FOLDERS.list_folders(),
     })
-
-
-@app.route('/api/local/stream/<file_key>')
-def api_local_stream_by_key(file_key):
-    with _LOCAL_INDEX_LOCK:
-        full = _LOCAL_INDEX.get(file_key)
-    if not full:
-        _scan_local_library()
-        with _LOCAL_INDEX_LOCK:
-            full = _LOCAL_INDEX.get(file_key)
-    return _stream_local_file(full)
 
 
 @app.route('/api/downloads/stream/<path:relpath>')
@@ -1340,68 +2795,53 @@ def api_downloads_stream(relpath):
     full = os.path.realpath(os.path.join(root_real, relpath))
     if not full.startswith(root_real + os.sep) or not os.path.isfile(full):
         return 'not found', 404
-    return _stream_local_file(full)
+    ext = os.path.splitext(full)[1].lower().lstrip('.')
+    mime = RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream')
+    total = os.path.getsize(full)
+    range_header = request.headers.get('Range')
+    if range_header and range_header.startswith('bytes='):
+        parts = range_header[6:].split(',')[0].split('-')
+        start = int(parts[0]) if parts[0] else 0
+        end = int(parts[1]) if len(parts) > 1 and parts[1] else total - 1
+        start = max(0, min(start, total - 1))
+        end = max(start, min(end, total - 1))
+        length = end - start + 1
 
+        def gen():
+            with open(full, 'rb') as fp:
+                fp.seek(start)
+                left = length
+                while left > 0:
+                    buf = fp.read(min(64 * 1024, left))
+                    if not buf:
+                        break
+                    left -= len(buf)
+                    yield buf
 
-@app.route('/api/local/cover/<file_key>')
-def api_local_cover(file_key):
-    """Extract embedded cover art from local FLAC/MP3/M4A via TinyTag (zero external requests!)."""
-    cache_path = os.path.join(COVER_CACHE_DIR, f'loc_{file_key}.img')
-    if os.path.isfile(cache_path):
-        with open(cache_path, 'rb') as fp:
-            data = fp.read()
-        if data:
-            mime = 'image/png' if data[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
-            return Response(data, status=200, headers={'Content-Type': mime, 'Cache-Control': 'public, max-age=86400'})
-
-    with _LOCAL_INDEX_LOCK:
-        full = _LOCAL_INDEX.get(file_key)
-    if not full:
-        _scan_local_library()
-        with _LOCAL_INDEX_LOCK:
-            full = _LOCAL_INDEX.get(file_key)
-    if not full or not os.path.isfile(full):
-        return '', 404
-    try:
-        tag = TinyTag.get(full, image=True)
-        img_bytes = None
-        if hasattr(tag, 'images') and tag.images and getattr(tag.images, 'any', None):
-            img_bytes = tag.images.any.data
-        elif hasattr(tag, 'get_image'):
-            img_bytes = tag.get_image()
-        if img_bytes:
-            with open(cache_path, 'wb') as fp:
-                fp.write(img_bytes)
-            mime = 'image/png' if img_bytes[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
-            return Response(img_bytes, status=200, headers={'Content-Type': mime, 'Cache-Control': 'public, max-age=86400'})
-    except Exception:
-        pass
-    return '', 404
+        return Response(stream_with_context(gen()), status=206, headers={
+            'Content-Type': mime,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': f'bytes {start}-{end}/{total}',
+            'Content-Length': str(length),
+            'Cache-Control': 'no-cache',
+        })
+    return send_from_directory(os.path.dirname(full), os.path.basename(full), mimetype=mime)
 
 
 @app.route('/api/downloads/reveal', methods=['POST'])
 def api_downloads_reveal():
+    '''Reveal a downloaded file or the downloads folder in macOS Finder.'''
     data = request.get_json(force=True, silent=True) or {}
     rel = (data.get('local_path') or '').strip()
-    fk = (data.get('file_key') or '').strip()
-    target = ''
-    if fk:
-        with _LOCAL_INDEX_LOCK:
-            target = _LOCAL_INDEX.get(fk, '')
-    if not target:
-        root_real = os.path.realpath(DOWNLOAD_DIR)
-        target = os.path.realpath(os.path.join(root_real, rel)) if rel else root_real
-        if not (target == root_real or target.startswith(root_real + os.sep)):
-            return jsonify({'error': '路径越界'}), 403
-    if not target or not os.path.exists(target):
+    root_real = os.path.realpath(DOWNLOAD_DIR)
+    target = os.path.realpath(os.path.join(root_real, rel)) if rel else root_real
+    if not (target == root_real or target.startswith(root_real + os.sep)) or not os.path.exists(target):
         return jsonify({'error': '文件不存在'}), 404
     try:
-        if sys.platform == 'darwin':
-            subprocess.Popen(['open', '-R', target] if os.path.isfile(target) else ['open', target])
-        elif sys.platform.startswith('win'):
-            subprocess.Popen(['explorer', '/select,' + target] if os.path.isfile(target) else ['explorer', target])
+        if os.path.isfile(target):
+            subprocess.Popen(['open', '-R', target])
         else:
-            subprocess.Popen(['xdg-open', os.path.dirname(target) if os.path.isfile(target) else target])
+            subprocess.Popen(['open', target])
         return jsonify({'ok': True})
     except Exception as err:
         return jsonify({'error': str(err)}), 500
@@ -1409,20 +2849,31 @@ def api_downloads_reveal():
 
 @app.route('/api/downloads/file', methods=['DELETE', 'POST'])
 def api_downloads_delete():
+    '''Safely delete a locally downloaded song file (and matching .lrc sidecar) inside DOWNLOAD_DIR.'''
     data = request.get_json(force=True, silent=True) or {}
     rel = (data.get('local_path') or '').strip()
     if not rel:
-        return jsonify({'ok': False, 'error': '仅支持删除 Lyra 缓存目录内的文件'}), 400
+        return jsonify({'ok': False, 'error': '缺少文件路径'}), 400
     root_real = os.path.realpath(DOWNLOAD_DIR)
     target = os.path.realpath(os.path.join(root_real, rel))
     if not target.startswith(root_real + os.sep) or not os.path.isfile(target):
         return jsonify({'ok': False, 'error': '本地文件不存在'}), 404
     try:
         os.remove(target)
+        # Also remove matching sidecar .lrc if present
         lrc_side = os.path.splitext(target)[0] + '.lrc'
         if os.path.isfile(lrc_side) and os.path.realpath(lrc_side).startswith(root_real + os.sep):
-            os.remove(lrc_side)
-        tracks = _scan_local_library()
+            try:
+                os.remove(lrc_side)
+            except Exception:
+                pass
+        parent = os.path.dirname(target)
+        if parent != root_real and os.path.isdir(parent) and not os.listdir(parent):
+            try:
+                os.rmdir(parent)
+            except Exception:
+                pass
+        tracks = _scan_local_downloads()
         return jsonify({'ok': True, 'count': len(tracks)})
     except Exception as err:
         return jsonify({'ok': False, 'error': str(err)}), 500
@@ -1430,8 +2881,11 @@ def api_downloads_delete():
 
 @app.route('/api/downloads/batch-delete', methods=['POST'])
 def api_downloads_batch_delete():
+    '''Safely delete multiple local downloaded audio files inside DOWNLOAD_DIR.'''
     data = request.get_json(force=True, silent=True) or {}
     rels = data.get('local_paths') or []
+    if not isinstance(rels, list) or not rels:
+        return jsonify({'ok': False, 'error': '未选择要删除的文件'}), 400
     root_real = os.path.realpath(DOWNLOAD_DIR)
     removed = 0
     for rel in rels:
@@ -1439,402 +2893,205 @@ def api_downloads_batch_delete():
         if not r:
             continue
         target = os.path.realpath(os.path.join(root_real, r))
-        if target.startswith(root_real + os.sep) and os.path.isfile(target):
-            try:
-                os.remove(target)
-                removed += 1
-                lrc_side = os.path.splitext(target)[0] + '.lrc'
-                if os.path.isfile(lrc_side) and os.path.realpath(lrc_side).startswith(root_real + os.sep):
+        if not target.startswith(root_real + os.sep) or not os.path.isfile(target):
+            continue
+        try:
+            os.remove(target)
+            removed += 1
+            lrc_side = os.path.splitext(target)[0] + '.lrc'
+            if os.path.isfile(lrc_side) and os.path.realpath(lrc_side).startswith(root_real + os.sep):
+                try:
                     os.remove(lrc_side)
-            except Exception:
-                pass
-    tracks = _scan_local_library()
+                except Exception:
+                    pass
+            parent = os.path.dirname(target)
+            if parent != root_real and os.path.isdir(parent) and not os.listdir(parent):
+                try:
+                    os.rmdir(parent)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    tracks = _scan_local_downloads()
     return jsonify({'ok': True, 'removed': removed, 'count': len(tracks)})
 
 
 @app.route('/api/downloads/deduplicate', methods=['POST'])
 def api_downloads_deduplicate():
-    items = [x for x in _scan_local_library() if x.get('writable')]
+    '''Scan DOWNLOAD_DIR, group duplicates by normalized (song, artist), keep highest quality/largest file.'''
+    items = _scan_local_downloads()
     groups = {}
     for it in items:
         k = it.get('dl_key') or ''
-        if k:
-            groups.setdefault(k, []).append(it)
+        if not k:
+            continue
+        groups.setdefault(k, []).append(it)
+
     root_real = os.path.realpath(DOWNLOAD_DIR)
     removed_files = []
     freed_bytes = 0
-    for grp in groups.values():
+    for k, grp in groups.items():
         if len(grp) <= 1:
             continue
+        # Keep highest quality: lossless first, then larger file size, then newer mtime
         grp.sort(key=lambda x: (1 if x.get('lossless') else 0, x.get('size_bytes', 0), x.get('mtime', 0)), reverse=True)
         for dup in grp[1:]:
             rel = dup.get('local_path') or ''
             target = os.path.realpath(os.path.join(root_real, rel))
             if target.startswith(root_real + os.sep) and os.path.isfile(target):
                 try:
+                    sz = dup.get('size_bytes', 0)
                     os.remove(target)
-                    freed_bytes += dup.get('size_bytes', 0)
-                    removed_files.append(f"{dup.get('song_name')} - {dup.get('singers')}")
+                    freed_bytes += sz
+                    removed_files.append(f"{dup.get('song_name')} - {dup.get('singers')} ({dup.get('ext', '').upper()})")
+                    lrc_side = os.path.splitext(target)[0] + '.lrc'
+                    if os.path.isfile(lrc_side) and os.path.realpath(lrc_side).startswith(root_real + os.sep):
+                        try:
+                            os.remove(lrc_side)
+                        except Exception:
+                            pass
                 except Exception:
                     pass
-    after = _scan_local_library()
+    after = _scan_local_downloads()
     return jsonify({
         'ok': True,
         'removed_count': len(removed_files),
         'freed_mb': round(freed_bytes / 1048576, 2),
         'count': len(after),
+        'removed_files': removed_files[:30],
     })
 
 
-# ---------------------------------------------------------------------------
-# User-Initiated Local Caching / Download (SSRF-safe, Dedup-aware)
-# ---------------------------------------------------------------------------
-@app.route('/api/cache/download', methods=['POST'])
-def api_cache_download():
-    data = request.get_json(force=True, silent=True) or {}
-    url = (data.get('url') or '').strip()
-    song = _clean_tag_str(data.get('song_name') or 'Lyra-Audio') or 'Lyra-Audio'
-    artist = _clean_tag_str(data.get('singers') or '')
-    ext = re.sub(r'[^a-z0-9]', '', str(data.get('ext') or 'mp3').lower()) or 'mp3'
-    headers = data.get('headers') if isinstance(data.get('headers'), dict) else {}
-    force = bool(data.get('force'))
-    lrc = str(data.get('lyric') or '').strip()
+@app.route('/api/charts')
+def api_charts():
+    refresh = request.args.get('refresh') in ('1', 'true', 'yes')
+    category = (request.args.get('category') or 'all').strip().lower()
+    data = CHARTS.get_charts(force_refresh=refresh)
+    META_CACHE.put_many(data.get('top100') or data.get('top50') or [])
+    META_CACHE.put_many(data.get('extra_pool') or [])
+    if category != 'all':
+        cat_res = get_category_charts(
+            category,
+            charts_data=data,
+            favorite_tracks=PLAYLISTS.get_favorite_tracks(),
+            history_tracks=HISTORY.list(),
+            taste_profile=TASTE.snapshot(),
+            force_refresh=refresh,
+        )
+        META_CACHE.put_many(cat_res.get('tracks') or [])
+        return jsonify({
+            'date': data.get('date'),
+            'updated_at': data.get('updated_at'),
+            'updated_str': cat_res.get('updated_str') or data.get('updated_str'),
+            'platform_stats': cat_res.get('platform_stats') or data.get('platform_stats', []),
+            'active_platforms': data.get('active_platforms', 0),
+            'total_candidates': len(cat_res.get('tracks') or []),
+            'category': cat_res['category'],
+            'category_label': cat_res['category_label'],
+            'category_desc': cat_res['category_desc'],
+            'categories': CHART_CATEGORIES,
+            'top100': cat_res['tracks'],
+            'top50': cat_res['tracks'][:50],
+        })
+    top100 = data.get('top100') or data.get('top50', [])
+    return jsonify({
+        'date': data.get('date'),
+        'updated_at': data.get('updated_at'),
+        'updated_str': data.get('updated_str'),
+        'platform_stats': data.get('platform_stats', []),
+        'active_platforms': data.get('active_platforms', 0),
+        'total_candidates': data.get('total_candidates', 0),
+        'category': 'all',
+        'category_label': '综合热榜 Top 100',
+        'category_desc': '全网 6 大平台热歌、新歌、飙升与怀旧交叉加权排名前 100 首',
+        'categories': CHART_CATEGORIES,
+        'top100': top100,
+        'top50': top100[:50],
+    })
 
-    if not url:
-        return jsonify({'error': '缺少可缓存的音频链接'}), 400
-    if not force:
-        existing = _find_existing_download(song, artist)
-        if existing:
-            return jsonify({'already_downloaded': True, 'existing': existing})
 
+@app.route('/api/daily')
+def api_daily():
+    refresh = request.args.get('refresh') in ('1', 'true', 'yes')
     try:
-        _validate_outbound_url(url)
-    except ValueError as err:
-        return jsonify({'error': str(err)}), 403
-
-    safe_base = re.sub(r'[\\/:*?"<>|]+', '_', f'{song} - {artist}'.strip(' -'))[:110] or 'Lyra-Track'
-    dest_dir = os.path.join(DOWNLOAD_DIR, 'cached')
-    os.makedirs(dest_dir, exist_ok=True)
-    dest_path = os.path.join(dest_dir, f'{safe_base}.{ext}')
-    dl_id = uuid.uuid4().hex[:12]
-    q = queue.Queue()
-    with _DL_LOCK:
-        _DL_JOBS[dl_id] = {'queue': q, 'path': dest_path, 'filename': f'{safe_base}.{ext}'}
-
-    def worker():
-        try:
-            r = _ssrf_safe_request('GET', url, headers=headers, timeout=25, stream=True)
-            if r.status_code < 200 or r.status_code >= 300:
-                q.put({'status': 'error', 'error': f'音频源返回 HTTP {r.status_code}'})
-                r.close()
-                return
-            total = int(r.headers.get('Content-Length') or 0)
-            got = 0
-            tmp_path = dest_path + '.part'
-            with open(tmp_path, 'wb') as fp:
-                for chunk in r.iter_content(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    fp.write(chunk)
-                    got += len(chunk)
-                    pct = int(min(99, got * 100 / total)) if total > 0 else 50
-                    q.put({'status': 'downloading', 'percent': pct, 'got': got, 'total': total})
-            r.close()
-            os.replace(tmp_path, dest_path)
-            if lrc:
-                try:
-                    with open(os.path.splitext(dest_path)[0] + '.lrc', 'w', encoding='utf-8') as lf:
-                        lf.write(lrc)
-                except Exception:
-                    pass
-            q.put({'status': 'done', 'percent': 100, 'filename': f'{safe_base}.{ext}', 'size_mb': round(got / 1048576, 2)})
-        except Exception as err:
-            q.put({'status': 'error', 'error': str(err)})
-
-    threading.Thread(target=worker, daemon=True).start()
-    return jsonify({'ok': True, 'download_id': dl_id, 'filename': f'{safe_base}.{ext}'})
-
-
-@app.route('/api/download/<dl_id>/progress')
-def api_download_progress(dl_id):
-    with _DL_LOCK:
-        job = _DL_JOBS.get(dl_id)
-    if not job:
-        return 'not found', 404
-    q = job['queue']
-
-    def gen():
-        while True:
-            try:
-                ev = q.get(timeout=30)
-            except queue.Empty:
-                yield 'data: {"status":"error","error":"下载超时"}\n\n'
-                break
-            yield f'data: {json.dumps(ev, ensure_ascii=False)}\n\n'
-            if ev.get('status') in ('done', 'error'):
-                break
-        with _DL_LOCK:
-            _DL_JOBS.pop(dl_id, None)
-
-    return Response(stream_with_context(gen()), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache'})
-
-
-# ---------------------------------------------------------------------------
-# Personal Cloud (WebDAV & Subsonic/Navidrome) + Open Radio + Open Lyrics
-# ---------------------------------------------------------------------------
-@app.route('/api/cloud/config', methods=['GET', 'POST'])
-def api_cloud_config():
-    if request.method == 'GET':
-        return jsonify(CLOUD.get_public_config())
-    data = request.get_json(force=True, silent=True) or {}
-    return jsonify(CLOUD.update_config(data))
-
-
-@app.route('/api/cloud/test', methods=['POST'])
-def api_cloud_test():
-    data = request.get_json(force=True, silent=True) or {}
-    kind = data.get('kind')
-    if kind == 'webdav':
-        return jsonify(CLOUD.test_webdav())
-    if kind == 'navidrome':
-        return jsonify(CLOUD.test_navidrome())
-    return jsonify({'ok': False, 'error': '未知云盘类型'}), 400
-
-
-@app.route('/api/cloud/tracks')
-def api_cloud_tracks():
-    force = request.args.get('refresh') == '1'
-    wd = CLOUD.list_webdav_tracks(force_refresh=force)
-    nv = CLOUD.list_navidrome_tracks()
-    return jsonify({'ok': True, 'webdav': wd, 'navidrome': nv, 'tracks': nv + wd})
-
-
-@app.route('/api/cloud/search')
-def api_cloud_search():
-    q = (request.args.get('q') or '').strip().lower()
-    if not q:
-        return jsonify({'tracks': []})
-    nv = CLOUD.search_navidrome(q)
-    wd = [
-        t for t in CLOUD.list_webdav_tracks(force_refresh=False)
-        if q in (t.get('song_name', '') + ' ' + t.get('singers', '')).lower()
-    ]
-    return jsonify({'tracks': nv + wd})
-
-
-@app.route('/api/cloud/webdav/stream')
-def api_cloud_webdav_stream():
-    target = (request.args.get('u') or '').strip()
-    r, status = CLOUD.stream_webdav_response(target, request.headers.get('Range', ''))
-    if r is None:
-        return 'forbidden', status
-    hdrs = {'Content-Type': r.headers.get('Content-Type', 'audio/mpeg'), 'Accept-Ranges': 'bytes'}
-    for hk in ('Content-Length', 'Content-Range'):
-        if r.headers.get(hk):
-            hdrs[hk] = r.headers[hk]
-
-    def gen():
-        try:
-            for chunk in r.iter_content(chunk_size=65536):
-                if chunk:
-                    yield chunk
-        finally:
-            r.close()
-
-    return Response(stream_with_context(gen()), status=status, headers=hdrs)
-
-
-@app.route('/api/cloud/navidrome/stream/<song_id>')
-def api_cloud_navidrome_stream(song_id):
-    r, status = CLOUD.stream_navidrome_response(song_id, request.headers.get('Range', ''))
-    if r is None:
-        return 'not found', status
-    hdrs = {'Content-Type': r.headers.get('Content-Type', 'audio/mpeg'), 'Accept-Ranges': 'bytes'}
-    for hk in ('Content-Length', 'Content-Range'):
-        if r.headers.get(hk):
-            hdrs[hk] = r.headers[hk]
-
-    def gen():
-        try:
-            for chunk in r.iter_content(chunk_size=65536):
-                if chunk:
-                    yield chunk
-        finally:
-            r.close()
-
-    return Response(stream_with_context(gen()), status=status, headers=hdrs)
-
-
-@app.route('/api/cloud/navidrome/cover/<cover_id>')
-def api_cloud_navidrome_cover(cover_id):
-    raw, mime = CLOUD.fetch_navidrome_cover(cover_id)
-    if not raw:
-        return '', 404
-    return Response(raw, status=200, headers={'Content-Type': mime or 'image/jpeg', 'Cache-Control': 'public, max-age=86400'})
-
-
-@app.route('/api/radios')
-def api_radios():
-    return jsonify(CLOUD.list_radio_presets())
-
-
-@app.route('/api/radios/<preset_id>')
-def api_radio_detail(preset_id):
-    preset, tracks = CLOUD.fetch_open_radio_stations(preset_id)
-    return jsonify({'radio': preset, 'tracks': tracks})
-
-
-@app.route('/api/lyric/lookup')
-def api_lyric_lookup():
-    """Lookup sidecar local .lrc first, then fallback to open-source lrclib.net (zero commercial scraping)."""
-    fk = (request.args.get('file_key') or '').strip()
-    if fk:
-        with _LOCAL_INDEX_LOCK:
-            full = _LOCAL_INDEX.get(fk)
-        if full:
-            lrc_path = os.path.splitext(full)[0] + '.lrc'
-            if os.path.isfile(lrc_path):
-                try:
-                    with open(lrc_path, 'r', encoding='utf-8', errors='replace') as fp:
-                        txt = fp.read().strip()
-                    if txt:
-                        return jsonify({'lyric': txt, 'source': '本地 LRC'})
-                except Exception:
-                    pass
-    song = (request.args.get('song') or '').strip()
-    artist = (request.args.get('artist') or '').strip()
-    return jsonify(fetch_open_lrclib_lyric(song, artist))
-
-
-# ---------------------------------------------------------------------------
-# Playlists, Favorites, History & Listening Report
-# ---------------------------------------------------------------------------
-@app.route('/api/playlists', methods=['GET', 'POST'])
-def api_playlists():
-    if request.method == 'GET':
-        return jsonify({'playlists': PLAYLISTS.list_playlists(include_tracks=False)})
-    data = request.get_json(force=True, silent=True) or {}
-    try:
-        pl = PLAYLISTS.create_playlist(data.get('name'), tracks=data.get('tracks'))
-        return jsonify(pl), 201
-    except Exception as err:
-        return jsonify({'error': str(err)}), 400
-
-
-@app.route('/api/playlists/<pid>', methods=['GET', 'PATCH', 'DELETE'])
-def api_playlist_detail(pid):
-    if request.method == 'GET':
-        pl = PLAYLISTS.get_playlist(pid)
-        return (jsonify(pl), 200) if pl else (jsonify({'error': '歌单不存在'}), 404)
-    if request.method == 'PATCH':
-        data = request.get_json(force=True, silent=True) or {}
-        try:
-            ok = PLAYLISTS.rename_playlist(pid, data.get('name'))
-            return jsonify({'ok': ok}) if ok else (jsonify({'error': '歌单不存在'}), 404)
-        except Exception as err:
-            return jsonify({'error': str(err)}), 400
-    try:
-        ok = PLAYLISTS.delete_playlist(pid)
-        return jsonify({'ok': ok}) if ok else (jsonify({'error': '歌单不存在'}), 404)
-    except Exception as err:
-        return jsonify({'error': str(err)}), 400
-
-
-@app.route('/api/playlists/<pid>/tracks', methods=['POST'])
-def api_playlist_add_tracks(pid):
-    data = request.get_json(force=True, silent=True) or {}
-    tracks = data.get('tracks') or ([data['track']] if isinstance(data.get('track'), dict) else [])
-    added, count = PLAYLISTS.add_tracks(pid, tracks)
-    if added is None:
-        return jsonify({'error': '歌单不存在'}), 404
-    return jsonify({'ok': True, 'added': added, 'count': count})
-
-
-@app.route('/api/playlists/<pid>/tracks/<path:track_id>', methods=['DELETE'])
-def api_playlist_remove_track(pid, track_id):
-    ok, count = PLAYLISTS.remove_track(pid, track_id)
-    if ok is None:
-        return jsonify({'error': '歌单不存在'}), 404
-    return jsonify({'ok': ok, 'count': count})
-
-
-@app.route('/api/favorites/toggle', methods=['POST'])
-def api_favorites_toggle():
-    data = request.get_json(force=True, silent=True) or {}
-    try:
-        favorited, count = PLAYLISTS.toggle_favorite(record=data.get('track'), track_id=data.get('track_id'))
-        return jsonify({'ok': True, 'favorited': favorited, 'count': count})
-    except Exception as err:
-        return jsonify({'error': str(err)}), 400
-
-
-@app.route('/api/playlists/export')
-def api_playlists_export():
-    payload = PLAYLISTS.export_all()
-    payload['plugin_subscriptions'] = PLUGINS.get_subscriptions()
-    return Response(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        mimetype='application/json; charset=utf-8',
-        headers={'Content-Disposition': 'attachment; filename="lyra-backup.json"'},
+        seed = int(request.args.get('seed', 0))
+    except Exception:
+        seed = 0
+    charts_data = CHARTS.get_charts(force_refresh=refresh)
+    META_CACHE.put_many(charts_data.get('top50') or [])
+    META_CACHE.put_many(charts_data.get('extra_pool') or [])
+    picks = build_daily_picks(
+        charts_data,
+        favorite_tracks=PLAYLISTS.get_favorite_tracks(),
+        history_tracks=HISTORY.list(),
+        seed_offset=seed,
+        taste_profile=TASTE.snapshot(),
+        target_count=20,
     )
-
-
-@app.route('/api/playlists/import-json', methods=['POST'])
-def api_playlists_import_json():
-    data = request.get_json(force=True, silent=True) or {}
-    try:
-        pls, trks = PLAYLISTS.import_backup(data)
-        if isinstance(data.get('plugin_subscriptions'), list):
-            existing = PLUGINS.get_subscriptions()
-            PLUGINS.set_subscriptions(existing + data['plugin_subscriptions'])
-        return jsonify({'ok': True, 'imported_playlists': pls, 'imported_tracks': trks})
-    except Exception as err:
-        return jsonify({'error': str(err)}), 400
-
-
-@app.route('/api/history', methods=['GET', 'POST', 'DELETE'])
-def api_history():
-    if request.method == 'GET':
-        return jsonify({'tracks': HISTORY.list()})
-    if request.method == 'DELETE':
-        HISTORY.clear()
-        return jsonify({'ok': True})
-    data = request.get_json(force=True, silent=True) or {}
-    if isinstance(data.get('track'), dict):
-        HISTORY.record(data['track'])
-        TASTE.record_signal('play', data['track'])
-    return jsonify({'ok': True})
+    META_CACHE.put_many(picks.get('tracks') or [])
+    picks['updated_str'] = charts_data.get('updated_str', '')
+    picks['active_platforms'] = charts_data.get('active_platforms', 0)
+    return jsonify(picks)
 
 
 @app.route('/api/taste/profile', methods=['GET', 'POST'])
 def api_taste_profile():
     if request.method == 'GET':
-        return jsonify({'ok': True, **TASTE.snapshot()})
+        snap = TASTE.snapshot()
+        return jsonify({
+            'onboarded': snap['onboarded'],
+            'preferred_artists': snap['preferred_artists'],
+            'preferred_styles': snap['preferred_styles'],
+            'disliked_count': len(snap['disliked_keys']),
+        })
     data = request.get_json(force=True, silent=True) or {}
-    snap = TASTE.update_profile(
+    saved = TASTE.set_profile(
         preferred_artists=data.get('preferred_artists'),
         preferred_styles=data.get('preferred_styles'),
         onboarded=data.get('onboarded', True),
     )
-    return jsonify({'ok': True, **snap})
+    return jsonify({'ok': True, **saved})
 
 
 @app.route('/api/taste/signal', methods=['POST'])
 def api_taste_signal():
     data = request.get_json(force=True, silent=True) or {}
-    TASTE.record_signal(str(data.get('signal') or 'play'), data.get('track') or {})
-    return jsonify({'ok': True})
+    kind = (data.get('kind') or '').strip()
+    if kind not in ('complete', 'skip', 'repeat', 'dislike', 'undo_dislike'):
+        return jsonify({'error': 'invalid signal'}), 400
+    res = TASTE.record_signal(
+        kind=kind,
+        song_name=str(data.get('song_name') or ''),
+        singers=str(data.get('singers') or ''),
+        album=str(data.get('album') or ''),
+        duration_sec=float(data.get('duration_sec') or 0),
+        lossless=bool(data.get('lossless')),
+    )
+    return jsonify(res)
+
+
+@app.route('/api/search/suggest')
+def api_search_suggest():
+    q = (request.args.get('q') or '').strip()
+    if not q:
+        return jsonify({'query': '', 'expanded': '', 'items': []})
+    charts = CHARTS.get_charts(force_refresh=False)
+    local_pool = PLAYLISTS.get_favorite_tracks()[:40] + HISTORY.list()[:40]
+    return jsonify(suggest_search_terms(q, local_tracks=local_pool, chart_tracks=(charts.get('top50') or [])))
 
 
 @app.route('/api/report')
 def api_report():
+    '''Monthly & All-Time Listening Report.'''
+    from datetime import datetime
     snap = TASTE.snapshot()
     events = snap.get('play_events') or []
     hist = HISTORY.list()
     favs = PLAYLISTS.get_favorite_tracks()
-    local_dl = _scan_local_library()
+    local_dl = _scan_local_downloads()
     cur_month = datetime.now().strftime('%Y-%m')
 
+    # Merge completed events with history fallback so the report is rich even on day 1
     artist_counts = {}
     song_counts = {}
     song_meta = {}
@@ -1846,8 +3103,9 @@ def api_report():
         {
             'song_name': t.get('song_name', ''),
             'singers': t.get('singers', ''),
+            'album': t.get('album', ''),
             'hour': datetime.fromtimestamp(t.get('played_at', time.time())).hour,
-            'duration_sec': int(t.get('duration_sec') or 210),
+            'duration_sec': 225,
             'lossless': bool(t.get('lossless')),
             'month': datetime.fromtimestamp(t.get('played_at', time.time())).strftime('%Y-%m'),
         }
@@ -1878,8 +3136,21 @@ def api_report():
         if ev.get('lossless'):
             lossless_plays += 1
 
-    top_artists = [{'name': k, 'count': v} for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]]
-    top_songs = [{**song_meta[k], 'count': v} for k, v in sorted(song_counts.items(), key=lambda kv: -kv[1])[:6]]
+    # Add favorite weight if few plays yet
+    if len(artist_counts) < 3:
+        for t in favs:
+            a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+            if a and a != '未知艺人':
+                artist_counts[a] = artist_counts.get(a, 0) + 1
+
+    top_artists = [
+        {'name': k, 'count': v}
+        for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]
+    ]
+    top_songs = [
+        {**song_meta[k], 'count': v}
+        for k, v in sorted(song_counts.items(), key=lambda kv: -kv[1])[:6]
+    ]
     peak_period = max(hour_buckets.items(), key=lambda kv: kv[1])[0] if any(hour_buckets.values()) else '随时随心'
 
     return jsonify({
@@ -1894,11 +3165,58 @@ def api_report():
         'hour_buckets': [{'label': k, 'count': v} for k, v in hour_buckets.items()],
         'top_artists': top_artists,
         'top_songs': top_songs,
+        'preferred_styles': snap.get('preferred_styles') or [],
+    })
+
+
+@app.route('/api/radios')
+def api_radios():
+    return jsonify(RADIO_COVERS.get_radios())
+
+
+# ---------------------------------------------------------------------------
+# song comments (NetEase Hot & Recent Comments + Markdown/TXT export)
+# ---------------------------------------------------------------------------
+@app.route('/api/comments')
+def api_comments():
+    song = (request.args.get('song') or '').strip()
+    artist = (request.args.get('artist') or '').strip()
+    source_id = (request.args.get('source_id') or '').strip()
+    identifier = (request.args.get('identifier') or '').strip()
+    if not song:
+        return jsonify({'ok': False, 'message': '缺少歌曲名称'}), 400
+    return jsonify(COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier))
+
+
+@app.route('/api/comments/export')
+def api_comments_export():
+    song = (request.args.get('song') or '').strip()
+    artist = (request.args.get('artist') or '').strip()
+    source_id = (request.args.get('source_id') or '').strip()
+    identifier = (request.args.get('identifier') or '').strip()
+    fmt = 'txt' if request.args.get('format') == 'txt' else 'md'
+    if not song:
+        return 'Missing song name', 400
+    data = COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier)
+    content = format_comments_export(data, fmt=fmt)
+    safe_song = re.sub(r'[\\/:*?"<>|]+', '_', f'{song} - {artist}'.strip(' -'))[:80] or 'comments'
+    fname = f'{safe_song} - 热评.{fmt}'
+    # Also save a local copy into ~/.lyra/downloads/comments/ so users can open in Finder!
+    cdir = os.path.join(DOWNLOAD_DIR, 'comments')
+    os.makedirs(cdir, exist_ok=True)
+    try:
+        with open(os.path.join(cdir, fname), 'w', encoding='utf-8') as fp:
+            fp.write(content)
+    except Exception:
+        pass
+    mime = 'text/markdown; charset=utf-8' if fmt == 'md' else 'text/plain; charset=utf-8'
+    return Response(content, mimetype=mime, headers={
+        'Content-Disposition': f"attachment; filename*=UTF-8''{quote(fname)}"
     })
 
 
 # ---------------------------------------------------------------------------
-# Tri-Engine Cross-Device Cloud Sync (Playlists + History + Plugin Subscriptions!)
+# tri-engine cross-device cloud sync & LAN mobile connect
 # ---------------------------------------------------------------------------
 @app.route('/api/sync/config', methods=['GET', 'POST'])
 def api_sync_config():
@@ -1917,7 +3235,8 @@ def api_sync_supabase_auth():
     if not email or not password:
         return jsonify({'error': '请输入邮箱和密码'}), 400
     try:
-        return jsonify(SYNC.supabase_auth(email, password, mode=mode))
+        res = SYNC.supabase_auth(email, password, mode=mode)
+        return jsonify(res)
     except Exception as err:
         return jsonify({'error': str(err)}), 400
 
@@ -1930,7 +3249,6 @@ def api_sync_run():
         'playlists': PLAYLISTS.export_all().get('playlists') or [],
         'history': HISTORY.list(),
         'taste': TASTE.snapshot(),
-        'plugin_subscriptions': PLUGINS.get_subscriptions(),
     }
     try:
         merged, summary = SYNC.run_sync(local_bundle, direction=direction)
@@ -1941,9 +3259,6 @@ def api_sync_run():
                 HISTORY.replace_all(merged['history'])
             if merged.get('taste'):
                 TASTE.replace_all(merged['taste'])
-            if isinstance(merged.get('plugin_subscriptions'), list):
-                PLUGINS.set_subscriptions(merged['plugin_subscriptions'])
-        summary['plugin_subscriptions'] = PLUGINS.get_subscriptions()
         return jsonify(summary)
     except Exception as err:
         return jsonify({'error': str(err)}), 400
@@ -1965,23 +3280,30 @@ def api_sync_lan():
 
 @app.route('/api/sync/lan-merge', methods=['POST'])
 def api_sync_lan_merge():
-    """Zero-account LAN bidirectional merge between Phone and Desktop (playlists, history & plugin subscriptions)."""
+    '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Lyra.'''
     data = request.get_json(force=True, silent=True) or {}
     remote_pls = data.get('playlists') or []
     remote_hist = data.get('history') or []
-    remote_subs = data.get('plugin_subscriptions') or []
 
+    # 1. Import remote playlists & favorites into Desktop PlaylistStore cleanly
     try:
-        if remote_pls:
-            PLAYLISTS.import_backup({'playlists': remote_pls})
+        PLAYLISTS.import_backup({'playlists': remote_pls})
     except Exception:
         pass
 
-    if isinstance(remote_subs, list) and remote_subs:
-        PLUGINS.set_subscriptions(PLUGINS.get_subscriptions() + remote_subs)
+    # 2. Export updated Desktop snapshot back to Mobile
+    exported_pls = []
+    for pl in PLAYLISTS.list_all():
+        full = PLAYLISTS.get(pl['id'])
+        if full:
+            exported_pls.append({
+                'id': full['id'],
+                'name': full['name'],
+                'system': bool(full.get('system')),
+                'tracks': full.get('tracks') or [],
+            })
 
-    exported_pls = PLAYLISTS.list_playlists(include_tracks=True)
-    local_hist = HISTORY.list()
+    local_hist = HISTORY.list_recent(limit=120) if hasattr(HISTORY, 'list_recent') else []
     seen = set()
     merged_hist = []
     for t in list(local_hist) + list(remote_hist):
@@ -1993,24 +3315,1184 @@ def api_sync_lan_merge():
             merged_hist.append(t)
         if len(merged_hist) >= 120:
             break
-    if remote_hist:
-        HISTORY.replace_all(merged_hist)
 
     return jsonify({
         'ok': True,
         'playlists': exported_pls,
         'history': merged_hist,
-        'plugin_subscriptions': PLUGINS.get_subscriptions(),
     })
 
 
-def run_server(host='127.0.0.1', port=5050):
-    print(f'Lyra ({APP_ZH_NAME}) v{__version__} listening on http://{host}:{port}', flush=True)
-    app.run(host=host, port=port, debug=False, threaded=True, use_reloader=False)
+@app.route('/api/radios/<radio_id>')
+def api_radio_tracks(radio_id):
+    radio = next((r for r in MOOD_RADIOS if r['id'] == radio_id), None)
+    if not radio:
+        return jsonify({'error': '未找到该电台'}), 404
+    try:
+        pls = search_public_playlists(radio['query'], limit=5)
+        tracks = []
+        seen = set()
+        for pl in pls[:2]:
+            res, _, _ = fast_fetch_playlist(pl['url'], 'NeteaseMusicClient', detect_playlist_source)
+            if not res:
+                continue
+            for t in (res.get('tracks') or [])[:25]:
+                nk = make_norm_key(t['song_name'], t['singers'])
+                if nk in seen:
+                    continue
+                seen.add(nk)
+                tracks.append(t)
+                if len(tracks) >= 30:
+                    break
+            if len(tracks) >= 24:
+                break
+        META_CACHE.put_many(tracks)
+        return jsonify({'radio': radio, 'tracks': tracks, 'count': len(tracks)})
+    except Exception as err:
+        return jsonify({'error': str(err)}), 500
+
+
+@app.route('/api/playlists/public')
+def api_public_playlists():
+    q = (request.args.get('q') or '').strip() or '华语精选'
+    try:
+        items = search_public_playlists(q, limit=18)
+        return jsonify({'query': q, 'playlists': items})
+    except Exception as err:
+        return jsonify({'error': str(err), 'playlists': []}), 500
+
+
+@app.route('/api/plaza/meta')
+def api_plaza_meta():
+    return jsonify({
+        'ok': True,
+        'platforms': PLAZA_PLATFORMS,
+        'categories': PLAZA_CATEGORIES,
+    })
+
+
+@app.route('/api/plaza/browse')
+def api_plaza_browse():
+    platform = (request.args.get('platform') or 'all').strip().lower()
+    category = (request.args.get('category') or '全部精选').strip() or '全部精选'
+    q = (request.args.get('q') or '').strip()
+    try:
+        limit = max(8, min(36, int(request.args.get('limit') or 24)))
+    except Exception:
+        limit = 24
+    try:
+        items = browse_plaza_playlists(platform=platform, category=category, keyword=q, limit=limit)
+        return jsonify({
+            'ok': True,
+            'platform': platform,
+            'category': category,
+            'query': q,
+            'count': len(items),
+            'playlists': items,
+        })
+    except Exception as err:
+        return jsonify({'ok': False, 'error': str(err), 'playlists': []}), 500
+
+
+# ---------------------------------------------------------------------------
+# search & external playlist parse (FAST metadata first, fallback musicdl)
+# ---------------------------------------------------------------------------
+@app.route('/api/search')
+def api_search():
+    keyword = (request.args.get('q') or '').strip()
+    raw_sources = (request.args.get('sources') or '').strip()
+    try:
+        limit = max(3, min(30, int(request.args.get('limit', DEFAULT_SEARCH_SIZE))))
+    except Exception:
+        limit = DEFAULT_SEARCH_SIZE
+    sources = [s for s in raw_sources.split(',') if s in SUPPORTED_SOURCES]
+    if not sources:
+        sources = [s for s in SOURCE_ORDER if SUPPORTED_SOURCES[s]['default']]
+    if not keyword:
+        return jsonify({'error': '请输入搜索关键词'}), 400
+
+    @stream_with_context
+    def generate():
+        yield 'retry: 10000\n\n'
+        for msg in search_stream(keyword, sources, search_size=limit):
+            yield msg
+
+    return Response(generate(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/playlist/parse')
+def api_playlist_parse():
+    raw_url = (request.args.get('url') or '').strip()
+    source_hint = (request.args.get('source') or 'auto').strip()
+    extracted = extract_url_from_text(raw_url)
+    if not extracted or not extracted.startswith('http'):
+        return jsonify({'error': '未在输入内容中找到有效的歌单链接（请粘贴包含 https:// 的链接或 App 分享文案）'}), 400
+
+    @stream_with_context
+    def generate():
+        yield 'retry: 10000\n\n'
+        yield f'event: start\ndata: {json.dumps({"label": "识别平台中"}, ensure_ascii=False)}\n\n'
+
+        # 1. Fast metadata path (< 1.5s for 100+ songs on Soda/NetEase/QQ/Kuwo/Migu/Kugou!)
+        fast_res, final_url, detected_source = fast_fetch_playlist(
+            extracted, source_hint=source_hint, detect_fn=detect_playlist_source
+        )
+        if fast_res and fast_res.get('tracks'):
+            tracks = fast_res['tracks']
+            META_CACHE.put_many(tracks)
+            yield f'event: playlist_meta\ndata: {json.dumps({"name": fast_res["playlist_name"], "cover_url": fast_res.get("cover_url", ""), "source": fast_res["source"], "label": fast_res["source_label"], "total": len(tracks), "fast": True}, ensure_ascii=False)}\n\n'
+            for t in tracks:
+                yield f'event: result\ndata: {json.dumps(t, ensure_ascii=False)}\n\n'
+            yield f'event: done\ndata: {json.dumps({"count": len(tracks), "source": fast_res["source"], "label": fast_res["source_label"], "name": fast_res["playlist_name"], "fast": True}, ensure_ascii=False)}\n\n'
+            return
+
+        # 2. Fallback to musicdl native parseplaylist for remaining 18 platforms
+        source = detected_source or (source_hint if source_hint != 'auto' else None)
+        if not source or source not in SUPPORTED_SOURCES:
+            yield f'event: parse_error\ndata: {json.dumps({"message": "未能识别该链接所属平台，请手动在下拉框中选择对应音乐源"}, ensure_ascii=False)}\n\n'
+            return
+        if not SUPPORTED_SOURCES[source]['supports_playlist']:
+            yield f'event: parse_error\ndata: {json.dumps({"message": SUPPORTED_SOURCES[source]["label"] + " 暂不支持歌单解析"}, ensure_ascii=False)}\n\n'
+            return
+
+        meta = SUPPORTED_SOURCES[source]
+        yield f'event: start\ndata: {json.dumps({"source": source, "label": meta["label"]}, ensure_ascii=False)}\n\n'
+        result_box = {'songs': None, 'error': None}
+        done_ev = threading.Event()
+
+        def worker():
+            try:
+                client = MANAGER.client(source)
+                result_box['songs'] = client.parseplaylist(playlist_url=final_url) or []
+            except Exception as err:
+                result_box['error'] = str(err)
+            finally:
+                done_ev.set()
+
+        t0 = time.time()
+        threading.Thread(target=worker, daemon=True).start()
+        while not done_ev.wait(timeout=2.0):
+            elapsed = int(time.time() - t0)
+            yield f'event: progress\ndata: {json.dumps({"label": meta["label"], "elapsed": elapsed}, ensure_ascii=False)}\n\n'
+
+        if result_box['error']:
+            yield f'event: parse_error\ndata: {json.dumps({"message": result_box["error"]}, ensure_ascii=False)}\n\n'
+            return
+
+        playable = _flatten_song_infos(result_box['songs'] or [])
+        seen = set()
+        count = 0
+        for si in playable:
+            ident = f"{source}:{getattr(si, 'identifier', '')}:{getattr(si, 'song_name', '')}"
+            if ident in seen:
+                continue
+            seen.add(ident)
+            _, payload = REGISTRY.add_song_info(si, source)
+            yield f'event: result\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+            count += 1
+        yield f'event: done\ndata: {json.dumps({"count": count, "source": source, "label": meta["label"]}, ensure_ascii=False)}\n\n'
+
+    return Response(generate(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+# ---------------------------------------------------------------------------
+# local playlists, favorites & history API
+# ---------------------------------------------------------------------------
+def _collect_records_from_body(data):
+    records = []
+    for tok in (data.get('tokens') or ([] if not data.get('token') else [data.get('token')])):
+        rec = REGISTRY.to_persisted(tok)
+        if rec:
+            records.append(rec)
+    for tid in (data.get('track_ids') or ([] if not data.get('track_id') else [data.get('track_id')])):
+        rec = _find_any_record(tid)
+        if rec:
+            records.append(rec)
+    # Also accept direct lightweight track objects from frontend if cache rolled over
+    for raw_t in (data.get('tracks') or []):
+        if isinstance(raw_t, dict) and raw_t.get('track_id') and raw_t.get('song_name'):
+            records.append(raw_t)
+    return records
+
+
+@app.route('/api/playlists', methods=['GET', 'POST'])
+def api_playlists():
+    if request.method == 'GET':
+        return jsonify({
+            'playlists': PLAYLISTS.list_playlists(include_tracks=False),
+            'favorite_ids': PLAYLISTS.get_favorite_ids(),
+        })
+    data = request.get_json(force=True, silent=True) or {}
+    name = (data.get('name') or '').strip()
+    records = _collect_records_from_body(data)
+    try:
+        pl = PLAYLISTS.create_playlist(name, tracks=records)
+        return jsonify(pl), 201
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/playlists/<pid>', methods=['GET', 'PATCH', 'DELETE'])
+def api_playlist_detail(pid):
+    if request.method == 'GET':
+        pl = PLAYLISTS.get_playlist(pid)
+        if not pl:
+            return jsonify({'error': '歌单不存在'}), 404
+        return jsonify(pl)
+    if request.method == 'PATCH':
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            ok = PLAYLISTS.rename_playlist(pid, data.get('name'))
+            if not ok:
+                return jsonify({'error': '歌单不存在'}), 404
+            return jsonify({'ok': True})
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+    try:
+        ok = PLAYLISTS.delete_playlist(pid)
+        if not ok:
+            return jsonify({'error': '歌单不存在'}), 404
+        return jsonify({'ok': True})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/playlists/<pid>/tracks', methods=['POST'])
+def api_playlist_add_tracks(pid):
+    data = request.get_json(force=True, silent=True) or {}
+    records = _collect_records_from_body(data)
+    if not records:
+        return jsonify({'error': '曲目已过期或不存在，请重新搜索'}), 404
+    added, total = PLAYLISTS.add_tracks(pid, records)
+    if added is None:
+        return jsonify({'error': '歌单不存在'}), 404
+    return jsonify({'added': added, 'count': total})
+
+
+@app.route('/api/playlists/<pid>/tracks/<path:track_id>', methods=['DELETE'])
+def api_playlist_remove_track(pid, track_id):
+    removed, total = PLAYLISTS.remove_track(pid, track_id)
+    if removed is None:
+        return jsonify({'error': '歌单不存在'}), 404
+    return jsonify({'removed': removed, 'count': total})
+
+
+@app.route('/api/favorites/toggle', methods=['POST'])
+def api_favorites_toggle():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token')
+    track_id = data.get('track_id')
+    record = REGISTRY.to_persisted(token) if token else None
+    if record is None and track_id:
+        record = _find_any_record(track_id)
+    if record is None and isinstance(data.get('track'), dict):
+        record = data['track']
+    try:
+        favorited, count = PLAYLISTS.toggle_favorite(record=record, track_id=track_id)
+        return jsonify({
+            'favorited': favorited,
+            'count': count,
+            'favorite_ids': PLAYLISTS.get_favorite_ids(),
+        })
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/history', methods=['GET', 'POST', 'DELETE'])
+def api_history():
+    if request.method == 'GET':
+        items = HISTORY.list()
+        META_CACHE.put_many(items)
+        return jsonify({'tracks': items, 'count': len(items)})
+    if request.method == 'DELETE':
+        HISTORY.clear()
+        return jsonify({'ok': True})
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token')
+    track_id = data.get('track_id')
+    rec = REGISTRY.to_persisted(token) if token else None
+    if rec is None and track_id:
+        rec = _find_any_record(track_id)
+    if rec is None and isinstance(data.get('track'), dict):
+        rec = data['track']
+    if rec:
+        HISTORY.record(rec)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/resolve', methods=['POST'])
+def api_resolve():
+    data = request.get_json(force=True, silent=True) or {}
+    track_id = data.get('track_id')
+    pid = data.get('playlist_id')
+    quality = str(data.get('quality') or 'high').strip().lower()
+    force_quality = bool(data.get('force_quality') or data.get('force_refresh'))
+    record = _find_any_record(track_id, pid=pid) if track_id else None
+    if not record and isinstance(data.get('track'), dict):
+        record = data['track']
+        META_CACHE.put_many([record])
+    if not record:
+        return jsonify({'error': '未找到该曲目记录'}), 404
+    tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality)
+    if not tok or not payload:
+        return jsonify({'error': '当前曲目暂无法解析播放链接，请换源或重试'}), 503
+    return jsonify(payload)
+
+
+# ---------------------------------------------------------------------------
+# media proxies: audio stream (HTTP Range / bytes / HLS), cover, lyric
+# ---------------------------------------------------------------------------
+@app.route('/api/stream/<token>')
+def api_stream(token):
+    entry = REGISTRY.get(token)
+    if not entry:
+        return 'expired', 404
+
+    ext = (entry.get('ext') or 'mp3').lstrip('.').lower()
+    mime = RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream')
+    range_header = request.headers.get('Range')
+
+    raw_bytes = entry.get('downloaded_contents')
+    if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
+        total = len(raw_bytes)
+        if range_header and range_header.startswith('bytes='):
+            parts = range_header[6:].split(',')[0].split('-')
+            start = int(parts[0]) if parts[0] else 0
+            end = int(parts[1]) if len(parts) > 1 and parts[1] else total - 1
+            start = max(0, min(start, total - 1))
+            end = max(start, min(end, total - 1))
+            chunk = bytes(raw_bytes[start:end + 1])
+            return Response(chunk, status=206, headers={
+                'Content-Type': mime,
+                'Accept-Ranges': 'bytes',
+                'Content-Range': f'bytes {start}-{end}/{total}',
+                'Content-Length': str(len(chunk)),
+                'Cache-Control': 'no-cache',
+            })
+        return Response(bytes(raw_bytes), status=200, headers={
+            'Content-Type': mime,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': str(total),
+            'Cache-Control': 'no-cache',
+        })
+
+    url = entry.get('download_url') or ''
+    if not url.startswith('http'):
+        return 'no audio url', 404
+
+    if (entry.get('protocol') or 'HTTP').upper() == 'HLS':
+        ffmpeg = shutil.which('ffmpeg')
+        if not ffmpeg:
+            return 'ffmpeg missing for HLS', 502
+        hdrs = ''.join(f'{k}: {v}\r\n' for k, v in entry['headers'].items())
+        cmd = [ffmpeg, '-loglevel', 'error']
+        if hdrs:
+            cmd += ['-headers', hdrs]
+        cmd += ['-i', url, '-vn', '-f', 'mp3', '-b:a', '192k', 'pipe:1']
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+        def generate_hls():
+            try:
+                while True:
+                    chunk = proc.stdout.read(32 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+
+        return Response(stream_with_context(generate_hls()), status=200, headers={
+            'Content-Type': 'audio/mpeg',
+            'Cache-Control': 'no-cache',
+        })
+
+    upstream_headers = dict(entry['headers'])
+    if range_header:
+        upstream_headers['Range'] = range_header
+
+    try:
+        up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
+                          stream=True, timeout=(10, 30), verify=False)
+        if up.status_code >= 400:
+            up.close()
+            return f'upstream status {up.status_code}', 502
+    except Exception as err:
+        return f'upstream error: {err}', 502
+
+    resp_headers = {
+        'Content-Type': RESULT_EXT_TO_MIME.get(ext, up.headers.get('Content-Type', 'audio/mpeg')),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache',
+    }
+    for h in ('Content-Length', 'Content-Range'):
+        if h in up.headers:
+            resp_headers[h] = up.headers[h]
+
+    def generate():
+        try:
+            for chunk in up.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    yield chunk
+        finally:
+            up.close()
+
+    return Response(stream_with_context(generate()), status=up.status_code, headers=resp_headers)
+
+
+_COVER_SESSION = requests.Session()
+_COVER_CACHE = {}
+_COVER_ORDER = []
+_COVER_LOCK = threading.Lock()
+
+
+def _fetch_cover_cached(url, ua='Mozilla/5.0'):
+    with _COVER_LOCK:
+        hit = _COVER_CACHE.get(url)
+        if hit is not None:
+            return hit
+    key = hashlib.md5(url.encode('utf-8')).hexdigest()
+    disk_path = os.path.join(COVER_CACHE_DIR, f'{key}.img')
+    if os.path.exists(disk_path):
+        try:
+            with open(disk_path, 'rb') as fp:
+                data = fp.read()
+            if data:
+                ctype = 'image/webp' if data[:4] == b'RIFF' else ('image/png' if data[:4] == b'\x89PNG' else 'image/jpeg')
+                val = (data, ctype)
+                with _COVER_LOCK:
+                    if url not in _COVER_CACHE:
+                        _COVER_ORDER.append(url)
+                    _COVER_CACHE[url] = val
+                return val
+        except Exception:
+            pass
+    up = _COVER_SESSION.get(url, headers={'User-Agent': ua}, timeout=(5, 10), verify=False)
+    if up.status_code == 200 and up.content and len(up.content) < 2_500_000:
+        ctype = up.headers.get('Content-Type', 'image/jpeg')
+        val = (up.content, ctype)
+        with _COVER_LOCK:
+            if url not in _COVER_CACHE:
+                _COVER_ORDER.append(url)
+            _COVER_CACHE[url] = val
+            while len(_COVER_ORDER) > 500:
+                old = _COVER_ORDER.pop(0)
+                _COVER_CACHE.pop(old, None)
+        try:
+            with open(disk_path, 'wb') as fp:
+                fp.write(up.content)
+        except Exception:
+            pass
+        return val
+    return up.content, up.headers.get('Content-Type', 'image/jpeg')
+
+
+@app.route('/api/cover/<token>')
+def api_cover(token):
+    entry = REGISTRY.get(token)
+    if not entry:
+        return '', 404
+    url = entry.get('cover_url') or ''
+    if not url.startswith('http'):
+        return '', 404
+    try:
+        body, ctype = _fetch_cover_cached(url, entry['headers'].get('User-Agent', 'Mozilla/5.0'))
+        return Response(body, status=200,
+                        headers={'Content-Type': ctype, 'Cache-Control': 'public, max-age=86400'})
+    except Exception:
+        return '', 502
+
+
+@app.route('/api/cover-url')
+def api_cover_url():
+    url = (request.args.get('u') or '').strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https'):
+        return '', 400
+    try:
+        body, ctype = _fetch_cover_cached(url, 'Mozilla/5.0')
+        return Response(body, status=200,
+                        headers={'Content-Type': ctype, 'Cache-Control': 'public, max-age=86400'})
+    except Exception:
+        return '', 502
+
+
+_COVER_LOOKUP_CACHE = {}
+
+
+@app.route('/api/cover/lookup')
+def api_cover_lookup():
+    '''Auto-resolve and cache crisp 500x500 album art for local offline songs & coverless tracks.'''
+    song = (request.args.get('song') or '').strip()
+    artist = (request.args.get('artist') or '').strip()
+    if not song:
+        return '', 404
+    key = f'{song}::{artist}'
+    img_url = _COVER_LOOKUP_CACHE.get(key)
+    if not img_url:
+        q = f'{song} {artist}'.strip() if artist and artist not in ('未知艺人', '本地音乐') else song
+        try:
+            r = requests.get(
+                'https://music.163.com/api/cloudsearch/pc',
+                params={'s': q, 'type': 1, 'limit': 3},
+                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+                timeout=4,
+            )
+            songs = (r.json().get('result') or {}).get('songs') or []
+            for s in songs:
+                pic = str(((s.get('al') or s.get('album') or {}).get('picUrl')) or '')
+                if pic.startswith('http'):
+                    img_url = pic + ('?param=500y500' if 'param=' not in pic else '')
+                    break
+        except Exception:
+            pass
+        if img_url:
+            _COVER_LOOKUP_CACHE[key] = img_url
+    if not img_url:
+        return '', 404
+    try:
+        body, ctype = _fetch_cover_cached(img_url, 'Mozilla/5.0')
+        return Response(body, status=200,
+                        headers={'Content-Type': ctype, 'Cache-Control': 'public, max-age=604800'})
+    except Exception:
+        return '', 404
+
+
+# ---------------------------------------------------------------------------
+# Lyra Original Curated Editorial Playlists (Diverse Audiences & Scenarios)
+# ---------------------------------------------------------------------------
+LYRA_CURATED_PLAZA = [
+    {
+        'id': 'lyra_research_focus', 'name': '深度科研 · 论文写作心流', 'creator': 'Lyra 策展',
+        'tag': '科研 / 专注', 'hours': [8, 9, 10, 11, 14, 15, 16, 17],
+        'desc': '零歌词扰动，精选古典钢琴、弦乐极简与电影原声，每 4 小时自动换新曲目',
+        'cover': '/static/assets/radios/focus_study.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'River Flows in You Yiruma', 'Time Hans Zimmer', 'Summer 久石让', 'Merry Christmas Mr Lawrence 坂本龙一',
+            'Kiss the Rain Yiruma', '千与千寻 久石让', 'Experience Ludovico Einaudi', 'Nuvole Bianche Ludovico Einaudi',
+            '菊次郎的夏天 久石让', '风居住的街道 矶村由纪子', 'Cornfield Chase Hans Zimmer', '天空之城 久石让',
+            'Gymnopedie No 1 Erik Satie', 'Clair de Lune Debussy', 'Arrival of the Birds', 'Idea 10 Gibran Alcocer',
+            'Flower Dance DJ Okawari', 'Luv Letter DJ Okawari', '卡农 钢琴', '千本樱 钢琴',
+        ],
+    },
+    {
+        'id': 'lyra_commute_citypop', 'name': '早高峰通勤 · 城市漫游', 'creator': 'Lyra 策展',
+        'tag': '通勤 / 轻节奏', 'hours': [6, 7, 8, 9, 17, 18, 19],
+        'desc': '清爽 R&B、City Pop 与松弛节奏，随早晚通勤时段动态更新歌单',
+        'cover': '/static/assets/radios/global_pop.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '爱爱爱 方大同', '普通朋友 陶喆', '告五人 披星戴月的想你', 'Mojito 周杰伦',
+            '落日飞车 My Jinji', 'Plastic Love 竹内玛莉亚', 'Sunday Morning Maroon 5', 'Levitating Dua Lipa',
+            'Blinding Lights The Weeknd', '特别的人 方大同', '流沙 陶喆', '找自己 陶喆',
+            '爱你一万年 告五人', '唯一 告五人', 'Stay With Me 松原美纪', 'As It Was Harry Styles',
+            'Sunflower Post Malone', '红豆 方大同', '小镇姑娘 陶喆', '夏天的风 温岚',
+        ],
+    },
+    {
+        'id': 'lyra_midnight_heal', 'name': '深夜独处 · 温柔晚安曲', 'creator': 'Lyra 策展',
+        'tag': '深夜 / 治愈', 'hours': [21, 22, 23, 0, 1, 2, 3, 4],
+        'desc': '戴上耳机放空思绪，民谣、抒情女声与安静旋律陪你入眠',
+        'cover': '/static/assets/radios/night_chill.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '消愁 毛不易', '斑马斑马 宋冬野', '大鱼 周深', '夜空中最亮的星 逃跑计划',
+            '成都 赵雷', '克卜勒 孙燕姿', '小幸运 田馥甄', '匆匆那年 王菲',
+            '安和桥 宋冬野', '起风了 买辣椒也用券', '像我这样的人 毛不易', '借 毛不易',
+            '理想三旬 陈鸿宇', '南山南 马頔', '鸽子 宋冬野', '天空之城 李志',
+            '画 赵雷', '我记得 赵雷', '平凡的一天 毛不易', '追光者 岑宁儿',
+        ],
+    },
+    {
+        'id': 'lyra_golden_mandopop', 'name': '黄金华语 · 青春回忆殿堂', 'creator': 'Lyra 策展',
+        'tag': '华语 / 经典', 'hours': [10, 11, 12, 13, 19, 20],
+        'desc': '周杰伦、孙燕姿、陈奕迅、林俊杰、五月天，每日多时段轮换神曲',
+        'cover': '/static/assets/radios/chinese_classic.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '晴天 周杰伦', '青花瓷 周杰伦', '遇见 孙燕姿', '十年 陈奕迅',
+            '江南 林俊杰', '倔强 五月天', '演员 薛之谦', '七里香 周杰伦',
+            '我怀念的 孙燕姿', '富士山下 陈奕迅', '夜曲 周杰伦', '稻香 周杰伦',
+            '修炼爱情 林俊杰', '她说 林俊杰', '突然好想你 五月天', '温柔 五月天',
+            '天黑黑 孙燕姿', '绿光 孙燕姿', '淘汰 陈奕迅', '你还要我怎样 薛之谦',
+        ],
+    },
+    {
+        'id': 'lyra_cantopop_harbour', 'name': '维港晚风 · 港乐黄金年代', 'creator': 'Lyra 策展',
+        'tag': '粤语 / 怀旧', 'hours': [18, 19, 20, 21, 22],
+        'desc': '从海阔天空到红豆浮夸，感受香港乐坛永不过时的黄金浪漫',
+        'cover': '/static/assets/radios/cantonese.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '海阔天空 Beyond', '光辉岁月 Beyond', '红日 李克勤', '浮夸 陈奕迅',
+            'K歌之王 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜欢你 Beyond',
+            '单车 陈奕迅', '月半小夜曲 李克勤', '真的爱你 Beyond', '不再犹豫 Beyond',
+            '最佳损友 陈奕迅', '钟无艳 谢安琪', '喜帖街 谢安琪', '少女的祈祷 杨千嬅',
+            '野孩子 杨千嬅', '处处吻 杨千嬅', '沉默是金 张国荣', '偏偏喜欢你 陈百强',
+        ],
+    },
+    {
+        'id': 'lyra_workout_140', 'name': '高能夜跑 · 140BPM 燃脂节拍', 'creator': 'Lyra 策展',
+        'tag': '运动 / 燃脂', 'hours': [6, 7, 17, 18, 19, 20, 21],
+        'desc': '强鼓点欧美流行、摇滚与电子舞曲，助你稳住配速突破瓶颈',
+        'cover': '/static/assets/radios/workout.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', 'Uptown Funk Bruno Mars',
+            'Natural Imagine Dragons', 'Something Just Like This Coldplay', '孤勇者 陈奕迅', '本草纲目 周杰伦',
+            'Hall of Fame The Script', 'Counting Stars OneRepublic', 'Thunder Imagine Dragons', 'Radioactive Imagine Dragons',
+            'Centuries Fall Out Boy', 'Numb Linkin Park', 'Titanium David Guetta', 'Closer The Chainsmokers',
+            'Don\'t Start Now Dua Lipa', 'Bad Guy Billie Eilish', 'Viva La Vida Coldplay', 'Wake Me Up Avicii',
+        ],
+    },
+    {
+        'id': 'lyra_coding_synth', 'name': '代码心流 · 赛博 Lo-Fi 节奏', 'creator': 'Lyra 策展',
+        'tag': '编程 / 电子', 'hours': [10, 11, 14, 15, 16, 22, 23, 0, 1],
+        'desc': '低频律动、日系 ACG 节奏与微醺 Synthwave，写代码停不下来',
+        'cover': '/static/assets/radios/focus_study.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师',
+            'Starboy The Weeknd', 'Midnight City M83', 'Get Lucky Daft Punk', 'Instant Crush Daft Punk',
+            'Unravel TK', '光るなら Goose house', 'アイドル YOASOBI', '怪物 YOASOBI',
+            'KICK BACK 米津玄师', '红莲华 LiSA', 'Sparkle RADWIMPS', '前前前世 RADWIMPS',
+            'Nightcall Kavinsky', 'Resonance HOME', 'Shelter Porter Robinson', '青鸟 生物股长',
+        ],
+    },
+    {
+        'id': 'lyra_cafe_jazz', 'name': '午后咖啡馆 · 慵懒爵士与轻吟', 'creator': 'Lyra 策展',
+        'tag': '爵士 / 午后', 'hours': [12, 13, 14, 15, 16],
+        'desc': '温暖原声吉他、Bossa Nova 与微醺爵士，享受慢下来的下午茶时光',
+        'cover': '/static/assets/radios/chinese_classic.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'Fly Me to the Moon Frank Sinatra', 'La Vie En Rose', '莫吉托 周杰伦', '慢慢喜欢你 莫文蔚',
+            '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒',
+            'City of Stars', 'Autumn Leaves', '盛夏的果实 莫文蔚', '阴天 莫文蔚',
+            '鱼 姚贝娜', '易燃易爆炸 陈粒', '走马 陈粒', '私奔到月球 五月天',
+            '日不落 蔡依林', '说爱你 蔡依林', '给我一首歌的时间 周杰伦', '告白气球 周杰伦',
+        ],
+    },
+]
+_CURATED_CACHE = {}
+_CURATED_MANUAL_SEED = {}
+
+
+def _curated_time_slot():
+    # Rotates every 4 hours automatically (6 fresh thematic rotations per day!)
+    now_lt = time.localtime()
+    slot = int(time.time() // (4 * 3600))
+    hr = now_lt.tm_hour
+    if 5 <= hr < 9:
+        badge = '晨间更新'
+    elif 9 <= hr < 12:
+        badge = '上午更新'
+    elif 12 <= hr < 16:
+        badge = '午后轮换'
+    elif 16 <= hr < 20:
+        badge = '傍晚更新'
+    elif 20 <= hr < 24:
+        badge = '夜色精选'
+    else:
+        badge = '深夜伴眠'
+    return slot, hr, badge
+
+
+@app.route('/api/plaza/curated')
+def api_plaza_curated():
+    slot, hr, badge = _curated_time_slot()
+    # Prioritize playlists suited for the current time of day while keeping all 8 accessible!
+    ranked = sorted(
+        LYRA_CURATED_PLAZA,
+        key=lambda p: (0 if hr in (p.get('hours') or []) else 1, LYRA_CURATED_PLAZA.index(p)),
+    )
+    return jsonify({
+        'ok': True,
+        'slot': slot,
+        'period_badge': badge,
+        'playlists': [
+            {k: v for k, v in p.items() if k not in ('queries', 'hours')}
+            | {'track_count': 10, 'pool_size': len(p['queries']), 'period_badge': badge, 'time_match': hr in (p.get('hours') or [])}
+            for p in ranked
+        ],
+    })
+
+
+@app.route('/api/plaza/curated/<cid>')
+def api_plaza_curated_detail(cid):
+    pl = next((p for p in LYRA_CURATED_PLAZA if p['id'] == cid), None)
+    if not pl:
+        return jsonify({'ok': False, 'error': '未找到该策展歌单'}), 404
+    slot, _, badge = _curated_time_slot()
+    if request.args.get('refresh') in ('1', 'true'):
+        _CURATED_MANUAL_SEED[cid] = _CURATED_MANUAL_SEED.get(cid, 0) + 1
+    manual_off = _CURATED_MANUAL_SEED.get(cid, 0)
+    cache_key = (cid, slot, manual_off)
+    cached = _CURATED_CACHE.get(cache_key)
+    if cached and (time.time() - cached['ts'] < 3600):
+        return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': cached['tracks']})
+
+    pool = list(pl['queries'])
+    rng = random.Random(f'{cid}:{slot}:{manual_off}')
+    rng.shuffle(pool)
+    selected_queries = pool[:10]
+
+    def _fetch_one(q):
+        recs = _direct_migu_search_records(q, limit=1)
+        if not recs:
+            recs = _direct_netease_search_records(q, limit=1)
+        if not recs:
+            recs = _direct_kuwo_search_records(q, limit=1)
+        if not recs:
+            return None
+        _, payload = REGISTRY.add_persisted(recs[0])
+        return payload
+
+    tracks = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for t in ex.map(_fetch_one, selected_queries):
+            if t:
+                tracks.append(t)
+    if tracks:
+        _CURATED_CACHE[cache_key] = {'ts': time.time(), 'tracks': tracks}
+    return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': tracks})
+
+
+_LYRIC_CACHE = {}
+_LYRIC_CACHE_LOCK = threading.Lock()
+_LRC_TIME_RE = re.compile(r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]')
+_LRC_WATERMARK_RE = re.compile(r'^\s*(@migu\s*music@|migu\s*music|qq音乐|酷我音乐|酷狗音乐|网易云音乐)\s*$', re.I)
+
+
+def _norm_lyric_token(s):
+    s = re.sub(r'[\(\[（【][^)\]）】]*[\)\]）】]', '', str(s or '').lower())
+    return re.sub(r'[^\w\u4e00-\u9fff]+', '', s)
+
+
+def _clean_lyric_text(raw):
+    if not raw:
+        return ''
+    out = []
+    for ln in str(raw).replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        body = re.sub(r'\[[^\]]*\]', '', stripped).strip()
+        if _LRC_WATERMARK_RE.match(body) or _LRC_WATERMARK_RE.match(stripped):
+            continue
+        out.append(stripped)
+    return '\n'.join(out)
+
+
+def _lrc_stats(text):
+    """Return (timed_line_count, max_time_sec) for an LRC string."""
+    if not text:
+        return 0, 0.0
+    timed = 0
+    max_t = 0.0
+    for ln in str(text).splitlines():
+        times = _LRC_TIME_RE.findall(ln)
+        if not times:
+            continue
+        body = re.sub(r'\[[^\]]*\]', '', ln).strip()
+        if not body or _LRC_WATERMARK_RE.match(body):
+            continue
+        timed += len(times)
+        for m_str, s_str, ms_str in times:
+            t = int(m_str) * 60 + int(s_str) + (float('0.' + ms_str) if ms_str else 0.0)
+            if t > max_t:
+                max_t = t
+    return timed, max_t
+
+
+def _merge_bilingual_lrc(lrc_text, tlyric_text):
+    lrc_text = _clean_lyric_text(lrc_text)
+    tlyric_text = _clean_lyric_text(tlyric_text)
+    if not tlyric_text:
+        return lrc_text
+    if _lrc_stats(tlyric_text)[0] < 3:
+        return lrc_text
+    return lrc_text + '\n' + tlyric_text
+
+
+def _score_lyric_candidate(cand_title, cand_artist, cand_dur_sec, target_song, target_artist, target_dur_sec):
+    score = 0
+    nt = _norm_lyric_token(target_song)
+    ct = _norm_lyric_token(cand_title)
+    na = _norm_lyric_token(str(target_artist or '').split('/')[0].split(',')[0].split('、')[0])
+    ca = _norm_lyric_token(cand_artist)
+
+    if nt and ct:
+        if ct == nt:
+            score += 55
+        elif nt in ct or ct in nt:
+            score += 28
+        else:
+            score -= 30
+
+    if na and ca:
+        if na == ca or na in ca or ca in na:
+            score += 42
+        else:
+            score -= 22
+
+    # Penalize live/dj/cover/instrumental mismatches unless requested in target title
+    low_t = str(target_song or '').lower()
+    low_c = str(cand_title or '').lower()
+    for tag in ('live', 'dj', '伴奏', '纯音乐', '翻唱', 'remix', '铃声', '片段'):
+        if tag in low_c and tag not in low_t:
+            score -= 26
+
+    # Duration proximity scoring prevents matching wrong versions or short clips!
+    if target_dur_sec and target_dur_sec > 20 and cand_dur_sec and cand_dur_sec > 20:
+        diff = abs(float(cand_dur_sec) - float(target_dur_sec))
+        if diff <= 3.0:
+            score += 36
+        elif diff <= 8.0:
+            score += 20
+        elif diff <= 16.0:
+            score += 6
+        elif diff > 30.0:
+            score -= 32
+    return score
+
+
+def _fetch_netease_synced_lyric(song_name, singers, duration_sec=0):
+    hdrs = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'Referer': 'https://music.163.com/',
+    }
+    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    queries = []
+    if main_artist and main_artist != '未知艺人':
+        queries.append(f'{song_name} {main_artist}')
+    queries.append(song_name)
+
+    scored_ids = []
+    seen_ids = set()
+    for q in queries:
+        try:
+            r = requests.get(
+                'https://music.163.com/api/search/get/web',
+                params={'s': q, 'type': 1, 'limit': 10},
+                headers=hdrs,
+                timeout=4.5,
+            )
+            if r.status_code != 200:
+                continue
+            songs = (r.json().get('result') or {}).get('songs') or []
+            for s in songs:
+                sid = str(s.get('id') or '')
+                if not sid or sid in seen_ids:
+                    continue
+                seen_ids.add(sid)
+                ar = ' / '.join(a.get('name', '') for a in (s.get('artists') or []) if a.get('name'))
+                dur = (s.get('duration') or 0) / 1000.0
+                sc = _score_lyric_candidate(s.get('name', ''), ar, dur, song_name, singers, duration_sec)
+                scored_ids.append((sc, sid))
+        except Exception:
+            continue
+        if scored_ids and max(x[0] for x in scored_ids) >= 75:
+            break
+
+    scored_ids.sort(key=lambda x: -x[0])
+    for sc, sid in scored_ids[:3]:
+        if sc < 15:
+            break
+        try:
+            lr = requests.get(
+                'https://music.163.com/api/song/lyric',
+                params={'id': sid, 'lv': 1, 'tv': 1},
+                headers=hdrs,
+                timeout=4.5,
+            )
+            if lr.status_code != 200:
+                continue
+            data = lr.json()
+            lrc = (data.get('lrc') or {}).get('lyric') or ''
+            tlrc = (data.get('tlyric') or {}).get('lyric') or ''
+            merged = _merge_bilingual_lrc(lrc, tlrc)
+            cnt, _ = _lrc_stats(merged)
+            if cnt >= 5:
+                return merged, '网易云同步歌词'
+        except Exception:
+            continue
+    return '', ''
+
+
+def _fetch_lrclib_synced_lyric(song_name, singers, duration_sec=0):
+    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    try:
+        params = {'track_name': song_name}
+        if main_artist and main_artist != '未知艺人':
+            params['artist_name'] = main_artist
+        r = requests.get(
+            'https://lrclib.net/api/search',
+            params=params,
+            headers={'User-Agent': f'Lyra/{__version__} (https://github.com/FuerYang0624/Lyra)'},
+            timeout=4.5,
+        )
+        if r.status_code != 200:
+            return '', ''
+        arr = r.json()
+        if not isinstance(arr, list):
+            return '', ''
+        best_sc = -999
+        best_lrc = ''
+        for it in arr[:8]:
+            synced = _clean_lyric_text(it.get('syncedLyrics') or '')
+            cnt, _ = _lrc_stats(synced)
+            if cnt < 5:
+                continue
+            sc = _score_lyric_candidate(
+                it.get('trackName', ''),
+                it.get('artistName', ''),
+                it.get('duration') or 0,
+                song_name,
+                singers,
+                duration_sec,
+            )
+            if sc > best_sc:
+                best_sc = sc
+                best_lrc = synced
+        if best_lrc and best_sc >= 20:
+            return best_lrc, 'LRCLIB 同步歌词'
+    except Exception:
+        pass
+    return '', ''
+
+
+def _fetch_gdstudio_synced_lyric(song_name, singers, duration_sec=0):
+    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    q = f'{song_name} {main_artist}'.strip() if main_artist and main_artist != '未知艺人' else song_name
+    for src in ('joox', 'netease'):
+        try:
+            r = requests.get(
+                'https://music-api.gdstudio.xyz/api.php',
+                params={'types': 'search', 'source': src, 'name': q, 'count': 4, 'pages': 1},
+                headers={'User-Agent': 'Mozilla/5.0'},
+                timeout=4.5,
+            )
+            if r.status_code != 200:
+                continue
+            hits = r.json()
+            if not isinstance(hits, list):
+                continue
+            ranked = []
+            for h in hits:
+                ar = ' / '.join(h.get('artist')) if isinstance(h.get('artist'), list) else str(h.get('artist') or '')
+                sc = _score_lyric_candidate(h.get('name', ''), ar, 0, song_name, singers, duration_sec)
+                ranked.append((sc, h))
+            ranked.sort(key=lambda x: -x[0])
+            for sc, h in ranked[:2]:
+                if sc < 15:
+                    continue
+                lid = str(h.get('lyric_id') or h.get('id') or '')
+                if not lid:
+                    continue
+                lr = requests.get(
+                    'https://music-api.gdstudio.xyz/api.php',
+                    params={'types': 'lyric', 'source': src, 'id': lid},
+                    headers={'User-Agent': 'Mozilla/5.0'},
+                    timeout=4.5,
+                )
+                if lr.status_code != 200:
+                    continue
+                d = lr.json()
+                merged = _merge_bilingual_lrc(d.get('lyric') or '', d.get('tlyric') or '')
+                if _lrc_stats(merged)[0] >= 5:
+                    return merged, ('JOOX 同步歌词' if src == 'joox' else '网易云同步歌词')
+        except Exception:
+            continue
+    return '', ''
+
+
+def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False):
+    cache_key = f"{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{int(round(duration_sec or 0))}"
+    if not force_online:
+        with _LYRIC_CACHE_LOCK:
+            cached = _LYRIC_CACHE.get(cache_key)
+            if cached:
+                return cached
+
+    cleaned_raw = _clean_lyric_text(raw_lyric)
+    raw_cnt, raw_max_t = _lrc_stats(cleaned_raw)
+
+    # Accept bundled lyric immediately ONLY if it has genuine synced timestamps covering a real song span
+    raw_is_good_timed = (
+        not force_online
+        and raw_cnt >= 6
+        and (duration_sec <= 30 or raw_max_t >= min(duration_sec * 0.35, 60.0))
+    )
+    if raw_is_good_timed:
+        res = {'lyric': cleaned_raw, 'timed': True, 'source': '原曲时间轴'}
+        with _LYRIC_CACHE_LOCK:
+            _LYRIC_CACHE[cache_key] = res
+        return res
+
+    # Query multiple synced LRC sources and return top duration-aligned candidates
+    alternatives = []
+    if song_name:
+        for fn in (_fetch_netease_synced_lyric, _fetch_lrclib_synced_lyric, _fetch_gdstudio_synced_lyric):
+            lrc, src_label = fn(song_name, singers, duration_sec)
+            if lrc and not any(a['lyric'][:80] == lrc[:80] for a in alternatives):
+                alternatives.append({'lyric': lrc, 'source': src_label})
+            if len(alternatives) >= 2 and not force_online:
+                break
+        if alternatives:
+            best = alternatives[0]
+            res = {'lyric': best['lyric'], 'timed': True, 'source': best['source'], 'alternatives': alternatives}
+            with _LYRIC_CACHE_LOCK:
+                if len(_LYRIC_CACHE) > 256:
+                    _LYRIC_CACHE.pop(next(iter(_LYRIC_CACHE)))
+                _LYRIC_CACHE[cache_key] = res
+            return res
+
+    # Fallback: use raw timed (even if short) or cleaned plain text
+    res = {
+        'lyric': cleaned_raw,
+        'timed': raw_cnt >= 2,
+        'source': '原曲歌词' if raw_cnt >= 2 else ('纯文本歌词' if cleaned_raw else ''),
+    }
+    with _LYRIC_CACHE_LOCK:
+        _LYRIC_CACHE[cache_key] = res
+    return res
+
+
+@app.route('/api/lyric/<token>')
+def api_lyric(token):
+    entry = REGISTRY.get(token)
+    if not entry:
+        return jsonify({'lyric': '', 'timed': False, 'source': ''})
+    p = entry.get('payload') or {}
+    force = request.args.get('refresh') == '1'
+    res = _resolve_best_lyric(
+        song_name=str(p.get('song_name') or ''),
+        singers=str(p.get('singers') or ''),
+        duration_sec=float(p.get('duration_sec') or 0),
+        raw_lyric=entry.get('lyric', '') or '',
+        force_online=force,
+    )
+    if res.get('timed') and res.get('lyric'):
+        entry['lyric'] = res['lyric']
+    return jsonify(res)
+
+
+@app.route('/api/lyric/lookup')
+def api_lyric_lookup():
+    song = (request.args.get('song') or '').strip()
+    artist = (request.args.get('artist') or '').strip()
+    try:
+        dur = float(request.args.get('duration') or 0)
+    except Exception:
+        dur = 0.0
+    force = request.args.get('refresh') == '1'
+    if not song:
+        return jsonify({'lyric': '', 'timed': False, 'source': ''})
+    return jsonify(_resolve_best_lyric(song, artist, dur, '', force_online=force))
+
+
+# ---------------------------------------------------------------------------
+# downloads API
+# ---------------------------------------------------------------------------
+@app.route('/api/download', methods=['POST'])
+def api_download():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token')
+    track_id = data.get('track_id')
+    force = bool(data.get('force'))
+    req_track = data.get('track') if isinstance(data.get('track'), dict) else None
+
+    # Pre-check deduplication BEFORE expensive resolution so duplicates are skipped in <5ms!
+    if not force:
+        cand = req_track or (REGISTRY.get(token)['payload'] if (token and REGISTRY.get(token)) else None) or (_find_any_record(track_id) if track_id else None)
+        if cand:
+            existing = _find_existing_download(cand.get('song_name', ''), cand.get('singers', ''))
+            if existing:
+                return jsonify({
+                    'skipped': True,
+                    'already_exists': True,
+                    'dl_key': existing.get('dl_key', ''),
+                    'existing_path': existing.get('local_path', ''),
+                    'name': f"{existing.get('song_name', '')} - {existing.get('singers', '')}",
+                })
+
+    entry = REGISTRY.get(token) if token else None
+    if not entry and track_id:
+        record = _find_any_record(track_id) or req_track
+        if record:
+            token, _ = smart_resolve_track(record)
+            entry = REGISTRY.get(token)
+    if not entry:
+        return jsonify({'error': '曲目已过期或无法解析，请重试'}), 404
+    if not force:
+        p = entry.get('payload') or {}
+        existing = _find_existing_download(p.get('song_name', ''), p.get('singers', ''))
+        if existing:
+            return jsonify({
+                'skipped': True,
+                'already_exists': True,
+                'dl_key': existing.get('dl_key', ''),
+                'existing_path': existing.get('local_path', ''),
+                'name': f"{existing.get('song_name', '')} - {existing.get('singers', '')}",
+            })
+    quality = str(data.get('quality') or 'high').lower()
+    download_id = uuid.uuid4().hex[:16]
+    _set_dl(download_id, status='starting', downloaded=0, total=0,
+            name=_strip_source_watermark(entry['payload'].get('song_name', '')))
+    threading.Thread(target=run_download, args=(download_id, token, quality), daemon=True).start()
+    return jsonify({'download_id': download_id, 'quality': quality})
+
+
+@app.route('/api/download/<download_id>/progress')
+def api_download_progress(download_id):
+    @stream_with_context
+    def generate():
+        yield 'retry: 10000\n\n'
+        while True:
+            rec = _get_dl(download_id)
+            if not rec:
+                yield 'event: error\ndata: {"message":"unknown download"}\n\n'
+                return
+            yield f'event: progress\ndata: {json.dumps(rec, ensure_ascii=False)}\n\n'
+            if rec.get('status') in ('done', 'error'):
+                return
+            time.sleep(0.3)
+
+    return Response(generate(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/api/file/<download_id>')
+def api_file(download_id):
+    rec = _get_dl(download_id)
+    if not rec or rec.get('status') != 'done' or not rec.get('path'):
+        return 'not ready', 404
+    path = rec['path']
+    return send_from_directory(os.path.dirname(path), os.path.basename(path), as_attachment=True)
+
+
+def _prewarm_fast_sources():
+    for src in ('MiguMusicClient', 'KuwoMusicClient'):
+        try:
+            MANAGER.client(src)
+        except Exception:
+            pass
+    try:
+        CHARTS.get_charts(force_refresh=False)
+    except Exception:
+        pass
+    try:
+        RADIO_COVERS.refresh_now()
+    except Exception:
+        pass
+
+
+def run_server(host=None, port=None):
+    threading.Thread(target=_prewarm_fast_sources, daemon=True).start()
+    h = host or os.environ.get('HOST', '127.0.0.1')
+    p = int(port or os.environ.get('PORT', 5050))
+    print(f'\n  ✦  {APP_NAME} ({APP_ZH_NAME}) v{__version__} running at  http://{h}:{p}  ({len(SUPPORTED_SOURCES)} sources loaded)\n')
+    app.run(host=h, port=p, threaded=True, debug=False)
 
 
 if __name__ == '__main__':
-    run_server(
-        host=os.environ.get('HOST', '127.0.0.1'),
-        port=int(os.environ.get('PORT', 5050)),
-    )
+    run_server()

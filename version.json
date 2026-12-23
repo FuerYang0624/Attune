@@ -1,28 +1,24 @@
 {
-  "version": "2.1.0",
-  "tag": "v2.1.0",
+  "version": "2.2.0",
+  "tag": "v2.2.0",
   "released_at": "2026-12-23",
-  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.1.0",
-  "notes": "v2.1.0 满血纯净版：新增跨端实时「在线播放音质切换」（桌面播放条与手机播放页一键切 标准 128k / 极高 320k / 无损 FLAC / Hi-Res 臻品，切音质保持进度无缝续播）；完整恢复今日精选（支持换一批与存歌单）、私人漫游 FM、品味定制、每 4 小时自动轮换的时变策展主题歌单广场；升级纯 JS 插件运行时，新增跨插件自动回退与一键插件测速，内置 4 合 1 官方开放音源包（Audius / Open Radio / 公开播客 RSS / 互联网档案馆），并全面兼容 macOS Fake-IP 代理与跨端插件订阅同步。",
+  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.2.0",
+  "notes": "v2.2.0：恢复完整 57+ 多源曲库与直连极速解析，新增 4 档播放音质实时切换（标准/极高/无损/Hi-Res）；参照 QQ 音乐与网易云全面规整三栏对称底部播放控制盘；重排「搜索 → 推荐 → 歌单广场」导航流，推荐页升级跨平台热榜 Top 100 与 11 种风格/年代/个性化推荐榜单；歌单广场上线网易云、QQ、汽水、酷狗、酷我五大平台 20 类细分歌单并支持全平台歌单导入；彻底重做沉浸模式热评气泡，放慢阅读节奏（7.5–12s 动态停留 + 悬停定格 + 零跳动丝滑上浮）；全面切换极简纯彩色声波图标并修复旧版缓存图标覆盖。",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Android.apk",
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Android.apk"
-  ],
-  "ipa_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-iOS-Unsigned.ipa",
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-iOS-Unsigned.ipa"
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Android.apk",
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.1.0/Lyra-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.2.0/Lyra-Linux-x86_64.tar.gz"
   ]
 }

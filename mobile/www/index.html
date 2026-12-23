@@ -35,38 +35,31 @@
 </div>
 
 <div class="app-shell">
-  <!-- TAB 1 (FAR LEFT): SEARCH & POPULAR PLAYLIST PLAZA -->
-  <main class="tab-view" id="viewSearch">
+  <!-- TAB 1 (FAR LEFT · DEFAULT HOME): SEARCH & MULTI-PLATFORM PLAYLIST PLAZA -->
+  <main class="tab-view active" id="viewSearch">
     <header class="top-head">
-      <h1>插件搜歌</h1>
-      <span class="top-sub" id="searchCountTag">开放电台 · 外部插件聚合</span>
+      <h1>全网搜歌</h1>
+      <span class="top-sub" id="searchCountTag">简体优先 · 无损直连</span>
     </header>
 
     <form class="search-box" id="searchForm" autocomplete="off">
       <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="searchInput" type="search" placeholder="输入歌名、歌手或电台关键词，按回车检索…">
+      <input id="searchInput" type="search" placeholder="输入歌名、歌手或专辑，按回车搜索…">
       <button type="button" id="searchClearBtn" hidden aria-label="清空">
         <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </form>
 
-    <!-- Dynamic plugin source selector -->
-    <div class="seg-bar cols-4" id="searchSourceTabs"></div>
+    <!-- Fixed 4-column source selector (NO horizontal scroll!) -->
+    <div class="seg-bar cols-4" id="searchSourceTabs">
+      <button type="button" class="seg-item active" data-src="all">全网聚合</button>
+      <button type="button" class="seg-item" data-src="migu">咪咕直连</button>
+      <button type="button" class="seg-item" data-src="netease">网易云</button>
+      <button type="button" class="seg-item" data-src="kuwo">酷我无损</button>
+    </div>
 
-    <!-- Explore Section -->
+    <!-- Explore Section (Shown cleanly before searching) -->
     <div id="searchExplore">
-      <div id="mobSearchPlgHint" class="card" hidden>
-        <div class="card-head">
-          <h2>尚未导入外部音源插件</h2>
-          <small>纯净外壳 v2.0</small>
-        </div>
-        <p class="top-sub" style="line-height:1.6;margin-bottom:10px">Lyra 不内置商业音乐平台抓取接口。前往设置粘贴 MusicFree 兼容 <code>.json</code> 订阅链接或 <code>.js</code> 插件即可检索全网歌曲，也可先加载官方开放电台示例体验。</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-primary btn-sm" id="mobSearchGoPlgBtn">导入插件订阅</button>
-          <button type="button" class="btn-ghost btn-sm" id="mobSearchLoadExBtn">装齐 4 个官方开放插件</button>
-        </div>
-      </div>
-
       <div id="searchHistWrap" class="card" hidden>
         <div class="card-head">
           <h2>最近搜索</h2>
@@ -77,11 +70,32 @@
 
       <div class="card">
         <div class="card-head">
-          <h2>快捷关键词</h2>
-          <small>轻点即刻检索</small>
+          <h2>热门歌手速搜</h2>
+          <small>轻点即刻全网检索</small>
         </div>
         <div class="chip-grid" id="quickArtists" style="margin-bottom:0"></div>
       </div>
+
+      <div class="section-title-row">
+        <h2>全平台歌单广场</h2>
+        <small>网易云 / QQ / 汽水 / 酷狗 / 酷我</small>
+      </div>
+      <div class="seg-bar cols-3" id="mobPlazaPlatTabs" style="margin-bottom:8px">
+        <button type="button" class="seg-item active" data-mp="all">全平台</button>
+        <button type="button" class="seg-item" data-mp="netease">网易云</button>
+        <button type="button" class="seg-item" data-mp="qq">QQ音乐</button>
+        <button type="button" class="seg-item" data-mp="soda">汽水</button>
+        <button type="button" class="seg-item" data-mp="kugou">酷狗</button>
+        <button type="button" class="seg-item" data-mp="kuwo">酷我</button>
+      </div>
+      <div class="chip-grid" id="mobPlazaCatChips" style="margin-bottom:10px"></div>
+      <div class="pl-plaza-grid" id="mobPublicPlazaGrid" style="margin-bottom:14px"></div>
+
+      <div class="section-title-row">
+        <h2>Lyra 策展 · 时变主题歌单</h2>
+        <small>每 4 小时自动轮换</small>
+      </div>
+      <div class="pl-plaza-grid" id="popPlaylistsGrid"></div>
     </div>
 
     <!-- Search Results Section (Shown when searching) -->
@@ -97,19 +111,19 @@
     </div>
   </main>
 
-  <!-- TAB 2 (DEFAULT HOME): OPEN RADIOS, PLUGIN HUB & PLUGIN TOP LISTS -->
-  <main class="tab-view active" id="viewDiscover">
+  <!-- TAB 2: RECOMMEND, TOP 100 MULTI-STYLE CHARTS & EDITORIAL RADIOS -->
+  <main class="tab-view" id="viewDiscover">
     <header class="top-head">
       <div class="top-brand">
         <img src="./icon.png" alt="Lyra">
         <div>
           <h1>Lyra · 天琴</h1>
-          <div class="top-sub">纯净 Hi-Fi · 开放电台与插件音乐播放器</div>
+          <div class="top-sub">全网好音乐的搬运工 · Hi-Fi 无损直连</div>
         </div>
       </div>
       <div class="top-head-acts">
-        <button class="top-icon-btn" id="mobAboutBtn" type="button" aria-label="关于 Lyra" title="关于 Lyra (MIT 开源)">
-          <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <button class="top-icon-btn" id="mobCoffeeBtn" type="button" aria-label="关于与打赏" title="关于 Lyra 与请作者喝杯咖啡">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 2v2.5M10 2v2.5M14 2v2.5"/></svg>
         </button>
         <button class="btn-primary btn-sm" id="discoverPlayAllBtn" type="button">
           <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6.5,4 19.5,12 6.5,20"/></svg>
@@ -118,49 +132,44 @@
       </div>
     </header>
 
-    <!-- 100% Legal Open Internet Radio Strip (Works on Second 1!) -->
+    <!-- Editorial Scene Radios Horizontal Cover Strip -->
     <div class="section-title-row" style="margin-top:0">
-      <h2>全球开放网络电台</h2>
-      <small>开箱即听 · 轻点直连</small>
+      <h2>场景电台</h2>
+      <small>轻点一键连播</small>
     </div>
     <div class="radio-strip" id="mobRadioStrip"></div>
 
-    <!-- Quick Roam FM & Plugin Hub -->
-    <div class="card hero-banner compact-banner" style="margin-top:12px">
-      <div style="flex:1;min-width:0">
-        <h2 id="mobHomePlgTitle">私人漫游与插件引擎</h2>
-        <p id="mobHomePlgSub">兼容 MusicFree 标准 .js 插件与订阅链接，一次配置跨端同步生效</p>
-      </div>
-      <div style="display:flex;gap:6px;flex-shrink:0">
-        <button type="button" class="btn-primary btn-sm" id="mobRoamBtn">漫游 FM</button>
-        <button type="button" class="btn-ghost btn-sm" id="mobHomePlgBtn">插件</button>
-      </div>
-    </div>
-
-    <!-- Time-Aware Curated Theme Playlists (Rotates Every 4 Hours!) -->
+    <!-- Lyra Curated Playlists Preview (4 Featured Editorial Image Cards + More) -->
     <div class="section-title-row">
-      <h2>时变策展主题歌单</h2>
-      <small id="mobCuratedPeriod">每 4 小时随时间自动轮换</small>
+      <h2>精选主题歌单</h2>
+      <button type="button" class="section-link" id="discoverMorePlazaBtn">全部 8 套 →</button>
     </div>
     <div class="pl-plaza-grid" id="discoverCuratedGrid"></div>
 
-    <!-- Plugin-Powered Top Lists -->
+    <!-- Real-time Hot Charts Top 100 & Style Recommendations -->
     <div class="section-title-row">
-      <h2>插件榜单</h2>
+      <h2>热榜 Top 100 & 风格推荐</h2>
       <button type="button" class="section-link" id="chartRefreshBtn">刷新</button>
     </div>
 
-    <div class="seg-bar cols-4" id="chartTabs"></div>
+    <div class="seg-bar cols-3" id="chartTabs">
+      <button type="button" class="seg-item active" data-chart="hot">综合 Top 100</button>
+      <button type="button" class="seg-item" data-chart="taste">猜你喜欢</button>
+      <button type="button" class="seg-item" data-chart="new">华语新歌</button>
+      <button type="button" class="seg-item" data-chart="classic">经典老歌</button>
+      <button type="button" class="seg-item" data-chart="soar">抖音飙升</button>
+      <button type="button" class="seg-item" data-chart="cantonese">粤语欧美</button>
+    </div>
 
     <div class="card hero-banner compact-banner">
       <div>
-        <h2 id="chartTitle">插件榜单</h2>
-        <p id="chartDesc">由你已导入的外部音源插件实时提供。</p>
+        <h2 id="chartTitle">全网热歌 Top 100</h2>
+        <p id="chartDesc">聚合热歌、新歌、经典老歌与你的听歌偏好，右侧可一键下载或收进歌单。</p>
       </div>
     </div>
 
     <ul class="track-list" id="chartList">
-      <li class="empty-box">暂未安装带榜单功能的音源插件</li>
+      <li class="empty-box"><span class="spin"></span>正在加载实时热歌榜…</li>
     </ul>
   </main>
 
@@ -187,7 +196,7 @@
       <div class="card hero-banner">
         <div>
           <h2>我的自建与导入歌单</h2>
-          <p>支持新建歌单，通过已安装插件解析歌单链接，或粘贴「歌名 - 歌手」文本批量导入。</p>
+          <p>支持新建歌单，或从网易云、QQ、酷我、酷狗、汽水、文本一键导入。</p>
         </div>
       </div>
       <div class="my-pl-list" id="myPlaylistsList"></div>
@@ -209,32 +218,12 @@
     </div>
   </main>
 
-  <!-- TAB 4: SETTINGS, PLUGINS, GLASS THEMES, DESKTOP LYRICS, SYNC & UPDATES -->
+  <!-- TAB 4: SETTINGS, GLASS THEMES, DESKTOP LYRICS, SYNC & UPDATES -->
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
-      <h1>设置与插件</h1>
-      <span class="top-sub">Lyra Mobile v2.1.0</span>
+      <h1>设置与同步</h1>
+      <span class="top-sub">Lyra Mobile v2.2.0</span>
     </header>
-
-    <!-- Flagship Plugin Manager Card -->
-    <div class="card" id="mobPluginCard">
-      <div class="card-head">
-        <h2>音源插件管理</h2>
-        <small id="mobPlgCountTag">0 个已启用</small>
-      </div>
-      <p class="top-sub" style="line-height:1.55;margin-bottom:8px">Lyra 不内置任何商业版权音源。你可以导入符合 MusicFree 标准的 <code>.json</code> 订阅链接或本地 <code>.js</code> 插件，并在跨端同步时自动与电脑共享订阅。</p>
-      <form class="inline-form" id="mobPlgUrlForm" style="margin-top:0">
-        <input id="mobPlgUrlInp" type="url" placeholder="粘贴 .json 订阅链接或 .js 插件地址…">
-        <button type="submit" class="btn-primary btn-sm" id="mobPlgImportBtn">导入</button>
-      </form>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-        <button type="button" class="btn-ghost btn-sm" id="mobPlgFileBtn">选本地 .js 文件</button>
-        <button type="button" class="btn-ghost btn-sm" id="mobPlgExampleBtn">一键装齐 4 个官方开放插件</button>
-        <button type="button" class="btn-ghost btn-sm" id="mobPlgRefreshBtn">刷新订阅</button>
-        <input type="file" id="mobPlgFileInp" accept=".js,.json,text/javascript,application/json" hidden>
-      </div>
-      <div id="mobPlgList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>
-    </div>
 
     <div class="card">
       <div class="card-head"><h2>外观主题</h2><small>12 套炫酷暗/亮流光玻璃</small></div>
@@ -335,9 +324,9 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>播放与下载音质 · 倍速</h2><small>四档实时切换</small></div>
+      <div class="card-head"><h2>音质与播放倍速</h2><small>在线 4 档无感切换 · 高速下载</small></div>
       <div class="set-row">
-        <div><strong>在线播放音质</strong><small>支持在播放页右上角实时无中断切换</small></div>
+        <div><strong>在线播放音质</strong><small>支持播放中随时切换标准 / 极高 / 无损 / Hi-Res</small></div>
         <div class="seg-mini" id="mobPlayQualSeg">
           <button type="button" data-mpq="standard">标准</button>
           <button type="button" class="active" data-mpq="high">极高</button>
@@ -366,8 +355,8 @@
 
     <!-- Human-Friendly 3-Way Cross-Device Sync Card -->
     <div class="card">
-      <div class="card-head"><h2>手机与电脑同步歌单与插件订阅</h2><small>一次配置全端生效</small></div>
-      <p class="sync-explainer">把手机和 Mac/Windows 电脑里的「我喜欢」「自建歌单」「最近播放」以及「插件订阅链接」自动合并到一起。推荐用「局域网直连」或「WebDAV」。</p>
+      <div class="card-head"><h2>手机与电脑同步歌单</h2><small>换设备不丢歌单</small></div>
+      <p class="sync-explainer">把手机和 Mac/Windows 电脑里的「我喜欢」「自建歌单」「最近播放」自动合并到一起。推荐用「局域网直连」或「坚果云 WebDAV」。</p>
 
       <div class="seg-bar cols-3" id="syncModeTabs" style="margin-bottom:10px">
         <button type="button" class="seg-item active" data-smode="lan">局域网直连</button>
@@ -424,7 +413,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.1.0</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.2.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -442,10 +431,14 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>关于 Lyra · 天琴</h2><small>MIT 开源免费</small></div>
+      <div class="card-head"><h2>关于 Lyra · 请作者喝杯咖啡</h2><small>MIT 开源免费</small></div>
       <p class="top-sub" style="line-height:1.6">
-        Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，遵循 MIT 开源协议。应用本身不含任何商业音乐平台抓取接口，专注高质感本地/云端播放、开放网络电台与可扩展插件运行时。
+        Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，永久免费开源、零广告、不设任何 VIP 门槛。如觉得好用，欢迎随心打赏支持：
       </p>
+      <div class="qr-row">
+        <img src="./wechat_card.png" alt="微信赞赏" loading="lazy">
+        <img src="./alipay_card.png" alt="支付宝赞赏" loading="lazy">
+      </div>
     </div>
   </main>
 </div>
@@ -469,15 +462,15 @@
   </div>
 </div>
 
-<!-- BOTTOM NATIVE TAB BAR (Search Left · Discover Center-Left · Library · Settings) -->
+<!-- BOTTOM NATIVE TAB BAR (Search First -> Recommend -> Library -> Settings) -->
 <nav class="tabbar" id="tabbar">
-  <button type="button" class="tb-item" data-tab="search">
+  <button type="button" class="tb-item active" data-tab="search">
     <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <span>搜索</span>
   </button>
-  <button type="button" class="tb-item active" data-tab="discover">
+  <button type="button" class="tb-item" data-tab="discover">
     <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="10,8.5 16.5,12 10,15.5" fill="currentColor" stroke="none"/></svg>
-    <span>发现</span>
+    <span>推荐</span>
   </button>
   <button type="button" class="tb-item" data-tab="library">
     <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
@@ -503,7 +496,6 @@
         <button type="button" data-nptab="comments">热评</button>
       </div>
       <div class="np-top-right">
-        <button type="button" class="np-top-btn" id="npPlayQualBtn" title="实时切换播放音质" style="width:auto;padding:0 8px;font-size:11px;font-weight:700">极高</button>
         <button type="button" class="np-top-btn" id="npDeskLrcLockBtn" hidden title="锁定 / 解锁桌面歌词穿透">
           <svg class="sf" viewBox="0 0 24 24" style="width:15px;height:15px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
         </button>
@@ -537,14 +529,14 @@
       </div>
     </div>
 
-    <!-- Mode 3: Optional Plugin Comments -->
+    <!-- Mode 3: NetEase Hot Comments -->
     <div class="np-pane" id="npPaneComments">
       <div class="np-cmt-head">
-        <span id="npCmtMeta">曲目乐评（插件提供）</span>
+        <span id="npCmtMeta">网易云热门评论</span>
         <button type="button" class="btn-ghost btn-sm" id="npCmtReload" style="color:#fff;border-color:rgba(255,255,255,.18)">刷新</button>
       </div>
       <div class="np-cmt-scroll" id="npCmtList">
-        <div class="empty-box">若当前音源插件支持评论接口，将在此展示乐评</div>
+        <div class="empty-box">播放任意歌曲后自动匹配网易云热评</div>
       </div>
     </div>
 
@@ -555,6 +547,7 @@
           <p id="npArtist">—</p>
         </div>
         <div class="np-meta-acts">
+          <button type="button" class="np-tbtn sm" id="npPlayQualBtn" title="切换在线播放音质" style="width:auto;padding:0 8px;font-size:11px;font-weight:700;border-radius:999px;background:rgba(255,255,255,.14)">极高</button>
           <button type="button" class="np-tbtn sm fav" id="npFavBtn" aria-label="喜欢" title="喜欢">
             <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
           </button>
@@ -643,13 +636,13 @@
   </form>
 </div>
 
-<!-- REAL FROSTED GLASS MODAL: PLUGIN & TEXT PLAYLIST IMPORT -->
+<!-- REAL FROSTED GLASS MODAL: ALL-PLATFORM PLAYLIST IMPORT -->
 <div class="mob-modal" id="importPlModal" hidden>
   <div class="mob-modal-bg" id="importPlBg"></div>
   <form class="mob-modal-card" id="importPlForm">
-    <h3>导入歌单</h3>
-    <p class="top-sub">粘贴可由已安装插件解析的歌单链接，或直接粘贴每行「歌名 - 歌手」纯文本清单。</p>
-    <textarea id="importPlInput" rows="4" placeholder="粘贴歌单链接，或每行一首：歌名 - 歌手…"></textarea>
+    <h3>全平台导入歌单</h3>
+    <p class="top-sub">支持网易云、QQ 音乐、酷我、酷狗、汽水音乐、Apple Music 分享链接 / ID，也支持直接粘贴每行「歌名 - 歌手」文字列表！</p>
+    <textarea id="importPlInput" rows="4" placeholder="粘贴任意平台歌单链接、歌单 ID，或直接粘贴曲目清单（每行：歌名 - 歌手）…"></textarea>
     <div class="mob-modal-foot">
       <button type="button" class="btn-ghost" id="importPlCancelBtn">取消</button>
       <button type="submit" class="btn-primary" id="importPlBtn">立即导入</button>
@@ -691,17 +684,17 @@
   </div>
 </div>
 
-<!-- FROSTED GLASS MODAL: LIVE PLAYBACK QUALITY SWITCHER (v2.1.0) -->
+<!-- FROSTED GLASS MODAL: LIVE 4-TIER PLAYBACK QUALITY PICKER -->
 <div class="mob-modal" id="mobPlayQualModal" hidden>
   <div class="mob-modal-bg" id="mobPlayQualBg"></div>
   <div class="mob-modal-card">
     <h3>切换在线播放音质</h3>
-    <p class="top-sub">切换后自动保持当前播放进度无缝续播</p>
+    <p class="top-sub">切换后将保持当前播放进度无感续播</p>
     <div class="pick-pl-list">
-      <button type="button" class="pick-pl-item" data-pick-pq="standard"><span>标准音质 · 128k（省流秒播）</span><small>标准</small></button>
-      <button type="button" class="pick-pl-item" data-pick-pq="high"><span>极高音质 · 320k（均衡推荐）</span><small>320k</small></button>
-      <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span>无损音质 · FLAC</span><small>SQ</small></button>
-      <button type="button" class="pick-pl-item" data-pick-pq="hires"><span>Hi-Res 臻品（最高码率优先）</span><small>Hi-Res</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="standard"><span>标准音质 · 128k MP3（省流）</span><small>SQ-128</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="high"><span>极高音质 · 320k MP3（推荐）</span><small>HQ-320</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span>无损品质 · FLAC 原声</span><small>FLAC</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="hires"><span>Hi-Res 母带 · 24-bit 优先</span><small>Hi-Res</small></button>
     </div>
     <div class="mob-modal-foot">
       <button type="button" class="btn-ghost btn-sm" id="mobPlayQualCancelBtn">取消</button>
@@ -709,21 +702,25 @@
   </div>
 </div>
 
-<!-- FROSTED GLASS MODAL: CLEAN NEUTRAL ABOUT LYRA (MIT OPEN SOURCE) -->
-<div class="mob-modal" id="mobAboutModal" hidden>
-  <div class="mob-modal-bg" id="mobAboutBg"></div>
+<!-- FROSTED GLASS MODAL: ABOUT LYRA & BUY AUTHOR A COFFEE -->
+<div class="mob-modal" id="mobCoffeeModal" hidden>
+  <div class="mob-modal-bg" id="mobCoffeeBg"></div>
   <div class="mob-modal-card coffee-modal-card">
     <div class="coffee-head">
       <img src="./icon.png" alt="Lyra">
       <div>
-        <h3>Lyra · 天琴 v2.1.0</h3>
-        <p class="top-sub">MIT 开源 · 纯净插件与开放电台播放器</p>
+        <h3>Lyra · 天琴 v2.2.0</h3>
+        <p class="top-sub">免费开源 · 零广告 · 全网无损好音乐</p>
       </div>
     </div>
-    <p class="coffee-note">Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，本身不内置任何商业版权音源。你可以在「设置 → 音源插件管理」自行导入兼容 MusicFree 协议的 .js 插件或订阅源，也可畅听内置的全球开放网络电台。</p>
+    <p class="coffee-note">Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，永久免费开源无广告。如果它曾陪伴你的深夜与旅途，欢迎请作者喝杯咖啡支持持续维护：</p>
+    <div class="qr-row" style="margin-top:2px">
+      <img src="./wechat_card.png" alt="微信赞赏">
+      <img src="./alipay_card.png" alt="支付宝赞赏">
+    </div>
     <div class="mob-modal-foot" style="justify-content:space-between">
-      <button type="button" class="btn-ghost btn-sm" id="aboutCheckUpdBtn">检查更新</button>
-      <button type="button" class="btn-primary btn-sm" id="mobAboutCloseBtn">关闭</button>
+      <button type="button" class="btn-ghost btn-sm" id="coffeeCheckUpdBtn">检查更新</button>
+      <button type="button" class="btn-primary btn-sm" id="mobCoffeeCloseBtn">关闭</button>
     </div>
   </div>
 </div>
@@ -732,7 +729,6 @@
 <audio id="audioDirect"></audio>
 
 <div class="toast" id="toast"></div>
-<script src="./plugin_runtime.js"></script>
 <script src="./engine.js"></script>
 <script src="./app.js"></script>
 </body>

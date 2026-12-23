@@ -1,285 +1,1109 @@
-/**
- * Lyra Mobile Clean Engine v2.0.0 (Zero Built-in Commercial Scrapers)
- * ===================================================================
- * Provides 100% legal built-in services for Android & iOS:
- *   1. Open Radio Browser (https://www.radio-browser.info/ — public open-data radio directory)
- *   2. LRCLIB Open Synced Lyrics (https://lrclib.net/)
- *   3. Official Open Radio Example Plugin loader
- *   4. 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist), including plugin_subscriptions!
- *   5. China-CDN + GitHub Release Update Checker
- *
- * All external commercial/third-party audio retrieval is handled exclusively by user-imported
- * plugins running inside `plugin_runtime.js` (`window.LyraPlugins`).
- *
- * License: MIT
- */
+'use strict';
+
+/* ==========================================================================
+   Lyra Mobile Standalone Engine v1.7.0 (Zero-Server Native Android & iOS)
+   - Migu Direct Studio Audio (Full MP3/FLAC incl. Jay Chou, zero VPN!)
+   - Kuwo Voice-Trap Shield (blocks rid=399760698 / 48kbps / 98KB expired voice)
+   - Simplified-Chinese First Search (Migu + NetEase + Kuwo Direct)
+   - 8 Lyra Curated Editorial Playlists + 6 Scene Radios + All-Platform Import
+   - Multi-Source Synced Lyrics (NetEase + LRCLIB) & Hot Comments
+   - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV Jianguoyun/NAS + GitHub Gist)
+   ========================================================================== */
+
 (function (global) {
-  'use strict';
+  const UA_MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  const UA_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
-  const capHttp = () => (global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.CapacitorHttp) || null;
-
-  async function httpReq(opts) {
-    const ch = capHttp();
-    const method = String(opts.method || 'GET').toUpperCase();
-    const headers = Object.assign({ 'User-Agent': 'Lyra-Mobile/2.0' }, opts.headers || {});
-    if (ch) {
-      const req = {
-        url: opts.url,
+  // ---------------- Native CapacitorHttp / fetch unified helper ----------------
+  async function httpRequest(url, opts = {}) {
+    const method = (opts.method || 'GET').toUpperCase();
+    const headers = { 'User-Agent': opts.ua || UA_MOBILE, ...(opts.headers || {}) };
+    const capHttp = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.CapacitorHttp;
+    if (capHttp && typeof capHttp.request === 'function') {
+      const res = await capHttp.request({
+        url,
         method,
         headers,
-        connectTimeout: opts.timeout || 12000,
-        readTimeout: opts.timeout || 12000,
+        data: opts.body,
+        connectTimeout: opts.timeout || 10000,
+        readTimeout: opts.timeout || 14000,
+        responseType: opts.responseType || 'text',
+      });
+      return {
+        ok: res.status >= 200 && res.status < 300,
+        status: res.status,
+        url: res.url || url,
+        headers: res.headers || {},
+        text: typeof res.data === 'string' ? res.data : JSON.stringify(res.data),
+        json: typeof res.data === 'object' && res.data !== null ? res.data : null,
       };
-      if (opts.data !== undefined && method !== 'GET' && method !== 'HEAD') req.data = opts.data;
-      const res = await ch.request(req);
-      let data = res.data;
-      if (opts.expectJson && typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (_) {}
-      }
-      return { status: res.status || 200, data, headers: res.headers || {} };
     }
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), opts.timeout || 12000);
+    const tid = setTimeout(() => ctrl.abort(), opts.timeout || 14000);
     try {
-      const res = await fetch(opts.url, {
-        method,
-        headers,
-        body: (opts.data !== undefined && method !== 'GET' && method !== 'HEAD')
-          ? (typeof opts.data === 'string' ? opts.data : JSON.stringify(opts.data))
-          : undefined,
-        signal: ctrl.signal,
-      });
-      const txt = await res.text();
-      let data = txt;
-      if (opts.expectJson) { try { data = JSON.parse(txt); } catch (_) {} }
-      return { status: res.status, data, headers: {} };
+      const r = await fetch(url, { method, headers, body: opts.body, signal: ctrl.signal, redirect: 'follow' });
+      const text = await r.text();
+      return { ok: r.ok, status: r.status, url: r.url || url, headers: {}, text, json: null };
     } finally {
       clearTimeout(tid);
     }
   }
 
+  async function httpJson(url, opts = {}) {
+    const res = await httpRequest(url, opts);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (res.json) return res.json;
+    return JSON.parse(res.text);
+  }
+
+  // ---------------- Pure-JS Kuwo DES64 (bit-for-bit verified) ----------------
+  const MASK32 = 0xFFFFFFFFn;
+  const MASK64 = 0xFFFFFFFFFFFFFFFFn;
+  const ARRAYLS = [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
+  const ARRAYLSMASK = [0n, 0x100001n, 0x300003n];
+  const ARRAYE = [31,0,1,2,3,4,-1,-1,3,4,5,6,7,8,-1,-1,7,8,9,10,11,12,-1,-1,11,12,13,14,15,16,-1,-1,15,16,17,18,19,20,-1,-1,19,20,21,22,23,24,-1,-1,23,24,25,26,27,28,-1,-1,27,28,29,30,31,30,-1,-1];
+  const ARRAYIP1 = [39,7,47,15,55,23,63,31,38,6,46,14,54,22,62,30,37,5,45,13,53,21,61,29,36,4,44,12,52,20,60,28,35,3,43,11,51,19,59,27,34,2,42,10,50,18,58,26,33,1,41,9,49,17,57,25,32,0,40,8,48,16,56,24];
+  const ARRAYIP2 = [57,49,41,33,25,17,9,1,59,51,43,35,27,19,11,3,61,53,45,37,29,21,13,5,63,55,47,39,31,23,15,7,56,48,40,32,24,16,8,0,58,50,42,34,26,18,10,2,60,52,44,36,28,20,12,4,62,54,46,38,30,22,14,6];
+  const ARRAYP = [15,6,19,20,28,11,27,16,0,14,22,25,4,17,30,9,1,7,23,13,31,26,2,8,18,12,29,5,21,10,3,24];
+  const ARRAYPC1 = [56,48,40,32,24,16,8,0,57,49,41,33,25,17,9,1,58,50,42,34,26,18,10,2,59,51,43,35,62,54,46,38,30,22,14,6,61,53,45,37,29,21,13,5,60,52,44,36,28,20,12,4,27,19,11,3];
+  const ARRAYPC2 = [13,16,10,23,0,4,-1,-1,2,27,14,5,20,9,-1,-1,22,18,11,3,25,7,-1,-1,15,6,26,19,12,1,-1,-1,40,51,30,36,46,54,-1,-1,29,39,50,44,32,47,-1,-1,43,48,38,55,33,52,-1,-1,45,41,49,35,28,31,-1,-1];
+  const MATRIXNSBOX = [
+    [14,4,3,15,2,13,5,3,13,14,6,9,11,2,0,5,4,1,10,12,15,6,9,10,1,8,12,7,8,11,7,0,0,15,10,5,14,4,9,10,7,8,12,3,13,1,3,6,15,12,6,11,2,9,5,0,4,2,11,14,1,7,8,13],
+    [15,0,9,5,6,10,12,9,8,7,2,12,3,13,5,2,1,14,7,8,11,4,0,3,14,11,13,6,4,1,10,15,3,13,12,11,15,3,6,0,4,10,1,7,8,4,11,14,13,8,0,6,2,15,9,5,7,1,10,12,14,2,5,9],
+    [10,13,1,11,6,8,11,5,9,4,12,2,15,3,2,14,0,6,13,1,3,15,4,10,14,9,7,12,5,0,8,7,13,1,2,4,3,6,12,11,0,13,5,14,6,8,15,2,7,10,8,15,4,9,11,5,9,0,14,3,10,7,1,12],
+    [7,10,1,15,0,12,11,5,14,9,8,3,9,7,4,8,13,6,2,1,6,11,12,2,3,0,5,14,10,13,15,4,13,3,4,9,6,10,1,12,11,0,2,5,0,13,14,2,8,15,7,4,15,1,10,7,5,6,12,11,3,8,9,14],
+    [2,4,8,15,7,10,13,6,4,1,3,12,11,7,14,0,12,2,5,9,10,13,0,3,1,11,15,5,6,8,9,14,14,11,5,6,4,1,3,10,2,12,15,0,13,2,8,5,11,8,0,15,7,14,9,4,12,7,10,9,1,13,6,3],
+    [12,9,0,7,9,2,14,1,10,15,3,4,6,12,5,11,1,14,13,0,2,8,7,13,15,5,4,10,8,3,11,6,10,4,6,11,7,9,0,6,4,2,13,1,9,15,3,8,15,3,1,14,12,5,11,0,2,12,14,7,5,10,8,13],
+    [4,1,3,10,15,12,5,0,2,11,9,6,8,7,6,9,11,4,12,15,0,3,10,5,14,13,7,8,13,14,1,2,13,6,14,9,4,1,2,14,11,13,5,0,1,10,8,3,0,11,3,5,9,4,15,2,7,8,12,15,10,7,6,12],
+    [13,7,10,0,6,9,5,15,8,4,3,10,11,14,12,5,2,11,9,6,15,12,0,3,4,1,14,13,1,2,7,8,1,2,12,15,10,4,0,3,13,14,6,9,7,8,9,6,15,1,5,12,3,10,14,5,8,7,11,0,4,13,2,11],
+  ];
+  const ARRAYMASK = Array.from({ length: 64 }, (_, n) => (1n << BigInt(n)));
+
+  function bitTransform(arr, n, l) {
+    let out = 0n;
+    for (let i = 0; i < n; i++) {
+      const idx = arr[i];
+      if (idx >= 0 && (l & ARRAYMASK[idx]) !== 0n) out |= ARRAYMASK[i];
+    }
+    return out & MASK64;
+  }
+  function kuwoSubkeys(l) {
+    let cur = bitTransform(ARRAYPC1, 56, l);
+    const keys = [];
+    for (let i = 0; i < 16; i++) {
+      const r = ARRAYLS[i], mask = ARRAYLSMASK[r];
+      cur = ((((cur & mask) << BigInt(28 - r)) & MASK64) | ((cur & ((~mask) & MASK64)) >> BigInt(r))) & MASK64;
+      keys.push(bitTransform(ARRAYPC2, 64, cur));
+    }
+    return keys;
+  }
+  function kuwoDes64(keys, l) {
+    const init = bitTransform(ARRAYIP2, 64, l);
+    let p0 = init & MASK32, p1 = (init >> 32n) & MASK32;
+    for (let i = 0; i < 16; i++) {
+      const R = (bitTransform(ARRAYE, 64, p1) ^ keys[i]) & MASK64;
+      let sOut = 0n;
+      for (let sbi = 7; sbi >= 0; sbi--) {
+        const b = Number((R >> BigInt(sbi * 8)) & 0xFFn);
+        sOut = (sOut << 4n) | BigInt(MATRIXNSBOX[sbi][b] & 0xF);
+      }
+      const nextP1 = (p0 ^ bitTransform(ARRAYP, 32, sOut)) & MASK32;
+      p0 = p1; p1 = nextP1;
+    }
+    return bitTransform(ARRAYIP1, 64, ((p0 << 32n) & 0xFFFFFFFF00000000n) | (p1 & MASK32));
+  }
+  function kuwoEncryptQuery(query) {
+    const enc = new TextEncoder(), msg = enc.encode(query), key = enc.encode('ylzsxkwm');
+    let kl = 0n;
+    for (let i = 0; i < 8; i++) kl |= BigInt(key[i]) << BigInt(i * 8);
+    const keys = kuwoSubkeys(kl & MASK64);
+    const blocks = Math.floor(msg.length / 8), outLongs = [];
+    for (let m = 0; m < blocks; m++) {
+      let blk = 0n;
+      for (let n = 0; n < 8; n++) blk |= BigInt(msg[m * 8 + n]) << BigInt(n * 8);
+      outLongs.push(kuwoDes64(keys, blk & MASK64));
+    }
+    let rem = 0n;
+    for (let n = 0; n < msg.length % 8; n++) rem |= BigInt(msg[blocks * 8 + n]) << BigInt(n * 8);
+    outLongs.push(kuwoDes64(keys, rem & MASK64));
+    const outBytes = new Uint8Array(outLongs.length * 8);
+    for (let idx = 0; idx < outLongs.length; idx++) {
+      const v = outLongs[idx];
+      for (let b = 0; b < 8; b++) outBytes[idx * 8 + b] = Number((v >> BigInt(b * 8)) & 0xFFn);
+    }
+    let bin = '';
+    for (let i = 0; i < outBytes.length; i++) bin += String.fromCharCode(outBytes[i]);
+    return btoa(bin);
+  }
+
+  // ---------------- Shared metadata helpers & Light Trad->Simp Dedup ----------------
+  const T2S_PAIRS = [
+    '愛爱','音樂音乐','樂乐','聽听','歌单歌单','單单','夢梦','風风','雲云','雪雪','戀恋','傷伤',
+    '無无','與与','為为','這这','說说','時时','間间','開开','關关','門门','問问','話话','請请',
+    '誰谁','讓让','變变','點点','藍蓝','紅红','綠绿','黃黄','長长','飛飞','遠远','還还','過过',
+    '發发','髮发','倫伦','傑杰','陳陈','鄧邓','張张','劉刘','許许','楊杨','趙赵','鄭郑','孫孙',
+    '華华','語语','粵粤','國国','專专','輯辑','純纯','節节','奏奏','聲声','響响','會会','對对',
+    '錯错','離离','別别','歸归','來来','見见','記记','憶忆','忘忘','難难','過过','歡欢','顏颜',
+  ];
+  const T2S_MAP = {};
+  for (const p of T2S_PAIRS) { if (p.length === 2) T2S_MAP[p[0]] = p[1]; }
+  function foldTrad(s) {
+    return String(s || '').replace(/[\u4e00-\u9fff]/g, ch => T2S_MAP[ch] || ch);
+  }
+
+  function cleanHtml(s) {
+    return String(s || '')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  }
+  function cleanAlbum(raw) {
+    const s = cleanHtml(raw);
+    if (!s || ['null', 'none', 'nil', 'n/a', 'undefined', '-', '—', '未知专辑'].includes(s.toLowerCase())) return '单曲';
+    return s;
+  }
   function fmtSec(sec) {
-    if (!isFinite(sec) || sec < 0) return '0:00';
-    const s = Math.floor(sec);
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return '—';
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
+  function normKey(title, artist) {
+    const n = (x) => foldTrad(String(x || '').toLowerCase())
+      .replace(/[\(\[（【].*?[\)\]）】]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, '');
+    return `${n(title)}::${n(String(artist || '').split(/[\/,&、，]/)[0])}`;
+  }
 
-  /* =========================================================================
-   * 1. 100% Legal Open Radio Browser (Public Community Radio Directory)
-   * ========================================================================= */
-  const OPEN_RADIOS = [
-    { id: 'lofi',       title: 'Lo-Fi 专注',   sub: '全球 Lo-Fi 开放电台', tag: 'lofi',       cover: './radios/focus_study.jpg' },
-    { id: 'classical',  title: '古典钢琴',     sub: '古典乐与器乐直播流',  tag: 'classical',  cover: './radios/chinese_classic.jpg' },
-    { id: 'jazz',       title: '深夜爵士',     sub: 'Smooth Jazz Radio',   tag: 'jazz',       cover: './radios/night_chill.jpg' },
-    { id: 'ambient',    title: '纯净氛围',     sub: '冥想阅读白噪音电台',  tag: 'ambient',    cover: './radios/cantonese.jpg' },
-    { id: 'electronic', title: '律动电子',     sub: '运动提神公开电台',    tag: 'electronic', cover: './radios/workout.jpg' },
-    { id: 'pop',        title: '全球流行',     sub: '世界各地热门公开台',  tag: 'pop',        cover: './radios/global_pop.jpg' },
-  ];
-
-  const RADIO_MIRRORS = [
-    'https://de1.api.radio-browser.info/json',
-    'https://nl1.api.radio-browser.info/json',
-    'https://at1.api.radio-browser.info/json',
-  ];
-
-  async function fetchOpenRadioStations(tagOrId, limit = 24) {
-    const preset = OPEN_RADIOS.find(r => r.id === tagOrId || r.tag === tagOrId) || OPEN_RADIOS[0];
-    for (const base of RADIO_MIRRORS) {
-      try {
-        const url = `${base}/stations/bytag/${encodeURIComponent(preset.tag)}?hidebroken=true&order=votes&reverse=true&limit=${limit}`;
-        const r = await httpReq({ url, expectJson: true, timeout: 8000 });
-        if (r.status === 200 && Array.isArray(r.data) && r.data.length) {
-          return r.data
-            .filter(st => st && /^https?:\/\//i.test(st.url_resolved || st.url || ''))
-            .map(st => ({
-              track_id: `radio:${st.stationuuid || st.name}`,
-              song_name: String(st.name || 'Open Radio').trim(),
-              singers: `${st.country || 'Global'} · ${preset.title}`,
-              album: `LIVE · ${String(st.codec || 'MP3').toUpperCase()}${st.bitrate ? ' ' + st.bitrate + 'k' : ''}`,
-              duration: 'LIVE',
-              duration_sec: 0,
-              cover_url: (st.favicon && /^https?:\/\//i.test(st.favicon)) ? st.favicon : preset.cover,
-              source: 'open:radio',
-              source_label: '开放电台',
-              is_radio: true,
-              direct_url: st.url_resolved || st.url,
-              lossless: ['FLAC', 'WAV'].includes(String(st.codec || '').toUpperCase()),
-            }));
-        }
-      } catch (_) {}
+  // ---------------- Source 0: Migu Direct (Full-Length Studio Audio, China CDN!) ----------------
+  const MIGU_KEY_STR = 'Jk8qzuePiJ1qE3mDYhLQ3T73DtDoAhLP';
+  async function miguFetchJson(url, isListen = false) {
+    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    if (native && typeof native.fetchMiguJson === 'function') {
+      const res = await native.fetchMiguJson({ url, isListen });
+      if (res && res.ok && res.text) return JSON.parse(res.text);
+      return null;
     }
-    return [];
-  }
-
-  /* =========================================================================
-   * 2. Official Legal Example Plugin Source (Open Radio Browser)
-   * ========================================================================= */
-  const OPEN_RADIO_EXAMPLE_CODE = `
-const axios = require("axios");
-const API_BASE = "https://de1.api.radio-browser.info/json";
-function mapStation(st) {
-  return {
-    id: st.stationuuid || st.url_resolved || st.name,
-    title: (st.name || "Open Radio").trim(),
-    artist: [st.country || "Global", st.tags ? st.tags.split(",").slice(0, 2).join(" · ") : "Live Radio"].filter(Boolean).join(" · "),
-    album: st.codec ? ("LIVE · " + String(st.codec).toUpperCase() + (st.bitrate ? " " + st.bitrate + "kbps" : "")) : "Open Radio",
-    artwork: st.favicon && /^https?:\\/\\//i.test(st.favicon) ? st.favicon : "",
-    duration: 0,
-    url: st.url_resolved || st.url || "",
-  };
-}
-module.exports = {
-  platform: "Open Radio",
-  version: "1.0.0",
-  author: "Lyra Open Source",
-  description: "全球开源社区网络电台检索（Radio Browser Public API，完全合法示例插件）",
-  async search(query, page = 1) {
-    const res = await axios.get(API_BASE + "/stations/search", { params: { name: query, hidebroken: true, order: "clickcount", reverse: true, limit: 25, offset: (page - 1) * 25 } });
-    const list = Array.isArray(res.data) ? res.data : [];
-    return { isEnd: list.length < 25, data: list.filter(s => s && (s.url_resolved || s.url)).map(mapStation) };
-  },
-  async getMediaSource(item) { return item && item.url ? { url: item.url } : null; },
-  async getTopLists() {
-    return [{ title: "全球开放电台精选", data: [
-      { id: "lofi", title: "Lo-Fi 专注学习" },
-      { id: "classical", title: "古典钢琴与交响" },
-      { id: "jazz", title: "深夜爵士咖啡" },
-      { id: "ambient", title: "白噪音与氛围" },
-      { id: "pop", title: "全球流行热台" }
-    ]}];
-  },
-  async getTopListDetail(topListItem) {
-    const tag = (topListItem && topListItem.id) || "lofi";
-    const res = await axios.get(API_BASE + "/stations/bytag/" + encodeURIComponent(tag), { params: { hidebroken: true, order: "votes", reverse: true, limit: 25 } });
-    const list = Array.isArray(res.data) ? res.data : [];
-    return { title: (topListItem && topListItem.title) || tag, musicList: list.filter(s => s && (s.url_resolved || s.url)).map(mapStation) };
-  }
-};
-`.trim();
-
-  /* =========================================================================
-   * 3. Open Synced Lyrics (LRCLIB Public Open API) & LRC Parser
-   * ========================================================================= */
-  async function fetchOpenLyrics(track) {
-    if (!track || !track.song_name) return { lrc: '', tlyric: '' };
-    const artist = String(track.singers || '').split(/[/,&、，]+/)[0].trim();
-    const qs = artist
-      ? `track_name=${encodeURIComponent(track.song_name)}&artist_name=${encodeURIComponent(artist)}`
-      : `q=${encodeURIComponent(track.song_name)}`;
+    // Browser / PWA fallback
     try {
-      const r = await httpReq({ url: `https://lrclib.net/api/search?${qs}`, expectJson: true, timeout: 7000 });
-      if (r.status === 200 && Array.isArray(r.data) && r.data.length) {
-        const hit = r.data.find(x => x && x.syncedLyrics) || r.data[0];
-        return { lrc: (hit && (hit.syncedLyrics || hit.plainLyrics)) || '', tlyric: '' };
+      const r = await fetch(url, {
+        headers: {
+          ua: 'Android_migu', version: '6.8.8', channel: '014021I', subchannel: '014021I',
+          ...(isListen ? { birth: 'h5page' } : {}),
+        },
+      });
+      if (!r.ok) return null;
+      const buf = new Uint8Array(await r.arrayBuffer());
+      let txt = '';
+      if (buf.length > 4 && buf[0] === 0xAB && buf[1] === 0xCD && buf[2] === 0x01) {
+        const seed = buf[3];
+        const plain = new Uint8Array(buf.length - 4);
+        for (let i = 0; i < plain.length; i++) {
+          plain[i] = (buf[4 + i] + seed - MIGU_KEY_STR.charCodeAt(i % 32)) & 0xFF;
+        }
+        txt = new TextDecoder('utf-8').decode(plain);
+      } else {
+        txt = new TextDecoder('utf-8').decode(buf);
       }
-    } catch (_) {}
-    return { lrc: '', tlyric: '' };
+      return JSON.parse(txt);
+    } catch { return null; }
   }
 
-  function parseLRC(lrcText, transText = '') {
-    const parseOne = (txt) => {
-      const out = [];
-      for (const raw of String(txt || '').split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line) continue;
-        const times = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
-        const content = line.replace(/\[[^\]]*\]/g, '').trim();
-        if (!content) continue;
-        for (const m of times) {
-          const ms = m[3] ? Number('0.' + m[3]) : 0;
-          out.push({ t: Number(m[1]) * 60 + Number(m[2]) + ms, text: content, sub: '' });
-        }
+  async function searchMiguDirect(keyword, limit = 16) {
+    const sw = encodeURIComponent(JSON.stringify({ song: 1 }));
+    const url = `https://c.musicapp.migu.cn/v1.0/content/search_all.do?text=${encodeURIComponent(keyword)}&pageNo=1&pageSize=${limit}&isCopyright=1&sort=1&searchSwitch=${sw}`;
+    const data = await miguFetchJson(url, false).catch(() => null);
+    const items = (data && data.songResultData && data.songResultData.result) || [];
+    return items.map(it => {
+      const cid = String(it.contentId || '').trim();
+      const copyId = String(it.copyrightId || '').trim();
+      if (!cid || !copyId) return null;
+      const singers = (it.singers || []).map(s => s && s.name).filter(Boolean).join(' / ') || '未知艺人';
+      const album = (it.albums && it.albums[0] && it.albums[0].name) || '单曲';
+      const imgs = it.imgItems || [];
+      let cover = '';
+      for (let i = imgs.length - 1; i >= 0; i--) {
+        if (imgs[i] && imgs[i].img) { cover = String(imgs[i].img).replace(/^http:/, 'https:'); break; }
       }
-      return out.sort((a, b) => a.t - b.t);
+      const song = cleanHtml(it.name);
+      const fmts = (it.newRateFormats || []).map(f => String(f && f.formatType || '').toUpperCase());
+      const hasFlac = fmts.includes('SQ') || fmts.includes('ZQ');
+      return {
+        id: `migu:${cid}`,
+        source: 'migu',
+        sourceLabel: '咪咕',
+        miguContentId: cid,
+        miguCopyrightId: copyId,
+        miguFormats: fmts,
+        song_name: song,
+        singers: cleanHtml(singers),
+        album: cleanAlbum(album),
+        duration_sec: 0,
+        duration: '—',
+        cover_url: cover,
+        lossless: hasFlac,
+        is_preview: /(彩铃|铃声|片段|高潮版)/.test(song),
+      };
+    }).filter(Boolean);
+  }
+
+  async function resolveMiguStream(track, quality = 'high') {
+    if (!track || !track.miguContentId || !track.miguCopyrightId) return null;
+    const toneOrder = quality === 'hires'
+      ? ['ZQ', 'SQ', 'HQ', 'PQ']
+      : (quality === 'lossless' ? ['SQ', 'HQ', 'PQ'] : (quality === 'standard' ? ['PQ', 'HQ'] : ['HQ', 'PQ', 'SQ']));
+    for (const tone of toneOrder) {
+      try {
+        const resType = (tone === 'SQ' || tone === 'ZQ') ? 'E' : '2';
+        const url = `https://c.musicapp.migu.cn/strategy/listen-url/h5/v2.4?contentId=${encodeURIComponent(track.miguContentId)}&copyrightId=${encodeURIComponent(track.miguCopyrightId)}&resourceType=${resType}&netType=01&toneFlag=${tone}&scene=`;
+        const data = await miguFetchJson(url, true);
+        const playUrl = data && data.data && data.data.url;
+        if (playUrl && String(playUrl).startsWith('http')) {
+          const cleanUrl = String(playUrl).replace(/^http:/, 'https:');
+          const isFlac = tone === 'SQ' || tone === 'ZQ' || cleanUrl.toLowerCase().includes('.flac');
+          const actual = tone === 'ZQ' ? 'hires' : (tone === 'SQ' ? 'lossless' : (tone === 'HQ' ? 'high' : 'standard'));
+          return { url: cleanUrl, ext: isFlac ? 'flac' : 'mp3', lossless: isFlac, source: 'migu', quality: actual };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  async function probeRealAudio(url) {
+    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    if (native && typeof native.probeAudioUrl === 'function') {
+      try {
+        const r = await native.probeAudioUrl({ url });
+        if (!r || !r.ok) return false;
+        // Hard-reject Kuwo's ~98KB spoken "账号登录已过期" error audio!
+        if (r.totalBytes > 0 && r.totalBytes < 380000) return false;
+        return true;
+      } catch { return true; }
+    }
+    return true;
+  }
+
+  // ---------------- Source 1: Kuwo Direct Search (Simplified Chinese) & Voice-Trap-Protected FLAC ----------------
+  async function searchKuwo(keyword, limit = 20) {
+    const url = `http://www.kuwo.cn/search/searchMusicBykeyWord?vipver=1&client=kt&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&mobi=1&issubtitle=1&show_copyright_off=1&pn=0&rn=${limit}&all=${encodeURIComponent(keyword)}`;
+    const res = await httpRequest(url, { ua: UA_DESKTOP });
+    if (!res.ok) return [];
+    let data;
+    try { data = JSON.parse(res.text); }
+    catch { try { data = JSON.parse(res.text.replace(/'/g, '"')); } catch { return []; } }
+    const list = data.abslist || [];
+    return list.map(it => {
+      const rid = String(it.MUSICRID || it.DC_TARGETID || '').replace(/^MUSIC_/, '');
+      if (!rid) return null;
+      const picPath = it.web_albumpic_short || it.hts_MVPIC || '';
+      const cover = picPath.startsWith('http')
+        ? picPath
+        : (picPath ? `https://img4.kuwo.cn/star/albumcover/${picPath.replace(/^120\//, '500/')}` : '');
+      const dur = Number(it.DURATION) || 0;
+      const song = cleanHtml(it.SONGNAME || it.NAME);
+      const artist = cleanHtml((it.ARTIST || '未知艺人').replace(/&/g, ' / '));
+      return {
+        id: `kuwo:${rid}`,
+        source: 'kuwo',
+        sourceLabel: '酷我',
+        rid,
+        song_name: song,
+        singers: artist,
+        album: cleanAlbum(it.ALBUM),
+        duration_sec: dur,
+        duration: fmtSec(dur),
+        cover_url: cover,
+        lossless: String(it.MINFO || '').toLowerCase().includes('flac') || Number(it.HASKG) === 1,
+        is_preview: (dur > 0 && dur < 62) || /(彩铃|铃声|片段|高潮版)/.test(song),
+      };
+    }).filter(Boolean);
+  }
+
+  async function resolveKuwoStream(rid, preferMp3 = false, quality = 'high') {
+    const fmts = quality === 'lossless'
+      ? ['flac', '320kmp3', 'mp3']
+      : (quality === 'standard' ? ['128kmp3', 'mp3'] : (preferMp3 ? ['320kmp3', 'mp3'] : ['320kmp3', 'mp3', 'flac']));
+    for (const fmt of fmts) {
+      try {
+        const q = `user=0&corp=kuwo&source=kwplayer_ar_5.1.0.0_B_jiakong_vh.apk&p2p=1&type=convert_url2&sig=0&format=${fmt}&rid=${rid}`;
+        const enc = encodeURIComponent(kuwoEncryptQuery(q));
+        const res = await httpRequest(`http://mobi.kuwo.cn/mobi.s?f=kuwo&q=${enc}`, {
+          headers: { 'User-Agent': 'okhttp/3.10.0' },
+          timeout: 7000,
+        });
+        if (!res.ok) continue;
+        // Parse KV fields and hard-block Kuwo's silent VIP/expired-account voice trap!
+        const kv = {};
+        for (const ln of String(res.text || '').split(/\r?\n/)) {
+          const i = ln.indexOf('=');
+          if (i > 0) kv[ln.slice(0, i).trim().toLowerCase()] = ln.slice(i + 1).trim();
+        }
+        const url = kv.url || '';
+        if (!url || !url.startsWith('http')) continue;
+        const retRid = String(kv.rid || '');
+        const bitrate = Number(kv.bitrate || 0);
+        if (retRid === '399760698' || (retRid && retRid !== String(rid)) || (bitrate > 0 && bitrate <= 64) || url.includes('923755598.mp3')) {
+          continue;
+        }
+        const valid = await probeRealAudio(url);
+        if (!valid) continue;
+        return { url, ext: kv.format || fmt, lossless: (kv.format || fmt) === 'flac' };
+      } catch {}
+    }
+    return null;
+  }
+
+  // ---------------- Source 2: NetEase Official Search (100% Simplified Chinese!) ----------------
+  async function searchNetEaseDirect(keyword, limit = 16) {
+    const d = await httpJson(
+      `https://music.163.com/api/search/get/web?s=${encodeURIComponent(keyword)}&type=1&limit=${limit}`,
+      { headers: { Referer: 'https://music.163.com/' }, timeout: 8000 }
+    ).catch(() => null);
+    const songs = (d && d.result && d.result.songs) || [];
+    return songs.map(s => {
+      const nid = String(s.id || '');
+      if (!nid) return null;
+      const singers = (s.artists || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
+      const dur = Math.round((Number(s.duration) || 0) / 1000);
+      const pic = String((s.album && s.album.picUrl) || '').replace(/^http:/, 'https:');
+      const song = cleanHtml(s.name);
+      return {
+        id: `netease:${nid}`,
+        source: 'netease_direct',
+        sourceLabel: '网易云',
+        neteaseId: nid,
+        song_name: song,
+        singers: cleanHtml(singers),
+        album: cleanAlbum(s.album && s.album.name),
+        duration_sec: dur,
+        duration: fmtSec(dur),
+        cover_url: pic ? `${pic}?param=300y300` : '',
+        lossless: true,
+        is_preview: (dur > 0 && dur < 62) || /(彩铃|铃声|片段)/.test(song),
+      };
+    }).filter(Boolean);
+  }
+
+  // ---------------- Source 3: GDStudio (Backup / Explicit JOOX / NetEase) ----------------
+  async function searchGDStudio(keyword, source = 'netease', count = 12) {
+    const url = `https://music-api.gdstudio.xyz/api.php?types=search&source=${encodeURIComponent(source)}&name=${encodeURIComponent(keyword)}&count=${count}&pages=1`;
+    const arr = await httpJson(url, { timeout: 9000 }).catch(() => []);
+    if (!Array.isArray(arr)) return [];
+    const labelMap = { joox: 'JOOX', netease: '网易云', kuwo: '酷我' };
+    return arr.map(it => {
+      const uid = String(it.url_id || it.id || '');
+      if (!uid) return null;
+      const artist = Array.isArray(it.artist) ? it.artist.join(' / ') : String(it.artist || '未知艺人');
+      return {
+        id: `gd_${source}:${uid}`,
+        source: `gd_${source}`,
+        gdSource: source,
+        sourceLabel: labelMap[source] || source,
+        urlId: uid,
+        picId: String(it.pic_id || ''),
+        lyricId: String(it.lyric_id || uid),
+        neteaseId: source === 'netease' ? uid : '',
+        song_name: cleanHtml(it.name),
+        singers: cleanHtml(artist),
+        album: cleanAlbum(it.album),
+        duration_sec: 0,
+        duration: '—',
+        cover_url: '',
+        lossless: source === 'joox',
+        is_preview: /(彩铃|铃声|片段|高潮版)/.test(String(it.name || '')),
+      };
+    }).filter(Boolean);
+  }
+
+  async function resolveGDStudioStream(gdSource, urlId, preferMp3 = false) {
+    const brs = preferMp3 ? [320, 192, 999] : [999, 320, 192];
+    for (const br of brs) {
+      try {
+        const d = await httpJson(`https://music-api.gdstudio.xyz/api.php?types=url&source=${encodeURIComponent(gdSource)}&id=${encodeURIComponent(urlId)}&br=${br}`, { timeout: 8000 });
+        if (d && d.url && d.url.startsWith('http')) {
+          return { url: d.url, ext: Number(d.br) >= 700 ? 'flac' : 'mp3', lossless: Number(d.br) >= 700 };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  async function fetchGDStudioPic(gdSource, picId) {
+    if (!picId) return '';
+    try {
+      const d = await httpJson(`https://music-api.gdstudio.xyz/api.php?types=pic&source=${encodeURIComponent(gdSource)}&id=${encodeURIComponent(picId)}&size=500`, { timeout: 6000 });
+      return (d && d.url) ? d.url : '';
+    } catch { return ''; }
+  }
+
+  // ---------------- Charts Top 100, Personalized, Scene Radios & Multi-Platform Plaza ----------------
+  const NETEASE_CHARTS = {
+    hot:       { id: '3778678',    name: '全网热歌 Top 100', desc: '全平台热歌、新歌与经典综合排名前 100 首' },
+    taste:     { id: '3778678',    name: '猜你喜欢 Top 100', desc: '结合你日常播放与收藏偏好动态推荐新歌与经典老歌' },
+    new:       { id: '3779629',    name: '华语新歌榜',       desc: '各大平台近期热度最高的最新发行单曲' },
+    classic:   { id: '5059642708', name: '经典老歌榜',       desc: '百听不厌的华语黄金年代经典与怀旧金曲' },
+    soar:      { id: '19723756',   name: '抖音 · 飙升榜',    desc: '今日热度飙升最快与短视频热门爆款' },
+    cantonese: { id: '2809513713', name: '粤语 · 欧美热单',  desc: '港乐情怀与全球 Billboard 流行热单精选' },
+  };
+
+  async function buildPersonalizedTop100(favorites = [], history = []) {
+    const [hotRes, oldRes] = await Promise.all([
+      fetchNetEasePlaylist('3778678', 80).catch(() => ({ tracks: [] })),
+      fetchNetEasePlaylist('5059642708', 40).catch(() => ({ tracks: [] })),
+    ]);
+    const artistWeight = {};
+    const primaryOf = (s) => String(s || '').split(/[\/,&、，]/)[0].trim();
+    for (const t of (favorites || [])) {
+      const a = primaryOf(t.singers);
+      if (a && a !== '未知艺人') artistWeight[a] = (artistWeight[a] || 0) + 4;
+    }
+    for (const t of (history || []).slice(0, 50)) {
+      const a = primaryOf(t.singers);
+      if (a && a !== '未知艺人') artistWeight[a] = (artistWeight[a] || 0) + 2;
+    }
+    const topArtists = Object.entries(artistWeight).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+    const extra = [];
+    if (topArtists.length) {
+      const batches = await Promise.all(topArtists.map(a => searchNetEaseDirect(a, 10).catch(() => [])));
+      for (const b of batches) extra.push(...b);
+    }
+    const seen = new Set();
+    const merged = [];
+    for (const t of [...extra, ...(hotRes.tracks || []), ...(oldRes.tracks || [])]) {
+      const k = `${t.song_name}::${primaryOf(t.singers)}`;
+      if (!t.song_name || seen.has(k)) continue;
+      seen.add(k);
+      const a = primaryOf(t.singers);
+      const w = artistWeight[a] || 0;
+      merged.push({ ...t, _w: w + (merged.length < 30 ? 1.5 : 0) });
+    }
+    merged.sort((a, b) => (b._w || 0) - (a._w || 0));
+    return merged.slice(0, 100).map((t, i) => ({ ...t, rank: i + 1, _w: undefined }));
+  }
+
+  async function browseMobilePlaza(platform = 'all', category = '全部精选') {
+    const qMap = {
+      '全部精选': '华语精选', '华语': '华语流行', '经典老歌': '经典怀旧老歌', '抖音热歌': '抖音 汽水热歌',
+      '粤语': '粤语经典金曲', '欧美': '欧美流行 Billboard', '日韩ACG': '日韩 ACG 动漫',
+      '古风': '古风国潮', '说唱电音': '说唱 电音', '民谣摇滚': '民谣 独立乐队',
+      '学习专注': '纯音乐 学习专注', '深夜治愈': '深夜治愈 轻柔', '运动驾车': '运动燃脂 车载',
     };
-    const main = parseOne(lrcText);
-    const trans = parseOne(transText);
-    if (trans.length) {
-      for (const tl of trans) {
-        const match = main.find(m => Math.abs(m.t - tl.t) <= 0.45 && !m.sub);
-        if (match) match.sub = tl.text;
-      }
+    const kw = qMap[category] || category || '华语精选';
+    const platPrefix = { netease: '', qq: 'QQ音乐 ', soda: '汽水音乐 ', kugou: '酷狗 ', kuwo: '酷我 ' };
+    const q = (platPrefix[platform] || '') + kw;
+    try {
+      const d = await httpJson(
+        `https://music.163.com/api/cloudsearch/pc?s=${encodeURIComponent(q)}&type=1000&limit=14&offset=0`,
+        { headers: { Referer: 'https://music.163.com/' }, timeout: 9000 }
+      );
+      const pls = (d && d.result && d.result.playlists) || [];
+      const tagLabel = { all: '全网精选', netease: '网易云', qq: 'QQ风向', soda: '汽水风向', kugou: '酷狗风向', kuwo: '酷我风向' }[platform] || '精选';
+      return pls.filter(p => p && p.id).map(p => ({
+        id: String(p.id),
+        title: cleanHtml(p.name),
+        sub: `${p.trackCount || 0}首 · ${cleanHtml((p.creator && p.creator.nickname) || tagLabel)}`,
+        tag: `${tagLabel} · ${category}`,
+        cover: String(p.coverImgUrl || '').replace(/^http:/, 'https:'),
+      }));
+    } catch {
+      return [];
     }
-    return main;
   }
 
-  /* =========================================================================
-   * 4. Cross-Device Sync (Playlists + History + Plugin Subscriptions!)
-   * ========================================================================= */
-  function mergeSyncData(local, remote) {
-    const tk = (t) => `${t.song_name || ''}::${t.singers || ''}`;
-    const plMap = new Map();
-    const order = [];
-    for (const src of [local.playlists || [], remote.playlists || []]) {
-      for (const p of src) {
-        if (!p || !p.id) continue;
-        if (!plMap.has(p.id)) {
-          plMap.set(p.id, { id: p.id, name: p.name || '未命名歌单', system: !!p.system, tracks: [] });
-          order.push(p.id);
+  const SCENE_RADIOS = [
+    { id: 'chinese_classic', title: '华语经典', sub: '百听不厌的黄金金曲', cover: './radios/chinese_classic.jpg', neteaseId: '3778678', queries: ['晴天 周杰伦', '遇见 孙燕姿', '十年 陈奕迅', '江南 林俊杰', '青花瓷 周杰伦', '我怀念的 孙燕姿', '演员 薛之谦', '七里香 周杰伦'] },
+    { id: 'focus_study',     title: '科研专注', sub: '纯净钢琴与写作心流', cover: './radios/focus_study.jpg',     neteaseId: '71385702', queries: ['River Flows in You Yiruma', 'Summer 久石让', 'Time Hans Zimmer', 'Kiss the Rain Yiruma', '千与千寻 久石让', 'Merry Christmas Mr Lawrence 坂本龙一'] },
+    { id: 'night_chill',     title: '深夜治愈', sub: '温柔晚安伴眠旋律',   cover: './radios/night_chill.jpg',     neteaseId: '3136952023', queries: ['消愁 毛不易', '大鱼 周深', '克卜勒 孙燕姿', '小幸运 田馥甄', '起风了 买辣椒也用券', '匆匆那年 王菲'] },
+    { id: 'cantonese',       title: '港乐黄金', sub: '维港晚风与粤语情怀', cover: './radios/cantonese.jpg',       neteaseId: '24381616', queries: ['海阔天空 Beyond', '浮夸 陈奕迅', '红日 李克勤', '千千阙歌 陈慧娴', '风继续吹 张国荣', '富士山下 陈奕迅'] },
+    { id: 'workout',         title: '运动燃脂', sub: '140BPM 高能夜跑节拍', cover: './radios/workout.jpg',        neteaseId: '2809513713', queries: ['Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', '孤勇者 陈奕迅', 'Uptown Funk Bruno Mars'] },
+    { id: 'global_pop',      title: '欧美热单', sub: 'Billboard 流行精选',  cover: './radios/global_pop.jpg',      neteaseId: '60198',    queries: ['Blinding Lights The Weeknd', 'Levitating Dua Lipa', 'Starboy The Weeknd', 'Counting Stars OneRepublic', 'City of Stars'] },
+  ];
+
+  const POPULAR_PLAYLISTS = [
+    { id: 'lyra_research_focus', tag: '科研 / 专注', hours: [8,9,10,11,14,15,16,17], title: '深度科研 · 论文写作心流', sub: '古典钢琴与电影原声 · 每4小时轮换', cover: './radios/focus_study.jpg',
+      queries: ['River Flows in You Yiruma', 'Time Hans Zimmer', 'Summer 久石让', 'Merry Christmas Mr Lawrence 坂本龙一', 'Kiss the Rain Yiruma', '千与千寻 久石让', 'Experience Ludovico Einaudi', '菊次郎的夏天 久石让', 'Cornfield Chase Hans Zimmer', '天空之城 久石让', 'Flower Dance DJ Okawari', 'Clair de Lune Debussy', '风居住的街道 矶村由纪子', 'Luv Letter DJ Okawari'] },
+    { id: 'lyra_golden_mandopop', tag: '华语 / 经典', hours: [10,11,12,13,19,20], title: '黄金华语 · 青春回忆殿堂', sub: '周杰伦、孙燕姿、陈奕迅 · 每4小时轮换', cover: './radios/chinese_classic.jpg',
+      queries: ['晴天 周杰伦', '青花瓷 周杰伦', '遇见 孙燕姿', '十年 陈奕迅', '江南 林俊杰', '倔强 五月天', '演员 薛之谦', '我怀念的 孙燕姿', '夜曲 周杰伦', '稻香 周杰伦', '修炼爱情 林俊杰', '突然好想你 五月天', '天黑黑 孙燕姿', '淘汰 陈奕迅'] },
+    { id: 'lyra_commute_citypop', tag: '通勤 / 轻节奏', hours: [6,7,8,9,17,18,19], title: '早高峰通勤 · 城市漫游', sub: '清爽 R&B 与 City Pop · 每4小时轮换', cover: './radios/global_pop.jpg',
+      queries: ['爱爱爱 方大同', '普通朋友 陶喆', '告五人 披星戴月的想你', 'Mojito 周杰伦', 'Plastic Love 竹内玛莉亚', 'Sunday Morning Maroon 5', 'Levitating Dua Lipa', '特别的人 方大同', '流沙 陶喆', '唯一 告五人', 'As It Was Harry Styles', '小镇姑娘 陶喆', '红豆 方大同', '夏天的风 温岚'] },
+    { id: 'lyra_midnight_heal', tag: '深夜 / 治愈', hours: [21,22,23,0,1,2,3,4], title: '深夜独处 · 温柔晚安曲', sub: '民谣与安静旋律 · 每4小时轮换', cover: './radios/night_chill.jpg',
+      queries: ['消愁 毛不易', '斑马斑马 宋冬野', '大鱼 周深', '夜空中最亮的星 逃跑计划', '成都 赵雷', '克卜勒 孙燕姿', '小幸运 田馥甄', '起风了 买辣椒也用券', '像我这样的人 毛不易', '理想三旬 陈鸿宇', '南山南 马頔', '我记得 赵雷', '平凡的一天 毛不易', '追光者 岑宁儿'] },
+    { id: 'lyra_cantopop_harbour', tag: '粤语 / 怀旧', hours: [18,19,20,21,22], title: '维港晚风 · 港乐黄金年代', sub: '海阔天空、浮夸、千千阙歌 · 每4小时轮换', cover: './radios/cantonese.jpg',
+      queries: ['海阔天空 Beyond', '光辉岁月 Beyond', '红日 李克勤', '浮夸 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜欢你 Beyond', '月半小夜曲 李克勤', '最佳损友 陈奕迅', '喜帖街 谢安琪', '少女的祈祷 杨千嬅', '处处吻 杨千嬅', '沉默是金 张国荣', '偏偏喜欢你 陈百强'] },
+    { id: 'lyra_workout_140', tag: '运动 / 燃脂', hours: [6,7,17,18,19,20,21], title: '高能夜跑 · 140BPM 燃脂', sub: '强鼓点摇滚与电子舞曲 · 每4小时轮换', cover: './radios/workout.jpg',
+      queries: ['Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', 'Uptown Funk Bruno Mars', 'Natural Imagine Dragons', '孤勇者 陈奕迅', '本草纲目 周杰伦', 'Counting Stars OneRepublic', 'Thunder Imagine Dragons', 'Numb Linkin Park', 'Titanium David Guetta', 'Viva La Vida Coldplay', 'Wake Me Up Avicii', 'Closer The Chainsmokers'] },
+    { id: 'lyra_coding_synth', tag: '编程 / ACG', hours: [10,11,14,15,16,22,23,0,1], title: '代码心流 · 日系与电子', sub: 'YOASOBI、米津玄师 · 每4小时轮换', cover: './radios/focus_study.jpg',
+      queries: ['夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师', 'Starboy The Weeknd', 'Get Lucky Daft Punk', 'Unravel TK', '光るなら Goose house', 'アイドル YOASOBI', '怪物 YOASOBI', '红莲华 LiSA', 'Sparkle RADWIMPS', '前前前世 RADWIMPS', '青鸟 生物股长'] },
+    { id: 'lyra_cafe_jazz', tag: '爵士 / 午后', hours: [12,13,14,15,16], title: '午后咖啡馆 · 慵懒轻吟', sub: '温暖吉他与微醺爵士 · 每4小时轮换', cover: './radios/chinese_classic.jpg',
+      queries: ['Fly Me to the Moon Frank Sinatra', '慢慢喜欢你 莫文蔚', '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒', 'City of Stars', 'La Vie En Rose', '盛夏的果实 莫文蔚', '阴天 莫文蔚', '走马 陈粒', '私奔到月球 五月天', '告白气球 周杰伦', '给我一首歌的时间 周杰伦'] },
+  ];
+
+  function getCuratedTimeSlot() {
+    const hr = new Date().getHours();
+    const slot = Math.floor(Date.now() / (4 * 3600 * 1000));
+    const badge = hr >= 5 && hr < 9 ? '晨间更新' : (hr >= 9 && hr < 12 ? '上午更新' : (hr >= 12 && hr < 16 ? '午后轮换' : (hr >= 16 && hr < 20 ? '傍晚更新' : (hr >= 20 ? '夜色精选' : '深夜伴眠'))));
+    return { slot, hr, badge };
+  }
+
+  function getRankedCuratedPlaylists() {
+    const { hr, badge } = getCuratedTimeSlot();
+    return [...POPULAR_PLAYLISTS]
+      .sort((a, b) => ((a.hours && a.hours.includes(hr)) ? 0 : 1) - ((b.hours && b.hours.includes(hr)) ? 0 : 1))
+      .map(p => ({ ...p, periodBadge: badge, timeMatch: Boolean(p.hours && p.hours.includes(hr)) }));
+  }
+
+  function seededShuffle(arr, seedStr) {
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) { h ^= seedStr.charCodeAt(i); h = Math.imul(h, 16777619); }
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
+      const j = (h >>> 0) % (i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  async function resolveCuratedPlaylist(pl, manualSeed = 0) {
+    if (!pl || !Array.isArray(pl.queries)) return [];
+    const { slot } = getCuratedTimeSlot();
+    const picked = seededShuffle(pl.queries, `${pl.id}:${slot}:${manualSeed}`).slice(0, 8);
+    const results = await Promise.all(picked.map(async (q, idx) => {
+      try {
+        let hits = await searchMiguDirect(q, 2).catch(() => []);
+        if (!hits.length) hits = await searchNetEaseDirect(q, 2).catch(() => []);
+        if (!hits.length) hits = await searchKuwo(q, 2).catch(() => []);
+        if (hits[0]) return { ...hits[0], rank: idx + 1 };
+      } catch {}
+      return null;
+    }));
+    return results.filter(Boolean);
+  }
+
+  // ---------------- All-Platform Playlist Import (NetEase / QQ / Kuwo / Kugou / Qishui / Apple / Text) ----------------
+  async function fetchNetEasePlaylist(playlistId, limit = 100) {
+    const d = await httpJson(`https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(playlistId)}&n=${limit}`, {
+      headers: { Referer: 'https://music.163.com/' },
+      timeout: 11000,
+    });
+    const pl = d && d.playlist;
+    if (!pl || !Array.isArray(pl.tracks)) return { name: '', cover: '', tracks: [] };
+    const tracks = pl.tracks.slice(0, limit).map((tr, idx) => {
+      const singers = (tr.ar || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
+      const durSec = Math.round((Number(tr.dt) || 0) / 1000);
+      const cover = ((tr.al && tr.al.picUrl) || '').replace(/^http:/, 'https:');
+      return {
+        id: `netease:${tr.id}`,
+        source: 'netease_chart',
+        sourceLabel: '网易云',
+        neteaseId: String(tr.id),
+        rank: idx + 1,
+        song_name: cleanHtml(tr.name),
+        singers: cleanHtml(singers),
+        album: cleanAlbum(tr.al && tr.al.name),
+        duration_sec: durSec,
+        duration: fmtSec(durSec),
+        cover_url: cover ? `${cover}?param=300y300` : '',
+        lossless: true,
+        is_preview: false,
+      };
+    });
+    return { name: cleanHtml(pl.name), cover: String(pl.coverImgUrl || '').replace(/^http:/, 'https:'), tracks };
+  }
+
+  async function fetchQQPlaylist(disstid) {
+    const url = `https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=${encodeURIComponent(disstid)}&format=json&inCharset=utf8&outCharset=utf-8`;
+    const res = await httpRequest(url, {
+      ua: UA_DESKTOP,
+      headers: { Referer: 'https://y.qq.com/' },
+      timeout: 11000,
+    });
+    if (!res.ok) throw new Error('QQ音乐接口无响应');
+    let raw = res.text.trim();
+    if (raw.startsWith('jsonCallback(') || raw.startsWith('playlistinfoCallback(')) {
+      raw = raw.replace(/^[^(]+\(/, '').replace(/\);?$/, '');
+    }
+    const d = JSON.parse(raw);
+    const cd = d && d.cdlist && d.cdlist[0];
+    if (!cd || !Array.isArray(cd.songlist)) throw new Error('未读取到 QQ 音乐歌单');
+    const tracks = cd.songlist.slice(0, 150).map((s, idx) => {
+      const singers = (s.singer || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
+      const durSec = Number(s.interval) || 0;
+      const albMid = s.albummid || '';
+      return {
+        id: `qq:${s.songmid || s.songid || idx}`,
+        source: 'qq_import',
+        sourceLabel: 'QQ音乐',
+        rank: idx + 1,
+        song_name: cleanHtml(s.songname || s.name),
+        singers: cleanHtml(singers),
+        album: cleanAlbum(s.albumname),
+        duration_sec: durSec,
+        duration: fmtSec(durSec),
+        cover_url: albMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMid}.jpg` : '',
+        lossless: true,
+        is_preview: false,
+      };
+    }).filter(t => t.song_name);
+    return { name: cleanHtml(cd.dissname || `QQ歌单 ${disstid}`), cover: cd.logo || '', tracks };
+  }
+
+  async function fetchKuwoPlaylist(pid) {
+    const url = `http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=${encodeURIComponent(pid)}&pn=0&rn=150&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1`;
+    const d = await httpJson(url, { ua: UA_DESKTOP, timeout: 10000 });
+    const list = (d && d.musiclist) || [];
+    if (!list.length) throw new Error('未读取到酷我歌单');
+    const tracks = list.map((it, idx) => {
+      const rid = String(it.id || '').replace(/^MUSIC_/, '');
+      const durSec = Number(it.duration) || 0;
+      return {
+        id: `kuwo:${rid || idx}`,
+        source: rid ? 'kuwo' : 'kuwo_import',
+        sourceLabel: '酷我',
+        rid,
+        rank: idx + 1,
+        song_name: cleanHtml(it.name),
+        singers: cleanHtml(String(it.artist || '未知艺人').replace(/&/g, ' / ')),
+        album: cleanAlbum(it.album),
+        duration_sec: durSec,
+        duration: fmtSec(durSec),
+        cover_url: '',
+        lossless: true,
+        is_preview: false,
+      };
+    }).filter(t => t.song_name);
+    return { name: cleanHtml(d.title || `酷我歌单 ${pid}`), cover: d.pic || '', tracks };
+  }
+
+  async function fetchWebPagePlaylist(targetUrl, platformHint = '外部歌单') {
+    const res = await httpRequest(targetUrl, { ua: UA_DESKTOP, timeout: 12000 });
+    const finalUrl = res.url || targetUrl;
+    const html = res.text || '';
+
+    // Check if a shortlink redirected into NetEase / QQ / Kuwo!
+    const neM = finalUrl.match(/music\.163\.com.*?(?:playlist\?.*?id=|playlist\/)(\d+)/i);
+    if (neM) return fetchNetEasePlaylist(neM[1], 120);
+    const qqM = finalUrl.match(/(?:y\.qq\.com|qq\.com).*?(?:playlist\/|id=|disstid=)(\d{6,})/i)
+      || html.match(/disstid["']?\s*[:=]\s*["']?(\d{6,})/i);
+    if (qqM) return fetchQQPlaylist(qqM[1]);
+    const kwM = finalUrl.match(/kuwo\.cn.*?(?:playlist_detail\/|pid=)(\d+)/i);
+    if (kwM) return fetchKuwoPlaylist(kwM[1]);
+
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const plName = cleanHtml((titleMatch && titleMatch[1]) || platformHint).replace(/\s*[-–|·].*$/, '') || platformHint;
+    const tracks = [];
+    const seen = new Set();
+    const pushTrack = (song, artist, album = '', dur = 0) => {
+      const s = cleanHtml(song), a = cleanHtml(artist || '未知艺人');
+      if (!s || s.length > 80) return;
+      const k = `${s}::${a}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      tracks.push({
+        id: `imp:${tracks.length}:${Date.now()}`,
+        source: 'web_import',
+        sourceLabel: platformHint,
+        rank: tracks.length + 1,
+        song_name: s,
+        singers: a,
+        album: cleanAlbum(album),
+        duration_sec: dur,
+        duration: fmtSec(dur),
+        cover_url: '',
+        lossless: true,
+        is_preview: false,
+      });
+    };
+
+    // 1. KuGou embedded JSON / song items
+    for (const m of html.matchAll(/"filename"\s*:\s*"([^"]+)"/g)) {
+      const parts = m[1].split(/\s*-\s*/);
+      if (parts.length >= 2) pushTrack(parts.slice(1).join(' - '), parts[0]);
+    }
+    // 2. Qishui / Douyin / Apple / Spotify JSON-LD & embedded track objects
+    for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const obj = JSON.parse(m[1]);
+        const list = obj.track || (obj.mainEntity && obj.mainEntity.track) || [];
+        for (const it of (Array.isArray(list) ? list : [])) {
+          const ar = Array.isArray(it.byArtist) ? it.byArtist.map(x => x.name).join(' / ') : (it.byArtist && it.byArtist.name) || '';
+          if (it.name) pushTrack(it.name, ar, it.inAlbum && it.inAlbum.name);
         }
-        const dst = plMap.get(p.id);
-        const seen = new Set(dst.tracks.map(tk));
-        for (const t of (p.tracks || [])) {
-          if (t && t.song_name && !seen.has(tk(t))) { seen.add(tk(t)); dst.tracks.push(t); }
-        }
+      } catch {}
+    }
+    if (!tracks.length) {
+      // Generic embedded track JSON heuristic (works for Qishui / Kugou mobile / Spotify embed)
+      for (const m of html.matchAll(/"(?:song_?name|track_?name|name)"\s*:\s*"([^"\\]{1,60})"[^}]{0,220}"(?:singer_?name|artist_?name|author)"\s*:\s*"([^"\\]{1,50})"/gi)) {
+        pushTrack(m[1], m[2]);
+        if (tracks.length >= 120) break;
       }
     }
+    if (!tracks.length) throw new Error('该链接未能解析出公开曲目，可尝试粘贴每行「歌名 - 歌手」文本直接导入');
+    return { name: plName, cover: '', tracks };
+  }
+
+  function parseTextPlaylist(raw) {
+    const lines = String(raw || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const tracks = [];
+    for (const ln of lines) {
+      if (/^https?:\/\//i.test(ln)) continue;
+      const cleaned = ln.replace(/^\d+[\.\)、\s]+/, '').trim();
+      if (!cleaned) continue;
+      const parts = cleaned.split(/\s*[-–—|·]\s*/);
+      const song = parts[0] ? parts[0].trim() : cleaned;
+      const artist = parts[1] ? parts.slice(1).join(' / ').trim() : '未知艺人';
+      if (song) {
+        tracks.push({
+          id: `txt:${tracks.length}:${Date.now()}`,
+          source: 'text_import',
+          sourceLabel: '文本导入',
+          rank: tracks.length + 1,
+          song_name: song,
+          singers: artist,
+          album: '单曲',
+          duration_sec: 0,
+          duration: '—',
+          cover_url: '',
+          lossless: true,
+          is_preview: false,
+        });
+      }
+    }
+    return { name: `导入歌单 (${tracks.length}首)`, cover: '', tracks };
+  }
+
+  async function fetchQishuiPlaylist(targetUrl) {
+    let finalUrl = targetUrl;
+    let plId = '';
+    const extractId = (u) => {
+      const m1 = String(u).match(/(?:playlist_id|id)=(\d{8,})/i);
+      if (m1) return m1[1];
+      const m2 = String(u).match(/playlist\/(\d{8,})/i);
+      return m2 ? m2[1] : '';
+    };
+    plId = extractId(finalUrl);
+    if (!plId) {
+      const r = await httpRequest(targetUrl, { ua: UA_MOBILE, timeout: 10000 }).catch(() => null);
+      if (r) {
+        finalUrl = r.url || targetUrl;
+        plId = extractId(finalUrl) || ((String(r.text || '').match(/playlist_id["']?\s*[:=]\s*["']?(\d{8,})/) || [])[1] || '');
+      }
+    }
+    if (!plId) throw new Error('未能识别汽水音乐歌单 ID，请确认复制了公开歌单链接');
+
+    const lunaHdrs = {
+      'User-Agent': 'LunaPC/3.4.0(388267242)',
+      'X-Luna-Background-Type': 'foreground',
+      'X-Luna-Is-Background-Req': '0',
+      'X-Luna-Is-Local-User': '1',
+    };
+    const tracks = [];
+    const seen = new Set();
+    let plName = `汽水歌单 ${plId}`, cursor = '0';
+    for (let page = 0; page < 10; page++) {
+      let d = null;
+      for (const host of ['https://api.qishui.com', 'https://beta-luna.douyin.com']) {
+        try {
+          const jd = await httpJson(
+            `${host}/luna/pc/playlist/detail?playlist_id=${encodeURIComponent(plId)}&cursor=${encodeURIComponent(cursor)}&cnt=20&aid=386088&device_platform=web&channel=pc_web`,
+            { headers: lunaHdrs, ua: lunaHdrs['User-Agent'], timeout: 9000 }
+          );
+          if (jd && (jd.media_resources || jd.playlist)) { d = jd; break; }
+        } catch {}
+      }
+      if (!d) break;
+      if (d.playlist && d.playlist.title) plName = cleanHtml(d.playlist.title);
+      const items = d.media_resources || d.tracks || [];
+      if (!items.length) break;
+      let added = 0;
+      for (const it of items) {
+        const ent = it.entity || {};
+        const t = (ent.track_wrapper && ent.track_wrapper.track) || ent.track || it.track || it;
+        const name = cleanHtml(t && t.name);
+        if (!name) continue;
+        const tid = String((t && t.id) || it.id || '');
+        if (tid && seen.has(tid)) continue;
+        if (tid) seen.add(tid);
+        const singers = ((t && t.artists) || []).map(a => a && a.name).filter(Boolean).join(' / ') || '未知艺人';
+        const dur = Math.round((Number(t && t.duration) || 0) / 1000);
+        const covObj = t && t.album && t.album.url_cover;
+        const cover = (covObj && covObj.urls && covObj.urls[0] && covObj.uri) ? `${covObj.urls[0]}${covObj.uri}~c5_300x300.jpg` : '';
+        tracks.push({
+          id: `soda:${tid || tracks.length}`,
+          source: 'soda_import',
+          sourceLabel: '汽水音乐',
+          rank: tracks.length + 1,
+          song_name: name,
+          singers: cleanHtml(singers),
+          album: cleanAlbum(t && t.album && t.album.name),
+          duration_sec: dur,
+          duration: fmtSec(dur),
+          cover_url: cover,
+          lossless: true,
+          is_preview: false,
+        });
+        added++;
+      }
+      const total = Number(d.playlist && d.playlist.count_tracks) || 0;
+      cursor = (d.next_cursor != null && String(d.next_cursor) !== '' && String(d.next_cursor) !== cursor) ? String(d.next_cursor) : String(tracks.length);
+      if (added === 0 || (total > 0 && tracks.length >= total) || d.has_more === false) break;
+    }
+    if (!tracks.length) throw new Error('未能读取该汽水歌单，请确认歌单已设为公开可见');
+    return { name: plName, cover: '', tracks };
+  }
+
+  async function importAnyPlaylist(rawInput) {
+    const text = String(rawInput || '').trim();
+    if (!text) throw new Error('请粘贴歌单链接、歌单 ID 或文本曲目列表');
+
+    const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
+    const url = urlMatch ? urlMatch[0] : '';
+
+    // 0. Direct Qishui / Douyin Music Playlist URL (LunaPC official fast API!)
+    if (/qishui|music\.douyin\.com/i.test(url)) {
+      return fetchQishuiPlaylist(url);
+    }
+    // 1. Direct NetEase URL or pure numeric ID
+    if (/music\.163\.com/i.test(url)) {
+      const m = url.match(/id=(\d+)/) || url.match(/playlist\/(\d+)/);
+      if (m) return fetchNetEasePlaylist(m[1], 120);
+    }
+    // 2. Direct QQ Music URL
+    if (/qq\.com/i.test(url)) {
+      const m = url.match(/playlist\/(\d+)/) || url.match(/(?:id|disstid)=(\d{6,})/);
+      if (m) return fetchQQPlaylist(m[1]);
+      return fetchWebPagePlaylist(url, 'QQ音乐');
+    }
+    // 3. Direct Kuwo URL
+    if (/kuwo\.cn/i.test(url)) {
+      const m = url.match(/playlist_detail\/(\d+)/) || url.match(/pid=(\d+)/);
+      if (m) return fetchKuwoPlaylist(m[1]);
+      return fetchWebPagePlaylist(url, '酷我');
+    }
+    // 4. Any other URL (NetEase shortlink 163cn.tv, Kugou, Qishui, Apple Music, Spotify)
+    if (url) {
+      const hint = /kugou/i.test(url) ? '酷狗' : (/douyin|qishui/i.test(url) ? '汽水音乐' : (/apple/i.test(url) ? 'Apple Music' : (/spotify/i.test(url) ? 'Spotify' : '歌单导入')));
+      return fetchWebPagePlaylist(url, hint);
+    }
+    // 5. Pure numeric ID -> try NetEase first, then QQ, then Kuwo
+    if (/^\d{6,14}$/.test(text)) {
+      try { const r = await fetchNetEasePlaylist(text, 120); if (r.tracks.length) return r; } catch {}
+      try { const r = await fetchQQPlaylist(text); if (r.tracks.length) return r; } catch {}
+      try { const r = await fetchKuwoPlaylist(text); if (r.tracks.length) return r; } catch {}
+      throw new Error('未查找到该数字歌单 ID，请确认歌单为公开状态');
+    }
+    // 6. Multi-line text playlist ("歌名 - 歌手")
+    const parsed = parseTextPlaylist(text);
+    if (parsed.tracks.length) return parsed;
+    throw new Error('未识别到有效链接或曲目格式');
+  }
+
+  // ---------------- Official Studio Accompaniment Matcher ----------------
+  const ACCOMP_RE = /(伴奏|纯伴奏|消音|instrumental|karaoke|off\s*vocal|\binst\.?\b|ktv版|无声版)/i;
+
+  async function findAccompaniment(track) {
+    if (!track || !track.song_name) return null;
+    const cleanSong = String(track.song_name).replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
+    const mainArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
+    const nt = normKey(cleanSong, '').split('::')[0];
+
+    const candidates = [];
+    for (const q of [`${cleanSong} ${mainArtist} 伴奏`.trim(), `${cleanSong} 伴奏`]) {
+      const hits = await searchKuwo(q, 10).catch(() => []);
+      for (const h of hits) {
+        if (!ACCOMP_RE.test(h.song_name) && !ACCOMP_RE.test(h.album)) continue;
+        const stripped = String(h.song_name || '')
+          .replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '')
+          .replace(/[-–—·\s]*(原版伴奏|官方伴奏|纯伴奏|ktv版伴奏|ktv伴奏|伴奏版|伴奏|消音|instrumental|karaoke|off\s*vocal|inst\.?)\s*$/i, '');
+        const ct = normKey(stripped, '').split('::')[0];
+        if (nt && ct !== nt) continue;
+        let sc = 50;
+        if (/(原版伴奏|官方伴奏|纯伴奏|ktv)/i.test(h.song_name)) sc += 25;
+        if (mainArtist && foldTrad(h.singers).includes(foldTrad(mainArtist))) sc += 50;
+        else if (mainArtist) sc -= 20;
+        if (track.duration_sec > 25 && h.duration_sec > 25) {
+          const diff = Math.abs(h.duration_sec - track.duration_sec);
+          if (diff <= 6) sc += 38;
+          else if (diff <= 14) sc += 18;
+          else if (diff > 30) sc -= 35;
+        }
+        candidates.push({ sc, track: h });
+      }
+      if (candidates.length >= 4) break;
+    }
+    candidates.sort((a, b) => b.sc - a.sc);
+    for (const c of candidates.slice(0, 3)) {
+      const stream = await resolveKuwoStream(c.track.rid, false);
+      if (stream && stream.url) {
+        return { track: c.track, stream };
+      }
+    }
+    return null;
+  }
+
+  // ---------------- Lyrics & Hot Comments ----------------
+  async function findNetEaseId(songName, singers, durationSec = 0) {
+    try {
+      const mainArtist = String(singers || '').split(/[\/,&、，]/)[0].trim();
+      const q = `${songName} ${mainArtist}`.trim();
+      const d = await httpJson(`https://music.163.com/api/search/get/web?s=${encodeURIComponent(q)}&type=1&limit=10`, {
+        headers: { Referer: 'https://music.163.com/' },
+        timeout: 7000,
+      });
+      const songs = (d && d.result && d.result.songs) || [];
+      if (!songs.length) return '';
+      const norm = (x) => foldTrad(String(x || '').toLowerCase()).replace(/[\(\[（【].*?[\)\]）】]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+      const nt = norm(songName), na = norm(mainArtist);
+      let best = songs[0], bestSc = -999;
+      for (const s of songs) {
+        let sc = 0;
+        const ct = norm(s.name);
+        const ca = norm((s.artists || []).map(a => a.name).join(' '));
+        if (nt && ct === nt) sc += 50;
+        else if (nt && (ct.includes(nt) || nt.includes(ct))) sc += 25;
+        if (na && ca.includes(na)) sc += 40;
+        const dur = (Number(s.duration) || 0) / 1000;
+        if (durationSec > 20 && dur > 20) {
+          const diff = Math.abs(dur - durationSec);
+          if (diff <= 3) sc += 32;
+          else if (diff <= 8) sc += 16;
+          else if (diff > 28) sc -= 28;
+        }
+        if (sc > bestSc) { bestSc = sc; best = s; }
+      }
+      return best ? String(best.id) : '';
+    } catch { return ''; }
+  }
+
+  async function fetchNetEaseLyrics(track) {
+    let nid = track.neteaseId || '';
+    if (!nid) nid = await findNetEaseId(track.song_name, track.singers, track.duration_sec || 0);
+    if (nid) {
+      try {
+        const d = await httpJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(nid)}&lv=1&tv=1`, {
+          headers: { Referer: 'https://music.163.com/' },
+          timeout: 7000,
+        });
+        const lrc = (d && d.lrc && d.lrc.lyric) || '';
+        const tlyric = (d && d.tlyric && d.tlyric.lyric) || '';
+        if (parseLRC(lrc).length >= 5) return { lrc, tlyric, neteaseId: nid };
+      } catch {}
+    }
+    try {
+      const mainArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
+      const lrUrl = `https://lrclib.net/api/search?track_name=${encodeURIComponent(track.song_name)}${mainArtist ? '&artist_name=' + encodeURIComponent(mainArtist) : ''}`;
+      const arr = await httpJson(lrUrl, { timeout: 6500 }).catch(() => []);
+      if (Array.isArray(arr) && arr.length) {
+        const best = arr.find(x => x && x.syncedLyrics && parseLRC(x.syncedLyrics).length >= 5);
+        if (best) return { lrc: best.syncedLyrics, tlyric: '', neteaseId: nid };
+      }
+    } catch {}
+    try {
+      const q = `${track.song_name} ${String(track.singers || '').split(/[\/,&、，]/)[0]}`.trim();
+      const hits = await searchGDStudio(q, 'joox', 2).catch(() => []);
+      for (const h of hits) {
+        const d = await httpJson(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=joox&id=${encodeURIComponent(h.lyricId || h.urlId)}`, { timeout: 7000 }).catch(() => null);
+        if (d && d.lyric && parseLRC(d.lyric).length >= 3) return { lrc: d.lyric, tlyric: d.tlyric || '', neteaseId: nid };
+      }
+    } catch {}
+    return { lrc: '', tlyric: '', neteaseId: nid };
+  }
+
+  async function fetchNetEaseComments(track) {
+    let nid = track.neteaseId || '';
+    if (!nid) nid = await findNetEaseId(track.song_name, track.singers, track.duration_sec || 0);
+    if (!nid) return { ok: false, total: 0, hot: [], latest: [] };
+    try {
+      const d = await httpJson(`https://music.163.com/api/v1/resource/comments/R_SO_4_${encodeURIComponent(nid)}?limit=20&offset=0`, {
+        headers: { Referer: 'https://music.163.com/' },
+        timeout: 8000,
+      });
+      const mapC = (c) => ({
+        user: (c.user && c.user.nickname) || '乐迷',
+        avatar: String((c.user && c.user.avatarUrl) || '').replace(/^http:/, 'https:'),
+        content: c.content || '',
+        liked: Number(c.likedCount) || 0,
+        timeStr: c.time ? new Date(c.time).toLocaleDateString('zh-CN') : '',
+        replied: (c.beReplied && c.beReplied[0] && c.beReplied[0].content)
+          ? { user: (c.beReplied[0].user && c.beReplied[0].user.nickname) || '', content: c.beReplied[0].content }
+          : null,
+      });
+      return {
+        ok: true,
+        total: Number(d.total) || 0,
+        hot: (d.hotComments || []).map(mapC),
+        latest: (d.comments || []).slice(0, 15).map(mapC),
+      };
+    } catch { return { ok: false, total: 0, hot: [], latest: [] }; }
+  }
+
+  // ---------------- 3-Way Cross-Device Sync (LAN Direct + WebDAV + GitHub Gist) ----------------
+  function mergeSyncData(local, remote) {
+    if (!remote || typeof remote !== 'object') return local;
+    const plMap = new Map();
+    const ingest = (pls) => {
+      for (const p of (pls || [])) {
+        if (!p || !p.id) continue;
+        const ex = plMap.get(p.id);
+        if (!ex) {
+          plMap.set(p.id, { ...p, tracks: [...(p.tracks || [])] });
+        } else {
+          const seen = new Set(ex.tracks.map(t => `${t.song_name}::${t.singers}`));
+          for (const t of (p.tracks || [])) {
+            const k = `${t.song_name}::${t.singers}`;
+            if (!seen.has(k)) { seen.add(k); ex.tracks.push(t); }
+          }
+        }
+      }
+    };
+    ingest(local.playlists);
+    ingest(remote.playlists);
     const histSeen = new Set();
     const history = [];
     for (const t of [...(local.history || []), ...(remote.history || [])]) {
-      if (t && t.song_name && !histSeen.has(tk(t))) { histSeen.add(tk(t)); history.push(t); }
+      const k = `${t.song_name}::${t.singers}`;
+      if (!histSeen.has(k)) { histSeen.add(k); history.push(t); }
       if (history.length >= 120) break;
     }
-    const subMap = new Map();
-    for (const s of [...(local.plugin_subscriptions || []), ...(remote.plugin_subscriptions || [])]) {
-      if (s && s.url) subMap.set(s.url, s);
-    }
-    return {
-      playlists: order.map(id => plMap.get(id)),
-      history,
-      plugin_subscriptions: [...subMap.values()],
-    };
+    return { updated_at: Date.now(), playlists: [...plMap.values()], history };
   }
 
   async function syncWithLan({ lanUrl, localPayload }) {
-    const base = String(lanUrl || '').trim().replace(/\/+$/, '');
-    if (!base.startsWith('http')) throw new Error('请输入有效的局域网地址');
-    const r = await httpReq({
-      url: `${base}/api/sync/lan-merge`,
+    let base = String(lanUrl || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+    const res = await httpJson(`${base}/api/sync/lan-merge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      data: JSON.stringify({
-        playlists: localPayload.playlists || [],
-        history: localPayload.history || [],
-        plugin_subscriptions: localPayload.plugin_subscriptions || [],
-      }),
-      expectJson: true,
-      timeout: 12000,
+      body: JSON.stringify({ playlists: localPayload.playlists || [], history: localPayload.history || [] }),
+      timeout: 10000,
     });
-    if (r.status < 200 || r.status >= 300 || !r.data || !r.data.ok) {
-      throw new Error('无法连接电脑端 Lyra，请确认两台设备在同一 Wi-Fi 且电脑已开启 --lan');
-    }
-    return { merged: mergeSyncData(localPayload, r.data) };
+    if (!res || !res.ok) throw new Error('无法连接电脑端 Lyra，请确认两台设备在同一个 Wi-Fi 下且电脑端已打开');
+    return { merged: mergeSyncData(localPayload, res) };
   }
 
   async function syncWithWebDav({ url, username, password, localPayload }) {
-    const target = String(url || '').trim().replace(/\/+$/, '');
-    const fileUrl = target.endsWith('.json') ? target : `${target}/lyra-sync.json`;
+    let base = String(url || '').trim().replace(/\/+$/, '');
+    if (!base) throw new Error('请输入 WebDAV 地址');
+    const fileUrl = base.endsWith('.json') ? base : `${base}/lyra-sync.json`;
     const auth = 'Basic ' + btoa(unescape(encodeURIComponent(`${username}:${password}`)));
-    let remote = {};
+    const headers = { Authorization: auth, 'Content-Type': 'application/json; charset=utf-8' };
+
+    let remote = null;
     try {
-      const g = await httpReq({ url: fileUrl, method: 'GET', headers: { Authorization: auth }, expectJson: true, timeout: 12000 });
-      if (g.status >= 200 && g.status < 300 && g.data && typeof g.data === 'object') remote = g.data;
-    } catch (_) {}
+      const getRes = await httpRequest(fileUrl, { method: 'GET', headers, timeout: 10000 });
+      if (getRes.ok && getRes.text) {
+        remote = getRes.json || JSON.parse(getRes.text);
+      }
+    } catch {}
+
     const merged = mergeSyncData(localPayload, remote);
-    const p = await httpReq({
-      url: fileUrl,
+    const putRes = await httpRequest(fileUrl, {
       method: 'PUT',
-      headers: { Authorization: auth, 'Content-Type': 'application/json; charset=utf-8' },
-      data: JSON.stringify({ ...merged, synced_at: Math.floor(Date.now() / 1000), app: 'Lyra' }, null, 2),
-      timeout: 15000,
+      headers,
+      body: JSON.stringify(merged, null, 2),
+      timeout: 12000,
     });
-    if (p.status >= 400) throw new Error(`WebDAV 写入失败 (HTTP ${p.status})`);
+    if (!putRes.ok && putRes.status !== 201 && putRes.status !== 204) {
+      throw new Error(`WebDAV 写入失败 (HTTP ${putRes.status})，请检查网盘地址与专用应用密码`);
+    }
     return { merged };
   }
 
@@ -289,85 +1113,325 @@ module.exports = {
       Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json',
     };
-    let gid = String(gistId || '').trim();
-    if (!gid) {
-      const lst = await httpReq({ url: 'https://api.github.com/gists?per_page=30', headers, expectJson: true, timeout: 12000 });
-      if (Array.isArray(lst.data)) {
-        const hit = lst.data.find(g => g.files && g.files['lyra-cloud-sync.json']);
-        if (hit) gid = hit.id;
-      }
+    let targetId = (gistId || '').trim();
+    if (!targetId) {
+      const list = await httpJson('https://api.github.com/gists?per_page=30', { headers, timeout: 10000 }).catch(() => []);
+      const found = Array.isArray(list) && list.find(g => g.files && g.files['lyra-sync.json']);
+      if (found) targetId = found.id;
     }
-    let remote = {};
-    if (gid) {
-      const gr = await httpReq({ url: `https://api.github.com/gists/${gid}`, headers, expectJson: true, timeout: 12000 });
-      const content = gr.data && gr.data.files && gr.data.files['lyra-cloud-sync.json'] && gr.data.files['lyra-cloud-sync.json'].content;
-      if (content) { try { remote = JSON.parse(content); } catch (_) {} }
+    let remote = null;
+    if (targetId) {
+      try {
+        const g = await httpJson(`https://api.github.com/gists/${encodeURIComponent(targetId)}`, { headers, timeout: 10000 });
+        const raw = g && g.files && g.files['lyra-sync.json'] && g.files['lyra-sync.json'].content;
+        if (raw) remote = JSON.parse(raw);
+      } catch {}
     }
     const merged = mergeSyncData(localPayload, remote);
     const body = JSON.stringify({
-      description: 'Lyra (天琴) Cross-Device Sync',
+      description: 'Lyra (天琴) Cross-Device Sync Snapshot',
       public: false,
-      files: { 'lyra-cloud-sync.json': { content: JSON.stringify(merged, null, 2) } },
+      files: { 'lyra-sync.json': { content: JSON.stringify(merged, null, 2) } },
     });
-    const wr = await httpReq({
-      url: gid ? `https://api.github.com/gists/${gid}` : 'https://api.github.com/gists',
-      method: gid ? 'PATCH' : 'POST',
-      headers,
-      data: body,
-      expectJson: true,
-      timeout: 15000,
-    });
-    if (wr.status >= 400) throw new Error(`GitHub Gist 写入失败 (HTTP ${wr.status})`);
-    return { gistId: (wr.data && wr.data.id) || gid, merged };
-  }
-
-  /* =========================================================================
-   * 5. Automatic Update Checker (China CDN + GitHub Releases)
-   * ========================================================================= */
-  function cmpVer(a, b) {
-    const pa = String(a || '0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
-    const pb = String(b || '0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
-    for (let i = 0; i < 3; i++) {
-      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    if (targetId) {
+      await httpRequest(`https://api.github.com/gists/${encodeURIComponent(targetId)}`, { method: 'PATCH', headers, body, timeout: 12000 });
+    } else {
+      const created = await httpJson('https://api.github.com/gists', { method: 'POST', headers, body, timeout: 12000 });
+      targetId = created.id || '';
     }
-    return 0;
+    return { gistId: targetId, merged };
   }
 
-  async function checkAppUpdate(curVer) {
-    const t = Date.now();
-    for (const u of [
-      `https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t=${t}`,
-      `https://fastly.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t=${t}`,
-    ]) {
-      try {
-        const r = await httpReq({ url: u, expectJson: true, timeout: 7000 });
-        if (r.status === 200 && r.data && r.data.version) {
-          const latest = String(r.data.version).replace(/^v/i, '').trim();
-          const urls = Array.isArray(r.data.apk_urls)
-            ? r.data.apk_urls
-            : (Array.isArray(r.data.android_urls) ? r.data.android_urls : []);
-          return {
-            ok: true,
-            latestVersion: latest,
-            hasUpdate: cmpVer(latest, curVer) > 0,
-            downloadUrl: urls[0] || r.data.release_url || '',
-            downloadUrls: urls,
-            releaseUrl: r.data.release_url || 'https://github.com/FuerYang0624/Lyra/releases/latest',
-            notes: r.data.notes || '',
-          };
+  // ---------------- Migu + NetEase + Kuwo Unified Search & Voice-Trap-Free Smart Resolver ----------------
+  async function unifiedSearch(keyword, mode = 'all') {
+    const tasks = [];
+    // Default 'all' runs Migu Direct + NetEase Direct + Kuwo Direct in parallel (fast, 100% Simplified Chinese!)
+    if (mode === 'all' || mode === 'migu') tasks.push(searchMiguDirect(keyword, 16).catch(() => []));
+    if (mode === 'all' || mode === 'netease') tasks.push(searchNetEaseDirect(keyword, 16).catch(() => []));
+    if (mode === 'all' || mode === 'kuwo') tasks.push(searchKuwo(keyword, 18).catch(() => []));
+
+    const batches = await Promise.all(tasks);
+    const merged = [];
+    const seen = new Map();
+    for (const batch of batches) {
+      for (const item of batch) {
+        const key = normKey(item.song_name, item.singers);
+        const ex = key && !key.startsWith('::') ? seen.get(key) : null;
+        if (ex) {
+          ex._alts = ex._alts || [{ ...ex }];
+          if (!ex._alts.some(a => a.id === item.id)) ex._alts.push(item);
+          if (!ex.miguContentId && item.miguContentId) {
+            ex.miguContentId = item.miguContentId;
+            ex.miguCopyrightId = item.miguCopyrightId;
+          }
+          if (!ex.neteaseId && item.neteaseId) ex.neteaseId = item.neteaseId;
+          if (!ex.rid && item.rid) ex.rid = item.rid;
+          if (!ex.cover_url && item.cover_url) ex.cover_url = item.cover_url;
+          if (!ex.duration_sec && item.duration_sec) { ex.duration_sec = item.duration_sec; ex.duration = item.duration; }
+          if (ex.is_preview && !item.is_preview) {
+            const alts = ex._alts, nid = ex.neteaseId, rid = ex.rid, mcid = ex.miguContentId, mcpy = ex.miguCopyrightId;
+            Object.assign(ex, item);
+            ex._alts = alts;
+            if (nid && !ex.neteaseId) ex.neteaseId = nid;
+            if (rid && !ex.rid) ex.rid = rid;
+            if (mcid && !ex.miguContentId) { ex.miguContentId = mcid; ex.miguCopyrightId = mcpy; }
+          }
+        } else {
+          item._alts = [{ ...item }];
+          if (key && !key.startsWith('::')) seen.set(key, item);
+          merged.push(item);
         }
-      } catch (_) {}
+      }
     }
-    return { ok: false, hasUpdate: false };
+    return merged;
+  }
+
+  async function resolvePlayable(track, opts = {}) {
+    const preferMp3 = Boolean(opts && opts.preferMp3);
+    const quality = (opts && opts.quality) || 'high';
+    // 1. Migu Direct FIRST (genuine studio MP3/FLAC, full catalog incl. Jay Chou, zero expired-account voice!)
+    if (track.miguContentId && track.miguCopyrightId) {
+      const r = await resolveMiguStream(track, quality);
+      if (r) return r;
+    }
+    for (const alt of (track._alts || [])) {
+      if (alt.miguContentId && alt.miguCopyrightId) {
+        const r = await resolveMiguStream(alt, quality);
+        if (r) return r;
+      }
+    }
+    // 2. Voice-Trap-Filtered Kuwo Direct (if track already has a Kuwo rid)
+    if (track.rid) {
+      const r = await resolveKuwoStream(track.rid, preferMp3, quality);
+      if (r) return r;
+    }
+    for (const alt of (track._alts || [])) {
+      if (alt.rid && alt.rid !== track.rid) {
+        const r = await resolveKuwoStream(alt.rid, preferMp3, quality);
+        if (r) return r;
+      }
+    }
+    // 3. Cross-source live search: Migu Direct FIRST -> Kuwo Voice-Trap-Filtered backup!
+    const cleanSong = String(track.song_name || '').replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
+    const primaryArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
+    const q = `${cleanSong} ${primaryArtist}`.trim();
+    const miguHits = await searchMiguDirect(q, 5).catch(() => []);
+    for (const hit of miguHits) {
+      if (hit.is_preview) continue;
+      const r = await resolveMiguStream(hit, quality);
+      if (r) {
+        if (!track.cover_url && hit.cover_url) track.cover_url = hit.cover_url;
+        track.miguContentId = hit.miguContentId;
+        track.miguCopyrightId = hit.miguCopyrightId;
+        return r;
+      }
+    }
+    const kuwoHits = await searchKuwo(q, 5).catch(() => []);
+    for (const hit of kuwoHits) {
+      if (hit.is_preview) continue;
+      const r = await resolveKuwoStream(hit.rid, preferMp3, quality);
+      if (r) {
+        if (!track.cover_url && hit.cover_url) track.cover_url = hit.cover_url;
+        return r;
+      }
+    }
+    throw new Error('暂未匹配到可播音源，请稍后再试');
+  }
+
+  // ---------------- CORS-free Native Audio Blob Fetch ----------------
+  async function fetchAudioBlobUrl(url) {
+    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    if (native && typeof native.fetchAudioBase64 === 'function') {
+      const res = await native.fetchAudioBase64({ url });
+      if (res && res.ok && res.base64) return base64ToBlobUrl(res.base64, res.mime || 'audio/mpeg');
+    }
+    const capHttp = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.CapacitorHttp;
+    if (capHttp && typeof capHttp.request === 'function') {
+      const res = await capHttp.request({
+        url, method: 'GET', headers: { 'User-Agent': UA_MOBILE },
+        connectTimeout: 9000, readTimeout: 20000, responseType: 'blob',
+      });
+      if (res && res.status >= 200 && res.status < 300 && typeof res.data === 'string' && res.data.length > 256) {
+        const mime = (res.headers && (res.headers['content-type'] || res.headers['Content-Type'])) || 'audio/mpeg';
+        return base64ToBlobUrl(res.data, String(mime).split(';')[0].trim());
+      }
+    }
+    const r = await fetch(url, { mode: 'cors' });
+    if (!r.ok) throw new Error('Audio fetch failed');
+    return URL.createObjectURL(await r.blob());
+  }
+
+  function base64ToBlobUrl(b64, mime = 'audio/mpeg') {
+    const clean = String(b64).replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  }
+
+  // ---------------- Update Checker ----------------
+  function parseSemver(ver) {
+    const nums = String(ver || '').replace(/^v/i, '').match(/\d+/g);
+    return nums ? nums.slice(0, 3).map(Number) : [0, 0, 0];
+  }
+  function isNewerVersion(latest, current) {
+    const a = parseSemver(latest), b = parseSemver(current);
+    for (let i = 0; i < 3; i++) {
+      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+    }
+    return false;
+  }
+
+  async function checkAppUpdate(currentVersion = '2.2.0') {
+    const repo = 'FuerYang0624/Lyra';
+    const isAndroid = /android/i.test(navigator.userAgent || '');
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+    const releaseBase = `https://github.com/${repo}/releases`;
+    let latestTag = '', latestVersion = '', releaseUrl = `${releaseBase}/latest`, notes = '';
+    let downloadUrls = [];
+
+    // 0. China-direct zero-VPN CDN manifest first (<100ms everywhere, zero GitHub API block!)
+    const manifestUrls = [
+      `https://cdn.jsdelivr.net/gh/${repo}@main/version.json?t=${Date.now()}`,
+      `https://fastly.jsdelivr.net/gh/${repo}@main/version.json?t=${Date.now()}`,
+    ];
+    for (const mu of manifestUrls) {
+      try {
+        const vj = await httpJson(mu, { timeout: 6000 });
+        const ver = String((vj && vj.version) || '').replace(/^v/i, '').trim();
+        if (ver) {
+          latestVersion = ver;
+          latestTag = String(vj.tag || ('v' + ver));
+          releaseUrl = vj.release_url || `${releaseBase}/tag/${latestTag}`;
+          notes = String(vj.notes || '').trim();
+          const list = isAndroid ? vj.apk_urls : (isIOS ? vj.ipa_urls : []);
+          if (Array.isArray(list) && list.length) downloadUrls = list.filter(Boolean);
+          break;
+        }
+      } catch {}
+    }
+
+    // 1. Fallback to GitHub Releases API
+    if (!latestVersion) {
+      try {
+        const data = await httpJson(`https://api.github.com/repos/${repo}/releases/latest`, {
+          headers: { Accept: 'application/vnd.github+json' }, timeout: 7000,
+        });
+        latestTag = String((data && data.tag_name) || '').trim();
+        latestVersion = latestTag.replace(/^v/i, '');
+        releaseUrl = (data && data.html_url) || releaseUrl;
+        notes = String((data && data.body) || '').trim();
+        for (const a of (Array.isArray(data && data.assets) ? data.assets : [])) {
+          const name = String(a.name || '').toLowerCase();
+          if (isAndroid && name.endsWith('.apk') && a.browser_download_url) {
+            downloadUrls = [
+              `https://gh-proxy.com/${a.browser_download_url}`,
+              `https://ghfast.top/${a.browser_download_url}`,
+              a.browser_download_url,
+            ];
+            break;
+          }
+          if (isIOS && name.endsWith('.ipa') && a.browser_download_url) {
+            downloadUrls = [`https://gh-proxy.com/${a.browser_download_url}`, a.browser_download_url];
+            break;
+          }
+        }
+      } catch {}
+    }
+
+    // 2. Final fallback to GitHub releases HTML redirect
+    if (!latestVersion) {
+      try {
+        const htmlRes = await httpRequest(`${releaseBase}/latest`, { timeout: 7000 });
+        const m = String(htmlRes.text || '').match(/\/FuerYang0624\/Lyra\/releases\/tag\/(v[\d.]+)/);
+        if (m && m[1]) {
+          latestTag = m[1];
+          latestVersion = latestTag.replace(/^v/i, '');
+          releaseUrl = `${releaseBase}/tag/${latestTag}`;
+        }
+      } catch {}
+    }
+
+    if (!latestVersion) {
+      return { ok: false, hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl, downloadUrl: releaseUrl, downloadUrls: [] };
+    }
+    if (!downloadUrls.length) {
+      const fname = isAndroid ? 'Lyra-Android.apk' : (isIOS ? 'Lyra-iOS-Unsigned.ipa' : '');
+      if (fname) {
+        const direct = `${releaseBase}/download/${latestTag || ('v' + latestVersion)}/${fname}`;
+        downloadUrls = [`https://gh-proxy.com/${direct}`, `https://ghfast.top/${direct}`, direct];
+      }
+    }
+    const downloadUrl = downloadUrls[0] || releaseUrl;
+    return {
+      ok: true,
+      hasUpdate: isNewerVersion(latestVersion, currentVersion),
+      currentVersion,
+      latestVersion,
+      latestTag: latestTag || ('v' + latestVersion),
+      releaseUrl,
+      downloadUrl,
+      downloadUrls,
+      notes: notes.slice(0, 300),
+    };
+  }
+
+  function parseLRC(lrcText, tlyricText = '') {
+    const WATERMARK = /^(@migu\s*music@|migu\s*music|qq音乐|酷我音乐|酷狗音乐|网易云音乐)$/i;
+    const parseOne = (txt) => {
+      const out = [];
+      let offSec = 0;
+      for (const raw of String(txt || '').split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const om = line.match(/^\[offset:\s*([+-]?\d+)\s*\]$/i);
+        if (om) { offSec = Number(om[1]) / 1000; continue; }
+        const times = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+        const content = line.replace(/\[[^\]]*\]/g, '').trim();
+        if (!content || !times.length || WATERMARK.test(content)) continue;
+        for (const m of times) {
+          const ms = m[3] ? Number('0.' + m[3]) : 0;
+          out.push({ t: Math.max(0, Number(m[1]) * 60 + Number(m[2]) + ms - offSec), text: content, sub: '' });
+        }
+      }
+      out.sort((a, b) => a.t - b.t);
+      return out;
+    };
+    const main = parseOne(lrcText);
+    const trans = parseOne(tlyricText);
+    if (trans.length) {
+      for (const tr of trans) {
+        const hit = main.find(l => Math.abs(l.t - tr.t) <= 0.25 && !l.sub && l.text !== tr.text);
+        if (hit) hit.sub = tr.text;
+      }
+    }
+    return main;
   }
 
   global.LyraEngine = {
-    OPEN_RADIOS,
-    OPEN_RADIO_EXAMPLE_CODE,
-    fmtSec,
-    fetchOpenRadioStations,
-    fetchOpenLyrics,
+    NETEASE_CHARTS,
+    SCENE_RADIOS,
+    POPULAR_PLAYLISTS,
+    buildPersonalizedTop100,
+    browseMobilePlaza,
+    getCuratedTimeSlot,
+    getRankedCuratedPlaylists,
+    resolveCuratedPlaylist,
+    kuwoEncryptQuery,
+    unifiedSearch,
+    searchMiguDirect,
+    resolveMiguStream,
+    searchKuwo,
+    searchNetEaseDirect,
+    resolvePlayable,
+    fetchNetEasePlaylist,
+    fetchQishuiPlaylist,
+    importAnyPlaylist,
+    fetchNetEaseLyrics,
+    fetchNetEaseComments,
     parseLRC,
+    fmtSec,
+    cleanAlbum,
     syncWithLan,
     syncWithWebDav,
     syncWithGist,

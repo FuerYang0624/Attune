@@ -392,27 +392,10 @@ def merge_sync_bundles(local: dict, remote: dict) -> dict:
         "play_events": merged_events[:600],
     }
 
-    # 4. Merge Plugin Subscriptions (deduped by URL — lets users configure plugins once across Mac & Phone!)
-    sub_map = {}
-    for src in (local.get("plugin_subscriptions") or [], remote.get("plugin_subscriptions") or []):
-        for sub in src:
-            if not isinstance(sub, dict) or not sub.get("url"):
-                continue
-            u = str(sub["url"]).strip()
-            prev = sub_map.get(u)
-            if not prev or int(sub.get("updatedAt") or 0) > int(prev.get("updatedAt") or 0):
-                sub_map[u] = {
-                    "url": u,
-                    "name": str(sub.get("name") or "插件订阅源"),
-                    "updatedAt": int(sub.get("updatedAt") or time.time()),
-                    "count": int(sub.get("count") or 0),
-                }
-
     return {
         "playlists": [pl_map[pid] for pid in order],
         "history": merged_history,
         "taste": merged_taste,
-        "plugin_subscriptions": list(sub_map.values()),
     }
 
 

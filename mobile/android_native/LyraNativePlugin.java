@@ -322,7 +322,6 @@ public class LyraNativePlugin extends Plugin {
         final String initialUrl = call.getString("url", "");
         final String rawFilename = call.getString("filename", "Lyra-Audio.mp3");
         final String title = call.getString("title", rawFilename);
-        final String customReferer = call.getString("referer", "");
         if (TextUtils.isEmpty(initialUrl)) {
             JSObject ret = new JSObject();
             ret.put("ok", false);
@@ -353,8 +352,10 @@ public class LyraNativePlugin extends Plugin {
                     conn.setReadTimeout(22000);
                     conn.setInstanceFollowRedirects(false);
                     conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
-                    if (!TextUtils.isEmpty(customReferer)) {
-                        conn.setRequestProperty("Referer", customReferer);
+                    if (currentUrl.contains("migu.cn")) {
+                        conn.setRequestProperty("Referer", "https://h5.nf.migu.cn/");
+                    } else if (currentUrl.contains("kuwo.cn")) {
+                        conn.setRequestProperty("Referer", "http://www.kuwo.cn/");
                     }
                     code = conn.getResponseCode();
                     if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -505,6 +506,81 @@ public class LyraNativePlugin extends Plugin {
                 ret.put("ok", true);
                 ret.put("mime", mime.split(";")[0].trim());
                 ret.put("base64", b64);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", String.valueOf(e.getMessage()));
+                call.resolve(ret);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private static final byte[] MIGU_KEY = "Jk8qzuePiJ1qE3mDYhLQ3T73DtDoAhLP".getBytes(StandardCharsets.US_ASCII);
+
+    @PluginMethod
+    public void fetchMiguJson(PluginCall call) {
+        final String targetUrl = call.getString("url", "");
+        final boolean isListen = Boolean.TRUE.equals(call.getBoolean("isListen", false));
+        if (TextUtils.isEmpty(targetUrl)) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            call.resolve(ret);
+            return;
+        }
+        IO_POOL.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL(targetUrl);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(11000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+                conn.setRequestProperty("Origin", "https://h5.nf.migu.cn");
+                conn.setRequestProperty("Referer", "https://h5.nf.migu.cn/");
+                conn.setRequestProperty("ua", "Android_migu");
+                conn.setRequestProperty("version", "6.8.8");
+                conn.setRequestProperty("channel", "014021I");
+                conn.setRequestProperty("subchannel", "014021I");
+                if (isListen) {
+                    conn.setRequestProperty("birth", "h5page");
+                }
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    JSObject ret = new JSObject();
+                    ret.put("ok", false);
+                    ret.put("status", code);
+                    call.resolve(ret);
+                    return;
+                }
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > 4 * 1024 * 1024) break;
+                }
+                in.close();
+                byte[] raw = bos.toByteArray();
+                String decoded;
+                if (raw.length > 4 && (raw[0] & 0xFF) == 0xAB && (raw[1] & 0xFF) == 0xCD && (raw[2] & 0xFF) == 0x01) {
+                    int seed = raw[3] & 0xFF;
+                    byte[] plain = new byte[raw.length - 4];
+                    for (int i = 0; i < plain.length; i++) {
+                        plain[i] = (byte) (((raw[4 + i] & 0xFF) + seed - (MIGU_KEY[i % 32] & 0xFF)) & 0xFF);
+                    }
+                    decoded = new String(plain, StandardCharsets.UTF_8);
+                } else {
+                    decoded = new String(raw, StandardCharsets.UTF_8);
+                }
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("status", code);
+                ret.put("text", decoded);
                 call.resolve(ret);
             } catch (Exception e) {
                 JSObject ret = new JSObject();

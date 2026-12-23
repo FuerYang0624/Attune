@@ -155,11 +155,13 @@ jobs:
                   encoding="utf-8",
               )
 
-          # 6. Replace default Capacitor launcher icons with Lyra app icon
+          # 6. Replace default Capacitor launcher icons with Lyra pure soundwave app icon
           icon = pathlib.Path("www/icon.png")
           if icon.exists():
               for p in pathlib.Path("android/app/src/main/res").glob("mipmap-*/ic_launcher*.png"):
                   shutil.copy(icon, p)
+              for xml_p in pathlib.Path("android/app/src/main/res").glob("mipmap-anydpi-v26/ic_launcher*.xml"):
+                  xml_p.unlink(missing_ok=True)
           PY
           cd android && chmod +x gradlew && ./gradlew assembleRelease
           mkdir -p ../dist_android
