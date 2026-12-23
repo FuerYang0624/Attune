@@ -1507,8 +1507,8 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if !UserDefaults.standard.bool(forKey: "LyraPureWaveIconMigratedV22") {
-            UserDefaults.standard.set(true, forKey: "LyraPureWaveIconMigratedV22")
+        if !UserDefaults.standard.bool(forKey: "LyraMinimalWaveIconMigratedV23") {
+            UserDefaults.standard.set(true, forKey: "LyraMinimalWaveIconMigratedV23")
             UserDefaults.standard.set("mac_classic", forKey: PrefKey.appIconId)
             currentIconId = "mac_classic"
             applyAppIcon("mac_classic", persistToBundle: true)

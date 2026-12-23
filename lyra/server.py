@@ -67,18 +67,35 @@ SYNC_FILE = os.path.join(DATA_DIR, 'sync.json')
 COVER_CACHE_DIR = os.path.join(DATA_DIR, 'covers')
 
 ICON_CATALOG = [
-    {'id': 'mac_classic',         'name': '星波琉璃', 'desc': '极简曜石 · 纯彩色声波（默认）', 'tier': 'classic',  'preview': '/static/assets/icons/mac_classic.png'},
-    {'id': 'porcelain_luxe',      'name': '白瓷虹波', 'desc': '极简瓷白 · 棱镜彩色声波',     'tier': 'classic',  'preview': '/static/assets/icons/porcelain_luxe.png'},
-    {'id': 'horology_gold',       'name': '曜石金波', 'desc': '极简黑金 · 18K 鎏金声波',     'tier': 'classic',  'preview': '/static/assets/icons/horology_gold.png'},
-    {'id': 'minimal_porcelain',   'name': '留白墨弦', 'desc': '经典典藏 · 纯白雕塑天琴',     'tier': 'classic',  'preview': '/static/assets/icons/minimal_porcelain.png'},
-    {'id': 'liquid_glass',        'name': '液态玻璃', 'desc': '经典典藏 · 棱镜极光晶透',     'tier': 'classic',  'preview': '/static/assets/icons/liquid_glass.png'},
-    {'id': 'midnight_indigo',     'name': '黛青星夜', 'desc': '经典典藏 · 银月天琴',         'tier': 'classic',  'preview': '/static/assets/icons/midnight_indigo.png'},
-    {'id': 'luxury_gold',         'name': '鎏金天琴', 'desc': '臻享典藏 · 24K 金弦',         'tier': 'prestige', 'preview': '/static/assets/icons/luxury_gold.png'},
-    {'id': 'imperial_black_gold', 'name': '尊享黑金', 'desc': '臻享典藏 · 太阳纹表盘',       'tier': 'prestige', 'preview': '/static/assets/icons/imperial_black_gold.png'},
-    {'id': 'platinum_diamond',    'name': '铂金钻耀', 'desc': '臻享典藏 · 瑞士铂银星钻',     'tier': 'prestige', 'preview': '/static/assets/icons/platinum_diamond.png'},
-    {'id': 'emerald_velvet',      'name': '翡翠绒金', 'desc': '臻享典藏 · 祖母绿釉香槟金',   'tier': 'prestige', 'preview': '/static/assets/icons/emerald_velvet.png'},
-    {'id': 'crimson_royal',       'name': '绯红殿堂', 'desc': '臻享典藏 · 勃艮第歌剧院',     'tier': 'prestige', 'preview': '/static/assets/icons/crimson_royal.png'},
+    {'id': 'mac_classic',         'name': '曜石律动', 'desc': '极简曜石 · 五线虹彩脉冲（默认）', 'tier': 'classic',  'preview': '/static/assets/icons/mac_classic.png'},
+    {'id': 'porcelain_luxe',      'name': '瓷白律动', 'desc': '极简瓷白 · 蓝紫珊瑚声波',         'tier': 'classic',  'preview': '/static/assets/icons/porcelain_luxe.png'},
+    {'id': 'horology_gold',       'name': '鎏金律动', 'desc': '极简炭黑 · 18K 香槟金脉冲',       'tier': 'classic',  'preview': '/static/assets/icons/horology_gold.png'},
+    {'id': 'minimal_porcelain',   'name': '留白墨弦', 'desc': '经典典藏 · 纯白雕塑天琴',         'tier': 'classic',  'preview': '/static/assets/icons/minimal_porcelain.png'},
+    {'id': 'liquid_glass',        'name': '液态玻璃', 'desc': '经典典藏 · 棱镜极光晶透',         'tier': 'classic',  'preview': '/static/assets/icons/liquid_glass.png'},
+    {'id': 'midnight_indigo',     'name': '黛青星夜', 'desc': '经典典藏 · 银月天琴',             'tier': 'classic',  'preview': '/static/assets/icons/midnight_indigo.png'},
+    {'id': 'luxury_gold',         'name': '鎏金天琴', 'desc': '臻享典藏 · 24K 金弦',             'tier': 'prestige', 'preview': '/static/assets/icons/luxury_gold.png'},
+    {'id': 'imperial_black_gold', 'name': '尊享黑金', 'desc': '臻享典藏 · 太阳纹表盘',           'tier': 'prestige', 'preview': '/static/assets/icons/imperial_black_gold.png'},
+    {'id': 'platinum_diamond',    'name': '铂金钻耀', 'desc': '臻享典藏 · 瑞士铂银星钻',         'tier': 'prestige', 'preview': '/static/assets/icons/platinum_diamond.png'},
+    {'id': 'emerald_velvet',      'name': '翡翠绒金', 'desc': '臻享典藏 · 祖母绿釉香槟金',       'tier': 'prestige', 'preview': '/static/assets/icons/emerald_velvet.png'},
+    {'id': 'crimson_royal',       'name': '绯红殿堂', 'desc': '臻享典藏 · 勃艮第歌剧院',         'tier': 'prestige', 'preview': '/static/assets/icons/crimson_royal.png'},
 ]
+
+WALLPAPER_CATALOG = [
+    {'id': 'space_nebula',   'name': '深空星云', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/space_nebula.jpg'},
+    {'id': 'aurora_sky',     'name': '冰岛极光', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/aurora_sky.jpg'},
+    {'id': 'cyber_city',     'name': '赛博雨夜', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/cyber_city.jpg'},
+    {'id': 'moon_clouds',    'name': '满月星幕', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/moon_clouds.jpg'},
+    {'id': 'alpine_sunset',  'name': '雪山金晖', 'cat': '自然风景', 'url': '/static/assets/wallpapers/alpine_sunset.jpg'},
+    {'id': 'ocean_calm',     'name': '深海蔚蓝', 'cat': '自然风景', 'url': '/static/assets/wallpapers/ocean_calm.jpg'},
+    {'id': 'misty_forest',   'name': '松林晨雾', 'cat': '自然风景', 'url': '/static/assets/wallpapers/misty_forest.jpg'},
+    {'id': 'sakura_spring',  'name': '樱吹春晴', 'cat': '自然风景', 'url': '/static/assets/wallpapers/sakura_spring.jpg'},
+    {'id': 'cute_cat',       'name': '暖光橘猫', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_cat.jpg'},
+    {'id': 'cute_shiba',     'name': '元气柴犬', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_shiba.jpg'},
+    {'id': 'music_portrait', 'name': '耳机光影', 'cat': '光影氛围', 'url': '/static/assets/wallpapers/music_portrait.jpg'},
+    {'id': 'retro_film',     'name': '胶片日落', 'cat': '光影氛围', 'url': '/static/assets/wallpapers/retro_film.jpg'},
+]
+
+LYRICS_CACHE_FILE = os.path.join(DATA_DIR, 'lyrics_cache.json')
 
 WALLPAPER_FILE = os.path.join(DATA_DIR, 'wallpaper.img')
 WALLPAPER_META_FILE = os.path.join(DATA_DIR, 'wallpaper.json')
@@ -2130,6 +2147,7 @@ def api_bootstrap():
         'favorite_ids': PLAYLISTS.get_favorite_ids(),
         'radios': RADIO_COVERS.get_radios(),
         'icons': ICON_CATALOG,
+        'wallpapers': WALLPAPER_CATALOG,
         'has_wallpaper': os.path.exists(WALLPAPER_FILE),
         'ai_vocal': vocal_ai.runtime_capabilities(),
         'local_keys': list(local_key_counts.keys()),
@@ -2195,39 +2213,129 @@ def api_stats():
     })
 
 
+_ROAM_DAILY_CACHE = {'date': '', 'slot': -1, 'fresh_tracks': []}
+_ROAM_LOCK = threading.Lock()
+
+
+def _refresh_roam_daily_pool(top_artists):
+    '''Daily & time-slot fresh discovery pool for Private Roam FM (never stagnant!).'''
+    today = time.strftime('%Y-%m-%d')
+    slot = int(time.time() // (6 * 3600))
+    with _ROAM_LOCK:
+        if _ROAM_DAILY_CACHE['date'] == today and _ROAM_DAILY_CACHE['slot'] == slot and _ROAM_DAILY_CACHE['fresh_tracks']:
+            return list(_ROAM_DAILY_CACHE['fresh_tracks'])
+    hr = time.localtime().tm_hour
+    mood_q = (
+        '清晨 轻快 华语' if 5 <= hr < 11 else
+        ('午后 慵懒 R&B 民谣' if 11 <= hr < 17 else
+         ('傍晚 城市 通勤 流行' if 17 <= hr < 22 else '深夜 治愈 轻柔 助眠'))
+    )
+    queries = list(top_artists[:3]) + [mood_q, '宝藏单曲 精选']
+    fresh = []
+    seen = set()
+
+    def _pull(q):
+        out = []
+        try:
+            r = requests.post(
+                'https://music.163.com/api/cloudsearch/pc',
+                data={'s': q, 'type': 1, 'limit': 12, 'offset': int(slot % 3) * 6},
+                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+                timeout=4, verify=False,
+            )
+            for s in ((r.json().get('result') or {}).get('songs') or []):
+                name = (s.get('name') or '').strip()
+                if not name:
+                    continue
+                singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or '未知艺人'
+                al = s.get('al') or {}
+                dur_s = round((s.get('dt') or 0) / 1000.0)
+                if dur_s and dur_s < 65:
+                    continue
+                m, sec = divmod(int(dur_s), 60)
+                out.append({
+                    'norm_key': make_norm_key(name, singers),
+                    'track_id': f'NeteaseMusicClient:{s.get("id") or make_norm_key(name, singers)}',
+                    'identifier': str(s.get('id') or ''),
+                    'source_id': 'NeteaseMusicClient',
+                    'source': '日更漫游',
+                    'source_label': f'今日漫游 · {q}',
+                    'song_name': name,
+                    'singers': singers,
+                    'album': al.get('name') or '',
+                    'duration': f'{m:02d}:{sec:02d}' if dur_s else '',
+                    'duration_sec': dur_s,
+                    'cover_url': al.get('picUrl') or '',
+                    'ext': '', 'file_size': '', 'lossless': False, 'needs_resolve': True,
+                    'recommend_reason': f'每日换新 · {q}',
+                })
+        except Exception:
+            pass
+        return out
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for batch in ex.map(_pull, queries):
+            for it in batch:
+                nk = it['norm_key']
+                if nk not in seen:
+                    seen.add(nk)
+                    fresh.append(it)
+    if fresh:
+        with _ROAM_LOCK:
+            _ROAM_DAILY_CACHE.update({'date': today, 'slot': slot, 'fresh_tracks': fresh})
+    return fresh
+
+
 @app.route('/api/roam')
 def api_roam():
-    '''Private Roam FM: endless personalized discovery queue mixing taste, charts & soaring.'''
+    '''Private Roam FM: daily-refreshed personalized discovery queue mixing live artist recs, mood & Top 100.'''
     import random
     skip_raw = (request.args.get('skip') or '').strip()
     skip_ids = {s for s in skip_raw.split(',') if s}
     charts_data = CHARTS.get_charts(force_refresh=False)
-    disliked_keys = set(TASTE.snapshot().get('disliked_keys') or [])
-    pool = [
-        x for x in (list(charts_data.get('top50') or []) + list(charts_data.get('extra_pool') or []))
-        if x.get('norm_key') not in disliked_keys
-    ]
+    taste_snap = TASTE.snapshot()
+    disliked_keys = set(taste_snap.get('disliked_keys') or [])
     favs = PLAYLISTS.get_favorite_tracks()
     hist = HISTORY.list()
+    recent_keys = {make_norm_key(t.get('song_name', ''), t.get('singers', '')) for t in hist[:15]}
 
-    # Build weighted taste artists
-    taste_artists = set()
-    for t in favs + hist[:25]:
-        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip().lower()
+    # Weighted favorite & recently-listened artists for daily live freshness
+    artist_scores = {}
+    for a in (taste_snap.get('preferred_artists') or []):
+        if a:
+            artist_scores[a] = artist_scores.get(a, 0) + 4
+    for t in favs:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
         if a and a != '未知艺人':
-            taste_artists.add(a)
+            artist_scores[a] = artist_scores.get(a, 0) + 3
+    for t in hist[:35]:
+        a = (t.get('singers') or '').split('/')[0].split(',')[0].strip()
+        if a and a != '未知艺人':
+            artist_scores[a] = artist_scores.get(a, 0) + 1
+    top_artists = [k for k, _ in sorted(artist_scores.items(), key=lambda kv: -kv[1])[:6]]
+    taste_artists_low = {k.lower() for k in artist_scores}
+
+    daily_fresh = _refresh_roam_daily_pool(top_artists)
+    chart_pool = list(charts_data.get('top100') or charts_data.get('top50') or []) + list(charts_data.get('extra_pool') or [])
 
     rng = random.Random()
-    rng.shuffle(pool)
-    liked_matches = []
-    soaring_picks = []
-    other_picks = []
-    for item in pool:
-        if item.get('track_id') in skip_ids:
+    rng.shuffle(daily_fresh)
+    rng.shuffle(chart_pool)
+
+    fresh_picks, liked_matches, soaring_picks, other_picks = [], [], [], []
+    for item in daily_fresh:
+        nk = item.get('norm_key') or make_norm_key(item.get('song_name', ''), item.get('singers', ''))
+        if nk in disliked_keys or nk in recent_keys or item.get('track_id') in skip_ids:
+            continue
+        fresh_picks.append(dict(item))
+
+    for item in chart_pool:
+        nk = item.get('norm_key') or make_norm_key(item.get('song_name', ''), item.get('singers', ''))
+        if nk in disliked_keys or item.get('track_id') in skip_ids:
             continue
         a = (item.get('singers') or '').split('/')[0].split(',')[0].strip().lower()
         copy_item = dict(item)
-        if a and a in taste_artists:
+        if a and a in taste_artists_low:
             copy_item['recommend_reason'] = f'漫游匹配 · {item["singers"].split("/")[0].strip()}'
             liked_matches.append(copy_item)
         elif item.get('soaring'):
@@ -2238,22 +2346,22 @@ def api_roam():
             other_picks.append(copy_item)
 
     result = []
-    seen = set()
-    for bucket, quota in ((liked_matches, 6), (soaring_picks, 6), (other_picks, 12)):
+    seen_nk = set()
+    for bucket, quota in ((fresh_picks, 10), (liked_matches, 6), (soaring_picks, 4), (other_picks, 8)):
         for it in bucket:
-            if len(result) >= 20:
+            if len(result) >= 24:
                 break
-            tid = it.get('track_id')
-            if tid in seen:
+            nk = it.get('norm_key') or make_norm_key(it.get('song_name', ''), it.get('singers', ''))
+            if nk in seen_nk:
                 continue
-            seen.add(tid)
+            seen_nk.add(nk)
             result.append(it)
             quota -= 1
             if quota <= 0:
                 break
     rng.shuffle(result)
     META_CACHE.put_many(result)
-    return jsonify({'tracks': result[:20], 'count': len(result[:20])})
+    return jsonify({'tracks': result[:24], 'count': len(result[:24]), 'updated_date': time.strftime('%Y-%m-%d')})
 
 
 @app.route('/api/alternatives', methods=['POST'])
@@ -3946,10 +4054,10 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_coding_synth', 'name': '代码心流 · 赛博 Lo-Fi 节奏', 'creator': 'Lyra 策展',
-        'tag': '编程 / 电子', 'hours': [10, 11, 14, 15, 16, 22, 23, 0, 1],
+        'id': 'lyra_coding_synth', 'name': '代码心流 · 日系 ACG 与电子', 'creator': 'Lyra 策展',
+        'tag': '编程 / ACG', 'hours': [10, 11, 14, 15, 16, 22, 23, 0, 1],
         'desc': '低频律动、日系 ACG 节奏与微醺 Synthwave，写代码停不下来',
-        'cover': '/static/assets/radios/focus_study.jpg', 'play_count': '每4小时轮换',
+        'cover': '/static/assets/radios/coding_acg.jpg', 'play_count': '每4小时轮换',
         'queries': [
             '夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师',
             'Starboy The Weeknd', 'Midnight City M83', 'Get Lucky Daft Punk', 'Instant Crush Daft Punk',
@@ -3962,13 +4070,91 @@ LYRA_CURATED_PLAZA = [
         'id': 'lyra_cafe_jazz', 'name': '午后咖啡馆 · 慵懒爵士与轻吟', 'creator': 'Lyra 策展',
         'tag': '爵士 / 午后', 'hours': [12, 13, 14, 15, 16],
         'desc': '温暖原声吉他、Bossa Nova 与微醺爵士，享受慢下来的下午茶时光',
-        'cover': '/static/assets/radios/chinese_classic.jpg', 'play_count': '每4小时轮换',
+        'cover': '/static/assets/radios/cafe_jazz.jpg', 'play_count': '每4小时轮换',
         'queries': [
             'Fly Me to the Moon Frank Sinatra', 'La Vie En Rose', '莫吉托 周杰伦', '慢慢喜欢你 莫文蔚',
             '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒',
             'City of Stars', 'Autumn Leaves', '盛夏的果实 莫文蔚', '阴天 莫文蔚',
             '鱼 姚贝娜', '易燃易爆炸 陈粒', '走马 陈粒', '私奔到月球 五月天',
             '日不落 蔡依林', '说爱你 蔡依林', '给我一首歌的时间 周杰伦', '告白气球 周杰伦',
+        ],
+    },
+    {
+        'id': 'lyra_sleep_lullaby', 'name': '云端助眠 · 温柔白噪与晚安曲', 'creator': 'Lyra 策展',
+        'tag': '助眠 / 冥想', 'hours': [22, 23, 0, 1, 2, 3, 4],
+        'desc': '极轻钢琴、雨声氛围与舒缓纯音，卸下一整天疲惫安然入梦',
+        'cover': '/static/assets/radios/sleep_heal.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'Weightless Marconi Union', 'Clair de Lune Debussy', 'Gymnopedie No 1 Erik Satie', '夜的钢琴曲五 石进',
+            '月光奏鸣曲 贝多芬', '雨的印记 Yiruma', '安静的午后 钢琴', '千与千寻 钢琴版',
+            '星空 理查德克莱德曼', '水边的阿狄丽娜', '秋日私语 理查德克莱德曼', '梦中的婚礼',
+            '绿袖子 轻音乐', '卡农 轻音乐', '森林狂想曲', '天空之城 八音盒',
+            '雪之梦 班得瑞', '初雪 班得瑞', '安妮的仙境 班得瑞', '童年 班得瑞',
+        ],
+    },
+    {
+        'id': 'lyra_gufeng_ink', 'name': '烟雨古风 · 国潮戏腔精选', 'creator': 'Lyra 策展',
+        'tag': '古风 / 国潮', 'hours': [11, 12, 15, 16, 20, 21],
+        'desc': '水墨江南、绝美戏腔与新国风经典，一眼万年的东方诗意',
+        'cover': '/static/assets/radios/gufeng_ink.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '赤伶 HITA', '青花瓷 周杰伦', '兰亭序 周杰伦', '东风破 周杰伦',
+            '清明雨上 许嵩', '庐州月 许嵩', '断桥残雪 许嵩', '半城烟沙 许嵩',
+            '红尘客栈 周杰伦', '牵丝戏 银临', '锦鲤抄 银临', '辞九门回忆 等什么君',
+            '大鱼 周深', '桃花诺 邓紫棋', '凉凉 张碧晨', '不染 毛不易',
+            '琵琶行 奇然', '探窗 国风新语', '清明上河图 李玉刚', '刚好遇见你 李玉刚',
+        ],
+    },
+    {
+        'id': 'lyra_ktv_anthems', 'name': 'KTV 必点 · 聚会大合唱神曲', 'creator': 'Lyra 策展',
+        'tag': 'KTV / 合唱', 'hours': [18, 19, 20, 21, 22, 23],
+        'desc': '前奏一响全场接唱！麦霸珍藏与永不冷场的经典金曲',
+        'cover': '/static/assets/radios/ktv_party.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            'K歌之王 陈奕迅', '十年 陈奕迅', '泡沫 邓紫棋', '光年之外 邓紫棋',
+            '体面 于文文', '后来 刘若英', '小酒窝 林俊杰', '屋顶 周杰伦',
+            '珊瑚海 周杰伦', '丑八怪 薛之谦', '绅士 薛之谦', '演员 薛之谦',
+            '广岛之恋 莫文蔚', '因为爱情 陈奕迅', '凉凉 杨宗纬', '朋友 周华健',
+            '挪威的森林 伍佰', '突然的自我 伍佰', '恋爱ing 五月天', '知足 五月天',
+        ],
+    },
+    {
+        'id': 'lyra_urban_folk', 'name': '城市民谣 · 吉他与人间烟火', 'creator': 'Lyra 策展',
+        'tag': '民谣 / 故事', 'hours': [14, 15, 16, 17, 20, 21, 22],
+        'desc': '一把木吉他唱尽青春、远方与旧时光，字字句句都是共鸣',
+        'cover': '/static/assets/radios/folk_guitar.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '成都 赵雷', '南方姑娘 赵雷', '鼓楼 赵雷', '我记得 赵雷',
+            '董小姐 宋冬野', '安和桥 宋冬野', '斑马斑马 宋冬野', '莉莉安 宋冬野',
+            '南山南 马頔', '理想三旬 陈鸿宇', '借我 谢春花', '去大理 郝云',
+            '米店 张玮玮', '平凡之路 朴树', '那些花儿 朴树', '白桦林 朴树',
+            '风吹麦浪 李健', '贝加尔湖畔 李健', '奇妙能力歌 陈粒', '小半 陈粒',
+        ],
+    },
+    {
+        'id': 'lyra_midnight_drive', 'name': '午夜飙车 · 高速公路兜风指南', 'creator': 'Lyra 策展',
+        'tag': '驾车 / 兜风', 'hours': [17, 18, 19, 20, 21, 22, 23],
+        'desc': '摇下车窗吹着晚风，重低音律动与绝佳公路氛围陪你驰骋',
+        'cover': '/static/assets/radios/night_drive.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '一路向北 周杰伦', '漂移 周杰伦', 'Blinding Lights The Weeknd', 'Save Your Tears The Weeknd',
+            'Hotel California Eagles', 'See You Again Wiz Khalifa', 'Nevada Vicetone', 'Faded Alan Walker',
+            'Something Just Like This', 'Counting Stars OneRepublic', '夜空中最亮的星 逃跑计划', '蓝莲花 许巍',
+            '曾经的你 许巍', '旅行 许巍', '夏洛特烦恼 沈腾', '漠河舞厅 柳爽',
+            '霓虹甜心 马赛克', '你要跳舞吗 新裤子', '无地自容 黑豹乐队', '我的未来不是梦 张雨生',
+        ],
+    },
+    {
+        'id': 'lyra_chinese_rock', 'name': '华语摇滚 · 乐队的黄金时代', 'creator': 'Lyra 策展',
+        'tag': '摇滚 / 乐队', 'hours': [16, 17, 18, 19, 20, 21],
+        'desc': 'Beyond、万能青年旅店、草东、痛仰与伍佰，永不熄灭的滚烫热血',
+        'cover': '/static/assets/radios/rock_band.jpg', 'play_count': '每4小时轮换',
+        'queries': [
+            '光辉岁月 Beyond', '海阔天空 Beyond', '真的爱你 Beyond', '杀死那个石家庄人 万能青年旅店',
+            '大风吹 草东没有派对', '山海 草东没有派对', '西湖 痛仰乐队', '公路之歌 痛仰乐队',
+            '再见杰克 痛仰乐队', 'Last Dance 伍佰', '浪人情歌 伍佰', '挪威的森林 伍佰',
+            '蓝莲花 许巍', '像风一样自由 许巍', '一无所有 崔健', '梦回唐朝 唐朝乐队',
+            '生活因你而火热 新裤子', '没有理想的人不伤心 新裤子', '仙儿 二手玫瑰', '私奔 郑钧',
         ],
     },
 ]
@@ -4062,6 +4248,33 @@ _LRC_TIME_RE = re.compile(r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]')
 _LRC_WATERMARK_RE = re.compile(r'^\s*(@migu\s*music@|migu\s*music|qq音乐|酷我音乐|酷狗音乐|网易云音乐)\s*$', re.I)
 
 
+def _load_disk_lyric_cache():
+    if os.path.exists(LYRICS_CACHE_FILE):
+        try:
+            with open(LYRICS_CACHE_FILE, 'r', encoding='utf-8') as fp:
+                d = json.load(fp)
+                if isinstance(d, dict):
+                    return d
+        except Exception:
+            pass
+    return {}
+
+
+def _save_disk_lyric_cache():
+    try:
+        with _LYRIC_CACHE_LOCK:
+            snap = dict(list(_LYRIC_CACHE.items())[-320:])
+        tmp = LYRICS_CACHE_FILE + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as fp:
+            json.dump(snap, fp, ensure_ascii=False)
+        os.replace(tmp, LYRICS_CACHE_FILE)
+    except Exception:
+        pass
+
+
+_LYRIC_CACHE.update(_load_disk_lyric_cache())
+
+
 def _norm_lyric_token(s):
     s = re.sub(r'[\(\[（【][^)\]）】]*[\)\]）】]', '', str(s or '').lower())
     return re.sub(r'[^\w\u4e00-\u9fff]+', '', s)
@@ -4122,104 +4335,204 @@ def _score_lyric_candidate(cand_title, cand_artist, cand_dur_sec, target_song, t
 
     if nt and ct:
         if ct == nt:
-            score += 55
+            score += 60
         elif nt in ct or ct in nt:
             score += 28
         else:
-            score -= 30
+            score -= 35
 
     if na and ca:
         if na == ca or na in ca or ca in na:
-            score += 42
+            score += 45
         else:
-            score -= 22
+            score -= 26
 
     # Penalize live/dj/cover/instrumental mismatches unless requested in target title
     low_t = str(target_song or '').lower()
     low_c = str(cand_title or '').lower()
-    for tag in ('live', 'dj', '伴奏', '纯音乐', '翻唱', 'remix', '铃声', '片段'):
+    for tag in ('live', 'dj', '伴奏', '纯音乐', '翻唱', 'remix', '铃声', '片段', '合唱版', '吉他版', '钢琴版'):
         if tag in low_c and tag not in low_t:
-            score -= 26
+            score -= 35
 
-    # Duration proximity scoring prevents matching wrong versions or short clips!
-    if target_dur_sec and target_dur_sec > 20 and cand_dur_sec and cand_dur_sec > 20:
+    # Strict duration locking — the #1 factor for accurate lyric alignment!
+    if target_dur_sec and target_dur_sec > 25 and cand_dur_sec and cand_dur_sec > 25:
         diff = abs(float(cand_dur_sec) - float(target_dur_sec))
-        if diff <= 3.0:
-            score += 36
-        elif diff <= 8.0:
-            score += 20
-        elif diff <= 16.0:
-            score += 6
-        elif diff > 30.0:
-            score -= 32
+        if diff <= 1.8:
+            score += 75
+        elif diff <= 3.5:
+            score += 52
+        elif diff <= 6.5:
+            score += 24
+        elif diff <= 12.0:
+            score += 2
+        elif diff <= 20.0:
+            score -= 22
+        else:
+            score -= 55
     return score
 
 
-def _fetch_netease_synced_lyric(song_name, singers, duration_sec=0):
-    hdrs = {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
-        'Referer': 'https://music.163.com/',
-    }
-    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
-    queries = []
-    if main_artist and main_artist != '未知艺人':
-        queries.append(f'{song_name} {main_artist}')
-    queries.append(song_name)
+def _timeline_alignment_bonus(lrc_text, target_dur_sec):
+    cnt, max_t = _lrc_stats(lrc_text)
+    if cnt < 5:
+        return -100
+    bonus = min(14, cnt // 5)
+    if target_dur_sec and target_dur_sec > 30:
+        if max_t > target_dur_sec + 10.0:
+            bonus -= 48  # Lyric timeline runs past song end — wrong longer/live version!
+        elif max_t < target_dur_sec * 0.45:
+            bonus -= 40  # Truncated or short clip lyric!
+        elif target_dur_sec * 0.68 <= max_t <= target_dur_sec + 2.0:
+            bonus += 18
+    return bonus
 
-    scored_ids = []
-    seen_ids = set()
-    for q in queries:
-        try:
-            r = requests.get(
-                'https://music.163.com/api/search/get/web',
-                params={'s': q, 'type': 1, 'limit': 10},
-                headers=hdrs,
-                timeout=4.5,
-            )
-            if r.status_code != 200:
+
+def _fetch_netease_by_id(sid):
+    if not sid or not str(sid).isdigit():
+        return []
+    try:
+        lr = requests.get(
+            'https://music.163.com/api/song/lyric',
+            params={'id': str(sid), 'lv': 1, 'tv': 1},
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+            timeout=3.5, verify=False,
+        )
+        if lr.status_code != 200:
+            return []
+        data = lr.json()
+        merged = _merge_bilingual_lrc((data.get('lrc') or {}).get('lyric') or '', (data.get('tlyric') or {}).get('lyric') or '')
+        if _lrc_stats(merged)[0] >= 5:
+            return [(185, merged, '网易云原曲精确轴')]
+    except Exception:
+        pass
+    return []
+
+
+def _fetch_kuwo_by_id(rid):
+    rid = str(rid or '').replace('MUSIC_', '').strip()
+    if not rid or not rid.isdigit():
+        return []
+    try:
+        r = requests.get(
+            'http://m.kuwo.cn/newh5/singles/songinfoandlrc',
+            params={'musicId': rid},
+            headers={'User-Agent': 'Mozilla/5.0'},
+            timeout=3.5, verify=False,
+        )
+        if r.status_code != 200:
+            return []
+        lst = ((r.json().get('data') or {}).get('lrclist')) or []
+        lines = []
+        for it in lst:
+            txt = str(it.get('lineLyric') or '').strip()
+            try:
+                sec = float(it.get('time') or 0)
+            except Exception:
                 continue
-            songs = (r.json().get('result') or {}).get('songs') or []
-            for s in songs:
-                sid = str(s.get('id') or '')
-                if not sid or sid in seen_ids:
-                    continue
-                seen_ids.add(sid)
-                ar = ' / '.join(a.get('name', '') for a in (s.get('artists') or []) if a.get('name'))
-                dur = (s.get('duration') or 0) / 1000.0
-                sc = _score_lyric_candidate(s.get('name', ''), ar, dur, song_name, singers, duration_sec)
-                scored_ids.append((sc, sid))
-        except Exception:
-            continue
-        if scored_ids and max(x[0] for x in scored_ids) >= 75:
-            break
+            if not txt:
+                continue
+            m = int(sec // 60)
+            s = sec - m * 60
+            lines.append(f'[{m:02d}:{s:05.2f}]{txt}')
+        merged = _clean_lyric_text('\n'.join(lines))
+        if _lrc_stats(merged)[0] >= 5:
+            return [(180, merged, '酷我原曲精确轴')]
+    except Exception:
+        pass
+    return []
 
-    scored_ids.sort(key=lambda x: -x[0])
-    for sc, sid in scored_ids[:3]:
-        if sc < 15:
-            break
-        try:
+
+def _fetch_qq_synced_lyrics(song_name, singers, duration_sec=0):
+    hdrs = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://y.qq.com/'}
+    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    q = f'{song_name} {main_artist}'.strip() if (main_artist and main_artist != '未知艺人') else song_name
+    out = []
+    try:
+        r = requests.get(
+            'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+            params={'w': q, 'p': 1, 'n': 10, 'format': 'json'},
+            headers=hdrs, timeout=3.8, verify=False,
+        )
+        if r.status_code != 200:
+            return out
+        songs = (((r.json().get('data') or {}).get('song') or {}).get('list')) or []
+        scored = []
+        for s in songs:
+            mid = str(s.get('songmid') or '').strip()
+            if not mid:
+                continue
+            ar = ' / '.join(a.get('name', '') for a in (s.get('singer') or []) if a.get('name'))
+            dur = float(s.get('interval') or 0)
+            sc = _score_lyric_candidate(s.get('songname', ''), ar, dur, song_name, singers, duration_sec)
+            scored.append((sc, mid, dur))
+        scored.sort(key=lambda x: -x[0])
+        for sc, mid, dur in scored[:2]:
+            if sc < 20:
+                break
+            lr = requests.get(
+                'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+                params={'songmid': mid, 'format': 'json', 'nobase64': 1},
+                headers=hdrs, timeout=3.5, verify=False,
+            )
+            if lr.status_code != 200:
+                continue
+            jd = lr.json()
+            lrc = _clean_lyric_text(jd.get('lyric') or '')
+            trans = _clean_lyric_text(jd.get('trans') or '')
+            merged = _merge_bilingual_lrc(lrc, trans)
+            if _lrc_stats(merged)[0] >= 5:
+                tag = f'QQ同步歌词 ({int(dur//60)}:{int(dur%60):02d})' if dur > 20 else 'QQ同步歌词'
+                out.append((sc + _timeline_alignment_bonus(merged, duration_sec) + 8, merged, tag))
+    except Exception:
+        pass
+    return out
+
+
+def _fetch_netease_synced_lyrics(song_name, singers, duration_sec=0):
+    hdrs = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'}
+    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    q = f'{song_name} {main_artist}'.strip() if (main_artist and main_artist != '未知艺人') else song_name
+    out = []
+    try:
+        r = requests.post(
+            'https://music.163.com/api/cloudsearch/pc',
+            data={'s': q, 'type': 1, 'limit': 12, 'offset': 0},
+            headers=hdrs, timeout=3.8, verify=False,
+        )
+        songs = ((r.json().get('result') or {}).get('songs')) or []
+        scored = []
+        for s in songs:
+            sid = str(s.get('id') or '')
+            if not sid:
+                continue
+            ar = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name'))
+            dur = (s.get('dt') or 0) / 1000.0
+            sc = _score_lyric_candidate(s.get('name', ''), ar, dur, song_name, singers, duration_sec)
+            scored.append((sc, sid, dur))
+        scored.sort(key=lambda x: -x[0])
+        for sc, sid, dur in scored[:2]:
+            if sc < 20:
+                break
             lr = requests.get(
                 'https://music.163.com/api/song/lyric',
                 params={'id': sid, 'lv': 1, 'tv': 1},
-                headers=hdrs,
-                timeout=4.5,
+                headers=hdrs, timeout=3.5, verify=False,
             )
             if lr.status_code != 200:
                 continue
             data = lr.json()
-            lrc = (data.get('lrc') or {}).get('lyric') or ''
-            tlrc = (data.get('tlyric') or {}).get('lyric') or ''
-            merged = _merge_bilingual_lrc(lrc, tlrc)
-            cnt, _ = _lrc_stats(merged)
-            if cnt >= 5:
-                return merged, '网易云同步歌词'
-        except Exception:
-            continue
-    return '', ''
+            merged = _merge_bilingual_lrc((data.get('lrc') or {}).get('lyric') or '', (data.get('tlyric') or {}).get('lyric') or '')
+            if _lrc_stats(merged)[0] >= 5:
+                tag = f'网易云同步 ({int(dur//60)}:{int(dur%60):02d})' if dur > 20 else '网易云同步歌词'
+                out.append((sc + _timeline_alignment_bonus(merged, duration_sec) + 6, merged, tag))
+    except Exception:
+        pass
+    return out
 
 
-def _fetch_lrclib_synced_lyric(song_name, singers, duration_sec=0):
+def _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec=0):
     main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
+    out = []
     try:
         params = {'track_name': song_name}
         if main_artist and main_artist != '未知艺人':
@@ -4228,132 +4541,96 @@ def _fetch_lrclib_synced_lyric(song_name, singers, duration_sec=0):
             'https://lrclib.net/api/search',
             params=params,
             headers={'User-Agent': f'Lyra/{__version__} (https://github.com/FuerYang0624/Lyra)'},
-            timeout=4.5,
+            timeout=3.8, verify=False,
         )
         if r.status_code != 200:
-            return '', ''
+            return out
         arr = r.json()
         if not isinstance(arr, list):
-            return '', ''
-        best_sc = -999
-        best_lrc = ''
+            return out
+        scored = []
         for it in arr[:8]:
             synced = _clean_lyric_text(it.get('syncedLyrics') or '')
-            cnt, _ = _lrc_stats(synced)
-            if cnt < 5:
+            if _lrc_stats(synced)[0] < 5:
                 continue
-            sc = _score_lyric_candidate(
-                it.get('trackName', ''),
-                it.get('artistName', ''),
-                it.get('duration') or 0,
-                song_name,
-                singers,
-                duration_sec,
-            )
-            if sc > best_sc:
-                best_sc = sc
-                best_lrc = synced
-        if best_lrc and best_sc >= 20:
-            return best_lrc, 'LRCLIB 同步歌词'
+            dur = float(it.get('duration') or 0)
+            sc = _score_lyric_candidate(it.get('trackName', ''), it.get('artistName', ''), dur, song_name, singers, duration_sec)
+            sc += _timeline_alignment_bonus(synced, duration_sec)
+            scored.append((sc, synced, dur))
+        scored.sort(key=lambda x: -x[0])
+        if scored and scored[0][0] >= 25:
+            sc, synced, dur = scored[0]
+            tag = f'LRCLIB ({int(dur//60)}:{int(dur%60):02d})' if dur > 20 else 'LRCLIB 同步歌词'
+            out.append((sc, synced, tag))
     except Exception:
         pass
-    return '', ''
+    return out
 
 
-def _fetch_gdstudio_synced_lyric(song_name, singers, duration_sec=0):
-    main_artist = str(singers or '').split('/')[0].split(',')[0].split('、')[0].strip()
-    q = f'{song_name} {main_artist}'.strip() if main_artist and main_artist != '未知艺人' else song_name
-    for src in ('joox', 'netease'):
-        try:
-            r = requests.get(
-                'https://music-api.gdstudio.xyz/api.php',
-                params={'types': 'search', 'source': src, 'name': q, 'count': 4, 'pages': 1},
-                headers={'User-Agent': 'Mozilla/5.0'},
-                timeout=4.5,
-            )
-            if r.status_code != 200:
-                continue
-            hits = r.json()
-            if not isinstance(hits, list):
-                continue
-            ranked = []
-            for h in hits:
-                ar = ' / '.join(h.get('artist')) if isinstance(h.get('artist'), list) else str(h.get('artist') or '')
-                sc = _score_lyric_candidate(h.get('name', ''), ar, 0, song_name, singers, duration_sec)
-                ranked.append((sc, h))
-            ranked.sort(key=lambda x: -x[0])
-            for sc, h in ranked[:2]:
-                if sc < 15:
-                    continue
-                lid = str(h.get('lyric_id') or h.get('id') or '')
-                if not lid:
-                    continue
-                lr = requests.get(
-                    'https://music-api.gdstudio.xyz/api.php',
-                    params={'types': 'lyric', 'source': src, 'id': lid},
-                    headers={'User-Agent': 'Mozilla/5.0'},
-                    timeout=4.5,
-                )
-                if lr.status_code != 200:
-                    continue
-                d = lr.json()
-                merged = _merge_bilingual_lrc(d.get('lyric') or '', d.get('tlyric') or '')
-                if _lrc_stats(merged)[0] >= 5:
-                    return merged, ('JOOX 同步歌词' if src == 'joox' else '网易云同步歌词')
-        except Exception:
-            continue
-    return '', ''
-
-
-def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False):
-    cache_key = f"{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{int(round(duration_sec or 0))}"
+def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False, source_id='', identifier=''):
+    dur_bucket = int(round((duration_sec or 0) / 3.0) * 3) if (duration_sec and duration_sec > 20) else 0
+    cache_key = f"{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{dur_bucket}::{source_id if identifier else ''}"
     if not force_online:
         with _LYRIC_CACHE_LOCK:
             cached = _LYRIC_CACHE.get(cache_key)
-            if cached:
+            if cached and cached.get('lyric'):
                 return cached
 
     cleaned_raw = _clean_lyric_text(raw_lyric)
     raw_cnt, raw_max_t = _lrc_stats(cleaned_raw)
+    candidates = []
 
-    # Accept bundled lyric immediately ONLY if it has genuine synced timestamps covering a real song span
-    raw_is_good_timed = (
-        not force_online
-        and raw_cnt >= 6
-        and (duration_sec <= 30 or raw_max_t >= min(duration_sec * 0.35, 60.0))
-    )
-    if raw_is_good_timed:
-        res = {'lyric': cleaned_raw, 'timed': True, 'source': '原曲时间轴'}
+    if raw_cnt >= 6:
+        raw_bonus = _timeline_alignment_bonus(cleaned_raw, duration_sec)
+        if raw_bonus > 0:
+            candidates.append((135 + raw_bonus, cleaned_raw, '原曲时间轴'))
+
+    # Concurrent 5-way race: exact source ID + QQ + NetEase + LRCLIB simultaneously (~0.5–1.5s total!)
+    if song_name:
+        tasks = []
+        if source_id == 'NeteaseMusicClient' and identifier:
+            tasks.append(lambda: _fetch_netease_by_id(identifier))
+        elif source_id == 'KuwoMusicClient' and identifier:
+            tasks.append(lambda: _fetch_kuwo_by_id(identifier))
+        tasks.append(lambda: _fetch_qq_synced_lyrics(song_name, singers, duration_sec))
+        tasks.append(lambda: _fetch_netease_synced_lyrics(song_name, singers, duration_sec))
+        tasks.append(lambda: _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec))
+
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futs = [pool.submit(fn) for fn in tasks]
+            for fut in as_completed(futs, timeout=5.5):
+                try:
+                    for item in (fut.result() or []):
+                        candidates.append(item)
+                except Exception:
+                    continue
+
+    if candidates:
+        candidates.sort(key=lambda x: -x[0])
+        alternatives = []
+        seen_sigs = set()
+        for sc, lrc, src_label in candidates:
+            sig = re.sub(r'\s+', '', lrc[:120])
+            if sig in seen_sigs:
+                continue
+            seen_sigs.add(sig)
+            alternatives.append({'lyric': lrc, 'source': src_label})
+            if len(alternatives) >= 4:
+                break
+        best = alternatives[0]
+        res = {'lyric': best['lyric'], 'timed': True, 'source': best['source'], 'alternatives': alternatives}
         with _LYRIC_CACHE_LOCK:
+            if len(_LYRIC_CACHE) > 360:
+                _LYRIC_CACHE.pop(next(iter(_LYRIC_CACHE)))
             _LYRIC_CACHE[cache_key] = res
+        threading.Thread(target=_save_disk_lyric_cache, daemon=True).start()
         return res
 
-    # Query multiple synced LRC sources and return top duration-aligned candidates
-    alternatives = []
-    if song_name:
-        for fn in (_fetch_netease_synced_lyric, _fetch_lrclib_synced_lyric, _fetch_gdstudio_synced_lyric):
-            lrc, src_label = fn(song_name, singers, duration_sec)
-            if lrc and not any(a['lyric'][:80] == lrc[:80] for a in alternatives):
-                alternatives.append({'lyric': lrc, 'source': src_label})
-            if len(alternatives) >= 2 and not force_online:
-                break
-        if alternatives:
-            best = alternatives[0]
-            res = {'lyric': best['lyric'], 'timed': True, 'source': best['source'], 'alternatives': alternatives}
-            with _LYRIC_CACHE_LOCK:
-                if len(_LYRIC_CACHE) > 256:
-                    _LYRIC_CACHE.pop(next(iter(_LYRIC_CACHE)))
-                _LYRIC_CACHE[cache_key] = res
-            return res
-
-    # Fallback: use raw timed (even if short) or cleaned plain text
     res = {
         'lyric': cleaned_raw,
         'timed': raw_cnt >= 2,
         'source': '原曲歌词' if raw_cnt >= 2 else ('纯文本歌词' if cleaned_raw else ''),
     }
-    with _LYRIC_CACHE_LOCK:
-        _LYRIC_CACHE[cache_key] = res
     return res
 
 
@@ -4364,12 +4641,19 @@ def api_lyric(token):
         return jsonify({'lyric': '', 'timed': False, 'source': ''})
     p = entry.get('payload') or {}
     force = request.args.get('refresh') == '1'
+    try:
+        req_dur = float(request.args.get('duration') or 0)
+    except Exception:
+        req_dur = 0.0
+    dur = req_dur if req_dur > 20 else float(p.get('duration_sec') or 0)
     res = _resolve_best_lyric(
         song_name=str(p.get('song_name') or ''),
         singers=str(p.get('singers') or ''),
-        duration_sec=float(p.get('duration_sec') or 0),
+        duration_sec=dur,
         raw_lyric=entry.get('lyric', '') or '',
         force_online=force,
+        source_id=str(p.get('source_id') or ''),
+        identifier=str(p.get('identifier') or ''),
     )
     if res.get('timed') and res.get('lyric'):
         entry['lyric'] = res['lyric']
@@ -4380,6 +4664,8 @@ def api_lyric(token):
 def api_lyric_lookup():
     song = (request.args.get('song') or '').strip()
     artist = (request.args.get('artist') or '').strip()
+    source_id = (request.args.get('source_id') or '').strip()
+    identifier = (request.args.get('identifier') or '').strip()
     try:
         dur = float(request.args.get('duration') or 0)
     except Exception:
@@ -4387,7 +4673,7 @@ def api_lyric_lookup():
     force = request.args.get('refresh') == '1'
     if not song:
         return jsonify({'lyric': '', 'timed': False, 'source': ''})
-    return jsonify(_resolve_best_lyric(song, artist, dur, '', force_online=force))
+    return jsonify(_resolve_best_lyric(song, artist, dur, '', force_online=force, source_id=source_id, identifier=identifier))
 
 
 # ---------------------------------------------------------------------------

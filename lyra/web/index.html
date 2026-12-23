@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/mac_classic.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/mac_classic.png">
-<link rel="stylesheet" href="/static/style.css?v=22">
+<link rel="stylesheet" href="/static/style.css?v=23">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -93,6 +93,7 @@
       </button>
     </div>
   </aside>
+  <div class="split-resizer" id="sidebarResizer" title="左右拖动调整侧边栏宽度"></div>
 
   <!-- Center Main Stage -->
   <section class="main-stage">
@@ -563,12 +564,16 @@
   </section>
 
   <!-- Independent Right Floating Glass Columns (Lyrics Column + Comments Column + Utility Column) -->
+  <div class="split-resizer dock-resizer" id="dockResizer" title="左右拖动调整歌词 / 评论栏宽度"></div>
   <div class="dock-columns" id="sideDock">
     <!-- Column 1: Independent Lyrics Panel -->
     <aside class="dock-col" id="lyricsCol" data-col="lyrics">
       <div class="dock-col-head">
         <span class="dock-col-title">歌词</span>
         <div class="dock-head-actions">
+          <button class="icon-mini" id="lrcToolsBtn" title="歌词时间轴微调与换源">
+            <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.8"/></svg>
+          </button>
           <button class="icon-mini" id="immersiveBtn" title="全屏沉浸视图 (F)">
             <svg class="sf" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
           </button>
@@ -577,21 +582,22 @@
           </button>
         </div>
       </div>
+      <!-- Clean Frosted Micro-Popover for Lyric Timeline Tuning (Hidden by default!) -->
+      <div class="lrc-tools-pop" id="lrcToolsPop" hidden>
+        <div class="ltp-row"><span id="lyricSourceTag">精准同步歌词</span><button type="button" class="link-btn" id="lyricRetryBtn">重新匹配</button></div>
+        <div class="ltp-step">
+          <button type="button" class="ltp-btn" id="lyricOffsetDown">-0.5s</button>
+          <button type="button" class="ltp-btn" id="lyricOffsetReset">0.0s</button>
+          <button type="button" class="ltp-btn" id="lyricOffsetUp">+0.5s</button>
+        </div>
+        <button type="button" class="ltp-alt-btn" id="lyricCycleAltBtn" hidden>切换时间轴版本</button>
+      </div>
       <div class="dock-pane active" id="paneLyrics">
         <div class="dock-now" id="dockNow" hidden>
           <div class="dock-now-cover" id="dockNowCover"></div>
           <div class="dock-now-meta">
             <div class="dock-now-title" id="dockNowTitle"></div>
             <div class="dock-now-artist" id="dockNowArtist"></div>
-          </div>
-        </div>
-        <div class="lyric-meta-bar" id="lyricMetaBar" hidden>
-          <span class="lmb-src" id="lyricSourceTag">同步歌词</span>
-          <div class="lmb-acts">
-            <button type="button" class="lmb-btn" id="lyricCycleAltBtn" hidden title="切换到另一版时间轴歌词">换轴</button>
-            <button type="button" class="lmb-btn" id="lyricOffsetDown" title="歌词提前 0.5 秒">-0.5s</button>
-            <button type="button" class="lmb-btn" id="lyricOffsetUp" title="歌词延后 0.5 秒">+0.5s</button>
-            <button type="button" class="lmb-btn" id="lyricRetryBtn" title="重新全网匹配时间轴歌词">重搜</button>
           </div>
         </div>
         <div class="lyrics-scroll" id="lyricsScroll">
@@ -747,6 +753,10 @@
       <button type="button" class="link-btn" id="immTuneResetBtn">恢复默认</button>
     </div>
     <div class="imm-tune-row">
+      <span>全屏画面整体缩放 <em id="immZoomVal">100%</em></span>
+      <input type="range" id="immZoomRange" class="mac-range" min="75" max="135" step="5" value="100">
+    </div>
+    <div class="imm-tune-row">
       <span>封面 / 黑胶缩放 <em id="immScaleVal">100%</em></span>
       <input type="range" id="immScaleRange" class="mac-range" min="75" max="130" step="5" value="100">
     </div>
@@ -849,6 +859,7 @@
       </div>
     </div>
     <aside class="immersive-bubbles" id="immBubblesStage" aria-label="高赞热评气泡">
+      <div class="imm-bubbles-hint">滚轮上下翻阅热评 · 点击轻赞</div>
       <div class="imm-bubbles-track" id="immBubblesTrack"></div>
       <form class="imm-quick-cmt" id="immQuickCmtForm" autocomplete="off">
         <input type="text" id="immQuickCmtInput" maxlength="90" placeholder="写一句此刻听歌心情，回车浮现气泡…">
@@ -875,9 +886,21 @@
       <button type="button" class="prefs-tab" data-ptab="about">快捷键与关于</button>
     </div>
     <div class="modal-body">
-      <!-- Tab 1: Appearance (16 Curated Themes + Audio-Reactive Sci-Fi FX + Wallpaper + Fonts + 10 Icons) -->
+      <!-- Tab 1: Appearance (Universal Light/Dark Polarity + 16 Themes + 12 Open HD Wallpapers + 10 Audio-Reactive FX + Icons) -->
       <div class="prefs-pane active" id="ppAppearance">
-        <div class="pref-section-label">主题风格（含 2 套科幻音频动效主题 + 4 套原生 + 4 套明亮玻璃 + 6 套暗黑流光）</div>
+        <div class="pref-row" style="border-top:none;padding-top:2px">
+          <div>
+            <strong>界面明暗阅读模式（适配全部主题与壁纸）</strong>
+            <small>任意壁纸与流光背景均可一键切换亮色瓷白磨砂或暗色深邃磨砂，确保歌词与歌单清晰护眼</small>
+          </div>
+          <div class="seg-tabs" id="polarityTabs">
+            <button type="button" class="seg-tab active" data-polarity="auto">随主题</button>
+            <button type="button" class="seg-tab" data-polarity="light">亮色护眼</button>
+            <button type="button" class="seg-tab" data-polarity="dark">暗色深邃</button>
+          </div>
+        </div>
+
+        <div class="pref-section-label">主题风格（每套均支持上方亮色 / 暗色阅读切换）</div>
         <div class="theme-cards theme-cards-4" id="themeCards">
           <button type="button" class="theme-card" data-set-theme="system">
             <div class="theme-preview tp-system"><span></span><i></i></div>
@@ -963,36 +986,48 @@
 
         <div class="pref-row">
           <div>
-            <strong>全局顶层诗意与音频动效</strong>
-            <small>轻盈覆盖于全局最顶层且完全不遮挡点击，支持节气飘雪、暮春落樱与优雅琴键声浪</small>
+            <strong>全局音频联动视觉动效（10 款精选）</strong>
+            <small>实时解析音频频谱与鼓点，轻盈覆盖全局且不阻挡点击</small>
           </div>
           <div class="seg-tabs" id="fxIntensityTabs">
             <button type="button" class="seg-tab" data-fx-int="soft">轻柔</button>
             <button type="button" class="seg-tab active" data-fx-int="medium">适中</button>
-            <button type="button" class="seg-tab" data-fx-int="vivid">灵动</button>
+            <button type="button" class="seg-tab" data-fx-int="vivid">炫酷</button>
           </div>
         </div>
         <div class="fx-mode-grid" id="fxModeGrid">
           <button type="button" class="fx-chip active" data-fx-mode="off"><strong>关闭动效</strong><small>极简静谧</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="winter_snow"><strong>节气飘雪</strong><small>冬至细雪轻落</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="sakura_petals"><strong>暮春落樱</strong><small>柔光花瓣慢舞</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="piano_keys"><strong>琴键声浪</strong><small>悬浮琴键律动</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="silk_wave"><strong>丝绸光波</strong><small>极光柔波轻荡</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="fireflies"><strong>仲夏萤火</strong><small>暖光星尘浮游</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="cosmos_mist"><strong>宇宙微光</strong><small>静谧星尘声纹</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="piano_keys"><strong>琴键声浪</strong><small>立体频谱峰帽</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="silk_wave"><strong>全息丝带</strong><small>多层频谱光波</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="radial_halo"><strong>脉冲声环</strong><small>圆形极光鼓点</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="nebula_warp"><strong>星海跃迁</strong><small>3D 宇宙加速</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="cyber_grid"><strong>赛博天际</strong><small>霓虹网格山脉</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="aurora_curtain"><strong>极光光幕</strong><small>旋律北极光</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="fireflies"><strong>仲夏萤火</strong><small>粒子星座连线</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="winter_snow"><strong>节气飘雪</strong><small>冬至晶体细雪</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="sakura_petals"><strong>暮春落樱</strong><small>3D 漫舞樱瓣</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="rain_ripples"><strong>细雨涟漪</strong><small>斜雨水面涟漪</small></button>
         </div>
 
         <div class="pref-row">
           <div>
-            <strong>自定义背景壁纸</strong>
-            <small id="wallpaperStatusText">上传任意本地写真、风景或插画作为应用底层玻璃背景</small>
+            <strong>精选高清壁纸库（宇宙 / 科幻 / 风景 / 萌宠 / 光影）与自定义壁纸</strong>
+            <small id="wallpaperStatusText">点击下方内置高清摄影壁纸秒换，或上传你自己的本地图片，自动叠加护眼阅读磨砂层</small>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-            <button type="button" class="btn-subtle" id="wallpaperUploadBtn">选择图片…</button>
+            <button type="button" class="btn-subtle" id="wallpaperUploadBtn">本地选图…</button>
             <button type="button" class="btn-subtle danger" id="wallpaperClearBtn" hidden>清除壁纸</button>
             <input type="file" id="wallpaperFileInput" accept="image/*" hidden>
           </div>
         </div>
+        <div class="wp-cat-tabs" id="wpCatTabs">
+          <button type="button" class="tag-pill active" data-wpcat="全部">全部</button>
+          <button type="button" class="tag-pill" data-wpcat="宇宙科幻">宇宙科幻</button>
+          <button type="button" class="tag-pill" data-wpcat="自然风景">自然风景</button>
+          <button type="button" class="tag-pill" data-wpcat="萌宠治愈">萌宠治愈</button>
+          <button type="button" class="tag-pill" data-wpcat="光影氛围">光影氛围</button>
+        </div>
+        <div class="builtin-wp-grid" id="builtinWallpaperGrid"></div>
         <div class="wallpaper-tune-row" id="wallpaperTuneRow" hidden>
           <label>模糊度 <span id="wpBlurVal">10</span>px
             <input type="range" id="wpBlurRange" class="mac-range mac-range-sm" min="0" max="24" step="1" value="10">
@@ -1327,7 +1362,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Lyra · 天琴 v2.2.0</strong>
+            <strong>Lyra · 天琴 v2.3.0</strong>
             <small id="updateStatusText">Created by Fuer Yang · MIT Open-Source License · Upstream musicdl (Apache-2.0)</small>
           </div>
           <div class="about-links">
@@ -1549,7 +1584,7 @@
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.2.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.3.0)</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
       </div>
@@ -1584,6 +1619,9 @@
           </button>
           <button id="npDlBtn" class="np-mini-act np-dl-btn" title="下载当前歌曲到本地">
             <svg class="sf" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.2-4.2M12 15l4.2-4.2M5 19h14"/></svg>
+          </button>
+          <button id="desktopLyricsBtn" class="np-mini-act desk-lrc-keycap left-lrc-cap" title="无框悬浮桌面歌词 (⌘⇧D)">
+            <span>词</span>
           </button>
         </div>
       </div>
@@ -1636,9 +1674,6 @@
       <button class="player-icon-btn" id="commentsToggle" title="网易云热评与保存">
         <svg class="sf" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/><path d="M12 14.3s-2.9-1.85-2.9-3.7a1.65 1.65 0 012.9-1.08A1.65 1.65 0 0114.9 10.6c0 1.85-2.9 3.7-2.9 3.7z" fill="currentColor" stroke="none"/></svg>
       </button>
-      <button class="player-icon-btn desk-lrc-keycap" id="desktopLyricsBtn" title="无框悬浮桌面歌词 (⌘⇧D)">
-        <span>词</span>
-      </button>
       <button class="player-icon-btn" id="queueToggle" title="待播队列">
         <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h7"/><polygon points="17,13 22,16 17,19" fill="currentColor" stroke="none"/></svg>
         <span class="mini-badge" id="queueBadge" hidden>0</span>
@@ -1668,7 +1703,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=2"></script>
-<script src="/static/app.js?v=22"></script>
+<script src="/static/fx.js?v=3"></script>
+<script src="/static/app.js?v=23"></script>
 </body>
 </html>

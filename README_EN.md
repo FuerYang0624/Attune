@@ -3,7 +3,7 @@
   <h1>Lyra</h1>
   <p>Cross-platform music player for macOS, Windows, Linux &amp; Android</p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.2.0)</a> ·
+    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.3.0)</a> ·
     <a href="./README.md">中文说明</a>
   </p>
 </div>

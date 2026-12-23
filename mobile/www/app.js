@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -142,13 +142,31 @@ function syncWallpaper() {
     $('#bgWallpaper').style.backgroundImage = `url("${wpData}")`;
     document.documentElement.classList.add('has-wp');
     $('#wpClearBtn').hidden = false; $('#wpSliders').hidden = false;
-    $('#wpStatus').textContent = '已启用自定义背景壁纸';
+    $('#wpStatus').textContent = wpData.startsWith('./wallpapers/') ? '已启用内置高清摄影壁纸（可调节模糊与亮暗）' : '已启用自定义背景壁纸';
   } else {
     $('#bgWallpaper').style.backgroundImage = '';
     document.documentElement.classList.remove('has-wp');
     $('#wpClearBtn').hidden = true; $('#wpSliders').hidden = true;
-    $('#wpStatus').textContent = '未设置自定义背景';
+    $('#wpStatus').textContent = '点击上方内置高清壁纸，或从相册选图';
   }
+  $$('#mobBuiltinWpGrid [data-mwp]').forEach(c => {
+    c.style.outline = (c.dataset.mwp === wpData) ? '2px solid var(--accent)' : 'none';
+  });
+}
+if ($('#mobBuiltinWpGrid') && Array.isArray(E.BUILTIN_WALLPAPERS)) {
+  $('#mobBuiltinWpGrid').innerHTML = E.BUILTIN_WALLPAPERS.map(w => `
+    <button type="button" class="pl-plaza-card" data-mwp="${esc(w.url)}" style="min-height:66px;padding:6px">
+      <img src="${esc(w.url)}" alt="${esc(w.name)}" loading="lazy">
+      <strong style="font-size:11px">${esc(w.name)}</strong>
+    </button>`).join('');
+  $$('#mobBuiltinWpGrid [data-mwp]').forEach(btn => {
+    btn.onclick = () => {
+      wpData = btn.dataset.mwp;
+      try { localStorage.setItem('lyra_mob_wp', wpData); } catch {}
+      syncWallpaper();
+      toast(`已切换壁纸：${btn.textContent.trim()}`);
+    };
+  });
 }
 syncWallpaper();
 

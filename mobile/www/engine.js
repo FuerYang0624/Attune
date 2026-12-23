@@ -530,10 +530,37 @@
       queries: ['海阔天空 Beyond', '光辉岁月 Beyond', '红日 李克勤', '浮夸 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜欢你 Beyond', '月半小夜曲 李克勤', '最佳损友 陈奕迅', '喜帖街 谢安琪', '少女的祈祷 杨千嬅', '处处吻 杨千嬅', '沉默是金 张国荣', '偏偏喜欢你 陈百强'] },
     { id: 'lyra_workout_140', tag: '运动 / 燃脂', hours: [6,7,17,18,19,20,21], title: '高能夜跑 · 140BPM 燃脂', sub: '强鼓点摇滚与电子舞曲 · 每4小时轮换', cover: './radios/workout.jpg',
       queries: ['Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', 'Uptown Funk Bruno Mars', 'Natural Imagine Dragons', '孤勇者 陈奕迅', '本草纲目 周杰伦', 'Counting Stars OneRepublic', 'Thunder Imagine Dragons', 'Numb Linkin Park', 'Titanium David Guetta', 'Viva La Vida Coldplay', 'Wake Me Up Avicii', 'Closer The Chainsmokers'] },
-    { id: 'lyra_coding_synth', tag: '编程 / ACG', hours: [10,11,14,15,16,22,23,0,1], title: '代码心流 · 日系与电子', sub: 'YOASOBI、米津玄师 · 每4小时轮换', cover: './radios/focus_study.jpg',
+    { id: 'lyra_coding_synth', tag: '编程 / ACG', hours: [10,11,14,15,16,22,23,0,1], title: '代码心流 · 日系与电子', sub: 'YOASOBI、米津玄师 · 每4小时轮换', cover: './radios/coding_acg.jpg',
       queries: ['夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师', 'Starboy The Weeknd', 'Get Lucky Daft Punk', 'Unravel TK', '光るなら Goose house', 'アイドル YOASOBI', '怪物 YOASOBI', '红莲华 LiSA', 'Sparkle RADWIMPS', '前前前世 RADWIMPS', '青鸟 生物股长'] },
-    { id: 'lyra_cafe_jazz', tag: '爵士 / 午后', hours: [12,13,14,15,16], title: '午后咖啡馆 · 慵懒轻吟', sub: '温暖吉他与微醺爵士 · 每4小时轮换', cover: './radios/chinese_classic.jpg',
+    { id: 'lyra_cafe_jazz', tag: '爵士 / 午后', hours: [12,13,14,15,16], title: '午后咖啡馆 · 慵懒轻吟', sub: '温暖吉他与微醺爵士 · 每4小时轮换', cover: './radios/cafe_jazz.jpg',
       queries: ['Fly Me to the Moon Frank Sinatra', '慢慢喜欢你 莫文蔚', '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒', 'City of Stars', 'La Vie En Rose', '盛夏的果实 莫文蔚', '阴天 莫文蔚', '走马 陈粒', '私奔到月球 五月天', '告白气球 周杰伦', '给我一首歌的时间 周杰伦'] },
+    { id: 'lyra_sleep_lullaby', tag: '助眠 / 冥想', hours: [22,23,0,1,2,3,4], title: '云端助眠 · 温柔晚安曲', sub: '极轻钢琴与雨声伴眠 · 每4小时轮换', cover: './radios/sleep_heal.jpg',
+      queries: ['夜的钢琴曲五 石进', 'Clair de Lune Debussy', 'Gymnopedie No 1 Erik Satie', '雨的印记 Yiruma', '雪之梦 班得瑞', '初雪 班得瑞', '安妮的仙境 班得瑞', '星空 理查德克莱德曼', '秋日私语 理查德克莱德曼', '千与千寻 钢琴版'] },
+    { id: 'lyra_gufeng_ink', tag: '古风 / 国潮', hours: [11,12,15,16,20,21], title: '烟雨古风 · 国潮戏腔精选', sub: '水墨江南与新国风经典 · 每4小时轮换', cover: './radios/gufeng_ink.jpg',
+      queries: ['赤伶 HITA', '青花瓷 周杰伦', '兰亭序 周杰伦', '清明雨上 许嵩', '庐州月 许嵩', '半城烟沙 许嵩', '牵丝戏 银临', '锦鲤抄 银临', '大鱼 周深', '凉凉 张碧晨'] },
+    { id: 'lyra_ktv_anthems', tag: 'KTV / 合唱', hours: [18,19,20,21,22,23], title: 'KTV 必点 · 聚会大合唱', sub: '前奏一响全场接唱 · 每4小时轮换', cover: './radios/ktv_party.jpg',
+      queries: ['K歌之王 陈奕迅', '泡沫 邓紫棋', '光年之外 邓紫棋', '体面 于文文', '后来 刘若英', '小酒窝 林俊杰', '屋顶 周杰伦', '演员 薛之谦', '挪威的森林 伍佰', '知足 五月天'] },
+    { id: 'lyra_urban_folk', tag: '民谣 / 故事', hours: [14,15,16,17,20,21,22], title: '城市民谣 · 人间烟火', sub: '一把木吉他唱尽远方 · 每4小时轮换', cover: './radios/folk_guitar.jpg',
+      queries: ['成都 赵雷', '南方姑娘 赵雷', '鼓楼 赵雷', '安和桥 宋冬野', '南山南 马頔', '理想三旬 陈鸿宇', '平凡之路 朴树', '贝加尔湖畔 李健', '借我 谢春花', '奇妙能力歌 陈粒'] },
+    { id: 'lyra_midnight_drive', tag: '驾车 / 兜风', hours: [17,18,19,20,21,22,23], title: '午夜飙车 · 公路兜风', sub: '重低音与晚风节奏 · 每4小时轮换', cover: './radios/night_drive.jpg',
+      queries: ['一路向北 周杰伦', '漂移 周杰伦', 'Blinding Lights The Weeknd', 'Hotel California Eagles', 'Nevada Vicetone', '夜空中最亮的星 逃跑计划', '蓝莲花 许巍', '曾经的你 许巍', '漠河舞厅 柳爽', '你要跳舞吗 新裤子'] },
+    { id: 'lyra_chinese_rock', tag: '摇滚 / 乐队', hours: [16,17,18,19,20,21], title: '华语摇滚 · 乐队黄金时代', sub: 'Beyond、万青、草东与伍佰 · 每4小时轮换', cover: './radios/rock_band.jpg',
+      queries: ['光辉岁月 Beyond', '海阔天空 Beyond', '杀死那个石家庄人 万能青年旅店', '山海 草东没有派对', '西湖 痛仰乐队', '公路之歌 痛仰乐队', 'Last Dance 伍佰', '浪人情歌 伍佰', '蓝莲花 许巍', '没有理想的人不伤心 新裤子'] },
+  ];
+
+  const BUILTIN_WALLPAPERS = [
+    { id: 'space_nebula',   name: '深空星云', cat: '宇宙', url: './wallpapers/space_nebula.jpg' },
+    { id: 'aurora_sky',     name: '冰岛极光', cat: '宇宙', url: './wallpapers/aurora_sky.jpg' },
+    { id: 'cyber_city',     name: '赛博雨夜', cat: '科幻', url: './wallpapers/cyber_city.jpg' },
+    { id: 'moon_clouds',    name: '满月星幕', cat: '宇宙', url: './wallpapers/moon_clouds.jpg' },
+    { id: 'alpine_sunset',  name: '雪山金晖', cat: '风景', url: './wallpapers/alpine_sunset.jpg' },
+    { id: 'ocean_calm',     name: '深海蔚蓝', cat: '风景', url: './wallpapers/ocean_calm.jpg' },
+    { id: 'misty_forest',   name: '松林晨雾', cat: '风景', url: './wallpapers/misty_forest.jpg' },
+    { id: 'sakura_spring',  name: '樱吹春晴', cat: '风景', url: './wallpapers/sakura_spring.jpg' },
+    { id: 'cute_cat',       name: '暖光橘猫', cat: '萌宠', url: './wallpapers/cute_cat.jpg' },
+    { id: 'cute_shiba',     name: '元气柴犬', cat: '萌宠', url: './wallpapers/cute_shiba.jpg' },
+    { id: 'music_portrait', name: '耳机光影', cat: '光影', url: './wallpapers/music_portrait.jpg' },
+    { id: 'retro_film',     name: '胶片日落', cat: '光影', url: './wallpapers/retro_film.jpg' },
   ];
 
   function getCuratedTimeSlot() {
@@ -973,19 +1000,70 @@
     } catch { return ''; }
   }
 
+  async function fetchQQSyncedLyrics(songName, singers, durationSec = 0) {
+    try {
+      const mainArtist = String(singers || '').split(/[\/,&、，]/)[0].trim();
+      const q = `${songName} ${mainArtist}`.trim();
+      const sr = await httpJson(`https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(q)}&p=1&n=8&format=json`, {
+        headers: { Referer: 'https://y.qq.com/' }, timeout: 4500,
+      });
+      const list = (sr && sr.data && sr.data.song && sr.data.song.list) || [];
+      if (!list.length) return null;
+      const norm = (x) => foldTrad(String(x || '').toLowerCase()).replace(/[\(\[（【].*?[\)\]）】]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+      const nt = norm(songName), na = norm(mainArtist);
+      let best = null, bestSc = -999;
+      for (const s of list) {
+        if (!s.songmid) continue;
+        let sc = 0;
+        const ct = norm(s.songname);
+        const ca = norm((s.singer || []).map(a => a.name).join(' '));
+        if (nt && ct === nt) sc += 55; else if (nt && (ct.includes(nt) || nt.includes(ct))) sc += 25;
+        if (na && ca.includes(na)) sc += 40;
+        const dur = Number(s.interval) || 0;
+        if (durationSec > 20 && dur > 20) {
+          const diff = Math.abs(dur - durationSec);
+          if (diff <= 2) sc += 70; else if (diff <= 5) sc += 40; else if (diff > 20) sc -= 45;
+        }
+        if (sc > bestSc) { bestSc = sc; best = s; }
+      }
+      if (!best || bestSc < 25) return null;
+      const lr = await httpJson(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(best.songmid)}&format=json&nobase64=1`, {
+        headers: { Referer: 'https://y.qq.com/' }, timeout: 4500,
+      });
+      const lrc = (lr && lr.lyric) || '';
+      const tlyric = (lr && lr.trans) || '';
+      if (parseLRC(lrc).length >= 5) return { sc: bestSc + 10, lrc, tlyric };
+    } catch {}
+    return null;
+  }
+
   async function fetchNetEaseLyrics(track) {
-    let nid = track.neteaseId || '';
-    if (!nid) nid = await findNetEaseId(track.song_name, track.singers, track.duration_sec || 0);
-    if (nid) {
+    const dur = Number(track.duration_sec) || 0;
+    const neTask = (async () => {
+      let nid = track.neteaseId || '';
+      if (!nid) nid = await findNetEaseId(track.song_name, track.singers, dur);
+      if (!nid) return null;
       try {
         const d = await httpJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(nid)}&lv=1&tv=1`, {
-          headers: { Referer: 'https://music.163.com/' },
-          timeout: 7000,
+          headers: { Referer: 'https://music.163.com/' }, timeout: 5000,
         });
         const lrc = (d && d.lrc && d.lrc.lyric) || '';
         const tlyric = (d && d.tlyric && d.tlyric.lyric) || '';
-        if (parseLRC(lrc).length >= 5) return { lrc, tlyric, neteaseId: nid };
+        const lines = parseLRC(lrc);
+        if (lines.length >= 5) {
+          const maxT = lines[lines.length - 1].t || 0;
+          let sc = track.neteaseId ? 150 : 100;
+          if (dur > 30 && (maxT > dur + 12 || maxT < dur * 0.45)) sc -= 45;
+          return { sc, lrc, tlyric, neteaseId: nid };
+        }
       } catch {}
+      return null;
+    })();
+    const qqTask = fetchQQSyncedLyrics(track.song_name, track.singers, dur);
+    const results = (await Promise.all([neTask, qqTask])).filter(Boolean);
+    if (results.length) {
+      results.sort((a, b) => b.sc - a.sc);
+      return results[0];
     }
     try {
       const mainArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
@@ -1282,7 +1360,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.2.0') {
+  async function checkAppUpdate(currentVersion = '2.3.0') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -1412,6 +1490,7 @@
     NETEASE_CHARTS,
     SCENE_RADIOS,
     POPULAR_PLAYLISTS,
+    BUILTIN_WALLPAPERS,
     buildPersonalizedTop100,
     browseMobilePlaza,
     getCuratedTimeSlot,

@@ -3,7 +3,7 @@
   <h1>Lyra · 天琴</h1>
   <p>跨平台音乐播放器（macOS / Windows / Linux / Android）</p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">下载最新版 (v2.2.0)</a> ·
+    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">下载最新版 (v2.3.0)</a> ·
     <a href="./README_EN.md">English</a>
   </p>
 </div>

@@ -161,7 +161,7 @@ function syncDesktopLyricsUI() {
 function applyAppIconUI(iconId, syncNative = false) {
   currentAppIcon = iconId || 'mac_classic';
   localStorage.setItem('lyra_app_icon', currentAppIcon);
-  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=22`;
+  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=23`;
   if ($('#brandIconImg')) $('#brandIconImg').src = src;
   if ($('#coffeeBrandIcon')) $('#coffeeBrandIcon').src = src;
   if ($('#dynamicFavicon')) $('#dynamicFavicon').href = src;
@@ -299,11 +299,19 @@ let plazaCategory = '全部精选';
 let plazaKeyword = '';
 let playQuality = localStorage.getItem('lyra_play_quality') || 'high';
 if (!['standard', 'high', 'lossless', 'hires'].includes(playQuality)) playQuality = 'high';
-if (!localStorage.getItem('lyra_pure_wave_migrated_v2')) {
-  localStorage.setItem('lyra_pure_wave_migrated_v2', '1');
+if (!localStorage.getItem('lyra_pure_wave_migrated_v23')) {
+  localStorage.setItem('lyra_pure_wave_migrated_v23', '1');
   currentAppIcon = 'mac_classic';
   localStorage.setItem('lyra_app_icon', 'mac_classic');
 }
+let uiPolarity = localStorage.getItem('lyra_ui_polarity') || 'auto';
+if (!['auto', 'light', 'dark'].includes(uiPolarity)) uiPolarity = 'auto';
+let builtinWallpapers = [];
+let activeBuiltinWp = localStorage.getItem('lyra_builtin_wp') || '';
+let activeWpCat = '全部';
+let immZoom = Number(localStorage.getItem('lyra_imm_zoom') || 100);
+let lyricFetchedDuration = 0;
+let lyricAutoRealignedKey = '';
 
 let searchResults = [];
 let searchFilterMode = 'all';
@@ -459,11 +467,14 @@ async function init() {
     syncAllFavButtons();
 
     if (boot.icons) { iconCatalog = boot.icons; renderIconPicker(); }
+    if (Array.isArray(boot.wallpapers)) { builtinWallpapers = boot.wallpapers; renderBuiltinWallpapers(); }
     if (Array.isArray(boot.local_keys)) {
       downloadedTrackKeys = new Set(boot.local_keys.filter(Boolean));
     }
     applyAppIconUI(currentAppIcon, false);
-    applyWallpaperUI(Boolean(boot.has_wallpaper), false);
+    applyPolarity(uiPolarity, false);
+    if (activeBuiltinWp) applyBuiltinWallpaper(activeBuiltinWp, false);
+    else applyWallpaperUI(Boolean(boot.has_wallpaper), false);
     if (boot.taste) tasteProfile = boot.taste;
     if (boot.stats) renderStatsData(boot.stats);
     if (boot.radios) renderRadiosList(boot.radios);
@@ -610,10 +621,71 @@ function applyTheme(id, notify = true, fromQuickToggle = false) {
   if (notify) toast(`已切换主题：${THEME_NAMES[currentTheme]}`);
 }
 
+function applyPolarity(pol, notify = false) {
+  uiPolarity = ['auto', 'light', 'dark'].includes(pol) ? pol : 'auto';
+  localStorage.setItem('lyra_ui_polarity', uiPolarity);
+  if (uiPolarity === 'auto') document.documentElement.removeAttribute('data-polarity');
+  else document.documentElement.setAttribute('data-polarity', uiPolarity);
+  $$('#polarityTabs [data-polarity]').forEach(b => b.classList.toggle('active', b.dataset.polarity === uiPolarity));
+  if (notify) {
+    const names = { auto: '跟随主题默认', light: '亮色护眼模式', dark: '暗色深邃模式' };
+    toast(`阅读模式已切换：${names[uiPolarity]}`);
+  }
+}
+$$('#polarityTabs [data-polarity]').forEach(b => { b.onclick = () => applyPolarity(b.dataset.polarity, true); });
+
+function applyBuiltinWallpaper(wpId, notify = false) {
+  activeBuiltinWp = wpId || '';
+  localStorage.setItem('lyra_builtin_wp', activeBuiltinWp);
+  const el = $('#appWallpaper');
+  const item = builtinWallpapers.find(w => w.id === activeBuiltinWp);
+  if (item && el) {
+    el.style.backgroundImage = `url("${item.url}")`;
+    document.documentElement.classList.add('has-wallpaper');
+    if ($('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = false;
+    if ($('#wallpaperTuneRow')) $('#wallpaperTuneRow').hidden = false;
+    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = `当前壁纸：${item.name}（${item.cat}）· 支持上方切换亮色/暗色阅读`;
+    $$('.wp-thumb-card').forEach(c => c.classList.toggle('active', c.dataset.wpid === activeBuiltinWp));
+    if (notify) toast(`已启用壁纸：${item.name}`);
+  } else if (!wpId) {
+    $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
+    applyWallpaperUI(false, false);
+  }
+}
+
+function renderBuiltinWallpapers() {
+  const grid = $('#builtinWallpaperGrid');
+  if (!grid || !builtinWallpapers.length) return;
+  const list = activeWpCat === '全部' ? builtinWallpapers : builtinWallpapers.filter(w => w.cat === activeWpCat);
+  grid.innerHTML = '';
+  list.forEach(w => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wp-thumb-card' + (activeBuiltinWp === w.id ? ' active' : '');
+    btn.dataset.wpid = w.id;
+    btn.innerHTML = `<img src="${esc(w.url)}" alt="${esc(w.name)}" loading="lazy"><span class="wp-thumb-label">${esc(w.name)}</span>`;
+    btn.onclick = () => applyBuiltinWallpaper(w.id, true);
+    grid.appendChild(btn);
+  });
+}
+$$('#wpCatTabs [data-wpcat]').forEach(b => {
+  b.onclick = () => {
+    activeWpCat = b.dataset.wpcat || '全部';
+    $$('#wpCatTabs [data-wpcat]').forEach(x => x.classList.toggle('active', x === b));
+    renderBuiltinWallpapers();
+  };
+});
+
 $('#quickThemeBtn').onclick = () => {
+  if (document.documentElement.classList.contains('has-wallpaper')) {
+    const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const effLight = uiPolarity === 'light' || (uiPolarity === 'auto' && (LIGHT_THEMES.has(currentTheme) || (currentTheme === 'system' && !sysDark)));
+    applyPolarity(effLight ? 'dark' : 'light', true);
+    return;
+  }
   const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const effectiveDark = DARK_THEMES.has(currentTheme) || (currentTheme === 'system' && sysDark);
-  // Preserve your previously chosen favorite light/dark theme instead of wiping it!
+  const effectiveDark = uiPolarity === 'dark' || (uiPolarity === 'auto' && (DARK_THEMES.has(currentTheme) || (currentTheme === 'system' && sysDark)));
+  applyPolarity('auto', false);
   const target = effectiveDark ? (lastLightTheme || 'light') : (lastDarkTheme || 'dark');
   applyTheme(target, true, true);
 };
@@ -663,18 +735,24 @@ function applyWallpaperUI(active, bust = true) {
   hasCustomWallpaper = Boolean(active);
   const el = $('#appWallpaper');
   if (hasCustomWallpaper) {
+    activeBuiltinWp = '';
+    localStorage.removeItem('lyra_builtin_wp');
+    $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
     const ts = bust ? `?t=${Date.now()}` : '';
     if (el) el.style.backgroundImage = `url("/api/theme/wallpaper${ts}")`;
     document.documentElement.classList.add('has-wallpaper');
     if ($('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = false;
     if ($('#wallpaperTuneRow')) $('#wallpaperTuneRow').hidden = false;
-    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '已启用自定义背景壁纸，可实时微调模糊度与遮罩浓度';
+    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '已启用自定义背景壁纸，可实时微调模糊度与亮/暗阅读模式';
   } else {
+    activeBuiltinWp = '';
+    localStorage.removeItem('lyra_builtin_wp');
+    $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
     if (el) el.style.backgroundImage = '';
     document.documentElement.classList.remove('has-wallpaper');
     if ($('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = true;
     if ($('#wallpaperTuneRow')) $('#wallpaperTuneRow').hidden = true;
-    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '上传任意本地写真、风景或插画作为应用底层玻璃背景';
+    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '点击下方内置高清壁纸秒换，或上传你自己的本地图片';
   }
 }
 
@@ -1110,6 +1188,7 @@ function closeAllMenus() {
   if ($('#immTuningPop')) $('#immTuningPop').hidden = true;
   if ($('#dlQualityPop')) $('#dlQualityPop').hidden = true;
   if ($('#playQualPop')) $('#playQualPop').hidden = true;
+  if ($('#lrcToolsPop')) $('#lrcToolsPop').hidden = true;
 }
 
 function positionMenu(menuEl, x, y) {
@@ -3283,11 +3362,13 @@ function createTrackRow(t, opts = {}) {
 /* ------------------------------------------------------------------ */
 function syncDockColumnsUI() {
   const openCount = Number(openCols.lyrics) + Number(openCols.comments) + Number(openCols.utility);
+  const isSingleLyrics = openCols.lyrics && !openCols.comments && !openCols.utility;
   dockOpen = openCount > 0;
 
   const wrap = $('#sideDock');
   if (wrap) {
     wrap.classList.toggle('has-open', openCount > 0);
+    wrap.classList.toggle('single-lyrics', isSingleLyrics);
     wrap.classList.toggle('multi-open', openCount === 2);
     wrap.classList.toggle('triple-open', openCount >= 3);
   }
@@ -3311,6 +3392,98 @@ function syncDockColumnsUI() {
     if (!audio.paused) startKaraokeSweepLoop();
   }
   if (openCols.comments && currentTrack()) loadCommentsForTrack(currentTrack());
+}
+
+/* ---------- Draggable Left Sidebar & Right Lyrics/Comments Resizers ---------- */
+(function initSplitResizers() {
+  const root = document.documentElement.style;
+  const savedSb = Number(localStorage.getItem('lyra_sidebar_w') || 0);
+  if (savedSb >= 176 && savedSb <= 320) root.setProperty('--sidebar-w', `${savedSb}px`);
+  const savedSingle = Number(localStorage.getItem('lyra_dock_single_w') || 0);
+  if (savedSingle >= 360 && savedSingle <= 780) root.setProperty('--dock-single-w', `${savedSingle}px`);
+  const savedMulti = Number(localStorage.getItem('lyra_dock_multi_w') || 0);
+  if (savedMulti >= 220 && savedMulti <= 420) root.setProperty('--dock-multi-w', `${savedMulti}px`);
+
+  const sbHandle = $('#sidebarResizer');
+  if (sbHandle) {
+    sbHandle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      sbHandle.classList.add('dragging');
+      document.body.style.cursor = 'col-resize';
+      const onMove = (ev) => {
+        const w = Math.max(176, Math.min(320, Math.round(ev.clientX)));
+        root.setProperty('--sidebar-w', `${w}px`);
+        localStorage.setItem('lyra_sidebar_w', String(w));
+      };
+      const onUp = () => {
+        sbHandle.classList.remove('dragging');
+        document.body.style.cursor = '';
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  const dkHandle = $('#dockResizer');
+  if (dkHandle) {
+    dkHandle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const wrap = $('#sideDock');
+      if (!wrap) return;
+      dkHandle.classList.add('dragging');
+      wrap.classList.add('resizing');
+      document.body.style.cursor = 'col-resize';
+      const openCount = Number(openCols.lyrics) + Number(openCols.comments) + Number(openCols.utility);
+      const isSingleLyrics = openCols.lyrics && openCount === 1;
+      const onMove = (ev) => {
+        const totalRight = Math.max(260, window.innerWidth - ev.clientX - 18);
+        if (isSingleLyrics) {
+          const w = Math.max(360, Math.min(Math.min(780, window.innerWidth - 460), Math.round(totalRight)));
+          root.setProperty('--dock-single-w', `${w}px`);
+          localStorage.setItem('lyra_dock_single_w', String(w));
+        } else if (openCount >= 2) {
+          const per = Math.max(220, Math.min(420, Math.round((totalRight - (openCount - 1) * 10) / openCount)));
+          root.setProperty('--dock-multi-w', `${per}px`);
+          localStorage.setItem('lyra_dock_multi_w', String(per));
+        } else {
+          const w = Math.max(260, Math.min(540, Math.round(totalRight)));
+          root.setProperty('--dock-col-w', `${w}px`);
+        }
+      };
+      const onUp = () => {
+        dkHandle.classList.remove('dragging');
+        wrap.classList.remove('resizing');
+        document.body.style.cursor = '';
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+})();
+
+if ($('#lrcToolsBtn')) {
+  $('#lrcToolsBtn').onclick = (e) => {
+    e.stopPropagation();
+    const pop = $('#lrcToolsPop');
+    if (!pop) return;
+    const wasOpen = !pop.hidden;
+    closeAllMenus();
+    if (!wasOpen) pop.hidden = false;
+  };
+}
+if ($('#lrcToolsPop')) $('#lrcToolsPop').addEventListener('click', (e) => e.stopPropagation());
+if ($('#lyricOffsetReset')) {
+  $('#lyricOffsetReset').onclick = () => {
+    lyricOffset = 0;
+    const cur = currentTrack();
+    if (cur) saveLyricOffset(cur, 0);
+    syncLyric(getRealPlaybackTime(), true);
+    toast('歌词时间轴偏移已重置为 0.0s');
+  };
 }
 
 function setDock(open, tab = null) {
@@ -3524,20 +3697,24 @@ let immAlign = localStorage.getItem('lyra_imm_align') || 'left';
 
 function applyImmTuning() {
   immScale = Math.max(75, Math.min(130, immScale));
+  immZoom = Math.max(75, Math.min(135, immZoom));
   immFontSize = Math.max(16, Math.min(36, immFontSize));
   immLineGap = Math.max(4, Math.min(28, immLineGap));
   immActScale = Math.max(100, Math.min(135, immActScale));
   const r = document.documentElement.style;
+  r.setProperty('--imm-zoom', (immZoom / 100).toFixed(2));
   r.setProperty('--imm-scale', (immScale / 100).toFixed(2));
   r.setProperty('--imm-font', `${immFontSize}px`);
   r.setProperty('--imm-line-gap', `${immLineGap}px`);
   r.setProperty('--imm-active-scale', (immActScale / 100).toFixed(2));
   r.setProperty('--imm-align', immAlign);
+  localStorage.setItem('lyra_imm_zoom', String(immZoom));
   localStorage.setItem('lyra_imm_scale', String(immScale));
   localStorage.setItem('soundtrack_imm_font', String(immFontSize));
   localStorage.setItem('lyra_imm_gap', String(immLineGap));
   localStorage.setItem('lyra_imm_act_scale', String(immActScale));
   localStorage.setItem('lyra_imm_align', immAlign);
+  if ($('#immZoomRange')) { $('#immZoomRange').value = immZoom; $('#immZoomVal').textContent = `${immZoom}%`; }
   if ($('#immScaleRange')) { $('#immScaleRange').value = immScale; $('#immScaleVal').textContent = `${immScale}%`; }
   if ($('#immFontRange')) { $('#immFontRange').value = immFontSize; $('#immFontVal').textContent = `${immFontSize}px`; }
   if ($('#immGapRange')) { $('#immGapRange').value = immLineGap; $('#immGapVal').textContent = `${immLineGap}px`; }
@@ -3557,6 +3734,7 @@ if ($('#immTuneBtn')) {
   };
 }
 if ($('#immTuningPop')) $('#immTuningPop').addEventListener('click', (e) => e.stopPropagation());
+if ($('#immZoomRange')) $('#immZoomRange').oninput = () => { immZoom = Number($('#immZoomRange').value); applyImmTuning(); };
 if ($('#immScaleRange')) $('#immScaleRange').oninput = () => { immScale = Number($('#immScaleRange').value); applyImmTuning(); };
 if ($('#immFontRange')) $('#immFontRange').oninput = () => { immFontSize = Number($('#immFontRange').value); applyImmTuning(); };
 if ($('#immGapRange')) $('#immGapRange').oninput = () => { immLineGap = Number($('#immGapRange').value); applyImmTuning(); };
@@ -3566,7 +3744,7 @@ $$('#immStyleTabs [data-imm-style]').forEach(b => { b.onclick = () => { vinylSty
 if ($('#immTuneBubblesChk')) $('#immTuneBubblesChk').onchange = () => { if ($('#immTuneBubblesChk').checked !== immBubblesOn) toggleImmBubbles(); };
 if ($('#immTuneResetBtn')) {
   $('#immTuneResetBtn').onclick = () => {
-    immScale = 100; immFontSize = 22; immLineGap = 12; immActScale = 118; immAlign = 'left';
+    immZoom = 100; immScale = 100; immFontSize = 22; immLineGap = 12; immActScale = 118; immAlign = 'left';
     applyImmTuning(); toast('沉浸排版已恢复默认');
   };
 }
@@ -3638,38 +3816,66 @@ function createImmBubbleSlot(c, isSelf = false) {
   const el = document.createElement('div');
   el.className = 'imm-bubble' + (isSelf ? ' self-bubble' : '');
   el.innerHTML = `
-    <div class="imm-b-text" title="点击查看全部热评">${esc(c.content)}</div>
+    <div class="imm-b-text" title="轻点点赞热评">${esc(c.content)}</div>
     <div class="imm-b-meta">
       <span class="imm-b-user">${av}<span>${esc(c.user || '此刻听歌')}</span></span>
       <button type="button" class="imm-b-like-btn ${isLiked ? 'liked' : ''}" title="点个赞">
         ${SVG.heart}<span class="like-num">${fmtLikes(baseLikes)}</span>
       </button>
     </div>`;
-  el.querySelector('.imm-b-text').onclick = (ev) => {
-    ev.stopPropagation();
-    const cur = currentTrack();
-    closeImmersive();
-    setDock(true, 'comments');
-    if (cur) loadCommentsForTrack(cur);
-  };
   const likeBtn = el.querySelector('.imm-b-like-btn');
-  likeBtn.onclick = (ev) => {
+  const triggerBubbleLike = (ev) => {
     ev.stopPropagation();
     const nowLiked = !fakeLikedBubbles.has(bid);
     if (nowLiked) fakeLikedBubbles.add(bid); else fakeLikedBubbles.delete(bid);
     try { localStorage.setItem('lyra_fake_likes', JSON.stringify([...fakeLikedBubbles].slice(-200))); } catch {}
     likeBtn.classList.toggle('liked', nowLiked);
     likeBtn.querySelector('.like-num').textContent = fmtLikes(Number(c.liked_count || 0) + (nowLiked ? 1 : 0));
+    // Tactile jiggle + heart pulse right in place (NEVER exits fullscreen!)
+    el.classList.remove('jiggle-like');
+    void el.offsetWidth;
+    el.classList.add('jiggle-like');
     if (nowLiked) {
       const sp = document.createElement('span');
       sp.className = 'imm-like-spark';
       sp.textContent = '+1';
       likeBtn.appendChild(sp);
       setTimeout(() => sp.remove(), 750);
+      const hb = document.createElement('span');
+      hb.className = 'imm-heart-burst';
+      hb.innerHTML = SVG.heartFill;
+      el.appendChild(hb);
+      setTimeout(() => hb.remove(), 760);
     }
   };
+  el.onclick = triggerBubbleLike;
+  likeBtn.onclick = triggerBubbleLike;
   slot.appendChild(el);
   return slot;
+}
+
+function pushPrevImmBubble() {
+  const track = $('#immBubblesTrack');
+  const ov = $('#immersiveOverlay');
+  if (!track || !ov || !immBubblesOn || !immBubblePool.length) return null;
+  const n = immBubblePool.length;
+  immBubbleCursor = ((immBubbleCursor - 4) % n + n) % n;
+  const item = immBubblePool[immBubbleCursor];
+  immBubbleCursor = (immBubbleCursor + 3) % n;
+  if (!item) return null;
+  const existing = [...track.querySelectorAll('.imm-bubble-slot:not(.leaving)')];
+  if (existing.length >= 3) {
+    const last = existing[existing.length - 1];
+    const h = last.getBoundingClientRect().height;
+    last.style.height = `${h}px`;
+    void last.offsetHeight;
+    last.classList.add('leaving');
+    setTimeout(() => last.remove(), 940);
+  }
+  const slot = createImmBubbleSlot(item, false);
+  track.insertBefore(slot, track.firstChild);
+  requestAnimationFrame(() => requestAnimationFrame(() => slot.classList.remove('entering')));
+  return item;
 }
 
 function pushOneImmBubble(customComment = null, isSelf = false) {
@@ -3790,6 +3996,21 @@ if ($('#immBubblesStage')) {
       scheduleNextImmBubble(2600);
     }
   });
+  let bubbleWheelCool = 0;
+  $('#immBubblesStage').addEventListener('wheel', (e) => {
+    if (!immBubblesOn || immBubblePool.length <= 1) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && Math.abs(e.deltaY) > 12) {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = Date.now();
+      if (now - bubbleWheelCool < 360) return;
+      bubbleWheelCool = now;
+      stopImmBubbleCycle();
+      if (e.deltaY > 0) pushOneImmBubble();
+      else pushPrevImmBubble();
+      scheduleNextImmBubble(computeBubbleDwellMs(null));
+    }
+  }, { passive: false });
 }
 
 function toggleImmBubbles() {
@@ -4441,6 +4662,10 @@ async function playAtIndex(idx) {
   renderQueue();
   saveSessionState();
 
+  // Start concurrent lyric lookup IMMEDIATELY in parallel with audio stream resolution!
+  lyricAutoRealignedKey = '';
+  loadLyrics(track);
+
   try {
     await ensureLiveToken(track);
     if (myReq !== playRequestId) return;
@@ -4460,7 +4685,6 @@ async function playAtIndex(idx) {
     : `/api/stream/${track.token}`;
   audio.playbackRate = playbackSpeed;
 
-  loadLyrics(track);
   updateMediaSession(track);
 
   audio.play().then(() => {
@@ -4668,6 +4892,18 @@ audio.addEventListener('loadedmetadata', () => {
   if (cur && !cur.is_local && (cur.duration_sec || 0) >= 90 && isFinite(d) && d > 0 && d < 20) {
     audio.pause();
     handlePlaybackFailure(cur, '检测到异常语音提示片段，已自动切换下一曲');
+    return;
+  }
+  // Duration-locked auto-realignment: if actual audio duration differs from lyric lookup duration by >8s, snap cleanly ONCE!
+  if (cur && isFinite(d) && d > 30) {
+    const rkey = `${cur.track_id || cur.song_name}::${Math.round(d)}`;
+    const maxLrcT = lyricLines.length ? (lyricLines[lyricLines.length - 1].t || 0) : 0;
+    const durMismatch = (lyricFetchedDuration <= 20 && lyricLines.length > 0 && (maxLrcT > d + 9 || maxLrcT < d * 0.48))
+      || (lyricFetchedDuration > 20 && Math.abs(lyricFetchedDuration - d) > 8);
+    if (durMismatch && lyricAutoRealignedKey !== rkey) {
+      lyricAutoRealignedKey = rkey;
+      loadLyrics(cur, false, d);
+    }
   }
 });
 audio.addEventListener('timeupdate', () => {
@@ -4814,18 +5050,17 @@ function renderLyricCandidate(lrcText, srcLabel) {
   lyricIsTimed = parsed.timed;
   lyricSourceLabel = srcLabel || (parsed.timed ? '同步歌词' : '纯文本歌词');
 
-  if ($('#lyricMetaBar')) {
-    $('#lyricMetaBar').hidden = false;
+  if ($('#lyricSourceTag')) {
     $('#lyricSourceTag').textContent = lyricLines.length
       ? (lyricIsTimed ? lyricSourceLabel : `${lyricSourceLabel} · 跟随进度滚动`)
       : '暂未匹配到歌词';
   }
   if ($('#lyricCycleAltBtn')) {
     $('#lyricCycleAltBtn').hidden = lyricAlts.length < 2;
-    $('#lyricCycleAltBtn').textContent = `换轴 (${lyricAltIdx + 1}/${lyricAlts.length})`;
+    $('#lyricCycleAltBtn').textContent = `切换时间轴版本 (${lyricAltIdx + 1}/${lyricAlts.length})`;
   }
   if (!lyricLines.length) {
-    targets.forEach(s => { s.innerHTML = '<div class="empty">暂未找到同步歌词，可点击上方「重搜」</div>'; });
+    targets.forEach(s => { s.innerHTML = '<div class="empty">暂未找到同步歌词，可点右上角时钟图标重搜</div>'; });
     pushNativeLyric(true);
     return;
   }
@@ -4846,28 +5081,33 @@ function renderLyricCandidate(lrcText, srcLabel) {
   pushNativeLyric(true);
 }
 
-async function loadLyrics(trackOrToken, forceRefresh = false) {
+async function loadLyrics(trackOrToken, forceRefresh = false, exactDurOverride = 0) {
   const reqId = ++lyricRequestId;
   lyricLines = []; lyricActive = -1; lyricIsTimed = true; lyricSourceLabel = '';
   lyricAlts = []; lyricAltIdx = 0;
   const targets = [$('#lyricsScroll'), $('#immersiveLyricsScroll')];
-  targets.forEach(s => { s.innerHTML = '<div class="empty">正在精准匹配时间轴歌词…</div>'; s.scrollTop = 0; });
+  targets.forEach(s => { s.innerHTML = '<div class="empty">正在并发匹配精确时间轴歌词…</div>'; s.scrollTop = 0; });
   $('#npMiniLyric').textContent = '';
-  if ($('#lyricMetaBar')) $('#lyricMetaBar').hidden = true;
 
   const track = (typeof trackOrToken === 'object' && trackOrToken) ? trackOrToken : currentTrack();
   lyricOffset = loadSavedLyricOffset(track);
   const token = typeof trackOrToken === 'string' ? trackOrToken : (track && track.token);
   const refreshQ = forceRefresh ? '1' : '0';
+  const durVal = exactDurOverride > 20
+    ? exactDurOverride
+    : ((isFinite(audio.duration) && audio.duration > 20 && currentTrack() === track) ? audio.duration : (Number(track && track.duration_sec) || parseDurSecs(track && track.duration) || 0));
+  lyricFetchedDuration = durVal;
 
   let url = '';
   if (token && !(track && track.is_local)) {
-    url = `/api/lyric/${encodeURIComponent(token)}?refresh=${refreshQ}`;
+    url = `/api/lyric/${encodeURIComponent(token)}?refresh=${refreshQ}&duration=${encodeURIComponent(Math.round(durVal))}`;
   } else if (track && track.song_name) {
     const p = new URLSearchParams({
       song: track.song_name || '',
       artist: track.singers || '',
-      duration: String(track.duration_sec || audio.duration || 0),
+      source_id: track.source_id || '',
+      identifier: track.identifier || '',
+      duration: String(Math.round(durVal)),
       refresh: refreshQ,
     });
     url = `/api/lyric/lookup?${p.toString()}`;
@@ -4886,8 +5126,8 @@ async function loadLyrics(trackOrToken, forceRefresh = false) {
     renderLyricCandidate(data.lyric || '', data.source || '');
   } catch {
     if (reqId !== lyricRequestId) return;
-    targets.forEach(s => { s.innerHTML = '<div class="empty">歌词加载失败，可点击「重搜」重试</div>'; });
-    if ($('#lyricMetaBar')) { $('#lyricMetaBar').hidden = false; $('#lyricSourceTag').textContent = '歌词加载失败'; }
+    targets.forEach(s => { s.innerHTML = '<div class="empty">歌词加载失败，可点右上角时钟图标重试</div>'; });
+    if ($('#lyricSourceTag')) $('#lyricSourceTag').textContent = '歌词加载失败';
     pushNativeLyric(true);
   }
 }

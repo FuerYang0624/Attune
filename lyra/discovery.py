@@ -1469,16 +1469,10 @@ class RadioCoverCache:
                 self._refreshing = False
 
     def get_radios(self):
-        now = time.time()
-        with self._lock:
-            covers = dict(self._covers.get('covers') or {})
-            stale = (len(covers) < len(MOOD_RADIOS)) or (now - self._covers.get('updated_at', 0) > self._ttl)
-        if stale:
-            threading.Thread(target=self.refresh_now, daemon=True).start()
         out = []
         for r in MOOD_RADIOS:
             item = dict(r)
-            item['cover_url'] = covers.get(r['id'], '')
+            item['cover_url'] = f'/static/assets/radios/{r["id"]}.jpg'
             out.append(item)
         return out
 
