@@ -217,10 +217,10 @@ html[data-theme="vinyl_noir"] .bg-scene{
 .bg-wallpaper::after{content:'';position:absolute;inset:0;background:rgba(12,14,20,var(--wp-dim));transition:background .3s ease}
 html.has-wp .bg-wallpaper{opacity:1}
 html.has-wp{
-  --text:rgba(250,251,255,.96);--muted:rgba(222,228,244,.76);
-  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,20,28,.64));
-  --glass:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,20,28,.76));
-  --line:rgba(255,255,255,.13);--specular:rgba(255,255,255,.16);--shadow:rgba(0,0,0,.36);
+  --text:rgba(252,253,255,.97);--muted:rgba(228,234,248,.78);
+  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,32,.46));
+  --glass:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,32,.56));
+  --line:rgba(255,255,255,.15);--specular:rgba(255,255,255,.22);--shadow:rgba(0,0,0,.34);
 }
 html.has-wp[data-theme="light"],
 html.has-wp[data-theme="mist_blue"],
@@ -707,9 +707,9 @@ html[data-theme="kyoto"] .np-top-btn.on{color:#101218}
 
 /* Pane 2: Full Synced Lyrics */
 .np-lrc-scroll{
-  position:relative;flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:24% 8px 36%;text-align:center;
-  mask-image:linear-gradient(transparent,#000 12%,#000 86%,transparent);
-  -webkit-mask-image:linear-gradient(transparent,#000 12%,#000 86%,transparent);
+  position:relative;flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:24% 10px 30%;margin:6px 0 8px;text-align:center;
+  mask-image:linear-gradient(transparent 0%, rgba(0,0,0,.35) 11%, #000 22%, #000 78%, rgba(0,0,0,.35) 89%, transparent 100%);
+  -webkit-mask-image:linear-gradient(transparent 0%, rgba(0,0,0,.35) 11%, #000 22%, #000 78%, rgba(0,0,0,.35) 89%, transparent 100%);
 }
 .np-lrc-line{
   font-size:var(--lrc-size);line-height:1.62;color:rgba(248,250,255,.64);padding:9px 6px;

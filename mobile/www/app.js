@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -839,6 +839,7 @@ function applyMobCoffeeVis(show) {
   if ($('#mobSearchCoffeeBtn')) $('#mobSearchCoffeeBtn').hidden = !vis;
   if ($('#mobCoffeeBtn')) $('#mobCoffeeBtn').hidden = !vis;
   if ($('#mobShowCoffeeChk')) $('#mobShowCoffeeChk').checked = vis;
+  if ($('#mobCoffeeToggleBtn')) $('#mobCoffeeToggleBtn').textContent = vis ? '隐藏顶部图标' : '显示顶部图标';
   localStorage.setItem('attune_mob_show_coffee', vis ? '1' : '0');
 }
 applyMobCoffeeVis(localStorage.getItem('attune_mob_show_coffee') !== '0');
@@ -846,6 +847,13 @@ if ($('#mobShowCoffeeChk')) {
   $('#mobShowCoffeeChk').onchange = () => {
     applyMobCoffeeVis($('#mobShowCoffeeChk').checked);
     toast($('#mobShowCoffeeChk').checked ? '已显示咖啡打赏图标' : '已隐藏顶部咖啡图标');
+  };
+}
+if ($('#mobCoffeeToggleBtn')) {
+  $('#mobCoffeeToggleBtn').onclick = () => {
+    const next = localStorage.getItem('attune_mob_show_coffee') === '0';
+    applyMobCoffeeVis(next);
+    toast(next ? '已显示顶部咖啡打赏图标' : '已隐藏顶部咖啡图标（随时可在设置中恢复）');
   };
 }
 
@@ -1591,11 +1599,26 @@ async function loadLyrics(track, reqId) {
   const box = $('#npLrcScroll');
   if (!lrcLines.length) { box.innerHTML = `<div class="empty-box">暂无同步歌词</div>`; return; }
   box.innerHTML = '';
+  let lastLrcTapIdx = -1, lastLrcTapTs = 0;
   lrcLines.forEach((l, i) => {
     const d = document.createElement('div');
     d.className = 'np-lrc-line'; d.dataset.i = i;
     d.innerHTML = `<span class="ml-txt">${esc(l.text)}</span>` + (l.sub ? `<span class="sub">${esc(l.sub)}</span>` : '');
-    d.onclick = () => { if (isFinite(activeAudio.duration)) activeAudio.currentTime = Math.max(0, l.t - lrcOffset); };
+    // Require DOUBLE-TAP on a lyric line to seek (single tap never jumps!)
+    d.onclick = () => {
+      const now = Date.now();
+      if (lastLrcTapIdx === i && (now - lastLrcTapTs) < 360) {
+        lastLrcTapIdx = -1;
+        lastLrcTapTs = 0;
+        if (isFinite(activeAudio.duration)) {
+          activeAudio.currentTime = Math.max(0, l.t - lrcOffset);
+          toast('已跳转至该句歌词');
+        }
+      } else {
+        lastLrcTapIdx = i;
+        lastLrcTapTs = now;
+      }
+    };
     box.appendChild(d);
   });
   syncLyrics(activeAudio.currentTime || 0);

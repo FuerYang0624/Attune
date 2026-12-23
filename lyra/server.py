@@ -1185,7 +1185,16 @@ def _direct_migu_resolve_for_quality(song_name, singers, quality='high'):
             headers=_MIGU_HDRS, timeout=5,
         )
         items = ((r.json().get('songResultData') or {}).get('result') or []) if r.status_code == 200 else []
-        for it in items[:3]:
+        want_art = _norm_lyric_token(re.split(r'[/,&、，]', _strip_source_watermark(singers or ''))[0])
+        want_tit = _norm_lyric_token(_strip_source_watermark(song_name or ''))
+        for it in items[:4]:
+            cand_tit = _norm_lyric_token(it.get('name') or '')
+            cand_art = _norm_lyric_token(' '.join(str(s.get('name') or '') for s in (it.get('singers') or []) if isinstance(s, dict)))
+            # Reject obvious mismatched covers (e.g., uploader "小海" covering "安和桥-宋冬野")!
+            if want_art and cand_art and want_art not in cand_art and cand_art not in want_art:
+                continue
+            if want_tit and cand_tit and want_tit not in cand_tit and cand_tit not in want_tit:
+                continue
             cid = str(it.get('copyrightId') or '').strip()
             content_id = str(it.get('contentId') or '').strip()
             if not cid or not content_id:
@@ -1643,45 +1652,56 @@ def smart_resolve_track(record, quality='high', force_quality=False):
 
         def _score_rec(rec, src):
             sc = 0
+            raw_ct = str(rec.get('song_name') or '')
+            raw_ca = str(rec.get('singers') or '')
             nt = _norm_lyric_token(song_name)
-            ct = _norm_lyric_token(rec.get('song_name'))
+            ct = _norm_lyric_token(raw_ct)
             if nt and ct:
                 if ct == nt:
-                    sc += 65
+                    sc += 72
                 elif nt in ct or ct in nt:
-                    sc += 35
+                    sc += 34
             na = _norm_lyric_token(primary_artist)
-            ca = _norm_lyric_token(rec.get('singers'))
-            if na and ca and (na in ca or ca in na):
-                sc += 45
+            ca = _norm_lyric_token(raw_ca)
+            if na and ca:
+                if na == ca or na in ca or ca in na:
+                    sc += 62
+                else:
+                    # Strictly penalize cover uploads with completely different artist!
+                    sc -= 68
+            # Extra penalty if title embeds "-原唱" while uploader is a random cover artist
+            if na and '-' in raw_ct and na in _norm_lyric_token(raw_ct) and (not ca or na not in ca):
+                sc -= 45
             if rec.get('lossless'):
                 sc += 8
             if src == orig_source:
-                sc += 5
-            if '伴奏' in str(rec.get('song_name') or '') and '伴奏' not in song_name:
-                sc -= 40
+                sc += 6
+            low_ct = raw_ct.lower()
+            low_nt = song_name.lower()
+            for bad in ('伴奏', '翻唱', 'cover', 'dj', '铃声', 'remix'):
+                if bad in low_ct and bad not in low_nt:
+                    sc -= 48
             return sc
 
-        def query_direct_migu():
-            recs = _direct_migu_search_records(keyword, limit=4)
-            # Small bonus (+14) for genuine full studio Migu streams over Kuwo
-            return [(_score_rec(r, 'MiguMusicClient') + 14, 'direct', r) for r in recs]
-
         def query_direct_netease():
-            recs = _direct_netease_search_records(keyword, limit=4)
-            return [(_score_rec(r, 'NeteaseMusicClient') + 8, 'direct', r) for r in recs]
+            recs = _direct_netease_search_records(keyword, limit=5)
+            return [(_score_rec(r, 'NeteaseMusicClient') + 12, 'direct', r) for r in recs]
 
         def query_direct_kuwo():
-            recs = _direct_kuwo_search_records(keyword, limit=4)
-            return [(_score_rec(r, 'KuwoMusicClient'), 'direct', r) for r in recs]
+            recs = _direct_kuwo_search_records(keyword, limit=5)
+            return [(_score_rec(r, 'KuwoMusicClient') + 10, 'direct', r) for r in recs]
+
+        def query_direct_migu():
+            recs = _direct_migu_search_records(keyword, limit=5)
+            return [(_score_rec(r, 'MiguMusicClient') + 6, 'direct', r) for r in recs]
 
         best = None
         pool = ThreadPoolExecutor(max_workers=3)
         try:
             futs = [
-                pool.submit(query_direct_migu),
                 pool.submit(query_direct_netease),
                 pool.submit(query_direct_kuwo),
+                pool.submit(query_direct_migu),
             ]
             for fut in as_completed(futs, timeout=12):
                 try:
@@ -1691,7 +1711,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                 for item in scored_list:
                     if best is None or item[0] > best[0]:
                         best = item
-                if best and best[0] >= 100:
+                if best and best[0] >= 130:
                     break
         except Exception:
             pass
@@ -1966,81 +1986,106 @@ def _parse_ver_tuple(v):
 @app.route('/api/check-update')
 def api_check_update():
     cur = __version__
-    latest = ''
-    notes = ''
-    release_url = 'https://github.com/FuerYang0624/Lyra/releases/latest'
-    assets = []
-    manifest_dl = ''
     plat = sys.platform
-    # 0. Try China-accessible jsDelivr version.json manifest first (<100ms, no GitHub API rate limit!)
-    for v_url in (
-        f'https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={int(time.time())}',
-        f'https://fastly.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={int(time.time())}',
-    ):
-        try:
-            r = requests.get(v_url, headers={'User-Agent': 'Lyra-App'}, timeout=5)
-            if r.status_code == 200:
-                vj = r.json()
-                latest = str(vj.get('version') or '').lstrip('vV').strip()
-                if latest:
-                    notes = str(vj.get('notes') or '')[:420]
-                    release_url = vj.get('release_url') or f'https://github.com/FuerYang0624/Lyra/releases/tag/v{latest}'
-                    plat_key = 'macos_urls' if plat == 'darwin' else ('windows_urls' if plat.startswith('win') else 'linux_urls')
-                    cand = vj.get(plat_key) or []
-                    if isinstance(cand, list) and cand:
-                        manifest_dl = str(cand[0])
-                    break
-        except Exception:
-            pass
-    # 1. Fallback to GitHub Releases API
-    if not latest:
-        try:
-            r = requests.get(
-                'https://api.github.com/repos/FuerYang0624/Lyra/releases/latest',
-                headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'Lyra-App'},
-                timeout=6,
-            )
-            if r.status_code == 200:
-                d = r.json()
-                latest = str(d.get('tag_name') or '').lstrip('vV')
-                notes = str(d.get('body') or '')[:420]
-                release_url = d.get('html_url') or release_url
-                assets = d.get('assets') or []
-        except Exception:
-            pass
-    # 2. Rate-limit-proof fallback via GitHub web redirect Location header
-    if not latest:
+    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+    plat_key = 'macos_urls' if plat == 'darwin' else ('windows_urls' if plat.startswith('win') else 'linux_urls')
+    # Query multiple real-time sources in parallel and ALWAYS pick the highest SemVer so stale CDNs never shadow new releases!
+    candidates = []  # list of (ver_tuple, latest, notes, release_url, dl_url)
+
+    def _from_gh_redirect():
         try:
             r = requests.get(
                 'https://github.com/FuerYang0624/Lyra/releases/latest',
                 headers={'User-Agent': 'Mozilla/5.0'},
                 allow_redirects=False,
-                timeout=6,
+                timeout=4.5,
             )
             loc = r.headers.get('Location', '')
             m = re.search(r'/tag/v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)', loc)
             if m:
-                latest = m.group(1)
-                release_url = f'https://github.com/FuerYang0624/Lyra/releases/tag/v{latest}'
+                v = m.group(1)
+                return (_parse_ver_tuple(v), v, '', f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', f'https://github.com/FuerYang0624/Lyra/releases/download/v{v}/{fname}')
         except Exception:
             pass
-    if not latest:
+        return None
+
+    def _from_manifest(url):
+        try:
+            r = requests.get(url, headers={'User-Agent': 'Attune-App/2.7', 'Cache-Control': 'no-cache'}, timeout=4.5)
+            if r.status_code == 200:
+                vj = r.json()
+                v = str(vj.get('version') or '').lstrip('vV').strip()
+                if v:
+                    c_urls = vj.get(plat_key) or []
+                    dl = str(c_urls[0]) if (isinstance(c_urls, list) and c_urls) else ''
+                    return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420], vj.get('release_url') or f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', dl)
+        except Exception:
+            pass
+        return None
+
+    def _from_gh_api():
+        try:
+            r = requests.get(
+                'https://api.github.com/repos/FuerYang0624/Lyra/releases/latest',
+                headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'Attune-App/2.7'},
+                timeout=4.5,
+            )
+            if r.status_code == 200:
+                d = r.json()
+                v = str(d.get('tag_name') or '').lstrip('vV').strip()
+                if v:
+                    want = '.dmg' if plat == 'darwin' else ('.zip' if plat.startswith('win') else '.tar.gz')
+                    dl = ''
+                    for a in (d.get('assets') or []):
+                        if str(a.get('name') or '').endswith(want) and a.get('browser_download_url'):
+                            dl = a['browser_download_url']
+                            break
+                    return (_parse_ver_tuple(v), v, str(d.get('body') or '')[:420], d.get('html_url') or f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', dl)
+        except Exception:
+            pass
+        return None
+
+    ts = int(time.time())
+    probes = [
+        _from_gh_redirect,
+        lambda: _from_manifest(f'https://raw.githubusercontent.com/FuerYang0624/Lyra/main/version.json?t={ts}'),
+        _from_gh_api,
+        lambda: _from_manifest(f'https://gh-proxy.com/https://raw.githubusercontent.com/FuerYang0624/Lyra/main/version.json?t={ts}'),
+        lambda: _from_manifest(f'https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={ts}'),
+    ]
+    with ThreadPoolExecutor(max_workers=len(probes)) as pool:
+        futs = [pool.submit(fn) for fn in probes]
+        try:
+            for fut in as_completed(futs, timeout=5.5):
+                try:
+                    res = fut.result()
+                    if res:
+                        candidates.append(res)
+                except Exception:
+                    continue
+        except Exception:
+            for fut in futs:
+                if fut.done():
+                    try:
+                        res = fut.result()
+                        if res:
+                            candidates.append(res)
+                    except Exception:
+                        pass
+
+    if not candidates:
         return jsonify({'ok': False, 'current_version': cur, 'has_update': False, 'message': '检查更新超时，请稍后再试'})
 
-    want = '.dmg' if plat == 'darwin' else ('.zip' if plat.startswith('win') else '.tar.gz')
-    dl_url = manifest_dl or release_url
-    for a in assets:
-        nm = str(a.get('name') or '')
-        if nm.endswith(want) and a.get('browser_download_url'):
-            dl_url = a['browser_download_url']
-            break
-    if dl_url == release_url and latest:
-        fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
-        dl_url = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
-
-    has_update = _parse_ver_tuple(latest) > _parse_ver_tuple(cur)
-    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+    candidates.sort(key=lambda x: (x[0], 1 if x[2] else 0), reverse=True)
+    best_t, latest, notes, release_url, manifest_dl = candidates[0]
+    if not notes:
+        for c in candidates:
+            if c[0] == best_t and c[2]:
+                notes = c[2]
+                break
     direct_gh = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
+    dl_url = manifest_dl or direct_gh
+    has_update = best_t > _parse_ver_tuple(cur)
     cand_urls = []
     for u in (
         dl_url if dl_url and dl_url != release_url else '',
@@ -2055,7 +2100,8 @@ def api_check_update():
         'current_version': cur,
         'latest_version': latest,
         'has_update': has_update,
-        'can_auto_install': (plat == 'darwin'),
+        'can_auto_install': (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')),
+        'platform': plat,
         'release_url': release_url,
         'download_url': dl_url,
         'download_urls': cand_urls,
@@ -2201,9 +2247,118 @@ def _run_macos_self_update(urls, version):
         shutil.rmtree(mnt_dir, ignore_errors=True)
 
 
+def _download_update_archive(urls, dest_path, version):
+    """Shared resilient multi-mirror downloader with live progress for macOS / Windows / Linux auto-update."""
+    last_err = '下载通道不可达'
+    for idx, url in enumerate(urls):
+        try:
+            _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx + 1}/{len(urls)}）…')
+            with requests.get(url, headers={'User-Agent': 'Attune-Updater/2.7'}, stream=True, timeout=(10, 150), allow_redirects=True) as r:
+                if r.status_code != 200:
+                    last_err = f'HTTP {r.status_code}'
+                    continue
+                total = int(r.headers.get('Content-Length') or 0)
+                got = 0
+                with open(dest_path, 'wb') as f:
+                    for chunk in r.iter_content(chunk_size=131072):
+                        if not chunk:
+                            continue
+                        f.write(chunk)
+                        got += len(chunk)
+                        if total > 0:
+                            pct = 5 + int((got / total) * 75)
+                            mb_got = got / (1024 * 1024)
+                            mb_tot = total / (1024 * 1024)
+                            _set_update_job('downloading', pct, f'正在下载 v{version} · {mb_got:.1f} / {mb_tot:.1f} MB')
+                if got < 80_000:
+                    last_err = '安装包文件过小'
+                    continue
+                return True, ''
+        except Exception as e:
+            last_err = str(e)[:80]
+            continue
+    return False, last_err
+
+
+def _run_windows_self_update(urls, version):
+    import tempfile, zipfile
+    zip_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.zip')
+    stage_dir = tempfile.mkdtemp(prefix='attune_win_upd_')
+    try:
+        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Windows 版 v{version}…', version)
+        ok, err = _download_update_archive(urls, zip_path, version)
+        if not ok:
+            _set_update_job('error', 0, f'自动下载失败（{err}），可点击右侧链接手动下载 ZIP')
+            return
+        _set_update_job('installing', 85, '下载完成，正在解压新版安装包…')
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            zf.extractall(stage_dir)
+        # Locate extracted app root (handle single nested folder inside zip)
+        entries = [os.path.join(stage_dir, n) for n in os.listdir(stage_dir) if not n.startswith('__MACOSX')]
+        src_root = entries[0] if (len(entries) == 1 and os.path.isdir(entries[0])) else stage_dir
+        is_frozen = getattr(sys, 'frozen', False)
+        if is_frozen:
+            target_dir = os.path.dirname(os.path.abspath(sys.executable))
+            exe_name = os.path.basename(sys.executable)
+            bat_path = os.path.join(tempfile.gettempdir(), f'attune_apply_{int(time.time())}.bat')
+            bat_script = (
+                '@echo off\r\n'
+                'timeout /t 2 /nobreak >nul\r\n'
+                f'xcopy /E /Y /I "{src_root}\\*" "{target_dir}\\" >nul\r\n'
+                f'start "" "{os.path.join(target_dir, exe_name)}"\r\n'
+                f'rmdir /S /Q "{stage_dir}" >nul 2>&1\r\n'
+                f'del /Q "{zip_path}" >nul 2>&1\r\n'
+                'del "%~f0"\r\n'
+            )
+            with open(bat_path, 'w', encoding='utf-8') as bf:
+                bf.write(bat_script)
+            _set_update_job('restarting', 100, f'Attune v{version} 已准备就绪，正在自动替换并重启…')
+            subprocess.Popen(['cmd', '/c', bat_path], creationflags=0x08000000)
+            threading.Timer(1.3, lambda: os._exit(0)).start()
+        else:
+            dl_dest = os.path.join(os.path.expanduser('~'), 'Downloads', f'Attune-v{version}-Windows')
+            shutil.rmtree(dl_dest, ignore_errors=True)
+            shutil.copytree(src_root, dl_dest)
+            try:
+                os.startfile(dl_dest)
+            except Exception:
+                pass
+            _set_update_job('restarting', 100, f'v{version} 已下载并解压至「下载/Attune-v{version}-Windows」，已为你打开目录！')
+    except Exception as e:
+        _set_update_job('error', 0, f'Windows 自动更新出错：{str(e)[:90]}')
+
+
+def _run_linux_self_update(urls, version):
+    import tempfile, tarfile
+    tgz_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.tar.gz')
+    stage_dir = tempfile.mkdtemp(prefix='attune_lin_upd_')
+    try:
+        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Linux 版 v{version}…', version)
+        ok, err = _download_update_archive(urls, tgz_path, version)
+        if not ok:
+            _set_update_job('error', 0, f'自动下载失败（{err}），可点击右侧链接手动下载')
+            return
+        _set_update_job('installing', 85, '下载完成，正在解压新版安装包…')
+        with tarfile.open(tgz_path, 'r:gz') as tf:
+            tf.extractall(stage_dir)
+        entries = [os.path.join(stage_dir, n) for n in os.listdir(stage_dir)]
+        src_root = entries[0] if (len(entries) == 1 and os.path.isdir(entries[0])) else stage_dir
+        dl_dest = os.path.join(os.path.expanduser('~'), 'Downloads', f'Attune-v{version}-Linux')
+        shutil.rmtree(dl_dest, ignore_errors=True)
+        shutil.copytree(src_root, dl_dest)
+        try:
+            subprocess.Popen(['xdg-open', dl_dest], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        _set_update_job('restarting', 100, f'v{version} 已下载并解压至 ~/Downloads/Attune-v{version}-Linux！')
+    except Exception as e:
+        _set_update_job('error', 0, f'Linux 自动更新出错：{str(e)[:90]}')
+
+
 @app.route('/api/update/install', methods=['POST'])
 def api_install_update():
-    if sys.platform != 'darwin':
+    plat = sys.platform
+    if not (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')):
         return jsonify({'ok': False, 'message': '当前系统请使用浏览器下载安装包覆盖安装'})
     with _UPDATE_LOCK:
         if _UPDATE_JOB['state'] in ('downloading', 'installing', 'restarting'):
@@ -2211,10 +2366,11 @@ def api_install_update():
     body = request.get_json(silent=True) or {}
     version = str(body.get('version') or '').lstrip('vV').strip()
     urls = body.get('urls') or []
+    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
     if not isinstance(urls, list) or not urls:
         if not version:
             return jsonify({'ok': False, 'message': '请先检查更新以获取最新版本号'})
-        direct = f'https://github.com/FuerYang0624/Lyra/releases/download/v{version}/Lyra-macOS-arm64.dmg'
+        direct = f'https://github.com/FuerYang0624/Lyra/releases/download/v{version}/{fname}'
         urls = [f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}', direct]
     # Validate URLs strictly stay on trusted GitHub / proxy hosts
     safe_urls = [
@@ -2228,7 +2384,8 @@ def api_install_update():
     if not safe_urls:
         return jsonify({'ok': False, 'message': '无效的更新包地址'})
     _set_update_job('downloading', 1, f'准备自动更新至 v{version}…', version)
-    threading.Thread(target=_run_macos_self_update, args=(safe_urls, version), daemon=True).start()
+    worker = _run_macos_self_update if plat == 'darwin' else (_run_windows_self_update if plat.startswith('win') else _run_linux_self_update)
+    threading.Thread(target=worker, args=(safe_urls, version), daemon=True).start()
     return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
 
 
@@ -4665,28 +4822,36 @@ def api_plaza_curated_detail(cid):
     selected_queries = pool[:12]
 
     def _fetch_one(q):
-        try:
-            recs = _direct_migu_search_records(q, limit=1)
-            if not recs:
-                recs = _direct_netease_search_records(q, limit=1)
-            if not recs:
-                recs = _direct_kuwo_search_records(q, limit=1)
-            if recs:
-                _, payload = REGISTRY.add_persisted(recs[0])
-                return payload
-        except Exception:
-            pass
-        # Resilient metadata-only fallback via NetEase cloudsearch so curated tracks NEVER drop!
+        q_parts = [p.strip() for p in re.split(r'\s+', str(q or '').strip()) if p.strip()]
+        want_title = _norm_lyric_token(q_parts[0]) if q_parts else ''
+        want_artist = _norm_lyric_token(q_parts[-1]) if len(q_parts) >= 2 else ''
+
+        # 1. Official NetEase CloudSearch FIRST (guarantees original studio artist, cover art & album — never random Migu covers!)
         try:
             r = requests.post(
                 'https://music.163.com/api/cloudsearch/pc',
-                data={'s': q, 'type': 1, 'limit': 1, 'offset': 0},
+                data={'s': q, 'type': 1, 'limit': 6, 'offset': 0},
                 headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
-                timeout=4, verify=False,
+                timeout=4.2, verify=False,
             )
             songs = ((r.json() or {}).get('result') or {}).get('songs') or []
-            if songs:
-                s = songs[0]
+            best_s, best_sc = None, -999
+            for s in songs:
+                nm = (s.get('name') or '').strip()
+                ar = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or ''
+                nt, na = _norm_lyric_token(nm), _norm_lyric_token(ar)
+                sc = 0
+                if want_title and nt:
+                    sc += 65 if nt == want_title else (32 if (want_title in nt or nt in want_title) else -20)
+                if want_artist and na:
+                    sc += 60 if (want_artist in na or na in want_artist) else -55
+                for bad in ('翻唱', 'cover', 'dj', '伴奏', '铃声'):
+                    if bad in nm.lower() and bad not in str(q).lower():
+                        sc -= 45
+                if sc > best_sc:
+                    best_sc, best_s = sc, s
+            if best_s and best_sc >= 20:
+                s = best_s
                 name = (s.get('name') or '').strip()
                 singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or '未知艺人'
                 al = s.get('al') or {}
@@ -4704,8 +4869,29 @@ def api_plaza_curated_detail(cid):
                     'duration': f'{m:02d}:{sec:02d}' if dur_s else '',
                     'duration_sec': dur_s,
                     'cover_url': al.get('picUrl') or '',
-                    'ext': '', 'file_size': '', 'lossless': False, 'has_lyric': True, 'needs_resolve': True,
+                    'ext': '', 'file_size': '', 'lossless': True, 'has_lyric': True, 'needs_resolve': True,
                 }
+        except Exception:
+            pass
+
+        # 2. Fallback to Kuwo / NetEase / Migu direct with strict original-artist scoring
+        try:
+            cands = (_direct_kuwo_search_records(q, limit=3) or []) + (_direct_migu_search_records(q, limit=3) or [])
+            best_rec, best_sc = None, -999
+            for rec in cands:
+                nm = str(rec.get('song_name') or '')
+                ar = str(rec.get('singers') or '')
+                nt, na = _norm_lyric_token(nm), _norm_lyric_token(ar)
+                sc = 0
+                if want_title and nt:
+                    sc += 65 if nt == want_title else (30 if want_title in nt else -20)
+                if want_artist and na:
+                    sc += 60 if (want_artist in na or na in want_artist) else -65
+                if sc > best_sc:
+                    best_sc, best_rec = sc, rec
+            if best_rec:
+                _, payload = REGISTRY.add_persisted(best_rec)
+                return payload
         except Exception:
             pass
         return None
@@ -5176,9 +5362,39 @@ def _fetch_kugou_synced_lyrics(song_name, singers, duration_sec=0):
     return out
 
 
+def _extract_lyric_queries(song_name, singers):
+    """Parse messy cover/platform titles like '安和桥-宋冬野' by '小海' into clean (title, original_artist)."""
+    s = _strip_source_watermark(song_name or '').strip()
+    a = _strip_source_watermark(singers or '').strip()
+    # Extract "(原唱 xxx)" or "（原唱：xxx）" if present
+    orig_m = re.search(r'[\(\（\[]\s*原唱[:：\s]*([^)\）\]]+)[\)\）\]]', s)
+    extracted_artist = orig_m.group(1).strip() if orig_m else ''
+    # Strip parenthetical suffixes like (Live), (DJ版), 《xxx》插曲
+    s_clean = re.sub(r'[\(\（\[【][^)\）\]】]*(?:原唱|live|dj|remix|版|插曲|主题曲|片尾曲|cover|翻唱|伴奏|演唱会)[^)\）\]】]*[\)\）\]】]', '', s, flags=re.I).strip()
+    s_clean = re.sub(r'[-—–]\s*《[^》]+》.*$', '', s_clean).strip()
+    # Split "Song-Artist" / "Song - Artist" (e.g. "安和桥-宋冬野" -> title="安和桥", artist="宋冬野")
+    if '-' in s_clean or '—' in s_clean:
+        parts = [p.strip() for p in re.split(r'\s*[-—–]\s*', s_clean, maxsplit=1) if p.strip()]
+        if len(parts) == 2 and len(parts[0]) >= 1 and len(parts[1]) >= 1:
+            if not extracted_artist:
+                # If singers already matches part[0], then format is "Artist - Song", else "Song - Artist"
+                if a and _norm_lyric_token(parts[0]) in _norm_lyric_token(a):
+                    s_clean = parts[1]
+                    extracted_artist = parts[0]
+                else:
+                    s_clean = parts[0]
+                    extracted_artist = parts[1]
+            else:
+                s_clean = parts[0]
+    eff_title = s_clean or s
+    eff_artist = extracted_artist or a
+    return eff_title, eff_artist
+
+
 def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False, source_id='', identifier=''):
+    clean_song, clean_artist = _extract_lyric_queries(song_name, singers)
     dur_bucket = int(round((duration_sec or 0) / 3.0) * 3) if (duration_sec and duration_sec > 20) else 0
-    cache_key = f"s2::{_norm_lyric_token(song_name)}::{_norm_lyric_token(singers)}::{dur_bucket}::{source_id if identifier else ''}"
+    cache_key = f"s3::{_norm_lyric_token(clean_song)}::{_norm_lyric_token(clean_artist)}::{dur_bucket}::{source_id if identifier else ''}"
     if not force_online:
         with _LYRIC_CACHE_LOCK:
             cached = _LYRIC_CACHE.get(cache_key)
@@ -5194,38 +5410,44 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
         if raw_bonus > 0:
             candidates.append((135 + raw_bonus - _trad_penalty(cleaned_raw), _to_simplified_zh(cleaned_raw), '原曲时间轴'))
 
-    # Concurrent 6-way race: exact source ID + QQ + NetEase + Kugou + LRCLIB (~0.4–1.8s total!)
-    if song_name:
+    def _run_race(q_title, q_artist, include_id=False, timeout_s=4.2):
         tasks = []
-        if source_id == 'NeteaseMusicClient' and identifier:
-            tasks.append(lambda: _fetch_netease_by_id(identifier))
-        elif source_id == 'KuwoMusicClient' and identifier:
-            tasks.append(lambda: _fetch_kuwo_by_id(identifier))
-        tasks.append(lambda: _fetch_qq_synced_lyrics(song_name, singers, duration_sec))
-        tasks.append(lambda: _fetch_netease_synced_lyrics(song_name, singers, duration_sec))
-        tasks.append(lambda: _fetch_kugou_synced_lyrics(song_name, singers, duration_sec))
-        tasks.append(lambda: _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec))
-
+        if include_id:
+            if source_id == 'NeteaseMusicClient' and identifier:
+                tasks.append(lambda: _fetch_netease_by_id(identifier))
+            elif source_id == 'KuwoMusicClient' and identifier:
+                tasks.append(lambda: _fetch_kuwo_by_id(identifier))
+        tasks.append(lambda: _fetch_qq_synced_lyrics(q_title, q_artist, duration_sec))
+        tasks.append(lambda: _fetch_netease_synced_lyrics(q_title, q_artist, duration_sec))
+        tasks.append(lambda: _fetch_kugou_synced_lyrics(q_title, q_artist, duration_sec))
+        if q_artist:
+            tasks.append(lambda: _fetch_lrclib_synced_lyrics(q_title, q_artist, duration_sec))
+        got = []
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
             futs = [pool.submit(fn) for fn in tasks]
             try:
-                for fut in as_completed(futs, timeout=4.2):
+                for fut in as_completed(futs, timeout=timeout_s):
                     try:
                         for sc, lrc, src_label in (fut.result() or []):
-                            pen = _trad_penalty(lrc)
-                            candidates.append((sc - pen, _to_simplified_zh(lrc), src_label))
+                            got.append((sc - _trad_penalty(lrc), _to_simplified_zh(lrc), src_label))
                     except Exception:
                         continue
             except Exception:
-                # Harvest any already-completed futures cleanly without failing!
                 for fut in futs:
                     if fut.done():
                         try:
                             for sc, lrc, src_label in (fut.result() or []):
-                                pen = _trad_penalty(lrc)
-                                candidates.append((sc - pen, _to_simplified_zh(lrc), src_label))
+                                got.append((sc - _trad_penalty(lrc), _to_simplified_zh(lrc), src_label))
                         except Exception:
                             pass
+        return got
+
+    # Pass 1: Concurrent 6-way race with smart-cleaned title & extracted original artist
+    if clean_song:
+        candidates.extend(_run_race(clean_song, clean_artist, include_id=True, timeout_s=4.2))
+        # Pass 2: Resilient title-only fallback if cover artist mismatched (e.g. "小海" covering "安和桥")!
+        if (not candidates or max(c[0] for c in candidates) < 35) and clean_artist:
+            candidates.extend(_run_race(clean_song, '', include_id=False, timeout_s=2.8))
 
     if candidates:
         candidates.sort(key=lambda x: -x[0])

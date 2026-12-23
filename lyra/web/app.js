@@ -521,21 +521,32 @@ async function init() {
   if ($('#searchInput')) setTimeout(() => $('#searchInput').focus(), 120);
 
   postNative({ type: 'ready', theme: currentTheme });
-  setTimeout(() => checkForUpdates(false), 3500);
+  if (localStorage.getItem('attune_auto_update_check') !== '0') {
+    setTimeout(() => checkForUpdates(false), 3200);
+  }
 }
 
 /* ------------------------------------------------------------------ */
-/* Built-in Automatic & Manual Update Checker                          */
+/* Built-in All-Platform Automatic & Manual Update Checker             */
 /* ------------------------------------------------------------------ */
 let lastUpdateInfo = null;
 let updatePollTimer = null;
+
+if ($('#prefAutoUpdateChk')) {
+  $('#prefAutoUpdateChk').checked = localStorage.getItem('attune_auto_update_check') !== '0';
+  $('#prefAutoUpdateChk').onchange = () => {
+    const on = $('#prefAutoUpdateChk').checked;
+    localStorage.setItem('attune_auto_update_check', on ? '1' : '0');
+    toast(on ? '已开启启动时自动检查新版本' : '已关闭启动自动检查（随时可手动点击检查更新）');
+  };
+}
 
 async function startDesktopAutoUpdate() {
   if (!lastUpdateInfo || !lastUpdateInfo.latest_version) return;
   const autoBtn = $('#updateAutoInstallBtn');
   const aboutBtn = $('#aboutAutoUpdateBtn');
-  if (autoBtn) { autoBtn.disabled = true; autoBtn.textContent = '更新中…'; }
-  if (aboutBtn) { aboutBtn.disabled = true; aboutBtn.textContent = '更新中…'; }
+  const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
+  [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = true; b.textContent = '更新中…'; } });
   $('#updateBanner').hidden = false;
   $('#updateBannerText').textContent = `正在启动自动更新至 Attune v${lastUpdateInfo.latest_version}…`;
   try {
@@ -546,8 +557,7 @@ async function startDesktopAutoUpdate() {
     }).then(r => r.json());
     if (!res.ok) {
       toast(res.message || '自动更新不可用，请点击手动下载');
-      if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '一键自动更新'; }
-      if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '立即自动更新'; }
+      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
       return;
     }
     if (updatePollTimer) clearInterval(updatePollTimer);
@@ -561,31 +571,31 @@ async function startDesktopAutoUpdate() {
         if (job.state === 'restarting') {
           clearInterval(updatePollTimer);
           updatePollTimer = null;
-          toast(`Attune v${job.version || lastUpdateInfo.latest_version} 安装完成，正在自动重启…`);
+          toast(txt || `Attune v${job.version || lastUpdateInfo.latest_version} 安装完成，正在自动重启…`);
         } else if (job.state === 'error') {
           clearInterval(updatePollTimer);
           updatePollTimer = null;
           toast(txt);
-          if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '重试自动更新'; }
-          if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '重试自动更新'; }
+          [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '重试自动更新'; } });
         }
       } catch {
-        // Server likely restarting with the newly installed Attune.app!
         clearInterval(updatePollTimer);
         updatePollTimer = null;
       }
     }, 750);
   } catch {
     toast('启动自动更新失败，请点击手动下载');
-    if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '一键自动更新'; }
-    if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '立即自动更新'; }
+    [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
   }
 }
 
 async function checkForUpdates(manual = false) {
   if (!manual) {
+    const snoozedVer = localStorage.getItem('lyra_update_snooze_ver') || '';
     const snoozedAt = Number(localStorage.getItem('lyra_update_snooze_at') || 0);
-    if (Date.now() - snoozedAt < 6 * 3600 * 1000) return;
+    if (snoozedVer && Date.now() - snoozedAt < 6 * 3600 * 1000) {
+      // Still query lightly if user never saw a newer tag
+    }
   } else {
     toast('正在检查最新版本…');
   }
@@ -599,22 +609,24 @@ async function checkForUpdates(manual = false) {
     const statusEl = $('#updateStatusText');
     const autoBtn = $('#updateAutoInstallBtn');
     const aboutBtn = $('#aboutAutoUpdateBtn');
+    const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
     const dlLink = $('#updateDownloadLink');
     if (d.has_update) {
+      const snoozedVer = localStorage.getItem('lyra_update_snooze_ver') || '';
+      const snoozedAt = Number(localStorage.getItem('lyra_update_snooze_at') || 0);
+      const isSnoozedSame = !manual && snoozedVer === d.latest_version && (Date.now() - snoozedAt < 6 * 3600 * 1000);
       $('#updateBannerText').textContent = `发现新版本 Attune · 知音 v${d.latest_version}（当前 v${d.current_version}）`;
       if (dlLink) {
         dlLink.href = d.download_url || d.release_url;
-        dlLink.textContent = d.can_auto_install ? '手动下载' : '立即下载更新';
+        dlLink.textContent = d.can_auto_install ? '直连下载' : '立即下载更新';
         dlLink.className = d.can_auto_install ? 'btn-subtle btn-xs' : 'btn-accent btn-xs';
       }
-      if (autoBtn) autoBtn.hidden = !d.can_auto_install;
-      if (aboutBtn) aboutBtn.hidden = !d.can_auto_install;
-      $('#updateBanner').hidden = false;
-      if (statusEl) statusEl.textContent = `发现新版 v${d.latest_version}（当前 v${d.current_version}）${d.can_auto_install ? ' · 支持一键自动更新并重启' : ''}`;
-      if (manual) toast(`发现新版本 v${d.latest_version}！${d.can_auto_install ? '点击顶部「一键自动更新」即可自动完成升级' : '已在页面顶部展示下载入口'}`);
+      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) b.hidden = !d.can_auto_install; });
+      if (!isSnoozedSame) $('#updateBanner').hidden = false;
+      if (statusEl) statusEl.textContent = `发现新版 v${d.latest_version}（当前 v${d.current_version}）${d.can_auto_install ? ' · 支持应用内一键自动更新' : ''}`;
+      if (manual) toast(`发现新版本 v${d.latest_version}！${d.can_auto_install ? '点击「一键自动更新」即可自动完成升级' : '已在顶部弹出下载链接'}`);
     } else {
-      if (autoBtn) autoBtn.hidden = true;
-      if (aboutBtn) aboutBtn.hidden = true;
+      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) b.hidden = true; });
       if (statusEl) statusEl.textContent = `当前 v${d.current_version} 已是最新版本 · Created by Fuer Yang`;
       if (manual) toast(`当前 v${d.current_version} 已是最新版本`);
     }
@@ -623,12 +635,16 @@ async function checkForUpdates(manual = false) {
   }
 }
 if ($('#updateAutoInstallBtn')) $('#updateAutoInstallBtn').onclick = startDesktopAutoUpdate;
+if ($('#coffeeAutoUpdateBtn')) $('#coffeeAutoUpdateBtn').onclick = startDesktopAutoUpdate;
 if ($('#aboutAutoUpdateBtn')) $('#aboutAutoUpdateBtn').onclick = startDesktopAutoUpdate;
 if ($('#checkUpdateBtn')) $('#checkUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#coffeeCheckUpdateBtn')) $('#coffeeCheckUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => {
   $('#updateBanner').hidden = true;
   localStorage.setItem('lyra_update_snooze_at', String(Date.now()));
+  if (lastUpdateInfo && lastUpdateInfo.latest_version) {
+    localStorage.setItem('lyra_update_snooze_ver', lastUpdateInfo.latest_version);
+  }
 };
 
 function updateDateCard() {
@@ -804,12 +820,15 @@ if (window.LyraFX) {
 }
 
 function applyUiFont(font, notify = false) {
-  currentUiFont = ['system', 'serif', 'rounded', 'kaiti'].includes(font) ? font : 'system';
+  currentUiFont = ['system', 'serif', 'rounded', 'kaiti', 'sans_clean', 'editorial'].includes(font) ? font : 'system';
   document.documentElement.setAttribute('data-font', currentUiFont);
   localStorage.setItem('lyra_ui_font', currentUiFont);
   $$('[data-ui-font]').forEach(b => b.classList.toggle('active', b.dataset.uiFont === currentUiFont));
   if (notify) {
-    const names = { system: '苹果默认', serif: '典雅宋体', rounded: '温润圆体', kaiti: '文艺楷体' };
+    const names = {
+      system: '苹果默认', serif: '典雅宋体', rounded: '温润圆体',
+      kaiti: '文艺楷体', sans_clean: '极简黑体', editorial: '诗刊衬线',
+    };
     toast(`全局字体已切换：${names[currentUiFont]}`);
   }
 }
@@ -1222,11 +1241,15 @@ $('#prefsModal').addEventListener('click', (e) => { if (e.target.id === 'prefsMo
 $('#coffeeBtn').onclick = () => { closeAllMenus(); $('#coffeeModal').hidden = false; };
 $('#coffeeModalClose').onclick = () => { $('#coffeeModal').hidden = true; };
 $('#coffeeModal').addEventListener('click', (e) => { if (e.target.id === 'coffeeModal') $('#coffeeModal').hidden = true; });
-// Toggleable sidebar coffee button (saved in localStorage)
+// Toggleable sidebar coffee button (synced across Appearance, About & Coffee Modal!)
 function applyCoffeeVisibility(show) {
   const vis = show !== false;
   if ($('#coffeeBtn')) $('#coffeeBtn').hidden = !vis;
   if ($('#prefShowCoffeeChk')) $('#prefShowCoffeeChk').checked = vis;
+  if ($('#aboutShowCoffeeChk')) $('#aboutShowCoffeeChk').checked = vis;
+  if ($('#coffeeModalToggleBtn')) {
+    $('#coffeeModalToggleBtn').textContent = vis ? '隐藏左下角咖啡图标' : '在左下角显示咖啡图标';
+  }
   localStorage.setItem('attune_show_coffee', vis ? '1' : '0');
 }
 applyCoffeeVisibility(localStorage.getItem('attune_show_coffee') !== '0');
@@ -1234,7 +1257,21 @@ if ($('#prefShowCoffeeChk')) {
   $('#prefShowCoffeeChk').onchange = () => {
     const on = $('#prefShowCoffeeChk').checked;
     applyCoffeeVisibility(on);
-    toast(on ? '已显示左下角咖啡打赏按钮' : '已隐藏左下角咖啡按钮（随时可在设置中恢复）');
+    toast(on ? '已显示左下角咖啡打赏按钮' : '已隐藏左下角咖啡按钮（可在「设置 → 关于与赞助」随时恢复）');
+  };
+}
+if ($('#aboutShowCoffeeChk')) {
+  $('#aboutShowCoffeeChk').onchange = () => {
+    const on = $('#aboutShowCoffeeChk').checked;
+    applyCoffeeVisibility(on);
+    toast(on ? '已显示左下角咖啡打赏按钮' : '已隐藏左下角咖啡按钮');
+  };
+}
+if ($('#coffeeModalToggleBtn')) {
+  $('#coffeeModalToggleBtn').onclick = () => {
+    const next = localStorage.getItem('attune_show_coffee') === '0';
+    applyCoffeeVisibility(next);
+    toast(next ? '已在左下角显示咖啡打赏图标' : '已隐藏左下角咖啡图标（随时可在设置与赞助中恢复）');
   };
 }
 $$('.prefs-tab').forEach(b => { b.onclick = () => switchPrefsTab(b.dataset.ptab); });
@@ -1527,6 +1564,9 @@ function openPlayerMoreMenu(anchorEl) {
     { icon: SVG.disc,      label: '切换全局诗意动效', hint: window.LyraFX ? (window.LyraFX.MODES.find(m => m.id === window.LyraFX.getMode())?.name || '关') : '', action: () => cyclePoeticFx() },
     { icon: SVG.download,  label: '下载管理列表', hint: dlCount ? `${dlCount}` : '', action: () => setDock(true, 'downloads') },
     { icon: SVG.moon,      label: '睡眠定时关闭', hint: sleepHint, action: () => { $('#sleepModal').hidden = false; } },
+    { sep: true },
+    { icon: SVG.sliders,   label: '偏好设置与外观…', action: () => openPreferences('appearance') },
+    { icon: SVG.resetPos,  label: '检查并自动更新软件…', action: () => checkForUpdates(true) },
   );
 
   menu.innerHTML = buildMenuHTML(items);
@@ -4510,7 +4550,12 @@ $('#immersiveOverlay').addEventListener('touchend', (e) => {
 
 function openImmersive() {
   if (!currentTrack()) { toast('请先播放一首歌曲'); return; }
-  $('#immersiveOverlay').hidden = false;
+  const ov = $('#immersiveOverlay');
+  const fx = $('#fxCanvas');
+  if (fx && ov && fx.parentElement !== ov) {
+    ov.insertBefore(fx, $('#immersiveTopbar'));
+  }
+  ov.hidden = false;
   document.body.classList.add('immersive-active');
   applyImmBubblesState();
   applyImmTuning();
@@ -4522,17 +4567,31 @@ function openImmersive() {
 function closeImmersive() {
   clearTimeout(immIdleTimer);
   stopImmBubbleCycle();
-  $('#immersiveOverlay').hidden = true;
+  const ov = $('#immersiveOverlay');
+  const fx = $('#fxCanvas');
+  const wp = $('#appWallpaper');
+  if (fx && wp && fx.parentElement === ov) {
+    wp.insertAdjacentElement('afterend', fx);
+  }
+  ov.hidden = true;
   document.body.classList.remove('immersive-active', 'immersive-player-hidden');
   closeAllMenus();
 }
 
 $('#immersiveBtn').onclick = openImmersive;
+// Double-click album cover (player bar OR side dock) to open Full-Screen Immersive Player!
 $('#npCover').onclick = () => {
+  if (isMiniPlayerMode) { postNative({ type: 'toggleMiniMode' }); }
+};
+$('#npCover').ondblclick = () => {
   if (isMiniPlayerMode) { postNative({ type: 'toggleMiniMode' }); return; }
   if (!$('#immersiveOverlay').hidden) { closeImmersive(); return; }
   openImmersive();
 };
+if ($('#dockNowCover')) {
+  $('#dockNowCover').title = '双击进入全屏沉浸播放 (F)';
+  $('#dockNowCover').ondblclick = () => openImmersive();
+}
 $('#immersiveClose').onclick = closeImmersive;
 if ($('#immersiveCollapseBtn')) $('#immersiveCollapseBtn').onclick = closeImmersive;
 
@@ -4544,17 +4603,30 @@ document.addEventListener('mousemove', (e) => {
   scheduleImmersiveAutoHide();
 });
 
-$('#immersiveOverlay').addEventListener('dblclick', (e) => {
-  if (e.target.closest('button, input, form, .lr, .ctx-menu, .imm-tuning-pop, .vinyl-stage, .imm-bubble')) return;
-  closeImmersive();
-});
-
+// Require TRIPLE-CLICK on blank area to exit Full-Screen Immersive Player (zero accidental exits!)
+let immBlankTapCount = 0;
+let immBlankTapTimer = null;
 $('#immersiveOverlay').addEventListener('click', (e) => {
   if (e.target.closest('button, input, form, .lr, .ctx-menu, .imm-tuning-pop, .vinyl-stage, .imm-bubble')) return;
-  if (!$('#immTuningPop').hidden) { $('#immTuningPop').hidden = true; return; }
-  const anyVisible = immHudVisible || immPlayerVisible;
-  setImmersiveHud(!anyVisible, !anyVisible);
-  if (!anyVisible) scheduleImmersiveAutoHide();
+  if (!$('#immTuningPop').hidden || ($('#immLyricPop') && !$('#immLyricPop').hidden) || ($('#immFxPop') && !$('#immFxPop').hidden)) {
+    closeAllMenus();
+    return;
+  }
+  immBlankTapCount += 1;
+  clearTimeout(immBlankTapTimer);
+  if (immBlankTapCount >= 3) {
+    immBlankTapCount = 0;
+    closeImmersive();
+    return;
+  }
+  immBlankTapTimer = setTimeout(() => {
+    if (immBlankTapCount === 1) {
+      const anyVisible = immHudVisible || immPlayerVisible;
+      setImmersiveHud(!anyVisible, !anyVisible);
+      if (!anyVisible) scheduleImmersiveAutoHide();
+    }
+    immBlankTapCount = 0;
+  }, 420);
 });
 
 function cyclePoeticFx() {
@@ -4593,6 +4665,7 @@ $('#immMoreBtn').onclick = (e) => {
     { icon: SVG.comment, label: '查看 / 下载歌曲热评', action: () => { closeImmersive(); setDock(true, 'comments'); if (cur) loadCommentsForTrack(cur); } },
     { icon: SVG.swap,    label: '切换音源 / 无损版本', action: () => openAlternativesModal() },
     { icon: SVG.sliders, label: '均衡器与倍速设置', action: () => { $('#eqModal').hidden = false; } },
+    { icon: SVG.sliders, label: '偏好设置与外观…', action: () => { closeImmersive(); openPreferences('appearance'); } },
   ];
   menu.innerHTML = buildMenuHTML(items);
   menu.querySelectorAll('.ctx-item').forEach(btn => {
@@ -4782,13 +4855,97 @@ function currentTrack() {
   return playQueue[queueIndex];
 }
 
+let queueOrigin = null;
+
 function startQueueFromList(list, index, contextId = null) {
   playQueue = list.map(t => ({ ...t }));
   queueContextId = contextId;
+  queueOrigin = {
+    view: activeView,
+    playlistId: activePlaylistId,
+    curatedPl: activeCuratedPl ? { ...activeCuratedPl } : null,
+    chartCategory,
+    chartPlatformFilter,
+    searchQuery: $('#searchInput')?.value.trim() || '',
+    contextId,
+  };
   shuffleHistory = [];
   consecutiveErrors = 0;
   playAtIndex(index);
 }
+
+function locateCurrentPlayingInMain() {
+  const cur = currentTrack();
+  if (!cur) { toast('当前没有正在播放的歌曲'); return; }
+  if (!$('#immersiveOverlay').hidden) closeImmersive();
+
+  const highlightRow = (attempts = 0) => {
+    const activeViewEl = $('.view.active');
+    const row = (activeViewEl && activeViewEl.querySelector(`.row[data-tid="${CSS.escape(cur.track_id)}"]`))
+      || $(`.row[data-tid="${CSS.escape(cur.track_id)}"]`);
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      row.classList.remove('locate-pulse');
+      void row.offsetWidth;
+      row.classList.add('locate-pulse');
+      setTimeout(() => row.classList.remove('locate-pulse'), 1600);
+      toast(`已定位：《${stripSiteWm(cur.song_name)}》`);
+      return;
+    }
+    if (attempts < 8) {
+      setTimeout(() => highlightRow(attempts + 1), 160);
+    } else {
+      // Fallback: open Queue panel and highlight the playing item cleanly
+      setDock(true, 'queue');
+      const qEl = $('#queueList .q-item.playing');
+      if (qEl) qEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast(`已在待播队列定位：《${stripSiteWm(cur.song_name)}》`);
+    }
+  };
+
+  const orig = queueOrigin;
+  if (orig && orig.view === 'playlist' && orig.playlistId) {
+    openPlaylist(orig.playlistId);
+    setTimeout(() => highlightRow(0), 120);
+    return;
+  }
+  if (cur.is_local) {
+    switchView('local');
+    setTimeout(() => highlightRow(0), 160);
+    return;
+  }
+  if (orig && orig.view === 'import' && orig.curatedPl && String(orig.contextId || '').startsWith('curated:')) {
+    switchView('import');
+    if (activeCuratedPl?.id !== orig.curatedPl.id || $('#importResultsWrap').hidden) {
+      openCuratedPlaylist(orig.curatedPl, false);
+    }
+    setTimeout(() => highlightRow(0), 180);
+    return;
+  }
+  if (orig && orig.view === 'charts') {
+    switchView('charts');
+    if (orig.chartCategory && chartCategory !== orig.chartCategory) {
+      loadCharts(false, orig.chartCategory);
+    }
+    setTimeout(() => highlightRow(0), 160);
+    return;
+  }
+  if (orig && orig.view) {
+    switchView(orig.view, orig.playlistId || null);
+    setTimeout(() => highlightRow(0), 120);
+    return;
+  }
+  // If restored from session without queueOrigin, check if track is in any user playlist first
+  const pl = playlists.find(p => (p.tracks || []).some(t => t.track_id === cur.track_id));
+  if (pl) {
+    openPlaylist(pl.id);
+    setTimeout(() => highlightRow(0), 140);
+  } else {
+    switchView('history');
+    setTimeout(() => highlightRow(0), 180);
+  }
+}
+if ($('#locatePlayingBtn')) $('#locatePlayingBtn').onclick = locateCurrentPlayingInMain;
 
 function enqueueNext(track) {
   if (!playQueue.length || queueIndex < 0) {
@@ -5562,7 +5719,11 @@ function renderLyricCandidate(lrcText, srcLabel) {
       d.dataset.i = i;
       d.innerHTML = `<span class="lr-txt">${esc(l.text)}</span>` + (l.sub ? `<span class="lr-sub">${esc(l.sub)}</span>` : '');
       if (l.t != null) {
-        d.onclick = () => { if (isFinite(audio.duration)) audio.currentTime = Math.max(0, l.t - lyricOffset); };
+        d.title = '双击跳转到此句';
+        d.ondblclick = (ev) => {
+          ev.stopPropagation();
+          if (isFinite(audio.duration)) audio.currentTime = Math.max(0, l.t - lyricOffset);
+        };
       }
       scroll.appendChild(d);
     });

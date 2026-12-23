@@ -1250,11 +1250,19 @@
       } catch {}
       return null;
     })();
-    const qqTask = fetchQQSyncedLyrics(track.song_name, track.singers, dur);
+    const cleanTitle = String(track.song_name || '')
+      .replace(/[\(\（\[【][^)\）\]】]*(?:原唱|live|dj|remix|版|翻唱|cover|伴奏)[^)\）\]】]*[\)\）\]】]/ig, '')
+      .split(/\s*[-—–]\s*/)[0].trim() || track.song_name;
+    const qqTask = fetchQQSyncedLyrics(cleanTitle, track.singers, dur);
     const results = (await Promise.all([neTask, qqTask])).filter(Boolean);
     if (results.length) {
       results.sort((a, b) => b.sc - a.sc);
       return results[0];
+    }
+    // Title-only fallback if cover artist mismatched (e.g. "安和桥-宋冬野" by "小海")
+    if (cleanTitle) {
+      const fbQQ = await fetchQQSyncedLyrics(cleanTitle, '', dur).catch(() => null);
+      if (fbQQ && fbQQ.lrc) return fbQQ;
     }
     const baseNid = track.neteaseId || '';
     try {
@@ -1552,7 +1560,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.6.0') {
+  async function checkAppUpdate(currentVersion = '2.7.0') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -1560,66 +1568,52 @@
     let latestTag = '', latestVersion = '', releaseUrl = `${releaseBase}/latest`, notes = '';
     let downloadUrls = [];
 
-    // 0. China-direct zero-VPN CDN manifest first (<100ms everywhere, zero GitHub API block!)
-    const manifestUrls = [
-      `https://cdn.jsdelivr.net/gh/${repo}@main/version.json?t=${Date.now()}`,
-      `https://fastly.jsdelivr.net/gh/${repo}@main/version.json?t=${Date.now()}`,
+    // Query real-time sources concurrently & pick the HIGHEST SemVer so stale CDNs never shadow new releases!
+    const ts = Date.now();
+    const probes = [
+      // Real-time China proxy raw manifest
+      httpJson(`https://gh-proxy.com/https://raw.githubusercontent.com/${repo}/main/version.json?t=${ts}`, { timeout: 5000 }).catch(() => null),
+      // Real-time GitHub raw manifest
+      httpJson(`https://raw.githubusercontent.com/${repo}/main/version.json?t=${ts}`, { timeout: 5000 }).catch(() => null),
+      // GitHub Releases API
+      httpJson(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, timeout: 5500 }).catch(() => null),
+      // GitHub releases HTML fallback
+      httpRequest(`${releaseBase}/latest`, { timeout: 5500 }).catch(() => null),
+      // jsDelivr fallback (China zero-VPN)
+      httpJson(`https://cdn.jsdelivr.net/gh/${repo}@main/version.json?t=${ts}`, { timeout: 5000 }).catch(() => null),
     ];
-    for (const mu of manifestUrls) {
-      try {
-        const vj = await httpJson(mu, { timeout: 6000 });
-        const ver = String((vj && vj.version) || '').replace(/^v/i, '').trim();
-        if (ver) {
-          latestVersion = ver;
-          latestTag = String(vj.tag || ('v' + ver));
-          releaseUrl = vj.release_url || `${releaseBase}/tag/${latestTag}`;
-          notes = String(vj.notes || '').trim();
-          const list = isAndroid ? vj.apk_urls : (isIOS ? vj.ipa_urls : []);
-          if (Array.isArray(list) && list.length) downloadUrls = list.filter(Boolean);
-          break;
-        }
-      } catch {}
-    }
-
-    // 1. Fallback to GitHub Releases API
-    if (!latestVersion) {
-      try {
-        const data = await httpJson(`https://api.github.com/repos/${repo}/releases/latest`, {
-          headers: { Accept: 'application/vnd.github+json' }, timeout: 7000,
-        });
-        latestTag = String((data && data.tag_name) || '').trim();
-        latestVersion = latestTag.replace(/^v/i, '');
-        releaseUrl = (data && data.html_url) || releaseUrl;
-        notes = String((data && data.body) || '').trim();
-        for (const a of (Array.isArray(data && data.assets) ? data.assets : [])) {
-          const name = String(a.name || '').toLowerCase();
-          if (isAndroid && name.endsWith('.apk') && a.browser_download_url) {
-            downloadUrls = [
-              `https://gh-proxy.com/${a.browser_download_url}`,
-              `https://ghfast.top/${a.browser_download_url}`,
-              a.browser_download_url,
-            ];
-            break;
-          }
-          if (isIOS && name.endsWith('.ipa') && a.browser_download_url) {
-            downloadUrls = [`https://gh-proxy.com/${a.browser_download_url}`, a.browser_download_url];
-            break;
+    const results = await Promise.all(probes);
+    const consider = (ver, tag, url, note, dlList) => {
+      const cleanV = String(ver || '').replace(/^v/i, '').trim();
+      if (!cleanV || !/^\d+\.\d+/.test(cleanV)) return;
+      if (!latestVersion || isNewerVersion(cleanV, latestVersion) || (cleanV === latestVersion && !notes && note)) {
+        latestVersion = cleanV;
+        latestTag = String(tag || ('v' + cleanV));
+        releaseUrl = url || `${releaseBase}/tag/${latestTag}`;
+        if (note) notes = String(note).trim();
+        if (Array.isArray(dlList) && dlList.length) downloadUrls = dlList.filter(Boolean);
+      }
+    };
+    for (const r of results) {
+      if (!r) continue;
+      if (r.version) {
+        const list = isAndroid ? r.apk_urls : (isIOS ? r.ipa_urls : []);
+        consider(r.version, r.tag, r.release_url, r.notes, list);
+      } else if (r.tag_name) {
+        const list = [];
+        for (const a of (Array.isArray(r.assets) ? r.assets : [])) {
+          const nm = String(a.name || '').toLowerCase();
+          if (isAndroid && nm.endsWith('.apk') && a.browser_download_url) {
+            list.push(`https://gh-proxy.com/${a.browser_download_url}`, `https://ghfast.top/${a.browser_download_url}`, a.browser_download_url);
+          } else if (isIOS && nm.endsWith('.ipa') && a.browser_download_url) {
+            list.push(`https://gh-proxy.com/${a.browser_download_url}`, a.browser_download_url);
           }
         }
-      } catch {}
-    }
-
-    // 2. Final fallback to GitHub releases HTML redirect
-    if (!latestVersion) {
-      try {
-        const htmlRes = await httpRequest(`${releaseBase}/latest`, { timeout: 7000 });
-        const m = String(htmlRes.text || '').match(/\/FuerYang0624\/Lyra\/releases\/tag\/(v[\d.]+)/);
-        if (m && m[1]) {
-          latestTag = m[1];
-          latestVersion = latestTag.replace(/^v/i, '');
-          releaseUrl = `${releaseBase}/tag/${latestTag}`;
-        }
-      } catch {}
+        consider(r.tag_name, r.tag_name, r.html_url, r.body, list);
+      } else if (r.text) {
+        const m = String(r.text).match(/\/FuerYang0624\/Lyra\/releases\/tag\/(v[\d.]+)/);
+        if (m && m[1]) consider(m[1], m[1], `${releaseBase}/tag/${m[1]}`, '', []);
+      }
     }
 
     if (!latestVersion) {

@@ -5,13 +5,20 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      build_ios:
+        description: 'Also attempt unsigned iOS IPA build (optional)'
+        required: false
+        default: 'false'
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   build-macos:
-    runs-on: macos-15
+    runs-on: macos-14
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -189,7 +196,10 @@ jobs:
           path: mobile/dist_android/Lyra-Android.apk
 
   build-ios:
-    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios == 'true'
+    runs-on: macos-14
+    timeout-minutes: 30
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

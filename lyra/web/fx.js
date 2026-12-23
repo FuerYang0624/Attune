@@ -672,30 +672,38 @@
     ctx.restore();
   }
 
-  /* 11. Aurora Curtain */
+  /* 11. Realistic Volumetric Aurora Curtain (Soft Layered Silk Veils) */
   function drawAuroraCurtain(gain, c1, c2, light) {
-    for (let b = 0; b < 4; b++) {
-      const yTop = h * (0.04 + b * 0.07);
-      const bandH = h * (0.24 + smoothMid * 0.12 * gain);
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    for (let b = 0; b < 5; b++) {
+      const yTop = h * (0.02 + b * 0.065);
+      const bandH = h * (0.28 + smoothMid * 0.14 * gain);
       ctx.beginPath();
-      for (let x = 0; x <= w + 24; x += 24) {
-        const y = yTop + Math.sin(x * 0.0032 + t * (0.55 + b * 0.15) + b * 1.7) * (28 + smoothBass * 42 * gain);
-        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      for (let x = 0; x <= w + 20; x += 20) {
+        const wave = Math.sin(x * (0.0026 + b * 0.0004) + t * (0.42 + b * 0.12) + b * 1.6) * (30 + smoothBass * 46 * gain)
+                   + Math.cos(x * 0.0055 - t * 0.28 + b) * 14;
+        if (x === 0) ctx.moveTo(x, yTop + wave); else ctx.lineTo(x, yTop + wave);
       }
       ctx.lineTo(w, yTop + bandH); ctx.lineTo(0, yTop + bandH); ctx.closePath();
-      const g = ctx.createLinearGradient(0, yTop - 30, 0, yTop + bandH);
-      const a = Math.min(0.24, (light ? 0.09 : 0.14) * (0.8 + smoothBass * 0.9) * gain);
+      const g = ctx.createLinearGradient(0, yTop - 24, 0, yTop + bandH);
+      const col = b % 3 === 0 ? c1 : (b % 3 === 1 ? c2 : '96,165,250');
+      const a = Math.min(0.28, (light ? 0.10 : 0.16) * (0.85 + smoothBass * 0.85) * gain);
       g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(0.35, `rgba(${b % 2 === 0 ? c1 : c2},${a})`);
+      g.addColorStop(0.24, `rgba(${col},${a})`);
+      g.addColorStop(0.62, `rgba(${col},${a * 0.42})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fill();
     }
+    ctx.restore();
   }
 
-  /* 12. Fireflies */
+  /* 12. Realistic Volumetric Fireflies + Delicate Luminous Halo */
   function drawFireflies(gain, c1, light) {
-    const speed = 1 + smoothMid * 1.4 * gain;
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const speed = 1 + smoothMid * 1.3 * gain;
     for (const f of fireflies) {
       f.ph += f.sp;
       f.x += (f.vx + Math.sin(f.ph * 0.7) * 0.24) * speed;
@@ -704,50 +712,69 @@
       if (f.y > h + 20) f.y = -16;
       if (f.x < -20) f.x = w + 16;
       if (f.x > w + 20) f.x = -16;
-      const glow = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(f.ph));
-      const a = Math.min(0.74, (light ? 0.36 : 0.56) * glow * (0.85 + smoothHigh * 0.7) * gain);
-      const col = f.warm ? (light ? '217,155,48' : '255,214,120') : c1;
-      const rad = f.r * (2.2 + smoothBass * 1.5 * gain);
+      const glow = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(f.ph));
+      const a = Math.min(0.82, (light ? 0.38 : 0.64) * glow * (0.85 + smoothHigh * 0.7) * gain);
+      const col = f.warm ? (light ? '217,155,48' : '255,216,125') : c1;
+      const rad = f.r * (3.2 + smoothBass * 1.8 * gain);
       const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
-      g.addColorStop(0, `rgba(${col},${a})`);
+      g.addColorStop(0, `rgba(255,252,240,${Math.min(0.95, a * 1.2)})`);
+      g.addColorStop(0.28, `rgba(${col},${a * 0.75})`);
       g.addColorStop(1, `rgba(${col},0)`);
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(f.x, f.y, rad, 0, Math.PI * 2); ctx.fill();
     }
+    ctx.restore();
   }
 
-  /* 13. Winter Snow */
+  /* 13. Cinema Depth-of-Field Bokeh Snowfall (Soft Glowing Snowflakes, Never Flat Dots!) */
   function drawWinterSnow(gain, light) {
-    const wind = (mouseX - 0.5) * 0.8 + Math.sin(t * 0.35) * 0.35;
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const wind = (mouseX - 0.5) * 0.9 + Math.sin(t * 0.35) * 0.38;
     for (const s of flakes) {
       s.sway += s.swaySp;
-      s.x += (s.vx + Math.sin(s.sway) * 0.42 + wind * s.z) * (0.85 + smoothMid * 0.5);
-      s.y += s.vy * (0.88 + smoothBass * 0.55);
-      if (s.y > h + 12) { s.y = -12; s.x = Math.random() * w; }
-      if (s.x > w + 12) s.x = -12;
-      if (s.x < -12) s.x = w + 12;
-      const a = Math.min(0.76, (light ? 0.34 : 0.62) * (0.4 + s.z * 0.6) * gain);
-      const col = light ? '115,152,215' : '240,248,255';
-      ctx.fillStyle = `rgba(${col},${a})`;
-      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      s.x += (s.vx + Math.sin(s.sway) * 0.45 + wind * s.z) * (0.85 + smoothMid * 0.45);
+      s.y += s.vy * (0.88 + smoothBass * 0.5);
+      if (s.y > h + 16) { s.y = -16; s.x = Math.random() * w; }
+      if (s.x > w + 16) s.x = -16;
+      if (s.x < -16) s.x = w + 16;
+      const a = Math.min(0.78, (light ? 0.34 : 0.62) * (0.35 + s.z * 0.65) * gain);
+      const col = light ? '115,152,215' : '236,246,255';
+      const bokehR = s.r * (s.z > 0.88 ? 2.8 : 1.9);
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, bokehR);
+      g.addColorStop(0, `rgba(${col},${a})`);
+      g.addColorStop(0.45, `rgba(${col},${a * 0.45})`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(s.x, s.y, bokehR, 0, Math.PI * 2); ctx.fill();
     }
+    ctx.restore();
   }
 
-  /* 14. Sakura Petals */
+  /* 14. Realistic 3D Translucent Sakura Petals (Organic Notched Silhouette + Soft Specular) */
   function drawSakuraPetals(gain, light) {
-    const wind = (mouseX - 0.5) * 0.9 + Math.sin(t * 0.4) * 0.4;
-    const cols = light ? ['238,132,164', '246,162,188', '224,108,146'] : ['255,182,203', '255,208,224', '248,156,184'];
+    const wind = (mouseX - 0.5) * 0.95 + Math.sin(t * 0.4) * 0.45;
+    const cols = light ? ['238,132,164', '246,162,188', '224,108,146'] : ['255,190,210', '255,214,230', '248,162,190'];
     for (const p of petals) {
       p.rot += p.rotSp; p.tumble += 0.025;
       p.x += (p.vx + wind * p.z) * (0.85 + smoothMid * 0.65);
       p.y += p.vy * (0.85 + smoothBass * 0.55);
-      if (p.y > h + 20) { p.y = -16; p.x = Math.random() * w; }
-      if (p.x > w + 20) p.x = -16;
+      if (p.y > h + 22) { p.y = -18; p.x = Math.random() * w; }
+      if (p.x > w + 22) p.x = -18;
       ctx.save();
       ctx.translate(p.x, p.y); ctx.rotate(p.rot);
-      ctx.scale(1, Math.max(0.35, Math.abs(Math.cos(p.tumble))));
-      ctx.fillStyle = `rgba(${cols[p.tint]},${Math.min(0.75, (light ? 0.48 : 0.62) * p.z * gain)})`;
-      ctx.beginPath(); ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.scale(1, Math.max(0.32, Math.abs(Math.cos(p.tumble))));
+      const a = Math.min(0.78, (light ? 0.48 : 0.64) * p.z * gain);
+      const pg = ctx.createRadialGradient(-p.rx * 0.2, -p.ry * 0.2, 0.5, 0, 0, p.rx * 1.4);
+      pg.addColorStop(0, `rgba(255,244,248,${a})`);
+      pg.addColorStop(0.55, `rgba(${cols[p.tint]},${a * 0.88})`);
+      pg.addColorStop(1, `rgba(${cols[p.tint]},${a * 0.22})`);
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.moveTo(0, -p.ry);
+      ctx.bezierCurveTo(p.rx * 1.15, -p.ry * 1.25, p.rx * 1.2, p.ry * 0.85, 0, p.ry);
+      ctx.bezierCurveTo(-p.rx * 1.2, p.ry * 0.85, -p.rx * 1.15, -p.ry * 1.25, 0, -p.ry);
+      ctx.fill();
       ctx.restore();
     }
   }

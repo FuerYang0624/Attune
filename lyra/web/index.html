@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png">
-<link rel="stylesheet" href="/static/style.css?v=28">
+<link rel="stylesheet" href="/static/style.css?v=29">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -936,11 +936,11 @@
 <div class="immersive-overlay" id="immersiveOverlay" data-bubbles="on" hidden>
   <div class="immersive-bg" id="immersiveBg"></div>
   <div class="immersive-topbar" id="immersiveTopbar">
-    <button class="immersive-pill-btn" id="immersiveCollapseBtn" title="收起沉浸界面 (Esc / 双击空白处)">
+    <button class="immersive-pill-btn" id="immersiveCollapseBtn" title="收起沉浸界面 (Esc / 三击空白处)">
       <svg class="sf" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
       <span>收起</span>
     </button>
-    <span class="imm-exit-hint">双击空白处退出 · 左右滑或 ← / → 键切歌</span>
+    <span class="imm-exit-hint">三击空白处或按 Esc 退出 · 双击歌词跳转 · ← / → 切歌</span>
     <div class="imm-top-actions">
       <button class="immersive-icon-btn" id="immLyricSyncBtn" title="重新匹配多源歌词 / 切换时间轴 / 微调偏移">
         <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
@@ -1294,14 +1294,16 @@
 
         <div class="pref-row">
           <div>
-            <strong>全局界面字体</strong>
-            <small>为整个软件切换不同人文气质的中文与西文字体排版</small>
+            <strong>全局界面字体（6 款人文排版）</strong>
+            <small>为整个软件切换苹果原生、典雅宋体、温润圆体、文艺楷体、极简黑体或诗刊衬线</small>
           </div>
-          <div class="seg-tabs" id="uiFontTabs">
+          <div class="seg-tabs" id="uiFontTabs" style="flex-wrap:wrap">
             <button type="button" class="seg-tab active" data-ui-font="system">苹果默认</button>
             <button type="button" class="seg-tab" data-ui-font="serif">典雅宋体</button>
             <button type="button" class="seg-tab" data-ui-font="rounded">温润圆体</button>
             <button type="button" class="seg-tab" data-ui-font="kaiti">文艺楷体</button>
+            <button type="button" class="seg-tab" data-ui-font="sans_clean">极简黑体</button>
+            <button type="button" class="seg-tab" data-ui-font="editorial">诗刊衬线</button>
           </div>
         </div>
 
@@ -1623,9 +1625,23 @@
           <div class="sc-row"><span>显示 / 隐藏桌面歌词</span><kbd>⌘⇧D</kbd></div>
           <div class="sc-row"><span>喜欢当前歌曲 · 分栏歌词 · 全屏沉浸</span><kbd>H · L · F</kbd></div>
         </div>
+        <div class="pref-row" style="margin-top:6px">
+          <div>
+            <strong>启动时自动检查新版本（全平台应用内更新）</strong>
+            <small>支持 macOS / Windows / Linux 应用内一键下载升级，并自动提供直连下载通道</small>
+          </div>
+          <label class="switch-label"><input type="checkbox" id="prefAutoUpdateChk" checked><span>自动检查</span></label>
+        </div>
+        <div class="pref-row">
+          <div>
+            <strong>左下角咖啡赞赏快捷入口</strong>
+            <small>关闭后界面更极简；随时可在此或下方「请作者喝杯咖啡」开启与查看</small>
+          </div>
+          <label class="switch-label"><input type="checkbox" id="aboutShowCoffeeChk" checked><span>显示图标</span></label>
+        </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v2.6.0</strong>
+            <strong>Attune · 知音 v2.7.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -1843,12 +1859,14 @@
         <strong>Attune（知音）</strong> 取意「伯牙鼓琴，志在高山，志在流水」，由 <strong>Fuer Yang</strong> 设计与构建。聚合全网 57+ 无损音源、全网公开歌单广场、四向无框桌面歌词、15 款音频联动动效、每小时双语一言、伴听白噪音与跨端云同步。永久免费开源、零广告。
       </p>
       <div class="coffee-links-bar">
-        <div style="display:flex;gap:8px;align-items:center">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <a class="btn-subtle" href="https://github.com/FuerYang0624/Lyra" target="_blank" rel="noopener">
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.6.0)</button>
+          <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.7.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
       </div>
@@ -1868,7 +1886,7 @@
 <!-- Floating Liquid Glass Capsule Player Bar (QQ Music & NetEase Cloud Flagship 3-Column Symmetry) -->
 <footer class="player" id="player" data-empty="true">
   <div class="np-meta">
-    <button class="np-cover" id="npCover" title="进入沉浸黑胶 / 全屏歌词 (F)">
+    <button class="np-cover" id="npCover" title="双击进入全屏沉浸播放 (F)">
       <div class="np-cover-fallback">
         <svg class="sf" viewBox="0 0 24 24" width="22" height="22"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       </div>
@@ -1931,6 +1949,9 @@
   </div>
 
   <div class="np-right">
+    <button type="button" class="player-icon-btn locate-btn" id="locatePlayingBtn" title="定位到主面板正在播放的歌单与歌曲">
+      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
+    </button>
     <button type="button" class="play-qual-pill" id="npPlayQualBtn" title="切换在线播放音质">极高</button>
     <div class="dock-triggers">
       <button class="player-icon-btn mini-only-btn" id="miniExpandBtn" title="恢复主窗口 (⌘⇧M)">
@@ -1971,7 +1992,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=5"></script>
-<script src="/static/app.js?v=28"></script>
+<script src="/static/fx.js?v=6"></script>
+<script src="/static/app.js?v=29"></script>
 </body>
 </html>
