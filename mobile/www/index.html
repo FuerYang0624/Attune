@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" id="metaThemeColor" content="#1C1C1E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Lyra · 天琴</title>
+<style>html,body{background:#1C1C1E;color:#F5F5F7;margin:0;height:100%}</style>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="bg-scene" aria-hidden="true"></div>
+<div class="bg-wallpaper" id="bgWallpaper" aria-hidden="true"></div>
+
+<!-- DISMISSIBLE AUTO-UPDATE BANNER -->
+<div class="mob-update-banner" id="mobUpdateBanner" hidden>
+  <div class="mub-txt">
+    <strong id="mobUpdateTitle">发现新版本</strong>
+    <span id="mobUpdateDesc">点击获取最新安装包</span>
+  </div>
+  <div class="mub-acts">
+    <button type="button" class="mub-go" id="mobUpdateGoBtn">更新</button>
+    <button type="button" class="mub-close" id="mobUpdateDismissBtn" aria-label="忽略">
+      <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- IN-APP HORIZONTAL FLOATING LYRICS FALLBACK (iOS / Browser) -->
+<div class="inapp-desk-lrc" id="inAppDeskLrc" hidden>
+  <div class="idl-1" id="idl1">Lyra · 天琴</div>
+  <div class="idl-2" id="idl2"></div>
+</div>
+
+<div class="app-shell">
+  <!-- TAB 1 (FAR LEFT): SEARCH & POPULAR PLAYLIST PLAZA -->
+  <main class="tab-view" id="viewSearch">
+    <header class="top-head">
+      <h1>插件搜歌</h1>
+      <span class="top-sub" id="searchCountTag">开放电台 · 外部插件聚合</span>
+    </header>
+
+    <form class="search-box" id="searchForm" autocomplete="off">
+      <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="searchInput" type="search" placeholder="输入歌名、歌手或电台关键词，按回车检索…">
+      <button type="button" id="searchClearBtn" hidden aria-label="清空">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </form>
+
+    <!-- Dynamic plugin source selector -->
+    <div class="seg-bar cols-4" id="searchSourceTabs"></div>
+
+    <!-- Explore Section -->
+    <div id="searchExplore">
+      <div id="mobSearchPlgHint" class="card" hidden>
+        <div class="card-head">
+          <h2>尚未导入外部音源插件</h2>
+          <small>纯净外壳 v2.0</small>
+        </div>
+        <p class="top-sub" style="line-height:1.6;margin-bottom:10px">Lyra 不内置商业音乐平台抓取接口。前往设置粘贴 MusicFree 兼容 <code>.json</code> 订阅链接或 <code>.js</code> 插件即可检索全网歌曲，也可先加载官方开放电台示例体验。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-primary btn-sm" id="mobSearchGoPlgBtn">导入插件订阅</button>
+          <button type="button" class="btn-ghost btn-sm" id="mobSearchLoadExBtn">装齐 4 个官方开放插件</button>
+        </div>
+      </div>
+
+      <div id="searchHistWrap" class="card" hidden>
+        <div class="card-head">
+          <h2>最近搜索</h2>
+          <button type="button" class="btn-ghost btn-sm" id="clearHistBtn">清空</button>
+        </div>
+        <div class="chip-grid" id="searchHistChips" style="margin-bottom:0"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>快捷关键词</h2>
+          <small>轻点即刻检索</small>
+        </div>
+        <div class="chip-grid" id="quickArtists" style="margin-bottom:0"></div>
+      </div>
+    </div>
+
+    <!-- Search Results Section (Shown when searching) -->
+    <div id="searchResultsArea" hidden>
+      <div id="searchFilterBar" class="filter-bar">
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" class="btn-ghost btn-sm" id="searchBackExploreBtn">← 返回</button>
+          <button type="button" class="btn-ghost btn-sm" id="togglePreviewBtn" hidden></button>
+        </div>
+        <button type="button" class="btn-primary btn-sm" id="searchPlayAllBtn">播放全部</button>
+      </div>
+      <ul class="track-list" id="searchList"></ul>
+    </div>
+  </main>
+
+  <!-- TAB 2 (DEFAULT HOME): OPEN RADIOS, PLUGIN HUB & PLUGIN TOP LISTS -->
+  <main class="tab-view active" id="viewDiscover">
+    <header class="top-head">
+      <div class="top-brand">
+        <img src="./icon.png" alt="Lyra">
+        <div>
+          <h1>Lyra · 天琴</h1>
+          <div class="top-sub">纯净 Hi-Fi · 开放电台与插件音乐播放器</div>
+        </div>
+      </div>
+      <div class="top-head-acts">
+        <button class="top-icon-btn" id="mobAboutBtn" type="button" aria-label="关于 Lyra" title="关于 Lyra (MIT 开源)">
+          <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        </button>
+        <button class="btn-primary btn-sm" id="discoverPlayAllBtn" type="button">
+          <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6.5,4 19.5,12 6.5,20"/></svg>
+          <span>播放榜单</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 100% Legal Open Internet Radio Strip (Works on Second 1!) -->
+    <div class="section-title-row" style="margin-top:0">
+      <h2>全球开放网络电台</h2>
+      <small>开箱即听 · 轻点直连</small>
+    </div>
+    <div class="radio-strip" id="mobRadioStrip"></div>
+
+    <!-- Quick Plugin Status Hub -->
+    <div class="card hero-banner compact-banner" style="margin-top:12px">
+      <div style="flex:1;min-width:0">
+        <h2 id="mobHomePlgTitle">音源插件扩展引擎</h2>
+        <p id="mobHomePlgSub">兼容 MusicFree 标准 .js 插件与订阅链接，跨端同步一次配置全端生效</p>
+      </div>
+      <button type="button" class="btn-primary btn-sm" id="mobHomePlgBtn">管理插件</button>
+    </div>
+
+    <!-- Plugin-Powered Top Lists -->
+    <div class="section-title-row">
+      <h2>插件榜单</h2>
+      <button type="button" class="section-link" id="chartRefreshBtn">刷新</button>
+    </div>
+
+    <div class="seg-bar cols-4" id="chartTabs"></div>
+
+    <div class="card hero-banner compact-banner">
+      <div>
+        <h2 id="chartTitle">插件榜单</h2>
+        <p id="chartDesc">由你已导入的外部音源插件实时提供。</p>
+      </div>
+    </div>
+
+    <ul class="track-list" id="chartList">
+      <li class="empty-box">暂未安装带榜单功能的音源插件</li>
+    </ul>
+  </main>
+
+  <!-- TAB 3: MY LIBRARY (FAVORITES / CUSTOM PLAYLISTS / DOWNLOADS / HISTORY) -->
+  <main class="tab-view" id="viewLibrary">
+    <header class="top-head">
+      <h1>我的音乐</h1>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn-ghost btn-sm" id="openImportModalBtn">导入歌单</button>
+        <button type="button" class="btn-primary btn-sm" id="newPlBtn">+ 新建</button>
+      </div>
+    </header>
+
+    <!-- Fixed 4-column library switch (NO horizontal scroll!) -->
+    <div class="seg-bar cols-4" id="libTabs">
+      <button type="button" class="seg-item active" data-lib="favorites">我喜欢</button>
+      <button type="button" class="seg-item" data-lib="playlists">自建歌单</button>
+      <button type="button" class="seg-item" data-lib="downloads">已下载</button>
+      <button type="button" class="seg-item" data-lib="history">最近播放</button>
+    </div>
+
+    <!-- Custom Playlists Directory View -->
+    <div id="libPlaylistsView" hidden>
+      <div class="card hero-banner">
+        <div>
+          <h2>我的自建与导入歌单</h2>
+          <p>支持新建歌单，通过已安装插件解析歌单链接，或粘贴「歌名 - 歌手」文本批量导入。</p>
+        </div>
+      </div>
+      <div class="my-pl-list" id="myPlaylistsList"></div>
+    </div>
+
+    <!-- Single List View (Favorites / Downloads / History / Opened Custom Playlist) -->
+    <div id="libTracksView">
+      <div class="card hero-banner" id="libHeaderCard">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="btn-ghost btn-sm" id="libBackToPlsBtn" hidden>返回</button>
+            <h2 id="libActiveTitle">我喜欢的音乐</h2>
+          </div>
+          <p id="libActiveMeta">0 首曲目</p>
+        </div>
+        <button type="button" class="btn-primary btn-sm" id="libPlayAllBtn">播放全部</button>
+      </div>
+      <ul class="track-list" id="libTrackList"></ul>
+    </div>
+  </main>
+
+  <!-- TAB 4: SETTINGS, PLUGINS, GLASS THEMES, DESKTOP LYRICS, SYNC & UPDATES -->
+  <main class="tab-view" id="viewSettings">
+    <header class="top-head">
+      <h1>设置与插件</h1>
+      <span class="top-sub">Lyra Mobile v2.0.0</span>
+    </header>
+
+    <!-- Flagship Plugin Manager Card -->
+    <div class="card" id="mobPluginCard">
+      <div class="card-head">
+        <h2>音源插件管理</h2>
+        <small id="mobPlgCountTag">0 个已启用</small>
+      </div>
+      <p class="top-sub" style="line-height:1.55;margin-bottom:8px">Lyra 不内置任何商业版权音源。你可以导入符合 MusicFree 标准的 <code>.json</code> 订阅链接或本地 <code>.js</code> 插件，并在跨端同步时自动与电脑共享订阅。</p>
+      <form class="inline-form" id="mobPlgUrlForm" style="margin-top:0">
+        <input id="mobPlgUrlInp" type="url" placeholder="粘贴 .json 订阅链接或 .js 插件地址…">
+        <button type="submit" class="btn-primary btn-sm" id="mobPlgImportBtn">导入</button>
+      </form>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="btn-ghost btn-sm" id="mobPlgFileBtn">选本地 .js 文件</button>
+        <button type="button" class="btn-ghost btn-sm" id="mobPlgExampleBtn">一键装齐 4 个官方开放插件</button>
+        <button type="button" class="btn-ghost btn-sm" id="mobPlgRefreshBtn">刷新订阅</button>
+        <input type="file" id="mobPlgFileInp" accept=".js,.json,text/javascript,application/json" hidden>
+      </div>
+      <div id="mobPlgList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>外观主题</h2><small>12 套炫酷暗/亮流光玻璃</small></div>
+      <div class="theme-group-label">炫酷明亮玻璃系</div>
+      <div class="theme-grid two" id="themeGridGlass">
+        <button type="button" class="th-btn" data-th="mist_blue"><span class="th-dot" style="background:linear-gradient(135deg,#38BDF8,#6366F1)"></span>蔚蓝棱镜</button>
+        <button type="button" class="th-btn" data-th="sakura_glass"><span class="th-dot" style="background:linear-gradient(135deg,#F472B6,#FB923C,#C084FC)"></span>霓虹樱梦</button>
+        <button type="button" class="th-btn" data-th="mint_dew"><span class="th-dot" style="background:linear-gradient(135deg,#2DD4BF,#38BDF8)"></span>翡翠晶波</button>
+        <button type="button" class="th-btn" data-th="lavender_frost"><span class="th-dot" style="background:linear-gradient(135deg,#A78BFA,#60A5FA,#F472B6)"></span>幻紫星河</button>
+      </div>
+      <div class="theme-group-label" style="margin-top:12px">炫酷暗黑流光系</div>
+      <div class="theme-grid" id="themeGridClassic">
+        <button type="button" class="th-btn" data-th="cyber_neon"><span class="th-dot" style="background:linear-gradient(135deg,#00E5FF,#C026D3)"></span>赛博霓虹</button>
+        <button type="button" class="th-btn" data-th="starlight_gold"><span class="th-dot" style="background:linear-gradient(135deg,#F5C451,#312E81)"></span>曜金星穹</button>
+        <button type="button" class="th-btn" data-th="aurora"><span class="th-dot" style="background:linear-gradient(135deg,#2DD4BF,#4F46E5)"></span>极光星幕</button>
+        <button type="button" class="th-btn" data-th="sunset"><span class="th-dot" style="background:linear-gradient(135deg,#FF6B35,#EC4899)"></span>熔岩暮光</button>
+        <button type="button" class="th-btn" data-th="kyoto"><span class="th-dot" style="background:linear-gradient(135deg,#34D399,#0F766E)"></span>秘境青岚</button>
+        <button type="button" class="th-btn" data-th="vinyl_noir"><span class="th-dot" style="background:linear-gradient(135deg,#E5BF68,#1C1917)"></span>暗夜黑胶</button>
+        <button type="button" class="th-btn active" data-th="dark"><span class="th-dot" style="background:linear-gradient(135deg,#3A3A44,#1C1C1E)"></span>深空石墨</button>
+        <button type="button" class="th-btn" data-th="light"><span class="th-dot" style="background:linear-gradient(135deg,#FFFFFF,#D1D5DB)"></span>云端瓷白</button>
+      </div>
+    </div>
+
+    <div class="card" id="mobDeskLrcCard">
+      <div class="card-head">
+        <h2>横排桌面歌词</h2>
+        <small id="mobDeskLrcHint">切至其他应用也能悬浮看词</small>
+      </div>
+      <div class="set-row">
+        <div>
+          <strong>开启横排悬浮歌词</strong>
+          <small id="mobDeskLrcState">当前未开启，首次开启需授予悬浮窗权限</small>
+        </div>
+        <button type="button" class="btn-primary btn-sm" id="mobDeskLrcToggle">开启</button>
+      </div>
+      <div class="set-row">
+        <div><strong>行数排版</strong><small>支持横排双行或简洁单行</small></div>
+        <div class="seg-mini" id="mobDeskLrcMode">
+          <button type="button" class="active" data-mlrc-mode="double">横排双行</button>
+          <button type="button" data-mlrc-mode="single">横排单行</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div>
+          <strong>位置锁定与触摸穿透</strong>
+          <small id="mobDeskLrcLockDesc">解锁时可上下拖动悬浮歌词并记住位置</small>
+        </div>
+        <button type="button" class="btn-ghost btn-sm" id="mobDeskLrcLock">
+          <svg class="sf" viewBox="0 0 24 24" style="width:15px;height:15px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
+          <span id="mobDeskLrcLockLbl">未锁定</span>
+        </button>
+      </div>
+      <div class="set-row">
+        <div><strong>主行字号（<span id="mobDeskLrcSizeVal">19</span>sp）</strong></div>
+        <input type="range" id="mobDeskLrcSize" min="14" max="28" step="1" value="19" style="width:130px;accent-color:var(--accent)">
+      </div>
+      <div class="set-row">
+        <div><strong>次行相对大小（<span id="mobDeskLrcSubVal">82</span>%）</strong><small>调到 100% 即两行等大</small></div>
+        <input type="range" id="mobDeskLrcSubScale" min="65" max="100" step="1" value="82" style="width:130px;accent-color:var(--accent)">
+      </div>
+      <div class="set-row">
+        <div><strong>两行间距（<span id="mobDeskLrcGapVal">5</span>dp）</strong><small>支持 0 – 42dp 自由拉宽两行间距</small></div>
+        <input type="range" id="mobDeskLrcGap" min="0" max="42" step="1" value="5" style="width:130px;accent-color:var(--accent)">
+      </div>
+      <div class="set-row">
+        <div><strong>歌词高亮配色</strong></div>
+        <div class="swatch-row" id="mobDeskLrcColors">
+          <button type="button" class="sw-dot active" data-col="#66D9E8" style="background:#66D9E8" aria-label="冰蓝"></button>
+          <button type="button" class="sw-dot" data-col="#FBBF24" style="background:#FBBF24" aria-label="鎏金"></button>
+          <button type="button" class="sw-dot" data-col="#34D399" style="background:#34D399" aria-label="薄荷"></button>
+          <button type="button" class="sw-dot" data-col="#FB7185" style="background:#FB7185" aria-label="樱粉"></button>
+          <button type="button" class="sw-dot" data-col="#A78BFA" style="background:#A78BFA" aria-label="星紫"></button>
+          <button type="button" class="sw-dot" data-col="#FFFFFF" style="background:#FFFFFF" aria-label="纯白"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>自定义背景壁纸</h2><small>从手机相册挑选</small></div>
+      <div class="set-row">
+        <div><strong>本地相册背景图</strong><small id="wpStatus">未设置自定义背景</small></div>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn-ghost btn-sm" id="wpPickBtn">选图</button>
+          <button type="button" class="btn-ghost btn-sm" id="wpClearBtn" hidden>清除</button>
+          <input type="file" id="wpFileInput" accept="image/*" hidden>
+        </div>
+      </div>
+      <div id="wpSliders" hidden>
+        <div class="set-row">
+          <div><strong>模糊度（<span id="wpBlurVal">10</span>px）</strong></div>
+          <input type="range" id="wpBlurRange" min="0" max="24" step="1" value="10" style="width:130px;accent-color:var(--accent)">
+        </div>
+        <div class="set-row">
+          <div><strong>遮罩暗度（<span id="wpDimVal">50</span>%）</strong></div>
+          <input type="range" id="wpDimRange" min="15" max="82" step="2" value="50" style="width:130px;accent-color:var(--accent)">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>下载音质与播放倍速</h2><small>高速直连下载</small></div>
+      <div class="set-row">
+        <div><strong>默认下载音质</strong><small>默认高品质 320k，单曲下载时也可临时自选</small></div>
+        <div class="seg-mini" id="mobDlQualSeg">
+          <button type="button" data-mdlq="standard">标准</button>
+          <button type="button" class="active" data-mdlq="high">高品质</button>
+          <button type="button" data-mdlq="lossless">无损</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div><strong>当前播放速度</strong><small>支持 0.75x – 1.5x 实时切换</small></div>
+        <div style="display:flex;gap:4px" id="speedBtns">
+          <button type="button" class="btn-ghost btn-sm" data-spd="0.75">0.75x</button>
+          <button type="button" class="btn-ghost btn-sm" data-spd="1">1.0x</button>
+          <button type="button" class="btn-ghost btn-sm" data-spd="1.25">1.25x</button>
+          <button type="button" class="btn-ghost btn-sm" data-spd="1.5">1.5x</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Human-Friendly 3-Way Cross-Device Sync Card -->
+    <div class="card">
+      <div class="card-head"><h2>手机与电脑同步歌单与插件订阅</h2><small>一次配置全端生效</small></div>
+      <p class="sync-explainer">把手机和 Mac/Windows 电脑里的「我喜欢」「自建歌单」「最近播放」以及「插件订阅链接」自动合并到一起。推荐用「局域网直连」或「WebDAV」。</p>
+
+      <div class="seg-bar cols-3" id="syncModeTabs" style="margin-bottom:10px">
+        <button type="button" class="seg-item active" data-smode="lan">局域网直连</button>
+        <button type="button" class="seg-item" data-smode="webdav">WebDAV</button>
+        <button type="button" class="seg-item" data-smode="gist">GitHub</button>
+      </div>
+
+      <!-- Sync Mode 1: Zero-Account LAN Direct -->
+      <form id="syncLanForm" class="sync-pane active">
+        <div class="top-sub" style="margin-bottom:6px">同 Wi-Fi 下最简单：在电脑端 Lyra「设置 → 跨端同步」复制局域网地址填到下方即可。</div>
+        <div class="inline-form" style="margin-top:0">
+          <input id="lanUrlInp" type="url" placeholder="例：http://192.168.1.8:5050">
+          <button type="submit" class="btn-primary btn-sm" id="syncLanBtn">立即同步</button>
+        </div>
+      </form>
+
+      <!-- Sync Mode 2: WebDAV (Jianguoyun / NAS / Alist) -->
+      <form id="syncDavForm" class="sync-pane" hidden>
+        <div class="top-sub" style="margin-bottom:6px">支持坚果云、群晖 NAS、飞牛、Alist 等任意 WebDAV 网盘，与电脑端完全互通。</div>
+        <div class="inline-form" style="margin-top:0">
+          <input id="davUrlInp" type="url" placeholder="WebDAV 地址（如 https://dav.jianguoyun.com/dav/Lyra）">
+        </div>
+        <div class="inline-form">
+          <input id="davUserInp" type="text" placeholder="账号 / 邮箱">
+          <input id="davPassInp" type="password" placeholder="应用密码">
+        </div>
+        <div style="margin-top:8px;display:flex;justify-content:flex-end">
+          <button type="submit" class="btn-primary btn-sm" id="syncDavBtn">WebDAV 双向同步</button>
+        </div>
+      </form>
+
+      <!-- Sync Mode 3: GitHub Gist -->
+      <form id="syncForm" class="sync-pane" hidden>
+        <div class="top-sub" style="margin-bottom:6px">适合习惯 GitHub 的用户，数据保存在你的私有 Gist 中。</div>
+        <div class="inline-form" style="margin-top:0">
+          <input id="gistTokenInp" type="password" placeholder="GitHub Token (仅需 gist 权限)">
+        </div>
+        <div class="inline-form">
+          <input id="gistIdInp" type="text" placeholder="Gist ID（留空自动发现或创建）">
+          <button type="submit" class="btn-primary btn-sm" id="syncNowBtn">立即同步</button>
+        </div>
+      </form>
+
+      <div id="syncNote" class="top-sub" style="margin-top:8px">点击同步后会智能合并两端歌单，不会覆盖已有收藏。</div>
+
+      <div class="set-row" style="margin-top:10px">
+        <div><strong>本地 JSON 文件备份</strong><small>可发到微信/文件管理，随时恢复歌单</small></div>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn-ghost btn-sm" id="mobExportJsonBtn">导出</button>
+          <button type="button" class="btn-ghost btn-sm" id="mobImportJsonBtn">恢复</button>
+          <input type="file" id="mobImportJsonInp" accept=".json,application/json" hidden>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.0.0</small></div>
+      <div class="set-row">
+        <div style="flex:1;min-width:0">
+          <strong>检查并安装最新版本</strong>
+          <small id="mobUpdateStatus">支持国内直连检测与应用内直接下载安装</small>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button type="button" class="btn-accent btn-sm" id="mobInstallUpdateBtn" hidden>立即安装</button>
+          <button type="button" class="btn-ghost btn-sm" id="mobCheckUpdateBtn">检查更新</button>
+        </div>
+      </div>
+      <div class="upd-prog-wrap" id="mobUpdateProgWrap" hidden>
+        <div class="upd-prog-track"><i id="mobUpdateProgFill"></i></div>
+        <small id="mobUpdateProgText">准备下载安装包…</small>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>关于 Lyra · 天琴</h2><small>MIT 开源免费</small></div>
+      <p class="top-sub" style="line-height:1.6">
+        Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，遵循 MIT 开源协议。应用本身不含任何商业音乐平台抓取接口，专注高质感本地/云端播放、开放网络电台与可扩展插件运行时。
+      </p>
+    </div>
+  </main>
+</div>
+
+<!-- FLOATING GLASS MINI PLAYER PILL -->
+<div class="mini-player" id="miniPlayer">
+  <div class="mp-cov" id="mpCov">
+    <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+  </div>
+  <div class="mp-info" id="mpOpenArea">
+    <div class="mp-title" id="mpTitle">未在播放</div>
+    <div class="mp-sub" id="mpSub">点选任意歌曲即刻无损畅听</div>
+  </div>
+  <div class="mp-btns">
+    <button type="button" class="mp-btn play" id="mpPlayBtn" aria-label="播放/暂停">
+      <svg class="sf-fill" viewBox="0 0 24 24" width="18" height="18"><polygon points="7.5,4.5 20,12 7.5,19.5"/></svg>
+    </button>
+    <button type="button" class="mp-btn" id="mpNextBtn" aria-label="下一首">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M18 5.5v13M5.5 6.2L14.8 12l-9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- BOTTOM NATIVE TAB BAR (Search Left · Discover Center-Left · Library · Settings) -->
+<nav class="tabbar" id="tabbar">
+  <button type="button" class="tb-item" data-tab="search">
+    <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>搜索</span>
+  </button>
+  <button type="button" class="tb-item active" data-tab="discover">
+    <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="10,8.5 16.5,12 10,15.5" fill="currentColor" stroke="none"/></svg>
+    <span>发现</span>
+  </button>
+  <button type="button" class="tb-item" data-tab="library">
+    <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+    <span>音乐库</span>
+  </button>
+  <button type="button" class="tb-item" data-tab="settings">
+    <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+    <span>设置</span>
+  </button>
+</nav>
+
+<!-- FULL-SCREEN NOW PLAYING SHEET (DISC / SYNCED LYRICS / HOT COMMENTS) -->
+<section class="np-sheet" id="npSheet" aria-hidden="true">
+  <div class="np-sheet-bg" id="npSheetBg"></div>
+  <div class="np-sheet-inner">
+    <div class="np-top">
+      <button type="button" class="np-top-btn" id="npCloseBtn" aria-label="收起">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="np-seg" id="npSeg">
+        <button type="button" class="active" data-nptab="disc">唱片</button>
+        <button type="button" data-nptab="lyrics">歌词</button>
+        <button type="button" data-nptab="comments">热评</button>
+      </div>
+      <div class="np-top-right">
+        <button type="button" class="np-top-btn" id="npDeskLrcLockBtn" hidden title="锁定 / 解锁桌面歌词穿透">
+          <svg class="sf" viewBox="0 0 24 24" style="width:15px;height:15px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
+        </button>
+        <button type="button" class="np-top-btn" id="npDeskLrcBtn" title="开关横排桌面歌词">词</button>
+      </div>
+    </div>
+
+    <!-- Mode 1: Cover / Spinning Vinyl -->
+    <div class="np-pane active" id="npPaneDisc">
+      <div class="np-art-wrap">
+        <div class="np-art-box" id="npArtBox" title="轻点切换黑胶/封面">
+          <svg class="sf" viewBox="0 0 24 24" style="width:52px;height:52px;opacity:.4"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </div>
+        <div class="np-live-lrc" id="npLiveLrc">
+          <div class="l1" id="npLrc1">Lyra · 天琴</div>
+          <div class="l2" id="npLrc2">点此查看全屏逐行歌词</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mode 2: Full Synced Lyrics -->
+    <div class="np-pane" id="npPaneLyrics">
+      <div class="np-lrc-scroll" id="npLrcScroll">
+        <div class="empty-box">暂无歌词</div>
+      </div>
+      <div class="np-lrc-tools">
+        <button type="button" id="lrcSizeDown">A-</button>
+        <button type="button" id="lrcSizeUp">A+</button>
+        <button type="button" id="lrcOffsetMin">-0.5s</button>
+        <button type="button" id="lrcOffsetPls">+0.5s</button>
+      </div>
+    </div>
+
+    <!-- Mode 3: Optional Plugin Comments -->
+    <div class="np-pane" id="npPaneComments">
+      <div class="np-cmt-head">
+        <span id="npCmtMeta">曲目乐评（插件提供）</span>
+        <button type="button" class="btn-ghost btn-sm" id="npCmtReload" style="color:#fff;border-color:rgba(255,255,255,.18)">刷新</button>
+      </div>
+      <div class="np-cmt-scroll" id="npCmtList">
+        <div class="empty-box">若当前音源插件支持评论接口，将在此展示乐评</div>
+      </div>
+    </div>
+
+    <div class="np-footer">
+      <div class="np-meta-row">
+        <div class="np-meta-txt">
+          <h2 id="npTitle">未在播放</h2>
+          <p id="npArtist">—</p>
+        </div>
+        <div class="np-meta-acts">
+          <button type="button" class="np-tbtn sm fav" id="npFavBtn" aria-label="喜欢" title="喜欢">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          </button>
+          <button type="button" class="np-tbtn sm" id="npAddPlBtn" aria-label="收藏到歌单" title="收藏到歌单">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button type="button" class="np-tbtn sm" id="npDlBtn" aria-label="下载歌曲" title="下载到手机本地">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.2-4.2M12 15l4.2-4.2M5 19h14"/></svg>
+          </button>
+          <button type="button" class="np-tbtn sm" id="npQueueBtn" aria-label="播放队列" title="待播清单">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h8"/><polygon points="17,14 21.5,16.8 17,19.5" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="np-seek-row">
+        <span id="npCurTime">0:00</span>
+        <input type="range" class="np-range" id="npSeek" min="0" max="1000" value="0">
+        <span id="npDurTime">0:00</span>
+      </div>
+      <div class="np-transport">
+        <button type="button" class="np-tbtn" id="npShuffleBtn" title="随机播放">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+        </button>
+        <button type="button" class="np-tbtn" id="npPrevBtn" aria-label="上一首">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path d="M6 5.5v13M18.5 6.2L9.2 12l9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="np-tbtn big" id="npPlayBtn" aria-label="播放/暂停">
+          <svg viewBox="0 0 24 24" width="26" height="26"><polygon points="7.5,4.5 20,12 7.5,19.5" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="np-tbtn" id="npNextBtn" aria-label="下一首">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path d="M18 5.5v13M5.5 6.2L14.8 12l-9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="np-tbtn on" id="npRepeatBtn" title="循环模式">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- QUEUE BOTTOM DRAWER -->
+<div class="queue-sheet" id="queueSheet" aria-hidden="true">
+  <div class="queue-backdrop" id="queueBackdrop"></div>
+  <div class="queue-panel">
+    <div class="queue-handle"></div>
+    <div class="queue-head">
+      <h3 id="queueTitle">待播清单 (0)</h3>
+      <button type="button" class="btn-ghost btn-sm" id="queueCloseBtn">收起</button>
+    </div>
+    <ul class="track-list queue-list" id="queueList"></ul>
+  </div>
+</div>
+
+<!-- POPULAR PLAYLIST DETAIL DRAWER -->
+<div class="queue-sheet" id="plDetailSheet" aria-hidden="true">
+  <div class="queue-backdrop" id="plDetailBackdrop"></div>
+  <div class="queue-panel tall">
+    <div class="queue-handle"></div>
+    <div class="queue-head">
+      <div style="min-width:0;flex:1">
+        <h3 id="plDetailTitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">精选歌单</h3>
+        <div id="plDetailSub" class="top-sub">加载中…</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button type="button" class="btn-ghost btn-sm" id="plDetailRefreshBtn" hidden>换一批</button>
+        <button type="button" class="btn-ghost btn-sm" id="plDetailSaveBtn">存为歌单</button>
+        <button type="button" class="btn-primary btn-sm" id="plDetailPlayBtn">播放</button>
+        <button type="button" class="btn-ghost btn-sm" id="plDetailCloseBtn">收起</button>
+      </div>
+    </div>
+    <ul class="track-list queue-list" id="plDetailList"></ul>
+  </div>
+</div>
+
+<!-- REAL FROSTED GLASS MODAL: NEW PLAYLIST (100% Android WebView Safe!) -->
+<div class="mob-modal" id="newPlModal" hidden>
+  <div class="mob-modal-bg" id="newPlBg"></div>
+  <form class="mob-modal-card" id="newPlForm">
+    <h3>新建歌单</h3>
+    <p class="top-sub">给你的新歌单起个好听的名字</p>
+    <input id="newPlInput" type="text" maxlength="40" placeholder="例如：开车必听、深夜安静…" required>
+    <div class="mob-modal-foot">
+      <button type="button" class="btn-ghost" id="newPlCancelBtn">取消</button>
+      <button type="submit" class="btn-primary">创建歌单</button>
+    </div>
+  </form>
+</div>
+
+<!-- REAL FROSTED GLASS MODAL: PLUGIN & TEXT PLAYLIST IMPORT -->
+<div class="mob-modal" id="importPlModal" hidden>
+  <div class="mob-modal-bg" id="importPlBg"></div>
+  <form class="mob-modal-card" id="importPlForm">
+    <h3>导入歌单</h3>
+    <p class="top-sub">粘贴可由已安装插件解析的歌单链接，或直接粘贴每行「歌名 - 歌手」纯文本清单。</p>
+    <textarea id="importPlInput" rows="4" placeholder="粘贴歌单链接，或每行一首：歌名 - 歌手…"></textarea>
+    <div class="mob-modal-foot">
+      <button type="button" class="btn-ghost" id="importPlCancelBtn">取消</button>
+      <button type="submit" class="btn-primary" id="importPlBtn">立即导入</button>
+    </div>
+  </form>
+</div>
+
+<!-- REAL FROSTED GLASS MODAL: ADD TRACK TO PLAYLIST -->
+<div class="mob-modal" id="addToPlModal" hidden>
+  <div class="mob-modal-bg" id="addToPlBg"></div>
+  <div class="mob-modal-card">
+    <h3 id="addToPlTitle">收藏到歌单</h3>
+    <div id="addToPlList" class="pick-pl-list"></div>
+    <div class="mob-modal-foot">
+      <button type="button" class="btn-ghost" id="addToPlNewBtn">+ 新建歌单</button>
+      <button type="button" class="btn-ghost" id="addToPlCloseBtn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- FROSTED GLASS MODAL: SINGLE-TRACK DOWNLOAD QUALITY PICKER -->
+<div class="mob-modal" id="mobDlQualModal" hidden>
+  <div class="mob-modal-bg" id="mobDlQualBg"></div>
+  <div class="mob-modal-card">
+    <h3 id="mobDlQualTitle">选择下载音质</h3>
+    <p class="top-sub">直连高速多线程下载 · 默认推荐高品质 320k</p>
+    <div class="pick-pl-list">
+      <button type="button" class="pick-pl-item" data-pick-dlq="standard"><span>标准音质 · 128k MP3（省流）</span><small>~3 MB</small></button>
+      <button type="button" class="pick-pl-item" data-pick-dlq="high"><span>高品质 · 320k MP3（推荐）</span><small>~8 MB</small></button>
+      <button type="button" class="pick-pl-item" data-pick-dlq="lossless"><span>无损母带 · FLAC</span><small>~28 MB</small></button>
+    </div>
+    <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)">
+      <input type="checkbox" id="mobDlRememberChk">
+      <span>记住为默认音质，以后直接秒下</span>
+    </label>
+    <div class="mob-modal-foot">
+      <button type="button" class="btn-ghost btn-sm" id="mobDlQualCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- FROSTED GLASS MODAL: CLEAN NEUTRAL ABOUT LYRA (MIT OPEN SOURCE) -->
+<div class="mob-modal" id="mobAboutModal" hidden>
+  <div class="mob-modal-bg" id="mobAboutBg"></div>
+  <div class="mob-modal-card coffee-modal-card">
+    <div class="coffee-head">
+      <img src="./icon.png" alt="Lyra">
+      <div>
+        <h3>Lyra · 天琴 v2.0.0</h3>
+        <p class="top-sub">MIT 开源 · 纯净插件与开放电台播放器</p>
+      </div>
+    </div>
+    <p class="coffee-note">Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，本身不内置任何商业版权音源。你可以在「设置 → 音源插件管理」自行导入兼容 MusicFree 协议的 .js 插件或订阅源，也可畅听内置的全球开放网络电台。</p>
+    <div class="mob-modal-foot" style="justify-content:space-between">
+      <button type="button" class="btn-ghost btn-sm" id="aboutCheckUpdBtn">检查更新</button>
+      <button type="button" class="btn-primary btn-sm" id="mobAboutCloseBtn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- DIRECT HI-FI STREAMING AUDIO PIPELINE -->
+<audio id="audioDirect"></audio>
+
+<div class="toast" id="toast"></div>
+<script src="./plugin_runtime.js"></script>
+<script src="./engine.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+dist_release/
+*.spec
+
+# Runtime & Local Secrets (kept in ~/.lyra)
+.runtime/
+*.log
+*.pid
+.env
+sync.json
+settings.json
+
+# macOS / IDE
+.DS_Store
+*.iconset/
+.vscode/
+.idea/
+
+# Mobile build outputs
+mobile/node_modules/
+mobile/android/
+mobile/ios/
+mobile/dist_android/

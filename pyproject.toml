@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lyra-music"
+version = "2.0.0"
+description = "Lyra (天琴) — Pure Cross-Platform Hi-Fi Local, Personal Cloud (WebDAV/Navidrome) & Plugin-Extensible Music Player."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Fuer Yang" }]
+keywords = ["music-player", "hifi", "webdav", "navidrome", "plugins", "desktop-lyrics", "macos", "cross-platform"]
+dependencies = [
+    "flask>=3.0.0",
+    "requests>=2.31.0",
+    "tinytag>=2.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/FuerYang0624/Lyra"
+Repository = "https://github.com/FuerYang0624/Lyra"
+Issues = "https://github.com/FuerYang0624/Lyra/issues"
+
+[project.scripts]
+lyra = "run:main"
+
+[tool.setuptools.packages.find]
+include = ["lyra*"]
+
+[tool.setuptools.package-data]
+lyra = ["web/*", "web/assets/*", "web/assets/icons/*", "web/assets/radios/*"]

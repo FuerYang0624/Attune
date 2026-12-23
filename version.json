@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tag": "v2.0.0",
+  "released_at": "2026-12-23",
+  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.0.0",
+  "notes": "v2.0.0 纯净插件架构重塑：彻底剥离商业平台内置爬虫，升级为 100% 开源合规的纯净跨端 Hi-Fi 播放器；内置本地多目录无损曲库（支持内嵌封面提取与查重清理）、WebDAV / Navidrome 个人私有云、全球开放网络电台（开箱即听）以及跨端通用的纯 JS 沙箱插件运行时（零 Node.js 依赖，桌面端与手机端统一兼容 MusicFree 标准 .js 插件与 .json 订阅链接），并支持将插件订阅列表随歌单一同跨端云同步。",
+  "apk_urls": [
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Android.apk",
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Android.apk"
+  ],
+  "ipa_urls": [
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-iOS-Unsigned.ipa",
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-iOS-Unsigned.ipa"
+  ],
+  "macos_urls": [
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-macOS-arm64.dmg"
+  ],
+  "windows_urls": [
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Windows-x64.zip"
+  ],
+  "linux_urls": [
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.0.0/Lyra-Linux-x86_64.tar.gz"
+  ]
+}

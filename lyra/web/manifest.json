@@ -1,0 +1,17 @@
+{
+  "name": "Lyra · 天琴音乐",
+  "short_name": "Lyra",
+  "description": "Celestial cross-platform Hi-Fi music workspace",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1E1E1E",
+  "theme_color": "#007AFF",
+  "icons": [
+    {
+      "src": "/static/assets/icons/mac_classic.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

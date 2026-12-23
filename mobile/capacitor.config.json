@@ -1,0 +1,23 @@
+{
+  "appId": "io.github.fueryang0624.lyra",
+  "appName": "Lyra",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "server": {
+    "cleartext": true,
+    "androidScheme": "http"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#1C1C1E"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#1C1C1E"
+  }
+}

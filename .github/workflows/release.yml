@@ -1,0 +1,244 @@
+name: Build & Release Lyra (Multi-Platform)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Native macOS App & DMG
+        env:
+          LYRA_SKIP_INSTALL: "1"
+        run: bash desktop/macos/build_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lyra-macOS-arm64
+          path: dist/Lyra-macOS-*.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Windows Standalone App
+        shell: pwsh
+        run: ./desktop/cross_platform/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lyra-Windows-x64
+          path: dist_release/Lyra-Windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Linux Standalone Package
+        run: bash desktop/cross_platform/build_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lyra-Linux-x64
+          path: dist_release/Lyra-Linux-*.tar.gz
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Build Android Standalone APK via Capacitor
+        working-directory: mobile
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+
+          # 1. Inject native Android plugin (Foreground Media Service, Horizontal Floating Lyrics, DownloadManager, In-App APK Updater, CORS-free audio fetch)
+          pkg_dir = pathlib.Path("android/app/src/main/java/io/github/fueryang0624/lyra")
+          pkg_dir.mkdir(parents=True, exist_ok=True)
+          for src in pathlib.Path("android_native").glob("*.java"):
+              shutil.copy(src, pkg_dir / src.name)
+
+          # 2. Copy persistent 50-year PKCS12 signing keystore so all future versions can seamlessly upgrade in-place!
+          ks = pathlib.Path("android_native/lyra-community.p12")
+          if ks.exists():
+              shutil.copy(ks, pathlib.Path("android/app/lyra-community.p12"))
+
+          # 3. Patch android/app/build.gradle with monotonic versionCode, exact versionName, and persistent signingConfig
+          pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8")).get("version", "1.5.0")
+          parts = [int(x) for x in re.findall(r"\d+", pkg_ver)[:3]]
+          while len(parts) < 3:
+              parts.append(0)
+          ver_code = parts[0] * 10000 + parts[1] * 100 + parts[2]
+          bg = pathlib.Path("android/app/build.gradle")
+          bg_txt = bg.read_text(encoding="utf-8")
+          bg_txt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", bg_txt, count=1)
+          bg_txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{pkg_ver}"', bg_txt, count=1)
+          signing_block = """
+              signingConfigs {
+                  lyra {
+                      storeFile file("lyra-community.p12")
+                      storeType "PKCS12"
+                      storePassword "lyra_music_open_source"
+                      keyAlias "lyra"
+                      keyPassword "lyra_music_open_source"
+                  }
+              }
+          """
+          if "signingConfigs" not in bg_txt:
+              bg_txt = bg_txt.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
+          bg_txt = bg_txt.replace(
+              "release {",
+              "release {\n            signingConfig signingConfigs.lyra",
+              1,
+          )
+          bg.write_text(bg_txt, encoding="utf-8")
+
+          # 4. Patch AndroidManifest.xml with required permissions (incl. REQUEST_INSTALL_PACKAGES!), cleartext support, and Media Playback Foreground Service
+          mf = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          txt = mf.read_text(encoding="utf-8")
+          perms = [
+              "android.permission.SYSTEM_ALERT_WINDOW",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.WAKE_LOCK",
+              "android.permission.REQUEST_INSTALL_PACKAGES",
+          ]
+          perm_xml = "\n".join(
+              f'    <uses-permission android:name="{p}" />'
+              for p in perms if p not in txt
+          )
+          if perm_xml:
+              txt = txt.replace("<application", perm_xml + "\n\n    <application", 1)
+          if "usesCleartextTraffic" not in txt:
+              txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          if "LyraBackgroundService" not in txt:
+              svc_xml = '        <service android:name=".LyraBackgroundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>'
+              txt = txt.replace("</application>", svc_xml, 1)
+          mf.write_text(txt, encoding="utf-8")
+
+          # 5. Ensure FileProvider exposes app external Downloads folder so in-app APK install works cleanly on Android 7-15
+          fp_xml = pathlib.Path("android/app/src/main/res/xml/file_paths.xml")
+          fp_xml.parent.mkdir(parents=True, exist_ok=True)
+          if fp_xml.exists():
+              fp_txt = fp_xml.read_text(encoding="utf-8")
+              if "lyra_updates" not in fp_txt:
+                  fp_txt = fp_txt.replace("</paths>", '    <external-files-path name="lyra_updates" path="." />\n</paths>', 1)
+                  fp_xml.write_text(fp_txt, encoding="utf-8")
+          else:
+              fp_xml.write_text(
+                  '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n'
+                  '    <external-path name="my_images" path="." />\n'
+                  '    <external-files-path name="lyra_updates" path="." />\n'
+                  '    <cache-path name="my_cache" path="." />\n'
+                  '</paths>\n',
+                  encoding="utf-8",
+              )
+
+          # 6. Replace default Capacitor launcher icons with Lyra app icon
+          icon = pathlib.Path("www/icon.png")
+          if icon.exists():
+              for p in pathlib.Path("android/app/src/main/res").glob("mipmap-*/ic_launcher*.png"):
+                  shutil.copy(icon, p)
+          PY
+          cd android && chmod +x gradlew && ./gradlew assembleRelease
+          mkdir -p ../dist_android
+          cp app/build/outputs/apk/release/app-release.apk ../dist_android/Lyra-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lyra-Android-APK
+          path: mobile/dist_android/Lyra-Android.apk
+
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build Standalone iOS Unsigned IPA via Capacitor + Xcode
+        working-directory: mobile
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+          python3 - <<'PY'
+          import plistlib, pathlib, shutil
+          p = pathlib.Path("ios/App/App/Info.plist")
+          data = plistlib.loads(p.read_bytes())
+          data["NSAppTransportSecurity"] = {"NSAllowsArbitraryLoads": True}
+          data["UIBackgroundModes"] = ["audio"]
+          data["CFBundleDisplayName"] = "Lyra"
+          p.write_bytes(plistlib.dumps(data))
+          # Replace iOS app icon with Lyra icon
+          icon = pathlib.Path("www/icon.png")
+          for ic in pathlib.Path("ios/App/App/Assets.xcassets/AppIcon.appiconset").glob("*.png"):
+              shutil.copy(icon, ic)
+          PY
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+              -sdk iphoneos -derivedDataPath ios/build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          else
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -sdk iphoneos -derivedDataPath ios/build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          fi
+          mkdir -p dist_ios/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/App.app dist_ios/Payload/Lyra.app
+          (cd dist_ios && zip -qry Lyra-iOS-Unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lyra-iOS-IPA
+          path: mobile/dist_ios/Lyra-iOS-Unsigned.ipa
+
+  publish-release:
+    needs: [build-windows, build-linux, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: "Lyra (天琴) ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: release-assets/*
+
+  publish-macos-release:
+    needs: [build-macos, build-ios]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.build-macos.result == 'success' || needs.build-ios.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-apple
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: "Lyra (天琴) ${{ github.ref_name }}"
+          files: |
+            release-apple/Lyra-macOS-*.dmg
+            release-apple/Lyra-iOS-*.ipa
