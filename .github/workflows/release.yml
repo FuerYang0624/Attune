@@ -190,7 +190,7 @@ jobs:
           data = plistlib.loads(p.read_bytes())
           data["NSAppTransportSecurity"] = {"NSAllowsArbitraryLoads": True}
           data["UIBackgroundModes"] = ["audio"]
-          data["CFBundleDisplayName"] = "Lyra"
+          data["CFBundleDisplayName"] = "Attune"
           p.write_bytes(plistlib.dumps(data))
           # Replace iOS app icon with Lyra icon
           icon = pathlib.Path("www/icon.png")
@@ -225,7 +225,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: "Lyra (天琴) ${{ github.ref_name }}"
+          name: "Attune · 知音 ${{ github.ref_name }}"
           generate_release_notes: true
           files: release-assets/*
 
@@ -240,7 +240,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: "Lyra (天琴) ${{ github.ref_name }}"
+          name: "Attune · 知音 ${{ github.ref_name }}"
           files: |
             release-apple/Lyra-macOS-*.dmg
             release-apple/Lyra-iOS-*.ipa

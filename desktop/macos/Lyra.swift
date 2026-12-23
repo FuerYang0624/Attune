@@ -177,7 +177,7 @@ final class TitlebarDragView: NSView {
 
 @MainActor
 final class KaraokeLyricCanvasView: NSView {
-    var mainText: String = "Lyra · 天琴" { didSet { needsDisplay = true } }
+    var mainText: String = "Attune · 知音" { didSet { needsDisplay = true } }
     var subText: String = "选择一首歌开始播放" { didSet { needsDisplay = true } }
     var palette: LyricPalette = kStaticLyricPalettes[0] { didSet { needsDisplay = true } }
     var layoutMode: String = "h_double" { didSet { needsDisplay = true } }    // h_double | h_single | v_single | v_double
@@ -1434,7 +1434,7 @@ private final class StatusBarCardController: NSViewController {
 
     func updateTrack(title: String, artist: String, playing: Bool, cover: NSImage?) {
         isPlaying = playing
-        titleLabel.stringValue = title.isEmpty ? "Lyra · 天琴" : title
+        titleLabel.stringValue = title.isEmpty ? "Attune · 知音" : title
         subLabel.stringValue = title.isEmpty ? "未在播放" : "\(playing ? "正在播放" : "已暂停") · \(artist)"
         let cfg = NSImage.SymbolConfiguration(pointSize: 16.5, weight: .semibold)
         playBtn.image = NSImage(
@@ -1488,7 +1488,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var lastTrackArtist: String = ""
     private var lastTrackPlaying: Bool = false
 
-    private var menuNowPlayingItem = NSMenuItem(title: "Lyra 天琴 · 未在播放", action: nil, keyEquivalent: "")
+    private var menuNowPlayingItem = NSMenuItem(title: "Attune 知音 · 未在播放", action: nil, keyEquivalent: "")
     private var menuPlayPauseItem = NSMenuItem()
     private var menuMiniModeItem = NSMenuItem()
     private var menuToggleLyricsItem = NSMenuItem()
@@ -1499,7 +1499,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var managedBackend: Process?
     private var pendingDownloads: [ObjectIdentifier: URL] = [:]
     private var currentThemeSetting: String = "system"
-    private var currentIconId: String = "mac_classic"
+    private var currentIconId: String = "attune_ink"
     private var isMiniMode: Bool = false
     private var savedFullWindowFrame: NSRect = NSRect(x: 0, y: 0, width: 1240, height: 790)
     private var lastArtworkURL: String = ""
@@ -1507,13 +1507,13 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if !UserDefaults.standard.bool(forKey: "LyraMinimalWaveIconMigratedV23") {
-            UserDefaults.standard.set(true, forKey: "LyraMinimalWaveIconMigratedV23")
-            UserDefaults.standard.set("mac_classic", forKey: PrefKey.appIconId)
-            currentIconId = "mac_classic"
-            applyAppIcon("mac_classic", persistToBundle: true)
+        if !UserDefaults.standard.bool(forKey: "AttuneIconMigratedV24") {
+            UserDefaults.standard.set(true, forKey: "AttuneIconMigratedV24")
+            UserDefaults.standard.set("attune_ink", forKey: PrefKey.appIconId)
+            currentIconId = "attune_ink"
+            applyAppIcon("attune_ink", persistToBundle: true)
         } else {
-            currentIconId = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? "mac_classic"
+            currentIconId = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? "attune_ink"
             applyAppIcon(currentIconId, persistToBundle: false)
         }
 
@@ -1604,7 +1604,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             backing: .buffered,
             defer: false
         )
-        mainWindow.title = "Lyra"
+        mainWindow.title = "Attune · 知音"
         mainWindow.titlebarAppearsTransparent = true
         mainWindow.titleVisibility = .hidden
         mainWindow.isMovableByWindowBackground = false
@@ -1809,7 +1809,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: artist,
-            MPMediaItemPropertyAlbumTitle: album.isEmpty ? "Lyra" : album,
+            MPMediaItemPropertyAlbumTitle: album.isEmpty ? "Attune" : album,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: playing ? rate : 0.0,
         ]
@@ -1866,10 +1866,10 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let btn = statusItem.button {
-            let img = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Lyra")
+            let img = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Attune")
             img?.isTemplate = true
             btn.image = img
-            btn.toolTip = "Lyra · 天琴（点击打开控制卡片）"
+            btn.toolTip = "Attune · 知音（点击打开控制卡片）"
             btn.target = self
             btn.action = #selector(toggleStatusPopover(_:))
         }
@@ -1918,7 +1918,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let mainMenu = NSMenu()
 
         let appItem = NSMenuItem()
-        let appMenu = NSMenu(title: "Lyra")
+        let appMenu = NSMenu(title: "Attune")
         let prefItem = NSMenuItem(title: "偏好设置…", action: #selector(menuOpenPrefs), keyEquivalent: ",")
         prefItem.target = self
         appMenu.addItem(prefItem)
@@ -1926,9 +1926,9 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         updateItem.target = self
         appMenu.addItem(updateItem)
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "隐藏 Lyra", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: "隐藏 Attune", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "退出 Lyra", action: #selector(menuQuitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 Attune", action: #selector(menuQuitApp), keyEquivalent: "q")
         quitItem.target = self
         appMenu.addItem(quitItem)
         appItem.submenu = appMenu
@@ -2004,7 +2004,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.2px}
         p{margin:0;font-size:12.5px;color:\(sub)}
         </style></head><body><div class="box">
-        <div class="dot"></div><h1>Lyra · 天琴</h1><p>正在唤醒本地无损音源引擎…</p>
+        <div class="dot"></div><h1>Attune · 知音</h1><p>Attune: music that understands you. 正在唤醒本地音源…</p>
         </div></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
@@ -2017,7 +2017,8 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return false }
-            return String(data: data, encoding: .utf8)?.contains("\"Lyra\"") == true
+            let txt = String(data: data, encoding: .utf8) ?? ""
+            return txt.contains("\"Attune\"") || txt.contains("\"Lyra\"") || txt.contains("\"ok\":true")
         } catch {
             return false
         }
@@ -2235,7 +2236,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             lastTrackTitle = title
             lastTrackArtist = artist
             lastTrackPlaying = playing
-            menuNowPlayingItem.title = title.isEmpty ? "Lyra 天琴 · 未在播放" : "\(playing ? "正在播放：" : "已暂停：")\(title) — \(artist)"
+            menuNowPlayingItem.title = title.isEmpty ? "Attune 知音 · 未在播放" : "\(playing ? "正在播放：" : "已暂停：")\(title) — \(artist)"
             menuPlayPauseItem.title = playing ? "暂停" : "播放"
             statusCardVC?.updateTrack(title: title, artist: artist, playing: playing, cover: cachedCoverImage)
         case "toggleMiniMode":
@@ -2328,7 +2329,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Lyra"
+        alert.messageText = "Attune"
         alert.informativeText = message
         alert.addButton(withTitle: "好")
         alert.beginSheetModal(for: mainWindow) { _ in completionHandler() }

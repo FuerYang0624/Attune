@@ -684,6 +684,10 @@
   ];
 
   const BUILTIN_WALLPAPERS = [
+    { id: 'ink_mountains',  name: '水墨远山', cat: '山水', url: './wallpapers/ink_mountains.jpg' },
+    { id: 'misty_lake',     name: '烟雨江南', cat: '山水', url: './wallpapers/misty_lake.jpg' },
+    { id: 'bamboo_mist',    name: '翠竹清风', cat: '山水', url: './wallpapers/bamboo_mist.jpg' },
+    { id: 'sunset_boat',    name: '孤舟晚照', cat: '山水', url: './wallpapers/sunset_boat.jpg' },
     { id: 'space_nebula',   name: '深空星云', cat: '宇宙', url: './wallpapers/space_nebula.jpg' },
     { id: 'aurora_sky',     name: '冰岛极光', cat: '宇宙', url: './wallpapers/aurora_sky.jpg' },
     { id: 'cyber_city',     name: '赛博雨夜', cat: '科幻', url: './wallpapers/cyber_city.jpg' },
@@ -694,9 +698,45 @@
     { id: 'sakura_spring',  name: '樱吹春晴', cat: '风景', url: './wallpapers/sakura_spring.jpg' },
     { id: 'cute_cat',       name: '暖光橘猫', cat: '萌宠', url: './wallpapers/cute_cat.jpg' },
     { id: 'cute_shiba',     name: '元气柴犬', cat: '萌宠', url: './wallpapers/cute_shiba.jpg' },
+    { id: 'fluffy_kitten',  name: '软萌布偶', cat: '萌宠', url: './wallpapers/fluffy_kitten.jpg' },
+    { id: 'forest_deer',    name: '林间小鹿', cat: '萌宠', url: './wallpapers/forest_deer.jpg' },
     { id: 'music_portrait', name: '耳机光影', cat: '光影', url: './wallpapers/music_portrait.jpg' },
     { id: 'retro_film',     name: '胶片日落', cat: '光影', url: './wallpapers/retro_film.jpg' },
+    { id: 'rainy_window',   name: '霓虹雨窗', cat: '光影', url: './wallpapers/rainy_window.jpg' },
+    { id: 'minimal_arch',   name: '极简光影', cat: '光影', url: './wallpapers/minimal_arch.jpg' },
   ];
+
+  const ATTUNE_QUOTES = [
+    { zh: '巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。', en: 'Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined, Zhong Ziqi heard in his heart.', author: '列御寇', source: '《列子 · 汤问》', cat: '知音美学' },
+    { zh: '没有音乐，生命将是一场谬误。', en: 'Without music, life would be a mistake.', author: '尼采', source: '《偶像的黄昏》', cat: '哲学思辨' },
+    { zh: '言语止步之处，正是音乐响起之时。', en: 'Where words fail, music speaks.', author: '安徒生', source: '《诗人市集》', cat: '音乐随想' },
+    { zh: '音乐并非存在于音符之中，而存在于音符与音符之间的留白里。', en: 'Music is the space between the notes.', author: '德彪西', source: '《音乐随笔》', cat: '音乐随想' },
+    { zh: '在隆冬，我终于知道，我身上有一个不可战胜的夏天。', en: 'In the midst of winter, I found there was, within me, an invincible summer.', author: '加缪', source: '《重返蒂帕萨》', cat: '哲学思辨' },
+    { zh: '我们都在阴沟里，但仍有人仰望星空。', en: 'We are all in the gutter, but some of us are looking at the stars.', author: '王尔德', source: '《温德米尔夫人的扇子》', cat: '文学名句' },
+    { zh: '希望是件好东西，也许是世间最好的东西，而好东西永远不会消逝。', en: 'Hope is a good thing, maybe the best of things, and no good thing ever dies.', author: '安迪', source: '电影《肖申克的救赎》', cat: '电影台词' },
+    { zh: '琴键有始有终，但你是无限的，在那些琴键上能奏出的音乐是无限的。', en: 'The keys are finite, yet you are infinite — and on those keys the music you can make is infinite.', author: '1900', source: '电影《海上钢琴师》', cat: '电影台词' },
+    { zh: '莫听穿林打叶声，何妨吟啸且徐行。一蓑烟雨任平生。', en: 'Pay no heed to rain beating through bamboo leaves; walk unhurried and sing through mist and rain.', author: '苏轼', source: '《定风波》', cat: '东方诗词' },
+    { zh: '万物皆有裂痕，那是光照进来的地方。', en: 'There is a crack in everything, that\'s how the light gets in.', author: '莱昂纳德 · 科恩', source: '《Anthem》', cat: '音乐美学' },
+    { zh: '行到水穷处，坐看云起时。', en: 'Walk to where the stream ends, then sit and watch the clouds rise.', author: '王维', source: '《终南别业》', cat: '东方诗词' },
+    { zh: '世上只有一种英雄主义，就是在认清生活真相之后依然热爱生活。', en: 'There is only one heroism in the world: to see the world as it is, and to love it.', author: '罗曼 · 罗兰', source: '《米开朗琪罗传》', cat: '哲学思辨' },
+    { zh: '如果再也见不到你，祝你早安、午安、晚安。', en: 'In case I don\'t see ya, good afternoon, good evening, and good night!', author: '楚门', source: '电影《楚门的世界》', cat: '电影台词' },
+    { zh: '越是安静的时刻，越能听见内心最真实的声音。', en: 'The quieter you become, the more you are able to hear.', author: '鲁米', source: '《玛斯纳维》', cat: '哲学思辨' },
+  ];
+
+  async function fetchHourlyQuote(refresh = false) {
+    const hr = new Date().getHours();
+    const hourSlot = Math.floor(Date.now() / 3600000);
+    if (!refresh && hr % 3 === 0) {
+      try {
+        const d = await httpJson('https://apiv3.shanbay.com/weapps/dailyquote/quote/', { timeout: 4500 });
+        if (d && d.content && d.translation) {
+          return { zh: d.translation, en: d.content, author: d.author || '每日名言', source: '扇贝每日双语', cat: '今日双语' };
+        }
+      } catch {}
+    }
+    const idx = refresh ? Math.floor(Math.random() * ATTUNE_QUOTES.length) : (hourSlot % ATTUNE_QUOTES.length);
+    return ATTUNE_QUOTES[idx];
+  }
 
   function getCuratedTimeSlot() {
     const hr = new Date().getHours();
@@ -1502,7 +1542,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.3.1') {
+  async function checkAppUpdate(currentVersion = '2.4.0') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -1633,6 +1673,7 @@
     SCENE_RADIOS,
     POPULAR_PLAYLISTS,
     BUILTIN_WALLPAPERS,
+    fetchHourlyQuote,
     buildPersonalizedTop100,
     browseMobilePlaza,
     getCuratedTimeSlot,

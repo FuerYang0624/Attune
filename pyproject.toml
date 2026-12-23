@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lyra-music"
-version = "2.3.1"
-description = "Lyra (天琴) — Celestial cross-platform music workspace with native macOS app, borderless Karaoke desktop lyrics, multi-source lossless streaming, hot comments, and cloud sync."
+version = "2.4.0"
+description = "Attune (知音) — Attune: music that understands you. Cross-platform poetic Hi-Fi music player with minimalist mountain-stream craft, multi-source lossless streaming, borderless Karaoke desktop lyrics, and cross-device sync."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Fuer Yang", email = "yangfe0624@gmail.com" }]

@@ -1,6 +1,6 @@
 {
   "appId": "io.github.fueryang0624.lyra",
-  "appName": "Lyra",
+  "appName": "Attune",
   "webDir": "www",
   "bundledWebRuntime": false,
   "plugins": {

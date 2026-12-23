@@ -2,10 +2,8 @@ import Cocoa
 import CoreGraphics
 
 // ============================================================================
-// Lyra (天琴) Flagship Studio Icon Generator (Apple CoreGraphics · 10 Editions)
-// Sculptural Tapered Harmonic Lyre Crest + Machined Glass/Metallic Depth
-// Generates 1024px macOS Dock/Finder icons, 256px UI previews, AppIcon.icns,
-// and synchronizes the flagship icon to mobile/www/icon.png.
+// Attune (知音) — Minimalist "高山流水 · High Mountains & Flowing Stream"
+// Apple-HIG Supersampled Vector Icon Studio (9 Refined Minimalist Editions)
 // ============================================================================
 
 let cs = CGColorSpaceCreateDeviceRGB()
@@ -14,680 +12,473 @@ func rgba(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1.0) -> CGCol
     CGColor(colorSpace: cs, components: [r, g, b, a])!
 }
 
-/// Builds the iconic sculpted variable-width Lyra twin wings path (centered at 0,0)
-func buildSculptedLyreWings() -> CGPath {
-    let p = CGMutablePath()
-
-    // Left graceful tapered wing (sculptural calligraphic silhouette)
-    p.move(to: CGPoint(x: 0, y: -186))
-    p.addCurve(to: CGPoint(x: -162, y: -12),
-               control1: CGPoint(x: -102, y: -180),
-               control2: CGPoint(x: -178, y: -108))
-    p.addCurve(to: CGPoint(x: -96, y: 184),
-               control1: CGPoint(x: -148, y: 74),
-               control2: CGPoint(x: -162, y: 142))
-    // Sculpted curled apex tip
-    p.addCurve(to: CGPoint(x: -74, y: 170),
-               control1: CGPoint(x: -82, y: 194),
-               control2: CGPoint(x: -66, y: 184))
-    // Inner sleek return curve (tapered thickness!)
-    p.addCurve(to: CGPoint(x: -116, y: -6),
-               control1: CGPoint(x: -118, y: 118),
-               control2: CGPoint(x: -112, y: 58))
-    p.addCurve(to: CGPoint(x: 0, y: -136),
-               control1: CGPoint(x: -120, y: -76),
-               control2: CGPoint(x: -72, y: -132))
-
-    // Mirror seamlessly across the right wing
-    p.addCurve(to: CGPoint(x: 116, y: -6),
-               control1: CGPoint(x: 72, y: -132),
-               control2: CGPoint(x: 120, y: -76))
-    p.addCurve(to: CGPoint(x: 74, y: 170),
-               control1: CGPoint(x: 112, y: 58),
-               control2: CGPoint(x: 118, y: 118))
-    p.addCurve(to: CGPoint(x: 96, y: 184),
-               control1: CGPoint(x: 66, y: 184),
-               control2: CGPoint(x: 82, y: 194))
-    p.addCurve(to: CGPoint(x: 162, y: -12),
-               control1: CGPoint(x: 162, y: 142),
-               control2: CGPoint(x: 148, y: 74))
-    p.addCurve(to: CGPoint(x: 0, y: -186),
-               control1: CGPoint(x: 178, y: -108),
-               control2: CGPoint(x: 102, y: -180))
-    p.closeSubpath()
-
-    // Faceted acoustic base jewel pedestal
-    let base = CGMutablePath()
-    base.move(to: CGPoint(x: -54, y: -184))
-    base.addLine(to: CGPoint(x: 54, y: -184))
-    base.addCurve(to: CGPoint(x: 34, y: -214),
-                  control1: CGPoint(x: 50, y: -206),
-                  control2: CGPoint(x: 42, y: -214))
-    base.addLine(to: CGPoint(x: -34, y: -214))
-    base.addCurve(to: CGPoint(x: -54, y: -184),
-                  control1: CGPoint(x: -42, y: -214),
-                  control2: CGPoint(x: -50, y: -206))
-    base.closeSubpath()
-    p.addPath(base)
-
-    return p
+func hex(_ h: UInt32, _ a: CGFloat = 1.0) -> CGColor {
+    let r = CGFloat((h >> 16) & 0xFF) / 255.0
+    let g = CGFloat((h >> 8) & 0xFF) / 255.0
+    let b = CGFloat(h & 0xFF) / 255.0
+    return rgba(r, g, b, a)
 }
 
-/// Draws 5 golden-ratio harmonic soundwave resonance bars + sculptural Lyre wings with gradient fill & specular edge rim
-func drawSculpturalLyra(
-    ctx: CGContext,
-    cx: CGFloat,
-    cy: CGFloat,
-    scale: CGFloat,
-    wingColors: [CGColor],
-    barColors: [CGColor],
-    barGlow: CGColor? = nil,
-    rimColor: CGColor = rgba(1, 1, 1, 0.55),
-    shadowAlpha: CGFloat = 0.48
-) {
-    ctx.saveGState()
-    ctx.translateBy(x: cx, y: cy)
-    ctx.scaleBy(x: scale, y: scale)
-
-    // 1. Optional luminous acoustic aura behind the resonance bars
-    if let glow = barGlow {
-        let g = CGGradient(colorsSpace: cs, colors: [glow, rgba(0, 0, 0, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(g, startCenter: CGPoint(x: 0, y: 24), startRadius: 8, endCenter: CGPoint(x: 0, y: 24), endRadius: 195, options: [])
-    }
-
-    // 2. Five Golden-Ratio Harmonic Soundwave Bars inside the Lyre
-    let barSpecs: [(CGFloat, CGFloat, CGFloat)] = [
-        (-62, 16, 118),
-        (-31, 17, 190),
-        (  0, 19, 256),
-        ( 31, 17, 178),
-        ( 62, 16, 108),
-    ]
-    let barsPath = CGMutablePath()
-    for (bx, bw, bh) in barSpecs {
-        let rect = CGRect(x: bx - bw / 2, y: 26 - bh / 2, width: bw, height: bh)
-        barsPath.addRoundedRect(in: rect, cornerWidth: bw / 2, cornerHeight: bw / 2)
-    }
-
-    ctx.saveGState()
-    if shadowAlpha > 0 {
-        ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 22, color: rgba(0, 0, 0, shadowAlpha * 0.85))
-    }
-    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-    ctx.addPath(barsPath)
-    ctx.clip()
-    let bGrad = CGGradient(colorsSpace: cs, colors: barColors as CFArray, locations: nil)!
-    ctx.drawLinearGradient(bGrad, start: CGPoint(x: -70, y: 170), end: CGPoint(x: 70, y: -115), options: [])
-    ctx.endTransparencyLayer()
-    ctx.restoreGState()
-
-    // Crisp specular highlight on the harmonic bars
-    ctx.saveGState()
-    ctx.addPath(barsPath)
-    ctx.setStrokeColor(rgba(1, 1, 1, 0.34))
-    ctx.setLineWidth(1.8)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // 3. Sculpted Tapered Lyre Wings with 3D Metallic/Crystal Gradient
-    let wings = buildSculptedLyreWings()
-
-    ctx.saveGState()
-    if shadowAlpha > 0 {
-        ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 28, color: rgba(0, 0, 0, shadowAlpha))
-    }
-    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-    ctx.addPath(wings)
-    ctx.clip()
-    let wGrad = CGGradient(colorsSpace: cs, colors: wingColors as CFArray, locations: nil)!
-    ctx.drawLinearGradient(wGrad, start: CGPoint(x: -170, y: 200), end: CGPoint(x: 170, y: -220), options: [])
-    ctx.endTransparencyLayer()
-    ctx.restoreGState()
-
-    // Precision specular edge rim light on wings
-    ctx.saveGState()
-    ctx.addPath(wings)
-    ctx.setStrokeColor(rimColor)
-    ctx.setLineWidth(2.4)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // Delicate 4-point star sparkle at crown apex
-    let star = CGMutablePath()
-    let sy: CGFloat = 198
-    star.move(to: CGPoint(x: 0, y: sy + 16))
-    star.addQuadCurve(to: CGPoint(x: 14, y: sy), control: CGPoint(x: 3, y: sy + 3))
-    star.addQuadCurve(to: CGPoint(x: 0, y: sy - 16), control: CGPoint(x: 3, y: sy - 3))
-    star.addQuadCurve(to: CGPoint(x: -14, y: sy), control: CGPoint(x: -3, y: sy - 3))
-    star.addQuadCurve(to: CGPoint(x: 0, y: sy + 16), control: CGPoint(x: -3, y: sy + 3))
-    star.closeSubpath()
-    ctx.addPath(star)
-    ctx.setFillColor(barColors.first ?? rgba(1, 1, 1, 0.9))
-    ctx.fillPath()
-
-    ctx.restoreGState()
+enum IconStyle {
+    case classicLandscape   // Layered twin minimalist peaks + 3 flowing acoustic stream ribbons
+    case zenSingleLine      // Ultra-minimal continuous calligraphic mountain-to-soundwave stroke
 }
 
-/// Draws a precision studio hi-fi vinyl platter with micro-grooves & conical iridescent sheen
-func drawHiFiVinyl(ctx: CGContext, cx: CGFloat, cy: CGFloat, r: CGFloat, iridescent: Bool) {
-    let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -20), blur: 38, color: rgba(0, 0, 0, 0.65))
-    ctx.addEllipse(in: rect)
-    ctx.setFillColor(rgba(0.04, 0.045, 0.06, 1.0))
-    ctx.fillPath()
-    ctx.restoreGState()
+struct AttuneIconTheme {
+    let id: String
+    let bgTop: CGColor
+    let bgBot: CGColor
+    let ambientGlow: CGColor
+    let moonColor: CGColor
+    let sealColor: CGColor?      // Optional subtle vermilion seal dot for ink/porcelain aesthetics
+    let backPeakTop: CGColor
+    let backPeakBot: CGColor
+    let frontPeakTop: CGColor
+    let frontPeakBot: CGColor
+    let wave1: [CGColor]
+    let wave2: [CGColor]
+    let wave3: [CGColor]
+    let rimLight: CGColor
+    let style: IconStyle
+}
 
+let THEMES: [AttuneIconTheme] = [
+    // 1. Default Flagship: 水墨青岚 (Deep Ink-Slate + Porcelain Peaks + Celadon-Cyan Flowing Stream)
+    AttuneIconTheme(
+        id: "attune_ink",
+        bgTop: hex(0x0D1622), bgBot: hex(0x182A3D),
+        ambientGlow: hex(0x5EEAD4, 0.22),
+        moonColor: hex(0xE8F8F5, 0.22),
+        sealColor: nil,
+        backPeakTop: hex(0x649BB5, 0.62), backPeakBot: hex(0x2B4964, 0.35),
+        frontPeakTop: hex(0xF6FAF9, 0.98), frontPeakBot: hex(0xCBE2E8, 0.88),
+        wave1: [hex(0x67E8F9), hex(0x5EEAD4)],
+        wave2: [hex(0x93C5FD, 0.90), hex(0x6EE7B7, 0.85)],
+        wave3: [hex(0xE0F2FE, 0.56), hex(0x99F6E4, 0.48)],
+        rimLight: rgba(1, 1, 1, 0.16),
+        style: .classicLandscape
+    ),
+    // 2. 宣纸素白 (Song Dynasty Warm Xuan Paper + Sumi Ink Mountains + Tiny Vermilion Seal)
+    AttuneIconTheme(
+        id: "attune_porcelain",
+        bgTop: hex(0xFAF8F3), bgBot: hex(0xECE8DE),
+        ambientGlow: hex(0x94A3B8, 0.14),
+        moonColor: hex(0xCBD5E1, 0.35),
+        sealColor: hex(0xC83E37, 0.92),
+        backPeakTop: hex(0x94A3B8, 0.56), backPeakBot: hex(0xCBD5E1, 0.26),
+        frontPeakTop: hex(0x1E293B, 0.96), frontPeakBot: hex(0x334155, 0.88),
+        wave1: [hex(0x0F766E), hex(0x1D4ED8)],
+        wave2: [hex(0x334155, 0.82), hex(0x0D9488, 0.78)],
+        wave3: [hex(0x64748B, 0.48), hex(0x38BDF8, 0.45)],
+        rimLight: rgba(0, 0, 0, 0.08),
+        style: .classicLandscape
+    ),
+    // 3. 天青汝窑 (Museum Ru-Ware Celadon + Ivory Peak + Deep Jade Water)
+    AttuneIconTheme(
+        id: "attune_celadon",
+        bgTop: hex(0xC6DBD4), bgBot: hex(0x88AAA1),
+        ambientGlow: hex(0xFFFFFF, 0.32),
+        moonColor: hex(0xFFFFFF, 0.42),
+        sealColor: hex(0xB8473F, 0.85),
+        backPeakTop: hex(0x53756D, 0.58), backPeakBot: hex(0x39564F, 0.30),
+        frontPeakTop: hex(0xFAFBF9, 0.98), frontPeakBot: hex(0xDCEAE4, 0.88),
+        wave1: [hex(0x1B433E), hex(0x2B6A62)],
+        wave2: [hex(0x2D5E57, 0.80), hex(0x163834, 0.78)],
+        wave3: [hex(0xFFFFFF, 0.64), hex(0xE2F2EC, 0.52)],
+        rimLight: rgba(1, 1, 1, 0.35),
+        style: .classicLandscape
+    ),
+    // 4. 晴岚雾蓝 (Crisp macOS Mist Porcelain + Indigo Peaks + Glassy Azure Waves)
+    AttuneIconTheme(
+        id: "attune_mist_blue",
+        bgTop: hex(0xF3F7FD), bgBot: hex(0xDBE8FA),
+        ambientGlow: hex(0x60A5FA, 0.20),
+        moonColor: hex(0x93C5FD, 0.30),
+        sealColor: nil,
+        backPeakTop: hex(0x93C5FD, 0.65), backPeakBot: hex(0xBFDBFE, 0.30),
+        frontPeakTop: hex(0x2A3C74, 0.96), frontPeakBot: hex(0x4361AE, 0.88),
+        wave1: [hex(0x2563EB), hex(0x06B6D4)],
+        wave2: [hex(0x4F46E5, 0.84), hex(0x38BDF8, 0.82)],
+        wave3: [hex(0x60A5FA, 0.50), hex(0x818CF8, 0.45)],
+        rimLight: rgba(0.15, 0.25, 0.50, 0.10),
+        style: .classicLandscape
+    ),
+    // 5. 暮山紫岚 (Twilight Dusk Indigo-Violet + Silver Peaks + Lavender Stream)
+    AttuneIconTheme(
+        id: "attune_twilight",
+        bgTop: hex(0x17142B), bgBot: hex(0x2C2452),
+        ambientGlow: hex(0xA78BFA, 0.24),
+        moonColor: hex(0xF3E8FF, 0.25),
+        sealColor: nil,
+        backPeakTop: hex(0x7C6EC4, 0.58), backPeakBot: hex(0x3D3273, 0.30),
+        frontPeakTop: hex(0xF5F3FF, 0.98), frontPeakBot: hex(0xDDD6FE, 0.86),
+        wave1: [hex(0xC4B5FD), hex(0xF0ABFC)],
+        wave2: [hex(0x818CF8, 0.88), hex(0x93C5FD, 0.84)],
+        wave3: [hex(0xEDE9FE, 0.50), hex(0xC084FC, 0.44)],
+        rimLight: rgba(1, 1, 1, 0.16),
+        style: .classicLandscape
+    ),
+    // 6. 松烟黛绿 (Deep Mountain Pine + Frosted Mist Peaks + Pale Mint Stream)
+    AttuneIconTheme(
+        id: "attune_pine",
+        bgTop: hex(0x0D1E18), bgBot: hex(0x1A382E),
+        ambientGlow: hex(0x34D399, 0.20),
+        moonColor: hex(0xECFDF5, 0.24),
+        sealColor: nil,
+        backPeakTop: hex(0x4B836E, 0.58), backPeakBot: hex(0x21473A, 0.30),
+        frontPeakTop: hex(0xF2FBF7, 0.98), frontPeakBot: hex(0xC6EBD9, 0.86),
+        wave1: [hex(0x6EE7B7), hex(0x5EEAD4)],
+        wave2: [hex(0xA7F3D0, 0.86), hex(0x34D399, 0.80)],
+        wave3: [hex(0xECFDF5, 0.48), hex(0x6EE7B7, 0.42)],
+        rimLight: rgba(1, 1, 1, 0.16),
+        style: .classicLandscape
+    ),
+    // 7. 晓雾晨曦 (Warm Morning Mist Apricot + Charcoal-Umber Ridge + Amber-Slate Waves)
+    AttuneIconTheme(
+        id: "attune_dawn",
+        bgTop: hex(0xFBF3EA), bgBot: hex(0xEED8C4),
+        ambientGlow: hex(0xFB923C, 0.18),
+        moonColor: hex(0xF97316, 0.22),
+        sealColor: hex(0xC2410C, 0.88),
+        backPeakTop: hex(0xB8937A, 0.56), backPeakBot: hex(0xD8BCAA, 0.28),
+        frontPeakTop: hex(0x3B2F2F, 0.95), frontPeakBot: hex(0x59443F, 0.86),
+        wave1: [hex(0xD97706), hex(0xEA580C)],
+        wave2: [hex(0x475569, 0.82), hex(0xB45309, 0.78)],
+        wave3: [hex(0x92400E, 0.46), hex(0xF59E0B, 0.44)],
+        rimLight: rgba(0.25, 0.15, 0.10, 0.09),
+        style: .classicLandscape
+    ),
+    // 8. 极简墨白 (Architectural Pure Graphite + Crisp White Peaks & Silver Waves)
+    AttuneIconTheme(
+        id: "attune_monochrome",
+        bgTop: hex(0x16171B), bgBot: hex(0x24262C),
+        ambientGlow: hex(0xFFFFFF, 0.12),
+        moonColor: hex(0xFFFFFF, 0.18),
+        sealColor: nil,
+        backPeakTop: hex(0x71717A, 0.55), backPeakBot: hex(0x3F3F46, 0.25),
+        frontPeakTop: hex(0xFAFAFA, 0.98), frontPeakBot: hex(0xD4D4D8, 0.88),
+        wave1: [hex(0xFFFFFF), hex(0xD4D4D8)],
+        wave2: [hex(0xE4E4E7, 0.80), hex(0xA1A1AA, 0.75)],
+        wave3: [hex(0xD4D4D8, 0.46), hex(0x71717A, 0.42)],
+        rimLight: rgba(1, 1, 1, 0.15),
+        style: .classicLandscape
+    ),
+    // 9. 听涛细弦 (Ultra-Minimal Continuous Single-Line Mountain-to-Acoustic-Wave)
+    AttuneIconTheme(
+        id: "attune_zen_line",
+        bgTop: hex(0x0B0F18), bgBot: hex(0x162033),
+        ambientGlow: hex(0x38BDF8, 0.22),
+        moonColor: hex(0xE0F2FE, 0.20),
+        sealColor: hex(0xF43F5E, 0.88),
+        backPeakTop: hex(0x38BDF8, 0.50), backPeakBot: hex(0x818CF8, 0.20),
+        frontPeakTop: hex(0xFFFFFF, 0.98), frontPeakBot: hex(0xBAE6FD, 0.92),
+        wave1: [hex(0xFFFFFF), hex(0x7DD3FC)],
+        wave2: [hex(0x38BDF8, 0.88), hex(0x818CF8, 0.85)],
+        wave3: [hex(0x99F6E4, 0.60), hex(0x60A5FA, 0.50)],
+        rimLight: rgba(1, 1, 1, 0.16),
+        style: .zenSingleLine
+    ),
+]
+
+func squirclePath(in rect: CGRect, radius: CGFloat) -> CGPath {
+    CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+}
+
+/// Draws a smooth gradient-stroked flowing water / soundwave ribbon
+func drawFlowingRibbon(ctx: CGContext, path: CGPath, lineWidth: CGFloat, colors: [CGColor], bounds: CGRect, glow: CGColor? = nil) {
     ctx.saveGState()
-    ctx.addEllipse(in: rect)
+    if let g = glow {
+        ctx.setShadow(offset: CGSize(width: 0, height: -4), blur: 18, color: g)
+    }
+    let stroked = path.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 4)
+    ctx.addPath(stroked)
     ctx.clip()
-
-    let base = CGGradient(colorsSpace: cs, colors: [
-        rgba(0.14, 0.15, 0.19), rgba(0.055, 0.06, 0.08), rgba(0.025, 0.028, 0.038),
-    ] as CFArray, locations: [0, 0.55, 1])!
-    ctx.drawLinearGradient(base, start: CGPoint(x: cx - r, y: cy + r), end: CGPoint(x: cx + r, y: cy - r), options: [])
-
-    // Conical anisotropic studio reflections (dual opposing lobes)
-    for (angDeg, col) in [
-        (38.0, iridescent ? rgba(0.50, 0.86, 1.0, 0.24) : rgba(0.98, 0.88, 0.72, 0.18)),
-        (218.0, iridescent ? rgba(0.76, 0.56, 1.0, 0.20) : rgba(1.0, 0.92, 0.78, 0.16)),
-    ] as [(CGFloat, CGColor)] {
-        ctx.saveGState()
-        ctx.translateBy(x: cx, y: cy)
-        ctx.rotate(by: angDeg * .pi / 180.0)
-        let wedge = CGMutablePath()
-        wedge.move(to: .zero)
-        wedge.addArc(center: .zero, radius: r + 12, startAngle: -0.36, endAngle: 0.36, clockwise: false)
-        wedge.closeSubpath()
-        ctx.addPath(wedge)
-        ctx.clip()
-        let sheen = CGGradient(colorsSpace: cs, colors: [rgba(1, 1, 1, 0), col, rgba(1, 1, 1, 0)] as CFArray, locations: [0, 0.5, 1])!
-        ctx.drawLinearGradient(sheen, start: CGPoint(x: 0, y: -135), end: CGPoint(x: 0, y: 135), options: [])
-        ctx.restoreGState()
-    }
-
-    // Fine audiophile micro-grooves
-    for gr in stride(from: r * 0.48, through: r * 0.96, by: 10.5) {
-        ctx.addEllipse(in: CGRect(x: cx - gr, y: cy - gr, width: gr * 2, height: gr * 2))
-        let alpha: CGFloat = (Int(gr) % 3 == 0) ? 0.095 : 0.042
-        ctx.setStrokeColor(rgba(1, 1, 1, alpha))
-        ctx.setLineWidth(1.2)
-        ctx.strokePath()
-    }
+    let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: nil)!
+    ctx.drawLinearGradient(grad, start: CGPoint(x: bounds.minX, y: bounds.midY), end: CGPoint(x: bounds.maxX, y: bounds.midY), options: [])
     ctx.restoreGState()
 }
 
-/// Draws a frosted circular optical lens inside the icon card
-func drawOpticalGlassDisc(ctx: CGContext, cx: CGFloat, cy: CGFloat, r: CGFloat, tintAlpha: CGFloat = 0.16) {
-    let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 32, color: rgba(0, 0, 0, 0.32))
-    ctx.addEllipse(in: rect)
-    ctx.setFillColor(rgba(1, 1, 1, tintAlpha))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Inner vertical lens gloss
-    ctx.saveGState()
-    ctx.addEllipse(in: rect)
-    ctx.clip()
-    let gloss = CGGradient(colorsSpace: cs, colors: [
-        rgba(1, 1, 1, 0.32), rgba(1, 1, 1, 0.04), rgba(1, 1, 1, 0.0), rgba(1, 1, 1, 0.14),
-    ] as CFArray, locations: [0, 0.42, 0.72, 1])!
-    ctx.drawLinearGradient(gloss, start: CGPoint(x: cx, y: cy + r), end: CGPoint(x: cx, y: cy - r), options: [])
-    ctx.restoreGState()
-
-    // Specular rim stroke
-    ctx.addEllipse(in: rect)
-    ctx.setStrokeColor(rgba(1, 1, 1, 0.42))
-    ctx.setLineWidth(3.0)
-    ctx.strokePath()
-}
-
-func renderIconAt1024(style: String) -> NSBitmapImageRep {
-    let pixelSize = 1024
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: pixelSize, pixelsHigh: pixelSize,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+func renderIcon(theme: AttuneIconTheme, size: Int) -> CGImage {
+    let s = CGFloat(size)
+    let ctx = CGContext(
+        data: nil, width: size, height: size,
+        bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )!
-    rep.size = NSSize(width: pixelSize, height: pixelSize)
-
-    NSGraphicsContext.saveGraphicsState()
-    let nsCtx = NSGraphicsContext(bitmapImageRep: rep)!
-    NSGraphicsContext.current = nsCtx
-    let ctx = nsCtx.cgContext
+    ctx.interpolationQuality = .high
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
-    ctx.interpolationQuality = .high
 
-    let cardRect = CGRect(x: 96, y: 96, width: 832, height: 832)
-    let cardRadius: CGFloat = 188
-    let cardPath = CGPath(roundedRect: cardRect, cornerWidth: cardRadius, cornerHeight: cardRadius, transform: nil)
+    // macOS standard icon inset (~8.5% margin inside 1024px canvas, squircle corner ~22.5%)
+    let pad = s * 0.075
+    let card = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
+    let cornerR = card.width * 0.228
+    let clipPath = squirclePath(in: card, radius: cornerR)
 
-    // Grounded macOS squircle drop shadow
+    // Subtle outer elevation shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -22), blur: 44, color: rgba(0.01, 0.02, 0.06, style == "minimal_porcelain" ? 0.22 : 0.48))
-    ctx.addPath(cardPath)
-    ctx.setFillColor(style == "minimal_porcelain" ? rgba(0.96, 0.965, 0.98) : rgba(0.04, 0.05, 0.09))
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.036, color: rgba(0, 0, 0, 0.32))
+    ctx.addPath(clipPath)
+    ctx.setFillColor(theme.bgBot)
     ctx.fillPath()
     ctx.restoreGState()
 
+    // Clip everything cleanly inside the macOS squircle
     ctx.saveGState()
-    ctx.addPath(cardPath)
+    ctx.addPath(clipPath)
     ctx.clip()
 
-    switch style {
-    case "mac_classic":
-        // 1. Flagship Obsidian Sapphire Liquid-Crystal Crest (Default Mac & Mobile Icon)
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.11, 0.16, 0.34), rgba(0.055, 0.08, 0.18), rgba(0.028, 0.036, 0.085),
-        ] as CFArray, locations: [0, 0.52, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 120, y: 920), end: CGPoint(x: 904, y: 100), options: [])
+    // 1. Background silky vertical gradient
+    let bgGrad = CGGradient(colorsSpace: cs, colors: [theme.bgTop, theme.bgBot] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(bgGrad, start: CGPoint(x: card.midX, y: card.maxY), end: CGPoint(x: card.midX, y: card.minY), options: [])
 
-        // Volumetric cyan-indigo prism aura
-        let g1 = CGGradient(colorsSpace: cs, colors: [rgba(0.22, 0.82, 1.0, 0.38), rgba(0.22, 0.82, 1.0, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(g1, startCenter: CGPoint(x: 260, y: 800), startRadius: 0, endCenter: CGPoint(x: 260, y: 800), endRadius: 520, options: [])
-        let g2 = CGGradient(colorsSpace: cs, colors: [rgba(0.52, 0.36, 1.0, 0.38), rgba(0.52, 0.36, 1.0, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(g2, startCenter: CGPoint(x: 780, y: 240), startRadius: 0, endCenter: CGPoint(x: 780, y: 240), endRadius: 480, options: [])
+    // 2. Soft atmospheric glow behind the mountain & stream nexus
+    let aura = CGGradient(colorsSpace: cs, colors: [theme.ambientGlow, rgba(0, 0, 0, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(
+        aura,
+        startCenter: CGPoint(x: card.midX, y: card.minY + card.height * 0.44),
+        startRadius: card.width * 0.04,
+        endCenter: CGPoint(x: card.midX, y: card.minY + card.height * 0.44),
+        endRadius: card.width * 0.56,
+        options: []
+    )
 
-        // Subtle acoustic harmonic rings
-        for (r, a) in [(352.0, 0.10), (306.0, 0.18)] as [(CGFloat, CGFloat)] {
-            ctx.addEllipse(in: CGRect(x: 512 - r, y: 512 - r, width: r * 2, height: r * 2))
-            ctx.setStrokeColor(rgba(0.68, 0.88, 1.0, a))
-            ctx.setLineWidth(2.4)
-            ctx.strokePath()
-        }
+    // 3. Delicate moon orb (高山明月) in upper-right sky
+    let moonR = card.width * 0.088
+    let moonC = CGPoint(x: card.minX + card.width * 0.70, y: card.minY + card.height * 0.72)
+    ctx.addEllipse(in: CGRect(x: moonC.x - moonR, y: moonC.y - moonR, width: moonR * 2, height: moonR * 2))
+    ctx.setFillColor(theme.moonColor)
+    ctx.fillPath()
 
-        drawOpticalGlassDisc(ctx: ctx, cx: 512, cy: 512, r: 288, tintAlpha: 0.08)
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.24,
-            wingColors: [rgba(1.0, 1.0, 1.0), rgba(0.84, 0.92, 1.0), rgba(0.62, 0.74, 0.94)],
-            barColors: [rgba(0.42, 0.96, 1.0), rgba(0.36, 0.68, 1.0), rgba(0.64, 0.52, 1.0)],
-            barGlow: rgba(0.32, 0.84, 1.0, 0.42),
-            rimColor: rgba(1, 1, 1, 0.65)
-        )
-
-    case "liquid_glass":
-        // 2. macOS Tahoe / VisionOS Holographic Refractive Liquid Glass
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.18, 0.48, 1.0), rgba(0.12, 0.78, 0.94), rgba(0.54, 0.36, 1.0),
-        ] as CFArray, locations: [0, 0.48, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 110, y: 920), end: CGPoint(x: 910, y: 100), options: [])
-
-        let c1 = CGGradient(colorsSpace: cs, colors: [rgba(0.56, 1.0, 0.96, 0.65), rgba(0.56, 1.0, 0.96, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(c1, startCenter: CGPoint(x: 240, y: 800), startRadius: 0, endCenter: CGPoint(x: 240, y: 800), endRadius: 480, options: [])
-        let c2 = CGGradient(colorsSpace: cs, colors: [rgba(1.0, 0.66, 0.92, 0.58), rgba(1.0, 0.66, 0.92, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(c2, startCenter: CGPoint(x: 790, y: 240), startRadius: 0, endCenter: CGPoint(x: 790, y: 240), endRadius: 480, options: [])
-
-        drawOpticalGlassDisc(ctx: ctx, cx: 512, cy: 512, r: 304, tintAlpha: 0.22)
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.24,
-            wingColors: [rgba(1, 1, 1, 0.98), rgba(0.92, 0.97, 1.0, 0.92), rgba(0.84, 0.92, 1.0, 0.88)],
-            barColors: [rgba(1, 1, 1, 0.98), rgba(0.74, 0.98, 1.0, 0.95), rgba(0.92, 0.82, 1.0, 0.95)],
-            barGlow: rgba(1, 1, 1, 0.42),
-            rimColor: rgba(1, 1, 1, 0.82),
-            shadowAlpha: 0.28
-        )
-
-    case "minimal_porcelain":
-        // 3. Sculpted Apple Alabaster Ceramic & Anodized Graphite Crest
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(1.0, 1.0, 1.0), rgba(0.955, 0.962, 0.980), rgba(0.905, 0.918, 0.948),
-        ] as CFArray, locations: [0, 0.55, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 512, y: 928), end: CGPoint(x: 512, y: 96), options: [])
-
-        // Sculpted recessed ceramic dish
-        let dish = CGRect(x: 206, y: 206, width: 612, height: 612)
-        ctx.saveGState()
-        ctx.addEllipse(in: dish)
-        ctx.clip()
-        let dishGrad = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.87, 0.89, 0.93, 0.58), rgba(0.96, 0.97, 0.99, 0.72), rgba(1, 1, 1, 0.95),
-        ] as CFArray, locations: [0, 0.52, 1])!
-        ctx.drawLinearGradient(dishGrad, start: CGPoint(x: 512, y: 818), end: CGPoint(x: 512, y: 206), options: [])
-        ctx.restoreGState()
-        ctx.addEllipse(in: dish)
-        ctx.setStrokeColor(rgba(0.10, 0.14, 0.24, 0.08)); ctx.setLineWidth(3.0); ctx.strokePath()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.24,
-            wingColors: [rgba(0.20, 0.22, 0.28), rgba(0.10, 0.11, 0.15), rgba(0.05, 0.06, 0.09)],
-            barColors: [rgba(0.22, 0.46, 1.0), rgba(0.42, 0.36, 0.96), rgba(0.12, 0.72, 0.95)],
-            barGlow: rgba(0.32, 0.52, 1.0, 0.18),
-            rimColor: rgba(1, 1, 1, 0.32),
-            shadowAlpha: 0.24
-        )
-
-    case "walnut_hifi":
-        // 4. Studio Flagship Carbon-Walnut Hi-Fi Turntable & Machined Titanium Tonearm
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.20, 0.16, 0.14), rgba(0.11, 0.09, 0.08), rgba(0.055, 0.045, 0.04),
-        ] as CFArray, locations: [0, 0.55, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 130, y: 910), end: CGPoint(x: 890, y: 110), options: [])
-        let warm = CGGradient(colorsSpace: cs, colors: [rgba(0.92, 0.74, 0.44, 0.22), rgba(0.92, 0.74, 0.44, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(warm, startCenter: CGPoint(x: 340, y: 780), startRadius: 0, endCenter: CGPoint(x: 340, y: 780), endRadius: 480, options: [])
-
-        let cx: CGFloat = 486, cy: CGFloat = 506
-        drawHiFiVinyl(ctx: ctx, cx: cx, cy: cy, r: 308, iridescent: false)
-        // Satin machined brass platter rim
-        ctx.addEllipse(in: CGRect(x: cx - 312, y: cy - 312, width: 624, height: 624))
-        ctx.setStrokeColor(rgba(0.92, 0.78, 0.50, 0.55)); ctx.setLineWidth(6.0); ctx.strokePath()
-
-        // Center satin-gold puck with miniature sculpted Lyre
-        let lr: CGFloat = 132
-        let lRect = CGRect(x: cx - lr, y: cy - lr, width: lr * 2, height: lr * 2)
-        ctx.saveGState(); ctx.addEllipse(in: lRect); ctx.clip()
-        let puck = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.99, 0.91, 0.68), rgba(0.84, 0.66, 0.34), rgba(0.58, 0.42, 0.18),
-        ] as CFArray, locations: [0, 0.54, 1])!
-        ctx.drawLinearGradient(puck, start: CGPoint(x: cx - lr, y: cy + lr), end: CGPoint(x: cx + lr, y: cy - lr), options: [])
-        ctx.restoreGState()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: cx, cy: cy + 4, scale: 0.46,
-            wingColors: [rgba(0.14, 0.10, 0.06), rgba(0.06, 0.04, 0.02)],
-            barColors: [rgba(0.18, 0.12, 0.07), rgba(0.08, 0.05, 0.03)],
-            rimColor: rgba(1, 0.94, 0.78, 0.35),
-            shadowAlpha: 0.15
-        )
-
-        // Precision machined titanium tonearm
-        let pivot = CGPoint(x: 800, y: 774), elbow = CGPoint(x: 786, y: 540), tip = CGPoint(x: 722, y: 438)
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: -6, height: -12), blur: 20, color: rgba(0, 0, 0, 0.62))
-        ctx.addEllipse(in: CGRect(x: pivot.x - 46, y: pivot.y - 46, width: 92, height: 92))
-        ctx.setFillColor(rgba(0.76, 0.72, 0.66)); ctx.fillPath()
-        let arm = CGMutablePath(); arm.move(to: pivot); arm.addLine(to: elbow); arm.addLine(to: tip)
-        ctx.addPath(arm); ctx.setStrokeColor(rgba(0.92, 0.88, 0.82)); ctx.setLineWidth(16); ctx.setLineCap(.round); ctx.setLineJoin(.round); ctx.strokePath()
-        ctx.saveGState(); ctx.translateBy(x: tip.x, y: tip.y); ctx.rotate(by: -0.56)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -18, y: -34, width: 36, height: 54), cornerWidth: 10, cornerHeight: 10, transform: nil))
-        ctx.setFillColor(rgba(0.18, 0.16, 0.14)); ctx.fillPath()
-        ctx.addEllipse(in: CGRect(x: -5, y: -14, width: 10, height: 10)); ctx.setFillColor(rgba(0.98, 0.82, 0.45)); ctx.fillPath()
-        ctx.restoreGState()
-        ctx.addEllipse(in: CGRect(x: pivot.x - 20, y: pivot.y - 20, width: 40, height: 40))
-        ctx.setFillColor(rgba(0.12, 0.11, 0.10)); ctx.fillPath()
-        ctx.restoreGState()
-
-    case "midnight_indigo":
-        // 5. Cosmic Aurora Indigo & Orbital Starlight Silver
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.08, 0.13, 0.30), rgba(0.04, 0.065, 0.165), rgba(0.018, 0.028, 0.085),
-        ] as CFArray, locations: [0, 0.56, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 160, y: 920), end: CGPoint(x: 860, y: 100), options: [])
-        let neb = CGGradient(colorsSpace: cs, colors: [rgba(0.42, 0.62, 1.0, 0.32), rgba(0.42, 0.62, 1.0, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(neb, startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 430, options: [])
-
-        // Twin tilted celestial orbital ellipses
-        for (rot, alpha) in [(0.42, 0.30), (-0.42, 0.18)] as [(CGFloat, CGFloat)] {
-            ctx.saveGState()
-            ctx.translateBy(x: 512, y: 512)
-            ctx.rotate(by: rot)
-            ctx.addEllipse(in: CGRect(x: -355, y: -155, width: 710, height: 310))
-            ctx.setStrokeColor(rgba(0.76, 0.88, 1.0, alpha))
-            ctx.setLineWidth(2.6)
-            ctx.strokePath()
-            ctx.restoreGState()
-        }
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.24,
-            wingColors: [rgba(0.99, 1.0, 1.0), rgba(0.80, 0.88, 0.99), rgba(0.56, 0.68, 0.88)],
-            barColors: [rgba(0.68, 0.92, 1.0), rgba(0.54, 0.72, 1.0), rgba(0.78, 0.64, 1.0)],
-            barGlow: rgba(0.58, 0.82, 1.0, 0.36),
-            rimColor: rgba(1, 1, 1, 0.68)
-        )
-
-    case "luxury_gold":
-        // 6. Obsidian Piano Lacquer & Sculpted 24K Brushed Champagne Gold
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.11, 0.10, 0.095), rgba(0.048, 0.045, 0.042), rgba(0.018, 0.016, 0.015),
-        ] as CFArray, locations: [0, 0.55, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 150, y: 910), end: CGPoint(x: 874, y: 110), options: [])
-        let gGlow = CGGradient(colorsSpace: cs, colors: [rgba(0.98, 0.82, 0.44, 0.24), rgba(0.98, 0.82, 0.44, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(gGlow, startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 430, options: [])
-
-        // Precision double chamfered gold frame
-        ctx.addPath(CGPath(roundedRect: cardRect.insetBy(dx: 36, dy: 36), cornerWidth: 154, cornerHeight: 154, transform: nil))
-        ctx.setStrokeColor(rgba(0.94, 0.78, 0.44, 0.52)); ctx.setLineWidth(3.2); ctx.strokePath()
-        ctx.addEllipse(in: CGRect(x: 196, y: 196, width: 632, height: 632))
-        ctx.setStrokeColor(rgba(0.94, 0.78, 0.44, 0.26)); ctx.setLineWidth(2.4); ctx.strokePath()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.26,
-            wingColors: [rgba(1.0, 0.95, 0.76), rgba(0.90, 0.72, 0.36), rgba(0.64, 0.46, 0.18)],
-            barColors: [rgba(1.0, 0.97, 0.84), rgba(0.96, 0.80, 0.44), rgba(0.76, 0.56, 0.22)],
-            barGlow: rgba(0.96, 0.78, 0.38, 0.32),
-            rimColor: rgba(1.0, 0.96, 0.82, 0.65)
-        )
-
-    case "imperial_black_gold":
-        // 7. SVIP Prestige — Swiss Haute Horlogerie Guilloché Dial & Rose-Gold Imperial Crown
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.13, 0.115, 0.105), rgba(0.048, 0.043, 0.040), rgba(0.015, 0.013, 0.012),
-        ] as CFArray, locations: [0, 0.52, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 120, y: 900), end: CGPoint(x: 900, y: 120), options: [])
-
-        // Sunburst guilloché micro-rays
-        ctx.saveGState()
-        ctx.translateBy(x: 512, y: 512)
-        for i in 0..<90 {
-            let ang = CGFloat(i) * (.pi * 2.0 / 90.0)
-            ctx.move(to: .zero)
-            ctx.addLine(to: CGPoint(x: cos(ang) * 440, y: sin(ang) * 440))
-            ctx.setStrokeColor(rgba(0.98, 0.82, 0.52, i % 2 == 0 ? 0.06 : 0.022))
-            ctx.setLineWidth(2.6)
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
-
-        // Machined double rose-gold watch bezel + precision dial indices
-        ctx.addEllipse(in: CGRect(x: 172, y: 172, width: 680, height: 680))
-        ctx.setStrokeColor(rgba(0.96, 0.78, 0.48, 0.78)); ctx.setLineWidth(7.5); ctx.strokePath()
-        ctx.addEllipse(in: CGRect(x: 194, y: 194, width: 636, height: 636))
-        ctx.setStrokeColor(rgba(0.96, 0.78, 0.48, 0.30)); ctx.setLineWidth(2.2); ctx.strokePath()
-        for i in 0..<60 {
-            let a = CGFloat(i) * (.pi * 2.0 / 60.0)
-            let major = (i % 5 == 0)
-            let r1: CGFloat = major ? 294 : 304
-            let r2: CGFloat = 315
-            ctx.move(to: CGPoint(x: 512 + cos(a) * r1, y: 512 + sin(a) * r1))
-            ctx.addLine(to: CGPoint(x: 512 + cos(a) * r2, y: 512 + sin(a) * r2))
-            ctx.setStrokeColor(rgba(0.98, 0.84, 0.56, major ? 0.78 : 0.28))
-            ctx.setLineWidth(major ? 3.4 : 1.4); ctx.strokePath()
-        }
-
-        // Sculpted 3-point Imperial Crown crest at 12 o'clock
-        let crown = CGMutablePath()
-        crown.move(to: CGPoint(x: 472, y: 746))
-        crown.addLine(to: CGPoint(x: 460, y: 786))
-        crown.addLine(to: CGPoint(x: 492, y: 766))
-        crown.addLine(to: CGPoint(x: 512, y: 800))
-        crown.addLine(to: CGPoint(x: 532, y: 766))
-        crown.addLine(to: CGPoint(x: 564, y: 786))
-        crown.addLine(to: CGPoint(x: 552, y: 746))
-        crown.closeSubpath()
-        ctx.addPath(crown)
-        ctx.setFillColor(rgba(0.99, 0.86, 0.58, 0.96)); ctx.fillPath()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 494, scale: 1.12,
-            wingColors: [rgba(1.0, 0.94, 0.78), rgba(0.93, 0.71, 0.42), rgba(0.68, 0.45, 0.22)],
-            barColors: [rgba(1.0, 0.96, 0.86), rgba(0.96, 0.78, 0.50), rgba(0.76, 0.52, 0.26)],
-            barGlow: rgba(0.98, 0.76, 0.42, 0.30),
-            rimColor: rgba(1.0, 0.95, 0.82, 0.65)
-        )
-
-    case "platinum_diamond":
-        // 8. Prestige Platinum & Ice-Sapphire Diamond Edition
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.24, 0.28, 0.36), rgba(0.12, 0.15, 0.21), rgba(0.06, 0.075, 0.115),
-        ] as CFArray, locations: [0, 0.54, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 140, y: 900), end: CGPoint(x: 880, y: 120), options: [])
-        let spec = CGGradient(colorsSpace: cs, colors: [rgba(0.76, 0.90, 1.0, 0.32), rgba(0.76, 0.90, 1.0, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(spec, startCenter: CGPoint(x: 310, y: 790), startRadius: 0, endCenter: CGPoint(x: 310, y: 790), endRadius: 540, options: [])
-
-        ctx.addEllipse(in: CGRect(x: 178, y: 178, width: 668, height: 668))
-        ctx.setStrokeColor(rgba(0.90, 0.95, 1.0, 0.72)); ctx.setLineWidth(9.0); ctx.strokePath()
-        ctx.addEllipse(in: CGRect(x: 198, y: 198, width: 628, height: 628))
-        ctx.setStrokeColor(rgba(0.32, 0.76, 1.0, 0.78)); ctx.setLineWidth(4.0); ctx.strokePath()
-
-        for (dx, dy) in [(512.0, 800.0), (512.0, 224.0), (224.0, 512.0), (800.0, 512.0)] as [(CGFloat, CGFloat)] {
-            let dPath = CGMutablePath()
-            dPath.move(to: CGPoint(x: dx, y: dy + 18))
-            dPath.addLine(to: CGPoint(x: dx + 13, y: dy))
-            dPath.addLine(to: CGPoint(x: dx, y: dy - 18))
-            dPath.addLine(to: CGPoint(x: dx - 13, y: dy))
-            dPath.closeSubpath()
-            ctx.addPath(dPath)
-            ctx.setFillColor(rgba(0.94, 0.98, 1.0, 0.98)); ctx.fillPath()
-        }
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.18,
-            wingColors: [rgba(1, 1, 1), rgba(0.84, 0.90, 0.98), rgba(0.60, 0.70, 0.84)],
-            barColors: [rgba(0.68, 0.95, 1.0), rgba(0.32, 0.74, 1.0), rgba(0.56, 0.62, 1.0)],
-            barGlow: rgba(0.38, 0.80, 1.0, 0.36),
-            rimColor: rgba(1, 1, 1, 0.78)
-        )
-
-    case "emerald_velvet":
-        // 9. Prestige Emerald Enamel & Fluted Champagne Gold
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.055, 0.32, 0.23), rgba(0.025, 0.175, 0.125), rgba(0.010, 0.08, 0.055),
-        ] as CFArray, locations: [0, 0.56, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 190, y: 920), end: CGPoint(x: 840, y: 100), options: [])
-        let eg = CGGradient(colorsSpace: cs, colors: [rgba(0.22, 0.85, 0.60, 0.30), rgba(0.22, 0.85, 0.60, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(eg, startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 440, options: [])
-
-        ctx.addEllipse(in: CGRect(x: 180, y: 180, width: 664, height: 664))
-        ctx.setStrokeColor(rgba(0.95, 0.80, 0.48, 0.84)); ctx.setLineWidth(8.5); ctx.strokePath()
-        ctx.addEllipse(in: CGRect(x: 202, y: 202, width: 620, height: 620))
-        ctx.setStrokeColor(rgba(0.95, 0.80, 0.48, 0.28)); ctx.setLineWidth(2.4); ctx.strokePath()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.22,
-            wingColors: [rgba(1.0, 0.96, 0.78), rgba(0.92, 0.76, 0.42), rgba(0.68, 0.50, 0.20)],
-            barColors: [rgba(0.72, 1.0, 0.88), rgba(0.98, 0.88, 0.56), rgba(0.84, 0.64, 0.28)],
-            barGlow: rgba(0.28, 0.92, 0.68, 0.28),
-            rimColor: rgba(1.0, 0.96, 0.82, 0.65)
-        )
-
-    case "crimson_royal":
-        // 10. Royal Burgundy Opera Velvet & Sculpted Rose-Gold Crest
-        let bg = CGGradient(colorsSpace: cs, colors: [
-            rgba(0.40, 0.075, 0.14), rgba(0.21, 0.038, 0.075), rgba(0.095, 0.016, 0.034),
-        ] as CFArray, locations: [0, 0.56, 1])!
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 180, y: 920), end: CGPoint(x: 840, y: 100), options: [])
-        let glow = CGGradient(colorsSpace: cs, colors: [rgba(1.0, 0.62, 0.46, 0.26), rgba(1.0, 0.62, 0.46, 0)] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 440, options: [])
-
-        ctx.addPath(CGPath(roundedRect: cardRect.insetBy(dx: 36, dy: 36), cornerWidth: 152, cornerHeight: 152, transform: nil))
-        ctx.setStrokeColor(rgba(0.96, 0.80, 0.50, 0.48)); ctx.setLineWidth(3.2); ctx.strokePath()
-        ctx.addEllipse(in: CGRect(x: 196, y: 196, width: 632, height: 632))
-        ctx.setStrokeColor(rgba(0.96, 0.80, 0.50, 0.68)); ctx.setLineWidth(6.0); ctx.strokePath()
-
-        drawSculpturalLyra(
-            ctx: ctx, cx: 512, cy: 520, scale: 1.22,
-            wingColors: [rgba(1.0, 0.94, 0.78), rgba(0.94, 0.74, 0.44), rgba(0.70, 0.48, 0.22)],
-            barColors: [rgba(1.0, 0.96, 0.84), rgba(1.0, 0.74, 0.56), rgba(0.86, 0.54, 0.34)],
-            barGlow: rgba(1.0, 0.64, 0.46, 0.30),
-            rimColor: rgba(1.0, 0.95, 0.82, 0.65)
-        )
-
-    default:
-        break
+    // Optional delicate vermilion Chinese seal dot (朱砂落款点睛)
+    if let seal = theme.sealColor {
+        let sr = card.width * 0.028
+        let sc = CGPoint(x: card.minX + card.width * 0.76, y: card.minY + card.height * 0.75)
+        let sRect = CGRect(x: sc.x - sr, y: sc.y - sr, width: sr * 2, height: sr * 2)
+        ctx.addPath(CGPath(roundedRect: sRect, cornerWidth: sr * 0.48, cornerHeight: sr * 0.48, transform: nil))
+        ctx.setFillColor(seal)
+        ctx.fillPath()
     }
 
-    // Top studio glass reflection arc across upper edge of squircle
-    let topGlaze = CGGradient(colorsSpace: cs, colors: [
-        rgba(1, 1, 1, style == "minimal_porcelain" ? 0.35 : 0.16),
-        rgba(1, 1, 1, 0.0),
-    ] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(topGlaze, start: CGPoint(x: 512, y: 928), end: CGPoint(x: 512, y: 690), options: [])
+    let u = card.width / 1000.0
+    let ox = card.minX
+    let oy = card.minY
 
-    // Crisp Apple glass inner specular border
-    ctx.addPath(CGPath(roundedRect: cardRect.insetBy(dx: 2, dy: 2), cornerWidth: cardRadius - 2, cornerHeight: cardRadius - 2, transform: nil))
-    ctx.setStrokeColor(style == "minimal_porcelain" ? rgba(0, 0, 0, 0.08) : rgba(1, 1, 1, 0.24))
-    ctx.setLineWidth(3.2)
+    if theme.style == .classicLandscape {
+        // 4A. Distant misty right mountain ridge (远山淡影)
+        let backPeak = CGMutablePath()
+        backPeak.move(to: CGPoint(x: ox + 360 * u, y: oy + 410 * u))
+        backPeak.addQuadCurve(to: CGPoint(x: ox + 645 * u, y: oy + 650 * u), control: CGPoint(x: ox + 555 * u, y: oy + 600 * u))
+        backPeak.addQuadCurve(to: CGPoint(x: ox + 685 * u, y: oy + 650 * u), control: CGPoint(x: ox + 665 * u, y: oy + 672 * u))
+        backPeak.addQuadCurve(to: CGPoint(x: ox + 905 * u, y: oy + 410 * u), control: CGPoint(x: ox + 785 * u, y: oy + 540 * u))
+        backPeak.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(backPeak)
+        ctx.clip()
+        let bpGrad = CGGradient(colorsSpace: cs, colors: [theme.backPeakTop, theme.backPeakBot] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(bpGrad, start: CGPoint(x: ox + 665 * u, y: oy + 675 * u), end: CGPoint(x: ox + 665 * u, y: oy + 410 * u), options: [])
+        ctx.restoreGState()
+
+        // 4B. Sculpted primary left-center mountain peak (高山主峰 — softly rounded geometric crest)
+        let frontPeak = CGMutablePath()
+        frontPeak.move(to: CGPoint(x: ox + 110 * u, y: oy + 405 * u))
+        frontPeak.addCurve(
+            to: CGPoint(x: ox + 422 * u, y: oy + 764 * u),
+            control1: CGPoint(x: ox + 225 * u, y: oy + 540 * u),
+            control2: CGPoint(x: ox + 340 * u, y: oy + 725 * u)
+        )
+        frontPeak.addQuadCurve(
+            to: CGPoint(x: ox + 474 * u, y: oy + 764 * u),
+            control: CGPoint(x: ox + 448 * u, y: oy + 796 * u)
+        )
+        frontPeak.addCurve(
+            to: CGPoint(x: ox + 790 * u, y: oy + 405 * u),
+            control1: CGPoint(x: ox + 556 * u, y: oy + 725 * u),
+            control2: CGPoint(x: ox + 675 * u, y: oy + 540 * u)
+        )
+        frontPeak.closeSubpath()
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -10 * u), blur: 26 * u, color: rgba(0, 0, 0, 0.22))
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.addPath(frontPeak)
+        ctx.clip()
+        let fpGrad = CGGradient(colorsSpace: cs, colors: [theme.frontPeakTop, theme.frontPeakBot] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(fpGrad, start: CGPoint(x: ox + 448 * u, y: oy + 796 * u), end: CGPoint(x: ox + 448 * u, y: oy + 400 * u), options: [])
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+
+        // Subtle sunlit ridge crease dividing light & shadow faces of the main peak
+        let ridge = CGMutablePath()
+        ridge.move(to: CGPoint(x: ox + 448 * u, y: oy + 772 * u))
+        ridge.addQuadCurve(to: CGPoint(x: ox + 530 * u, y: oy + 412 * u), control: CGPoint(x: ox + 492 * u, y: oy + 592 * u))
+        ridge.addLine(to: CGPoint(x: ox + 786 * u, y: oy + 412 * u))
+        ridge.closeSubpath()
+        ctx.saveGState()
+        ctx.addPath(frontPeak)
+        ctx.clip()
+        ctx.addPath(ridge)
+        ctx.setFillColor(rgba(0, 0, 0, 0.085))
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // 5. Three Graceful Flowing Water / Resonant Soundwave Ribbons (高山流水 · 知音共振)
+        let w1 = CGMutablePath()
+        w1.move(to: CGPoint(x: ox + 135 * u, y: oy + 365 * u))
+        w1.addCurve(
+            to: CGPoint(x: ox + 505 * u, y: oy + 372 * u),
+            control1: CGPoint(x: ox + 265 * u, y: oy + 455 * u),
+            control2: CGPoint(x: ox + 375 * u, y: oy + 295 * u)
+        )
+        w1.addCurve(
+            to: CGPoint(x: ox + 865 * u, y: oy + 365 * u),
+            control1: CGPoint(x: ox + 635 * u, y: oy + 450 * u),
+            control2: CGPoint(x: ox + 745 * u, y: oy + 312 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: w1, lineWidth: 42 * u, colors: theme.wave1, bounds: card, glow: theme.ambientGlow)
+
+        let w2 = CGMutablePath()
+        w2.move(to: CGPoint(x: ox + 190 * u, y: oy + 270 * u))
+        w2.addCurve(
+            to: CGPoint(x: ox + 515 * u, y: oy + 275 * u),
+            control1: CGPoint(x: ox + 310 * u, y: oy + 345 * u),
+            control2: CGPoint(x: ox + 405 * u, y: oy + 210 * u)
+        )
+        w2.addCurve(
+            to: CGPoint(x: ox + 810 * u, y: oy + 270 * u),
+            control1: CGPoint(x: ox + 625 * u, y: oy + 340 * u),
+            control2: CGPoint(x: ox + 715 * u, y: oy + 225 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: w2, lineWidth: 32 * u, colors: theme.wave2, bounds: card)
+
+        let w3 = CGMutablePath()
+        w3.move(to: CGPoint(x: ox + 275 * u, y: oy + 188 * u))
+        w3.addCurve(
+            to: CGPoint(x: ox + 725 * u, y: oy + 188 * u),
+            control1: CGPoint(x: ox + 420 * u, y: oy + 245 * u),
+            control2: CGPoint(x: ox + 580 * u, y: oy + 135 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: w3, lineWidth: 22 * u, colors: theme.wave3, bounds: card)
+    } else {
+        // Ultra-minimal continuous single-stroke mountain peak melting into twin flowing harmonic waves
+        let peakStroke = CGMutablePath()
+        peakStroke.move(to: CGPoint(x: ox + 145 * u, y: oy + 425 * u))
+        peakStroke.addCurve(
+            to: CGPoint(x: ox + 425 * u, y: oy + 762 * u),
+            control1: CGPoint(x: ox + 265 * u, y: oy + 432 * u),
+            control2: CGPoint(x: ox + 345 * u, y: oy + 762 * u)
+        )
+        peakStroke.addCurve(
+            to: CGPoint(x: ox + 625 * u, y: oy + 538 * u),
+            control1: CGPoint(x: ox + 498 * u, y: oy + 762 * u),
+            control2: CGPoint(x: ox + 548 * u, y: oy + 538 * u)
+        )
+        peakStroke.addCurve(
+            to: CGPoint(x: ox + 715 * u, y: oy + 636 * u),
+            control1: CGPoint(x: ox + 668 * u, y: oy + 538 * u),
+            control2: CGPoint(x: ox + 685 * u, y: oy + 636 * u)
+        )
+        peakStroke.addCurve(
+            to: CGPoint(x: ox + 855 * u, y: oy + 425 * u),
+            control1: CGPoint(x: ox + 755 * u, y: oy + 636 * u),
+            control2: CGPoint(x: ox + 790 * u, y: oy + 432 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: peakStroke, lineWidth: 38 * u, colors: [theme.frontPeakTop, theme.frontPeakBot], bounds: card, glow: theme.ambientGlow)
+
+        let stream1 = CGMutablePath()
+        stream1.move(to: CGPoint(x: ox + 150 * u, y: oy + 325 * u))
+        stream1.addCurve(
+            to: CGPoint(x: ox + 500 * u, y: oy + 325 * u),
+            control1: CGPoint(x: ox + 275 * u, y: oy + 410 * u),
+            control2: CGPoint(x: ox + 380 * u, y: oy + 245 * u)
+        )
+        stream1.addCurve(
+            to: CGPoint(x: ox + 850 * u, y: oy + 325 * u),
+            control1: CGPoint(x: ox + 620 * u, y: oy + 405 * u),
+            control2: CGPoint(x: ox + 735 * u, y: oy + 255 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: stream1, lineWidth: 32 * u, colors: theme.wave2, bounds: card, glow: theme.ambientGlow)
+
+        let stream2 = CGMutablePath()
+        stream2.move(to: CGPoint(x: ox + 245 * u, y: oy + 218 * u))
+        stream2.addCurve(
+            to: CGPoint(x: ox + 755 * u, y: oy + 218 * u),
+            control1: CGPoint(x: ox + 415 * u, y: oy + 286 * u),
+            control2: CGPoint(x: ox + 585 * u, y: oy + 152 * u)
+        )
+        drawFlowingRibbon(ctx: ctx, path: stream2, lineWidth: 22 * u, colors: theme.wave3, bounds: card)
+    }
+
+    // 6. Refined Apple-style inner specular rim highlight
+    ctx.addPath(squirclePath(in: card.insetBy(dx: 1.5 * u, dy: 1.5 * u), radius: cornerR - 1.5 * u))
+    ctx.setStrokeColor(theme.rimLight)
+    ctx.setLineWidth(3.0 * u)
     ctx.strokePath()
-
     ctx.restoreGState()
-    NSGraphicsContext.restoreGraphicsState()
-    return rep
+
+    return ctx.makeImage()!
 }
 
-func downscale(_ src: NSBitmapImageRep, to size: Int) -> NSBitmapImageRep {
-    if size == src.pixelsWide { return src }
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+func savePNG(_ image: CGImage, to path: String) {
+    let url = URL(fileURLWithPath: path) as CFURL
+    let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, image, nil)
+    CGImageDestinationFinalize(dest)
+}
+
+func resized(_ img: CGImage, to px: Int) -> CGImage {
+    let ctx = CGContext(
+        data: nil, width: px, height: px,
+        bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )!
-    rep.size = NSSize(width: size, height: size)
-    NSGraphicsContext.saveGraphicsState()
-    let nsCtx = NSGraphicsContext(bitmapImageRep: rep)!
-    NSGraphicsContext.current = nsCtx
-    nsCtx.imageInterpolation = .high
-    if let cg = src.cgImage {
-        nsCtx.cgContext.draw(cg, in: CGRect(x: 0, y: 0, width: size, height: size))
-    }
-    NSGraphicsContext.restoreGraphicsState()
-    return rep
+    ctx.interpolationQuality = .high
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: px, height: px))
+    return ctx.makeImage()!
 }
 
 let args = CommandLine.arguments
-let repoRoot = args.count > 1 ? args[1] : "/Users/fueryang/Code/Lyra"
-let fm = FileManager.default
-let webIconsDir = "\(repoRoot)/lyra/web/assets/icons"
+let repoRoot = args.count > 1 ? args[1] : FileManager.default.currentDirectoryPath
 let macIconsDir = "\(repoRoot)/desktop/macos/icons"
-let defaultIconset = "\(repoRoot)/desktop/macos/Lyra.iconset"
-let mobileIconPath = "\(repoRoot)/mobile/www/icon.png"
+let webIconsDir = "\(repoRoot)/lyra/web/assets/icons"
+let iconsetDir  = "\(repoRoot)/desktop/macos/Lyra.iconset"
+let mobIconPath = "\(repoRoot)/mobile/www/icon.png"
 
-try fm.createDirectory(atPath: webIconsDir, withIntermediateDirectories: true)
-try fm.createDirectory(atPath: macIconsDir, withIntermediateDirectories: true)
-try? fm.removeItem(atPath: defaultIconset)
-try fm.createDirectory(atPath: defaultIconset, withIntermediateDirectories: true)
+let fm = FileManager.default
+try? fm.createDirectory(atPath: macIconsDir, withIntermediateDirectories: true)
+try? fm.createDirectory(atPath: webIconsDir, withIntermediateDirectories: true)
+try? fm.removeItem(atPath: iconsetDir)
+try? fm.createDirectory(atPath: iconsetDir, withIntermediateDirectories: true)
 
-let styles = [
-    "mac_classic", "minimal_porcelain", "liquid_glass", "walnut_hifi", "midnight_indigo",
-    "luxury_gold", "imperial_black_gold", "platinum_diamond", "emerald_velvet", "crimson_royal",
-]
-
-var classicMaster: NSBitmapImageRep? = nil
-
-for st in styles {
-    let rep1024 = renderIconAt1024(style: st)
-    if st == "mac_classic" { classicMaster = rep1024 }
-    if let png = rep1024.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: "\(macIconsDir)/\(st).png"))
-    }
-    let rep256 = downscale(rep1024, to: 256)
-    if let png = rep256.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: "\(webIconsDir)/\(st).png"))
-    }
-}
-
-// Sync flagship icon to mobile app (512x512 crisp PNG)
-if let master = classicMaster {
-    let mob512 = downscale(master, to: 512)
-    if let png = mob512.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: mobileIconPath))
-    }
-    let specs: [(String, Int)] = [
-        ("icon_16x16.png", 16), ("icon_16x16@2x.png", 32),
-        ("icon_32x32.png", 32), ("icon_32x32@2x.png", 64),
-        ("icon_128x128.png", 128), ("icon_128x128@2x.png", 256),
-        ("icon_256x256.png", 256), ("icon_256x256@2x.png", 512),
-        ("icon_512x512.png", 512), ("icon_512x512@2x.png", 1024),
-    ]
-    for (name, px) in specs {
-        let rep = downscale(master, to: px)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try png.write(to: URL(fileURLWithPath: "\(defaultIconset)/\(name)"))
+// Remove legacy gaudy gold / old icons so user only sees clean Attune minimalist icons
+for dir in [macIconsDir, webIconsDir] {
+    if let files = try? fm.contentsOfDirectory(atPath: dir) {
+        for f in files where f.hasSuffix(".png") {
+            try? fm.removeItem(atPath: "\(dir)/\(f)")
         }
     }
 }
-print("ALL_10_FLAGSHIP_LYRA_ICONS_GENERATED")
+
+for theme in THEMES {
+    let img1024 = renderIcon(theme: theme, size: 1024)
+    savePNG(img1024, to: "\(macIconsDir)/\(theme.id).png")
+    let img256 = resized(img1024, to: 256)
+    savePNG(img256, to: "\(webIconsDir)/\(theme.id).png")
+
+    if theme.id == "attune_ink" {
+        savePNG(resized(img1024, to: 512), to: mobIconPath)
+        let icnsSizes: [(String, Int)] = [
+            ("icon_16x16.png", 16), ("icon_16x16@2x.png", 32),
+            ("icon_32x32.png", 32), ("icon_32x32@2x.png", 64),
+            ("icon_128x128.png", 128), ("icon_128x128@2x.png", 256),
+            ("icon_256x256.png", 256), ("icon_256x256@2x.png", 512),
+            ("icon_512x512.png", 512), ("icon_512x512@2x.png", 1024),
+        ]
+        for (fname, px) in icnsSizes {
+            savePNG(resized(img1024, to: px), to: "\(iconsetDir)/\(fname)")
+        }
+    }
+    print("Rendered \(theme.id) (1024px + 256px)")
+}
+print("ALL 9 ATTUNE MINIMALIST MOUNTAIN-STREAM ICONS GENERATED!")

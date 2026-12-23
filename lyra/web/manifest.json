@@ -1,14 +1,14 @@
 {
-  "name": "Lyra · 天琴音乐",
-  "short_name": "Lyra",
-  "description": "Celestial cross-platform Hi-Fi music workspace",
+  "name": "Attune · 知音",
+  "short_name": "Attune",
+  "description": "Attune: music that understands you. — 高山流水，觅一知音",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1E1E1E",
-  "theme_color": "#007AFF",
+  "background_color": "#0D1622",
+  "theme_color": "#5E5CE6",
   "icons": [
     {
-      "src": "/static/assets/icons/mac_classic.png",
+      "src": "/static/assets/icons/attune_ink.png",
       "sizes": "256x256",
       "type": "image/png",
       "purpose": "any maskable"

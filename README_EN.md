@@ -1,26 +1,29 @@
 <div align="center">
-  <img src="lyra/web/assets/icons/mac_classic.png" width="96" height="96" alt="Lyra">
-  <h1>Lyra</h1>
-  <p>Cross-platform music player for macOS, Windows, Linux &amp; Android</p>
+  <img src="lyra/web/assets/icons/attune_ink.png" width="104" height="104" alt="Attune">
+  <h1>Attune · 知音</h1>
+  <p><strong>Attune: music that understands you.</strong></p>
+  <p><em>Inspired by the ancient tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.3.1)</a> ·
+    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.4.0)</a> ·
     <a href="./README.md">中文说明</a>
   </p>
 </div>
 
 ---
 
-## Overview
+## About Attune
 
-**Lyra** is a personal cross-platform music player with a native desktop/mobile UI, built on top of open-source `musicdl`.
+In classical Chinese lore, when master musician Yu Boya played of towering mountains and flowing waters, his confidant Zhong Ziqi heard every nuance — that timeless bond is called **知音 (Zhiyin)**.
 
-## Features
+**Attune** is a cross-platform music player for macOS, Windows, Linux, and Android crafted around serene minimalist aesthetics and native-grade fluidity, powered by open-source `musicdl`.
 
-- **Multi-Source Search & Live Quality Switching**: Instant search with live 4-tier playback quality switching (Standard / High / Lossless / Hi-Res).
-- **Top 100 Charts & Personalized Picks**: Aggregated cross-platform Top 100 across hot, new, classic, and genre charts tailored to listening history.
-- **Multi-Platform Playlist Plaza & Import**: Browse curated playlists by platform and 20+ genres, or import shared playlist URLs.
-- **Borderless Desktop Lyrics & Immersive Mode**: Click-through floating lyrics, vinyl turntable view, and smooth floating hot-comment bubbles.
-- **Offline Library & Cross-Device Sync**: Batch downloads with deduplication, 10-band EQ, and LAN / WebDAV / GitHub Gist sync.
+## Highlights
+
+- **Attune Inspiration Hub**: Hourly curated & live bilingual quotes (philosophy, literature, cinema, music with exact attribution), a **Sonic Blind Box**, a pure Web Audio **Ambient Soundscape Mixer** (rain, ocean, fireplace, mountain breeze playable alongside music), interactive **Lyric Trivia**, and a **Hot Comment Spotlight**.
+- **Multi-Source Search & Live Quality**: Instant search with live 4-tier playback quality switching (Standard / High / Lossless / Hi-Res).
+- **Open-Web Playlist Plaza**: Curated & public playlists across NetEase HighQuality, QQ, Migu, Kugou, Kuwo, Qishui/Douyin, and global Deezer / Audius with infinite pagination and 1-click link import.
+- **Minimalist Craft**: 9 switchable *"High Mountains & Flowing Stream"* minimalist icons, 20 curated HD wallpapers, universal Light/Dark polarity, and 15 audio-reactive visual effects.
+- **Desktop Lyrics & Immersion**: Click-through 4-direction borderless lyrics, vinyl immersion with floating comment bubbles, 10-band EQ, deduplicated downloads, and LAN / WebDAV / Gist sync.
 
 ## Installation
 
@@ -28,9 +31,9 @@ Download packages from [GitHub Releases](https://github.com/FuerYang0624/Lyra/re
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `Lyra-macOS-arm64.dmg` | Drag to Applications; if Gatekeeper warns, run `xattr -cr /Applications/Lyra.app` |
-| **Windows** | `Lyra-Windows-x64.zip` | Unzip and launch `Lyra.exe` |
-| **Linux** | `Lyra-Linux-x86_64.tar.gz` | Extract and launch `./Lyra` |
+| **macOS** | `Lyra-macOS-arm64.dmg` | Drag `Attune.app` to Applications; if Gatekeeper warns, run `xattr -cr /Applications/Attune.app` |
+| **Windows** | `Lyra-Windows-x64.zip` | Unzip and launch the executable |
+| **Linux** | `Lyra-Linux-x86_64.tar.gz` | Extract and run |
 | **Android** | `Lyra-Android.apk` | Install APK directly; supports in-app updates and floating lyrics |
 
 ### Run from Source

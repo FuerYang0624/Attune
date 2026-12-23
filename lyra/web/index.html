@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Lyra">
-<title>Lyra · 天琴</title>
+<meta name="apple-mobile-web-app-title" content="Attune">
+<title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/mac_classic.png">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/mac_classic.png">
-<link rel="stylesheet" href="/static/style.css?v=23">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_ink.png">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_ink.png">
+<link rel="stylesheet" href="/static/style.css?v=24">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -23,11 +23,11 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-app-icon" aria-hidden="true">
-        <img id="brandIconImg" src="/static/assets/icons/mac_classic.png" alt="Lyra">
+        <img id="brandIconImg" src="/static/assets/icons/attune_ink.png" alt="Attune">
       </div>
       <div class="brand-text">
-        <h1>Lyra</h1>
-        <p>天琴 · Hi-Fi Music</p>
+        <h1>Attune</h1>
+        <p>知音 · 高山流水</p>
       </div>
     </div>
 
@@ -84,7 +84,7 @@
         <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
         <span>偏好设置</span>
       </button>
-      <button class="foot-icon-btn" id="coffeeBtn" title="关于 Lyra 与请作者喝杯咖啡">
+      <button class="foot-icon-btn" id="coffeeBtn" title="关于 Attune 知音与请作者喝杯咖啡">
         <svg class="sf" viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 2v2.5M10 2v2.5M14 2v2.5"/></svg>
       </button>
       <button class="foot-theme-btn" id="quickThemeBtn" title="切换浅色 / 深色外观">
@@ -113,7 +113,7 @@
       <button type="button" class="link-btn" id="offlineGoLocalBtn">前往已下载</button>
     </div>
     <div class="update-banner" id="updateBanner" hidden>
-      <span id="updateBannerText">发现新版本 Lyra</span>
+      <span id="updateBannerText">发现新版本 Attune · 知音</span>
       <div style="display:flex;gap:8px;align-items:center">
         <a class="btn-accent btn-xs" id="updateDownloadLink" href="https://github.com/FuerYang0624/Lyra/releases/latest" target="_blank" rel="noopener">立即下载更新</a>
         <button type="button" class="link-btn" id="updateDismissBtn">稍后</button>
@@ -303,19 +303,150 @@
         </div>
         <ul class="results" id="results"></ul>
 
-        <div class="placeholder search-landing" id="placeholder">
-          <div class="placeholder-glyph">
-            <svg class="sf" viewBox="0 0 24 24" width="38" height="38"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <div class="placeholder search-landing attune-home" id="placeholder">
+          <!-- Compact Top Quick-Search Strip (Moved UP right under Search Box!) -->
+          <div class="home-quick-strip">
+            <div class="hq-row" id="searchHistoryBlock" hidden>
+              <span class="hq-label">最近</span>
+              <div class="suggest-chips hq-chips" id="searchHistoryChips"></div>
+              <button type="button" class="link-btn hq-clear" id="clearSearchHistBtn">清空</button>
+            </div>
+            <div class="hq-row" id="hotSearchBlock">
+              <span class="hq-label">热搜</span>
+              <div class="suggest-chips hq-chips" id="hotSearchChips"></div>
+            </div>
           </div>
-          <h2>全网 57 个音源实时聚合</h2>
-          <p>输入歌名、歌手或专辑名，结果边解析边呈现，支持右键换源与无损下载。</p>
-          <div class="search-suggest-block" id="searchHistoryBlock" hidden>
-            <div class="suggest-head"><span>最近搜索</span><button type="button" class="link-btn" id="clearSearchHistBtn">清空</button></div>
-            <div class="suggest-chips" id="searchHistoryChips"></div>
+
+          <!-- Hero Feature: Attune Hourly Bilingual Quote Card -->
+          <section class="attune-quote-card" id="attuneQuoteCard">
+            <div class="aq-top">
+              <div class="aq-badges">
+                <span class="aq-brand-pill">Attune · 此刻一言</span>
+                <span class="aq-cat-pill" id="aqCatPill">知音 · 东方美学</span>
+                <span class="aq-hour-tag" id="aqHourTag">每小时更新</span>
+              </div>
+              <div class="aq-acts">
+                <button type="button" class="aq-btn" id="aqMoodPlayBtn" title="按此句意境搜一首应景的歌">
+                  <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  <span>听应景之曲</span>
+                </button>
+                <button type="button" class="aq-btn" id="aqCopyBtn" title="复制中英双语名句与出处">
+                  <svg class="sf" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                  <span>复制</span>
+                </button>
+                <button type="button" class="aq-btn accent" id="aqRefreshBtn" title="换一句双语灵感">
+                  <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                  <span>换一句</span>
+                </button>
+              </div>
+            </div>
+            <blockquote class="aq-zh" id="aqZh">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</blockquote>
+            <p class="aq-en" id="aqEn">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined in his strings, Zhong Ziqi heard in his heart.</p>
+            <div class="aq-foot">
+              <span class="aq-slogan">Attune: music that understands you.</span>
+              <cite class="aq-cite" id="aqCite">—— 列御寇 · 《列子 · 汤问》</cite>
+            </div>
+          </section>
+
+          <!-- Interactive 2x2 Bento Playground (Makes Full Creative Use of the Search Canvas!) -->
+          <div class="attune-bento-grid">
+            <!-- Card 1: Lucky Sonic Blind Box -->
+            <section class="attune-tile" id="blindboxCard">
+              <div class="at-head">
+                <div>
+                  <h3>知音盲盒</h3>
+                  <p>挑一个此刻心境，拆一首刚好懂你的歌</p>
+                </div>
+                <button type="button" class="btn-accent btn-xs" id="blindboxRollBtn">拆一枚盲盒</button>
+              </div>
+              <div class="bb-moods" id="blindboxMoods">
+                <button type="button" class="bb-pill active" data-bbmood="random">随缘盲盒</button>
+                <button type="button" class="bb-pill" data-bbmood="midnight">深夜微醺</button>
+                <button type="button" class="bb-pill" data-bbmood="rain">雨天发呆</button>
+                <button type="button" class="bb-pill" data-bbmood="focus">纯音冥想</button>
+                <button type="button" class="bb-pill" data-bbmood="canto">港乐怀旧</button>
+                <button type="button" class="bb-pill" data-bbmood="energy">热血充电</button>
+              </div>
+              <div class="bb-stage" id="blindboxStage">
+                <div class="bb-empty">点右上角「拆一枚盲盒」，与一首意想不到的好歌不期而遇</div>
+              </div>
+            </section>
+
+            <!-- Card 2: Procedural Web Audio Ambient Soundscape Mixer -->
+            <section class="attune-tile" id="ambientMixerCard">
+              <div class="at-head">
+                <div>
+                  <h3>伴听声景 · 白噪音台</h3>
+                  <p>可与音乐同时混听，沉浸阅读、写作与放空</p>
+                </div>
+                <button type="button" class="btn-subtle btn-xs" id="ambStopAllBtn" hidden>全部静音</button>
+              </div>
+              <div class="amb-list" id="ambientMixerList">
+                <div class="amb-row" data-amb="rain">
+                  <button type="button" class="amb-toggle" data-amb-btn="rain"><span class="amb-dot"></span><span>细雨落窗</span></button>
+                  <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="rain" min="0" max="100" value="42">
+                </div>
+                <div class="amb-row" data-amb="ocean">
+                  <button type="button" class="amb-toggle" data-amb-btn="ocean"><span class="amb-dot"></span><span>深海潮汐</span></button>
+                  <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="ocean" min="0" max="100" value="40">
+                </div>
+                <div class="amb-row" data-amb="fire">
+                  <button type="button" class="amb-toggle" data-amb-btn="fire"><span class="amb-dot"></span><span>壁炉微火</span></button>
+                  <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="fire" min="0" max="100" value="38">
+                </div>
+                <div class="amb-row" data-amb="wind">
+                  <button type="button" class="amb-toggle" data-amb-btn="wind"><span class="amb-dot"></span><span>山间清风</span></button>
+                  <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="wind" min="0" max="100" value="36">
+                </div>
+              </div>
+            </section>
+
+            <!-- Card 3: Interactive Lyric Trivia Mini-Game -->
+            <section class="attune-tile" id="lyricQuizCard">
+              <div class="at-head">
+                <div>
+                  <h3>听词猜歌</h3>
+                  <p>看一句经典歌词，测测你的音乐默契</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span class="quiz-streak" id="quizStreakTag">连胜 0</span>
+                  <button type="button" class="btn-subtle btn-xs" id="quizNextBtn">换一题</button>
+                </div>
+              </div>
+              <div class="quiz-lyric" id="quizLyricText">“天青色等烟雨，而我在等你”</div>
+              <div class="quiz-choices" id="quizChoices"></div>
+              <div class="quiz-foot" id="quizFoot" hidden>
+                <span id="quizFeedback"></span>
+                <button type="button" class="link-btn" id="quizListenBtn">去听这首歌 →</button>
+              </div>
+            </section>
+
+            <!-- Card 4: Real Song Hot Comment Spotlight -->
+            <section class="attune-tile" id="homeCommentCard">
+              <div class="at-head">
+                <div>
+                  <h3>灵魂热评签</h3>
+                  <p>每一条高赞热评背后，都是一段滚烫的故事</p>
+                </div>
+                <button type="button" class="btn-subtle btn-xs" id="homeCmtNextBtn">换一条</button>
+              </div>
+              <div class="hc-body" id="homeCmtText">正在拾取今日高赞热评…</div>
+              <div class="hc-foot" id="homeCmtFoot">
+                <div class="hc-song-meta">
+                  <img class="hc-cover" id="homeCmtCover" src="" alt="" hidden>
+                  <div>
+                    <strong id="homeCmtSong">—</strong>
+                    <small id="homeCmtUser">—</small>
+                  </div>
+                </div>
+                <button type="button" class="btn-accent btn-xs" id="homeCmtPlayBtn">听这首歌</button>
+              </div>
+            </section>
           </div>
-          <div class="search-suggest-block" id="hotSearchBlock">
-            <div class="suggest-head"><span>实时热搜</span></div>
-            <div class="suggest-chips" id="hotSearchChips"></div>
+          <!-- Hidden empty-search fallback headings preserved for search zero-result state -->
+          <div class="search-empty-notice" id="searchEmptyNotice" hidden>
+            <h2>没有找到匹配结果</h2>
+            <p>换个关键词，或在上方音源菜单中启用更多音乐源试试。</p>
           </div>
         </div>
       </div>
@@ -992,8 +1123,8 @@
 
         <div class="pref-row">
           <div>
-            <strong>全局音频联动视觉动效（10 款精选）</strong>
-            <small>实时解析音频频谱与鼓点，轻盈覆盖全局且不阻挡点击</small>
+            <strong>全局音频联动视觉动效（15 款精选）</strong>
+            <small>实时解析音频频谱与鼓点，新增「高山流水」「棱镜音波」「流体极光」「知音星图」「孔明暖灯」</small>
           </div>
           <div class="seg-tabs" id="fxIntensityTabs">
             <button type="button" class="seg-tab" data-fx-int="soft">轻柔</button>
@@ -1003,6 +1134,11 @@
         </div>
         <div class="fx-mode-grid" id="fxModeGrid">
           <button type="button" class="fx-chip active" data-fx-mode="off"><strong>关闭动效</strong><small>极简静谧</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="ink_ripples"><strong>高山流水</strong><small>水墨远山涟漪</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="prism_ribbons"><strong>棱镜音波</strong><small>流光呼吸丝带</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="mesh_lava"><strong>流体极光</strong><small>液态渐变光球</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="constellation"><strong>知音星图</strong><small>鼠标鼓点连线</small></button>
+          <button type="button" class="fx-chip" data-fx-mode="lantern_embers"><strong>孔明暖灯</strong><small>暖夜升腾灯火</small></button>
           <button type="button" class="fx-chip" data-fx-mode="piano_keys"><strong>琴键声浪</strong><small>立体频谱峰帽</small></button>
           <button type="button" class="fx-chip" data-fx-mode="silk_wave"><strong>全息丝带</strong><small>多层频谱光波</small></button>
           <button type="button" class="fx-chip" data-fx-mode="radial_halo"><strong>脉冲声环</strong><small>圆形极光鼓点</small></button>
@@ -1017,7 +1153,7 @@
 
         <div class="pref-row">
           <div>
-            <strong>精选高清壁纸库（宇宙 / 科幻 / 风景 / 萌宠 / 光影）与自定义壁纸</strong>
+            <strong>精选高清壁纸库（20 张 · 山水 / 宇宙 / 风景 / 萌宠 / 光影）</strong>
             <small id="wallpaperStatusText">点击下方内置高清摄影壁纸秒换，或上传你自己的本地图片，自动叠加护眼阅读磨砂层</small>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
@@ -1027,11 +1163,12 @@
           </div>
         </div>
         <div class="wp-cat-tabs" id="wpCatTabs">
-          <button type="button" class="tag-pill active" data-wpcat="全部">全部</button>
+          <button type="button" class="tag-pill active" data-wpcat="全部">全部 (20)</button>
+          <button type="button" class="tag-pill" data-wpcat="东方山水">东方山水</button>
           <button type="button" class="tag-pill" data-wpcat="宇宙科幻">宇宙科幻</button>
           <button type="button" class="tag-pill" data-wpcat="自然风景">自然风景</button>
           <button type="button" class="tag-pill" data-wpcat="萌宠治愈">萌宠治愈</button>
-          <button type="button" class="tag-pill" data-wpcat="光影氛围">光影氛围</button>
+          <button type="button" class="tag-pill" data-wpcat="光影极简">光影极简</button>
         </div>
         <div class="builtin-wp-grid" id="builtinWallpaperGrid"></div>
         <div class="wallpaper-tune-row" id="wallpaperTuneRow" hidden>
@@ -1056,7 +1193,7 @@
           </div>
         </div>
 
-        <div class="pref-section-label" style="margin-top:4px">应用图标风格（11 套精选 · 含大师版与尊贵典藏版，实时同步程序坞与访达图标）</div>
+        <div class="pref-section-label" style="margin-top:4px">应用图标风格（9 套「高山流水 · 知音 Attune」极简设计，实时同步程序坞与访达图标）</div>
         <div class="icon-picker-sections" id="iconPickerGrid"></div>
 
         <div class="pref-row">
@@ -1368,8 +1505,8 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Lyra · 天琴 v2.3.1</strong>
-            <small id="updateStatusText">Created by Fuer Yang · MIT Open-Source License · Upstream musicdl (Apache-2.0)</small>
+            <strong>Attune · 知音 v2.4.0</strong>
+            <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
             <button type="button" class="btn-subtle btn-xs" id="checkUpdateBtn">检查更新</button>
@@ -1570,10 +1707,10 @@
   <div class="modal modal-md">
     <div class="modal-head">
       <div class="coffee-head-brand">
-        <img id="coffeeBrandIcon" src="/static/assets/icons/mac_classic.png" alt="Lyra">
+        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_ink.png" alt="Attune">
         <div>
-          <h3>Lyra · 天琴</h3>
-          <p class="modal-sub">原生质感 · 免费开源 · 静谧纯粹的无损音乐工作台</p>
+          <h3>Attune · 知音</h3>
+          <p class="modal-sub">Attune: music that understands you. · 高山流水，觅一知音</p>
         </div>
       </div>
       <button class="icon-mini" id="coffeeModalClose">
@@ -1582,7 +1719,7 @@
     </div>
     <div class="modal-body coffee-body">
       <p class="coffee-story">
-        Lyra（天琴）由 <strong>Fuer Yang</strong> 设计与构建，聚合全网 57+ 无损音源、四向无框桌面歌词、全局顶层诗意动效、多场景策展歌单、热评收藏与跨端云同步。软件永久免费开源、零广告、不设任何 VIP 门槛。
+        <strong>Attune（知音）</strong> 取意「伯牙鼓琴，志在高山，志在流水」，由 <strong>Fuer Yang</strong> 设计与构建。聚合全网 57+ 无损音源、全网公开歌单广场、四向无框桌面歌词、15 款音频联动动效、每小时双语一言、伴听白噪音与跨端云同步。永久免费开源、零广告。
       </p>
       <div class="coffee-links-bar">
         <div style="display:flex;gap:8px;align-items:center">
@@ -1590,11 +1727,11 @@
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.3.1)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.4.0)</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
       </div>
-      <div class="coffee-divider"><span>如果 Lyra 曾陪伴你的深夜与旅途，欢迎请作者喝杯咖啡</span></div>
+      <div class="coffee-divider"><span>若知音曾陪你走过某段深夜与旅途，欢迎请作者喝杯咖啡</span></div>
       <div class="sponsor-qrs">
         <figure class="qr-card">
           <img src="/static/assets/sponsor/wechat_card.png" alt="微信赞赏" loading="lazy">

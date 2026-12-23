@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.4.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -596,6 +596,20 @@ function renderPopularPlaza() {
   renderCuratedCards($('#discoverCuratedGrid'), all.slice(0, 4));
 }
 renderPopularPlaza();
+
+async function loadMobQuote(refresh = false) {
+  if (!E.fetchHourlyQuote) return;
+  try {
+    const q = await E.fetchHourlyQuote(refresh);
+    if (!q) return;
+    if ($('#mobQuoteZh')) $('#mobQuoteZh').textContent = q.zh || '';
+    if ($('#mobQuoteEn')) $('#mobQuoteEn').textContent = q.en || '';
+    if ($('#mobQuoteCat')) $('#mobQuoteCat').textContent = q.cat || '此刻一言';
+    if ($('#mobQuoteCite')) $('#mobQuoteCite').textContent = `—— ${[q.author, q.source].filter(Boolean).join(' · ')}`;
+  } catch {}
+}
+if ($('#mobQuoteNextBtn')) $('#mobQuoteNextBtn').onclick = () => loadMobQuote(true);
+loadMobQuote(false);
 
 const MOB_PLAZA_CATS = ['全部精选', '华语', '经典老歌', '抖音热歌', '粤语', '欧美', '日韩ACG', '古风', '说唱电音', '民谣摇滚', '学习专注', '深夜治愈', '运动驾车'];
 function renderMobPlazaCats() {

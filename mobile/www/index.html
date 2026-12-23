@@ -6,7 +6,7 @@
 <meta name="theme-color" id="metaThemeColor" content="#1C1C1E">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Lyra · 天琴</title>
+<title>Attune · 知音</title>
 <style>html,body{background:#1C1C1E;color:#F5F5F7;margin:0;height:100%}</style>
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -30,7 +30,7 @@
 
 <!-- IN-APP HORIZONTAL FLOATING LYRICS FALLBACK (iOS / Browser) -->
 <div class="inapp-desk-lrc" id="inAppDeskLrc" hidden>
-  <div class="idl-1" id="idl1">Lyra · 天琴</div>
+  <div class="idl-1" id="idl1">Attune · 知音</div>
   <div class="idl-2" id="idl2"></div>
 </div>
 
@@ -66,6 +66,19 @@
           <button type="button" class="btn-ghost btn-sm" id="clearHistBtn">清空</button>
         </div>
         <div class="chip-grid" id="searchHistChips" style="margin-bottom:0"></div>
+      </div>
+
+      <div class="card" id="mobQuoteCard" style="margin-bottom:10px">
+        <div class="card-head">
+          <h2>此刻一言 · Attune</h2>
+          <button type="button" class="btn-ghost btn-sm" id="mobQuoteNextBtn">换一句</button>
+        </div>
+        <div id="mobQuoteZh" style="font-size:14.5px;font-weight:600;line-height:1.58;margin-bottom:5px">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</div>
+        <div id="mobQuoteEn" class="top-sub" style="font-style:italic;line-height:1.5;margin-bottom:6px">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined, Zhong Ziqi heard in his heart.</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted)">
+          <span id="mobQuoteCat">知音美学</span>
+          <span id="mobQuoteCite">—— 列御寇 · 《列子 · 汤问》</span>
+        </div>
       </div>
 
       <div class="card">
@@ -118,10 +131,10 @@
   <main class="tab-view" id="viewDiscover">
     <header class="top-head">
       <div class="top-brand">
-        <img src="./icon.png" alt="Lyra">
+        <img src="./icon.png" alt="Attune">
         <div>
-          <h1>Lyra · 天琴</h1>
-          <div class="top-sub">全网好音乐的搬运工 · Hi-Fi 无损直连</div>
+          <h1>Attune · 知音</h1>
+          <div class="top-sub">Attune: music that understands you.</div>
         </div>
       </div>
       <div class="top-head-acts">
@@ -225,7 +238,7 @@
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
       <h1>设置与同步</h1>
-      <span class="top-sub">Lyra Mobile v2.3.1</span>
+      <span class="top-sub">Attune Mobile v2.4.0</span>
     </header>
 
     <div class="card">
@@ -417,7 +430,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.3.1</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.4.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -435,9 +448,9 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>关于 Lyra · 请作者喝杯咖啡</h2><small>MIT 开源免费</small></div>
+      <div class="card-head"><h2>关于 Attune 知音 · 请作者喝杯咖啡</h2><small>MIT 开源免费</small></div>
       <p class="top-sub" style="line-height:1.6">
-        Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，永久免费开源、零广告、不设任何 VIP 门槛。如觉得好用，欢迎随心打赏支持：
+        <strong>Attune（知音）</strong> 取意「高山流水觅知音」—— <em>Attune: music that understands you.</em> 由 <strong>Fuer Yang</strong> 开发，永久免费开源无广告。如觉得好用，欢迎随心打赏支持：
       </p>
       <div class="qr-row">
         <img src="./wechat_card.png" alt="微信赞赏" loading="lazy">
@@ -713,11 +726,11 @@
     <div class="coffee-head">
       <img src="./icon.png" alt="Lyra">
       <div>
-        <h3>Lyra · 天琴 v2.3.1</h3>
-        <p class="top-sub">免费开源 · 零广告 · 全网无损好音乐</p>
+        <h3>Attune · 知音 v2.4.0</h3>
+        <p class="top-sub">Attune: music that understands you.</p>
       </div>
     </div>
-    <p class="coffee-note">Lyra（天琴）由 <strong>Fuer Yang</strong> 开发，永久免费开源无广告。如果它曾陪伴你的深夜与旅途，欢迎请作者喝杯咖啡支持持续维护：</p>
+    <p class="coffee-note"><strong>Attune（知音）</strong> 取意「高山流水觅知音」，由 <strong>Fuer Yang</strong> 开发，永久免费开源无广告。若它曾陪伴你的深夜与旅途，欢迎请作者喝杯咖啡：</p>
     <div class="qr-row" style="margin-top:2px">
       <img src="./wechat_card.png" alt="微信赞赏">
       <img src="./alipay_card.png" alt="支付宝赞赏">

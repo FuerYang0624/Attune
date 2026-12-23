@@ -27,7 +27,8 @@ from musicdl import musicdl
 from musicdl.modules import MusicClientBuilder
 from musicdl.modules.sources.base import BaseMusicClient
 
-from lyra import APP_NAME, APP_ZH_NAME, __version__
+from lyra import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
+from lyra.quotes import get_hourly_quote, get_quiz_batch
 from lyra.discovery import (
     ChartAggregator,
     TasteStore,
@@ -68,20 +69,22 @@ SYNC_FILE = os.path.join(DATA_DIR, 'sync.json')
 COVER_CACHE_DIR = os.path.join(DATA_DIR, 'covers')
 
 ICON_CATALOG = [
-    {'id': 'mac_classic',         'name': '曜石律动', 'desc': '极简曜石 · 五线虹彩脉冲（默认）', 'tier': 'classic',  'preview': '/static/assets/icons/mac_classic.png'},
-    {'id': 'porcelain_luxe',      'name': '瓷白律动', 'desc': '极简瓷白 · 蓝紫珊瑚声波',         'tier': 'classic',  'preview': '/static/assets/icons/porcelain_luxe.png'},
-    {'id': 'horology_gold',       'name': '鎏金律动', 'desc': '极简炭黑 · 18K 香槟金脉冲',       'tier': 'classic',  'preview': '/static/assets/icons/horology_gold.png'},
-    {'id': 'minimal_porcelain',   'name': '留白墨弦', 'desc': '经典典藏 · 纯白雕塑天琴',         'tier': 'classic',  'preview': '/static/assets/icons/minimal_porcelain.png'},
-    {'id': 'liquid_glass',        'name': '液态玻璃', 'desc': '经典典藏 · 棱镜极光晶透',         'tier': 'classic',  'preview': '/static/assets/icons/liquid_glass.png'},
-    {'id': 'midnight_indigo',     'name': '黛青星夜', 'desc': '经典典藏 · 银月天琴',             'tier': 'classic',  'preview': '/static/assets/icons/midnight_indigo.png'},
-    {'id': 'luxury_gold',         'name': '鎏金天琴', 'desc': '臻享典藏 · 24K 金弦',             'tier': 'prestige', 'preview': '/static/assets/icons/luxury_gold.png'},
-    {'id': 'imperial_black_gold', 'name': '尊享黑金', 'desc': '臻享典藏 · 太阳纹表盘',           'tier': 'prestige', 'preview': '/static/assets/icons/imperial_black_gold.png'},
-    {'id': 'platinum_diamond',    'name': '铂金钻耀', 'desc': '臻享典藏 · 瑞士铂银星钻',         'tier': 'prestige', 'preview': '/static/assets/icons/platinum_diamond.png'},
-    {'id': 'emerald_velvet',      'name': '翡翠绒金', 'desc': '臻享典藏 · 祖母绿釉香槟金',       'tier': 'prestige', 'preview': '/static/assets/icons/emerald_velvet.png'},
-    {'id': 'crimson_royal',       'name': '绯红殿堂', 'desc': '臻享典藏 · 勃艮第歌剧院',         'tier': 'prestige', 'preview': '/static/assets/icons/crimson_royal.png'},
+    {'id': 'attune_ink',        'name': '水墨青岚', 'desc': '高山流水 · 墨蓝远山与青岚流波（默认）', 'tier': 'classic', 'preview': '/static/assets/icons/attune_ink.png'},
+    {'id': 'attune_porcelain',  'name': '宣纸素白', 'desc': '宋瓷留白 · 淡墨青山与朱砂落款',         'tier': 'classic', 'preview': '/static/assets/icons/attune_porcelain.png'},
+    {'id': 'attune_celadon',    'name': '天青汝窑', 'desc': '雨过天青 · 汝瓷釉色与白玉山影',         'tier': 'classic', 'preview': '/static/assets/icons/attune_celadon.png'},
+    {'id': 'attune_mist_blue',  'name': '晴岚雾蓝', 'desc': 'macOS 极简 · 晴空瓷白与湛蓝声浪',       'tier': 'classic', 'preview': '/static/assets/icons/attune_mist_blue.png'},
+    {'id': 'attune_twilight',   'name': '暮山紫岚', 'desc': '微醺夜色 · 暮紫远峦与星河涟漪',         'tier': 'classic', 'preview': '/static/assets/icons/attune_twilight.png'},
+    {'id': 'attune_pine',       'name': '松烟黛绿', 'desc': '幽谷松风 · 黛绿深林与清泉水纹',         'tier': 'classic', 'preview': '/static/assets/icons/attune_pine.png'},
+    {'id': 'attune_dawn',       'name': '晓雾晨曦', 'desc': '暖杏微光 · 晨曦暖雾与赭石山脊',         'tier': 'classic', 'preview': '/static/assets/icons/attune_dawn.png'},
+    {'id': 'attune_monochrome', 'name': '极简墨白', 'desc': '建筑极简 · 石墨深灰与纯白流线',         'tier': 'classic', 'preview': '/static/assets/icons/attune_monochrome.png'},
+    {'id': 'attune_zen_line',   'name': '听涛细弦', 'desc': '一笔成画 · 极细山峦与清音长弦',         'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_line.png'},
 ]
 
 WALLPAPER_CATALOG = [
+    {'id': 'ink_mountains',  'name': '水墨远山', 'cat': '东方山水', 'url': '/static/assets/wallpapers/ink_mountains.jpg'},
+    {'id': 'misty_lake',     'name': '烟雨江南', 'cat': '东方山水', 'url': '/static/assets/wallpapers/misty_lake.jpg'},
+    {'id': 'bamboo_mist',    'name': '翠竹清风', 'cat': '东方山水', 'url': '/static/assets/wallpapers/bamboo_mist.jpg'},
+    {'id': 'sunset_boat',    'name': '孤舟晚照', 'cat': '东方山水', 'url': '/static/assets/wallpapers/sunset_boat.jpg'},
     {'id': 'space_nebula',   'name': '深空星云', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/space_nebula.jpg'},
     {'id': 'aurora_sky',     'name': '冰岛极光', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/aurora_sky.jpg'},
     {'id': 'cyber_city',     'name': '赛博雨夜', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/cyber_city.jpg'},
@@ -92,8 +95,12 @@ WALLPAPER_CATALOG = [
     {'id': 'sakura_spring',  'name': '樱吹春晴', 'cat': '自然风景', 'url': '/static/assets/wallpapers/sakura_spring.jpg'},
     {'id': 'cute_cat',       'name': '暖光橘猫', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_cat.jpg'},
     {'id': 'cute_shiba',     'name': '元气柴犬', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_shiba.jpg'},
-    {'id': 'music_portrait', 'name': '耳机光影', 'cat': '光影氛围', 'url': '/static/assets/wallpapers/music_portrait.jpg'},
-    {'id': 'retro_film',     'name': '胶片日落', 'cat': '光影氛围', 'url': '/static/assets/wallpapers/retro_film.jpg'},
+    {'id': 'fluffy_kitten',  'name': '软萌布偶', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/fluffy_kitten.jpg'},
+    {'id': 'forest_deer',    'name': '林间小鹿', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/forest_deer.jpg'},
+    {'id': 'music_portrait', 'name': '耳机光影', 'cat': '光影极简', 'url': '/static/assets/wallpapers/music_portrait.jpg'},
+    {'id': 'retro_film',     'name': '胶片日落', 'cat': '光影极简', 'url': '/static/assets/wallpapers/retro_film.jpg'},
+    {'id': 'rainy_window',   'name': '霓虹雨窗', 'cat': '光影极简', 'url': '/static/assets/wallpapers/rainy_window.jpg'},
+    {'id': 'minimal_arch',   'name': '极简光影', 'cat': '光影极简', 'url': '/static/assets/wallpapers/minimal_arch.jpg'},
 ]
 
 LYRICS_CACHE_FILE = os.path.join(DATA_DIR, 'lyrics_cache.json')
@@ -2099,8 +2106,114 @@ def api_health():
         'ok': True,
         'name': APP_NAME,
         'zh_name': APP_ZH_NAME,
+        'tagline': APP_TAGLINE,
         'version': __version__,
         'sources': len(SUPPORTED_SOURCES),
+    })
+
+
+_BLINDBOX_MOODS = {
+    'random':   {'label': '随缘盲盒', 'whisper': '高山流水，这一刻刚好与你共振。', 'queries': ['晴天 周杰伦', '富士山下 陈奕迅', '我怀念的 孙燕姿', '平凡之路 朴树', '大鱼 周深', 'City of Stars', '夜空中最亮的星 逃跑计划', '成都 赵雷', 'Last Dance 伍佰', '红豆 方大同', '起风了 买辣椒也用券', 'River Flows in You Yiruma', 'Blinding Lights The Weeknd', '消愁 毛不易', '海阔天空 Beyond']},
+    'midnight': {'label': '深夜微醺', 'whisper': '城市静下来之后，这首歌专门留给清醒的耳朵。', 'queries': ['消愁 毛不易', '红豆 方大同', '克卜勒 孙燕姿', '安和桥 宋冬野', '好久不见 陈奕迅', '慢慢喜欢你 莫文蔚', '奇妙能力歌 陈粒', '像我这样的人 毛不易', '借 毛不易', '我记得 赵雷']},
+    'rain':     {'label': '雨天发呆', 'whisper': '听见窗外雨声了吗？旋律刚巧落在心跳的缝隙里。', 'queries': ['青花瓷 周杰伦', '雨的印记 Yiruma', '清明雨上 许嵩', '听见下雨的声音 魏如昀', '阴天 莫文蔚', '安静 周杰伦', '断桥残雪 许嵩', '烟花易冷 周杰伦']},
+    'focus':    {'label': '纯音冥想', 'whisper': '零歌词打扰，用纯粹的声波托起你的专注心流。', 'queries': ['River Flows in You Yiruma', 'Summer 久石让', 'Time Hans Zimmer', 'Clair de Lune Debussy', 'Merry Christmas Mr Lawrence 坂本龙一', '夜的钢琴曲五 石进', 'Flower Dance DJ Okawari', 'Experience Ludovico Einaudi']},
+    'canto':    {'label': '港乐怀旧', 'whisper': '维港晚风吹过几十年，好旋律从未老去。', 'queries': ['海阔天空 Beyond', '光辉岁月 Beyond', '富士山下 陈奕迅', '浮夸 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜帖街 谢安琪', '月半小夜曲 李克勤', '少女的祈祷 杨千嬅']},
+    'energy':   {'label': '热血充电', 'whisper': '踩下油门，把今天的疲惫甩在鼓点后面。', 'queries': ['Believer Imagine Dragons', 'Blinding Lights The Weeknd', '孤勇者 陈奕迅', '倔强 五月天', '红日 李克勤', 'Hall of Fame The Script', 'Viva La Vida Coldplay', '蓝莲花 许巍', '夜に駆ける YOASOBI']},
+}
+
+_HOME_CMT_SONGS = [
+    ('晴天', '周杰伦'), ('海阔天空', 'Beyond'), ('富士山下', '陈奕迅'),
+    ('平凡之路', '朴树'), ('我怀念的', '孙燕姿'), ('成都', '赵雷'),
+    ('消愁', '毛不易'), ('夜空中最亮的星', '逃跑计划'), ('大鱼', '周深'),
+    ('七里香', '周杰伦'), ('后来', '刘若英'), ('红豆', '方大同'),
+    ('演员', '薛之谦'), ('光辉岁月', 'Beyond'), ('小幸运', '田馥甄'),
+]
+_HOME_CMT_CACHE = {'ts': 0, 'items': []}
+
+
+def _pick_home_hot_comment(force_new=False):
+    now = time.time()
+    if (not force_new) and _HOME_CMT_CACHE['items'] and (now - _HOME_CMT_CACHE['ts'] < 1800):
+        return random.choice(_HOME_CMT_CACHE['items'])
+    song, artist = random.choice(_HOME_CMT_SONGS)
+    try:
+        res = COMMENTS.fetch_comments(song, artist)
+        hots = [c for c in (res.get('hot_comments') or []) if c.get('content') and 10 <= len(c['content']) <= 140]
+        if hots:
+            pick = random.choice(hots[:6])
+            item = {
+                'song_name': song, 'singers': artist,
+                'user': pick.get('user') or '乐迷',
+                'avatar': pick.get('avatar') or '',
+                'content': pick.get('content') or '',
+                'liked_count': int(pick.get('liked_count') or 0),
+                'cover_url': f'/api/cover/lookup?song={quote(song)}&artist={quote(artist)}',
+            }
+            _HOME_CMT_CACHE['ts'] = now
+            _HOME_CMT_CACHE['items'] = (list(_HOME_CMT_CACHE['items']) + [item])[-16:]
+            return item
+    except Exception:
+        pass
+    return {
+        'song_name': '晴天', 'singers': '周杰伦',
+        'user': '知音听友', 'avatar': '',
+        'content': '从前从前有个人爱你很久，但偏偏风渐渐把距离吹得好远。每次前奏一响，仿佛又回到了那个放学后的晴朗午后。',
+        'liked_count': 128600,
+        'cover_url': '/api/cover/lookup?song=%E6%99%B4%E5%A4%A9&artist=%E5%91%A8%E6%9D%B0%E4%BC%A6',
+    }
+
+
+@app.route('/api/quote')
+def api_quote():
+    refresh = request.args.get('refresh') in ('1', 'true', 'yes')
+    try:
+        seed = int(request.args.get('seed') or 0)
+    except Exception:
+        seed = 0
+    return jsonify({'ok': True, **get_hourly_quote(refresh=refresh, seed_offset=seed)})
+
+
+@app.route('/api/home-fun')
+def api_home_fun():
+    refresh_cmt = request.args.get('refresh_cmt') in ('1', 'true', 'yes')
+    return jsonify({
+        'ok': True,
+        'quote': get_hourly_quote(refresh=False),
+        'quiz': get_quiz_batch(12),
+        'hot_comment': _pick_home_hot_comment(force_new=refresh_cmt),
+        'blindbox_moods': [{'id': k, 'label': v['label']} for k, v in _BLINDBOX_MOODS.items()],
+    })
+
+
+@app.route('/api/discovery/blindbox')
+def api_discovery_blindbox():
+    mood = (request.args.get('mood') or 'random').strip().lower()
+    cfg = _BLINDBOX_MOODS.get(mood, _BLINDBOX_MOODS['random'])
+    q = random.choice(cfg['queries'])
+    track = None
+    try:
+        recs = _direct_migu_search_records(q, limit=1)
+        if not recs:
+            recs = _direct_netease_search_records(q, limit=1)
+        if not recs:
+            recs = _direct_kuwo_search_records(q, limit=1)
+        if recs:
+            _, track = REGISTRY.add_persisted(recs[0])
+    except Exception:
+        pass
+    if not track:
+        charts = CHARTS.get_charts(force_refresh=False)
+        pool = (charts.get('top100') or charts.get('top50') or [])
+        if pool:
+            track = dict(random.choice(pool[:40]))
+    if track:
+        META_CACHE.put_many([track])
+    return jsonify({
+        'ok': bool(track),
+        'mood': mood,
+        'mood_label': cfg['label'],
+        'whisper': cfg['whisper'],
+        'track': track,
     })
 
 

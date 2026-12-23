@@ -159,9 +159,9 @@ function syncDesktopLyricsUI() {
 }
 
 function applyAppIconUI(iconId, syncNative = false) {
-  currentAppIcon = iconId || 'mac_classic';
+  currentAppIcon = iconId || 'attune_ink';
   localStorage.setItem('lyra_app_icon', currentAppIcon);
-  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=23`;
+  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=24`;
   if ($('#brandIconImg')) $('#brandIconImg').src = src;
   if ($('#coffeeBrandIcon')) $('#coffeeBrandIcon').src = src;
   if ($('#dynamicFavicon')) $('#dynamicFavicon').href = src;
@@ -169,38 +169,37 @@ function applyAppIconUI(iconId, syncNative = false) {
   if (syncNative) postNative({ type: 'setAppIcon', iconId: currentAppIcon });
 }
 
+if (!localStorage.getItem('attune_icon_v24')) {
+  localStorage.setItem('attune_icon_v24', '1');
+  localStorage.setItem('lyra_app_icon', 'attune_ink');
+}
+
 function renderIconPicker() {
   const wrap = $('#iconPickerGrid');
   if (!wrap || !iconCatalog.length) return;
   wrap.innerHTML = '';
-  const classicIcons = iconCatalog.filter(ic => ic.tier !== 'prestige');
-  const prestigeIcons = iconCatalog.filter(ic => ic.tier === 'prestige');
+  const validIds = new Set(iconCatalog.map(ic => ic.id));
+  if (!validIds.has(currentAppIcon)) applyAppIconUI(iconCatalog[0].id, false);
 
-  const appendSection = (title, badge, list, isPrestige) => {
-    if (!list.length) return;
-    const head = document.createElement('div');
-    head.className = 'icon-tier-head' + (isPrestige ? ' prestige' : '');
-    head.innerHTML = `<span>${esc(title)}</span>${badge ? `<span class="icon-tier-badge">${esc(badge)}</span>` : ''}`;
-    wrap.appendChild(head);
-    const grid = document.createElement('div');
-    grid.className = 'icon-picker-grid';
-    list.forEach(ic => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'icon-pick-card' + (isPrestige ? ' prestige' : '') + (ic.id === currentAppIcon ? ' active' : '');
-      btn.dataset.iconId = ic.id;
-      btn.innerHTML = `${isPrestige ? '<span class="prestige-pill">典藏</span>' : ''}<img src="${ic.preview}" alt="${esc(ic.name)}"><strong>${esc(ic.name)}</strong><small>${esc(ic.desc)}</small>`;
-      btn.onclick = () => {
-        applyAppIconUI(ic.id, true);
-        toast(`已切换应用图标：${ic.name}`);
-      };
-      grid.appendChild(btn);
-    });
-    wrap.appendChild(grid);
-  };
-
-  appendSection('经典原生系列', '', classicIcons, false);
-  appendSection('尊贵典藏系列 · Collector Editions', '免费畅享', prestigeIcons, true);
+  const head = document.createElement('div');
+  head.className = 'icon-tier-head';
+  head.innerHTML = `<span>高山流水 · 极简美学系列（9 款）</span><span class="icon-tier-badge">Attune 知音</span>`;
+  wrap.appendChild(head);
+  const grid = document.createElement('div');
+  grid.className = 'icon-picker-grid';
+  iconCatalog.forEach(ic => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-pick-card' + (ic.id === currentAppIcon ? ' active' : '');
+    btn.dataset.iconId = ic.id;
+    btn.innerHTML = `<img src="${ic.preview}?v=24" alt="${esc(ic.name)}"><strong>${esc(ic.name)}</strong><small>${esc(ic.desc)}</small>`;
+    btn.onclick = () => {
+      applyAppIconUI(ic.id, true);
+      toast(`已切换应用图标：${ic.name}`);
+    };
+    grid.appendChild(btn);
+  });
+  wrap.appendChild(grid);
 }
 
 window.__lyraNativeAction = (action, payload = {}) => {
@@ -2225,9 +2224,9 @@ function runSearch() {
       $('#resultsHead').hidden = true;
       $('#searchToolbar').hidden = true;
       $('#placeholder').hidden = false;
-      $('#placeholder').querySelector('h2').textContent = '没有找到匹配结果';
-      $('#placeholder').querySelector('p').textContent = '换个关键词，或在上方音源菜单中启用更多音乐源试试。';
+      if ($('#searchEmptyNotice')) $('#searchEmptyNotice').hidden = false;
     } else {
+      if ($('#searchEmptyNotice')) $('#searchEmptyNotice').hidden = true;
       // If all results happened to be short previews, auto-expand so user never sees an empty list
       if (!searchResults.some(t => !t.is_preview)) showPreviewTracks = true;
       rerenderSearchResults();
@@ -5593,4 +5592,314 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* ------------------------------------------------------------------ */
+/* Attune 知音 · Search Landing Inspiration Hub                        */
+/* (Hourly Bilingual Quote + Blind Box + Web Audio Ambient + Quiz + Hot Comment) */
+/* ------------------------------------------------------------------ */
+let currentQuoteData = null;
+let quoteLastHourKey = '';
+let homeQuizPool = [];
+let homeQuizIdx = 0;
+let homeQuizStreak = Number(localStorage.getItem('attune_quiz_streak') || 0);
+let homeQuizAnswered = false;
+let blindboxMood = 'random';
+let activeHomeComment = null;
+
+function renderAttuneQuote(q) {
+  if (!q) return;
+  currentQuoteData = q;
+  if ($('#aqZh')) $('#aqZh').textContent = q.zh || '';
+  if ($('#aqEn')) $('#aqEn').textContent = q.en || '';
+  if ($('#aqCatPill')) $('#aqCatPill').textContent = q.cat || '此刻一言';
+  if ($('#aqHourTag')) $('#aqHourTag').textContent = q.hour_label || '每小时更新';
+  const citeParts = [q.author, q.source].filter(Boolean);
+  if ($('#aqCite')) $('#aqCite').textContent = citeParts.length ? `—— ${citeParts.join(' · ')}` : '';
+}
+
+async function fetchAttuneQuote(refresh = false) {
+  const btn = $('#aqRefreshBtn');
+  if (btn && refresh) btn.disabled = true;
+  try {
+    const q = await fetch(`/api/quote${refresh ? '?refresh=1' : ''}`).then(r => r.json());
+    if (q && q.ok) renderAttuneQuote(q);
+  } catch {}
+  if (btn) btn.disabled = false;
+}
+
+if ($('#aqRefreshBtn')) $('#aqRefreshBtn').onclick = () => fetchAttuneQuote(true);
+if ($('#aqCopyBtn')) {
+  $('#aqCopyBtn').onclick = () => {
+    if (!currentQuoteData) return;
+    const text = `${currentQuoteData.zh}\n${currentQuoteData.en}\n—— ${[currentQuoteData.author, currentQuoteData.source].filter(Boolean).join(' · ')}`;
+    navigator.clipboard?.writeText(text).then(() => toast('已复制中英双语名句与出处')).catch(() => toast('复制失败'));
+  };
+}
+if ($('#aqMoodPlayBtn')) {
+  $('#aqMoodPlayBtn').onclick = () => {
+    const q = (currentQuoteData && currentQuoteData.mood) || '高山流水 纯音乐';
+    quickSearchKeyword(q);
+  };
+}
+
+// Auto-update quote on the hour while app is open!
+setInterval(() => {
+  const hk = `${new Date().getFullYear()}-${new Date().getMonth()}-${new Date().getDate()}-${new Date().getHours()}`;
+  if (quoteLastHourKey && quoteLastHourKey !== hk) {
+    quoteLastHourKey = hk;
+    fetchAttuneQuote(false);
+  }
+}, 60 * 1000);
+
+/* --- Card 1: Lucky Sonic Blind Box --- */
+$$('#blindboxMoods [data-bbmood]').forEach(btn => {
+  btn.onclick = () => {
+    blindboxMood = btn.dataset.bbmood || 'random';
+    $$('#blindboxMoods [data-bbmood]').forEach(b => b.classList.toggle('active', b === btn));
+    rollBlindBox();
+  };
+});
+
+async function rollBlindBox() {
+  const stage = $('#blindboxStage');
+  const btn = $('#blindboxRollBtn');
+  if (!stage) return;
+  if (btn) { btn.disabled = true; btn.textContent = '开启中…'; }
+  stage.innerHTML = `<div class="bb-empty"><span class="spin"></span> 正在从全网为你寻觅知音曲目…</div>`;
+  try {
+    const res = await fetch(`/api/discovery/blindbox?mood=${encodeURIComponent(blindboxMood)}`).then(r => r.json());
+    if (!res.ok || !res.track) throw new Error('empty');
+    const tr = normalizeTrackMeta(res.track);
+    const cov = tr.cover_url ? `/api/cover-url?u=${encodeURIComponent(tr.cover_url)}` : '/static/assets/icons/attune_ink.png';
+    stage.innerHTML = `
+      <div class="bb-result">
+        <img class="bb-cov" src="${esc(cov)}" alt="" onerror="this.src='/static/assets/icons/attune_ink.png'">
+        <div class="bb-info">
+          <strong>${esc(tr.song_name)}</strong>
+          <small>${esc(tr.singers)} · ${esc(res.mood_label || '知音盲盒')}</small>
+          <div class="bb-whisper">${esc(res.whisper || '')}</div>
+        </div>
+        <button type="button" class="btn-accent btn-xs" id="bbPlayNowBtn">播放</button>
+      </div>`;
+    const pb = stage.querySelector('#bbPlayNowBtn');
+    if (pb) pb.onclick = () => { isRoamMode = false; startQueueFromList([tr], 0, `blindbox:${Date.now()}`); };
+  } catch {
+    stage.innerHTML = `<div class="bb-empty">盲盒暂时打盹，再点一次试试</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '再拆一枚'; }
+  }
+}
+if ($('#blindboxRollBtn')) $('#blindboxRollBtn').onclick = rollBlindBox;
+
+/* --- Card 2: Pure Web Audio Procedural Ambient Soundscape Mixer --- */
+const AttuneAmbient = (() => {
+  let actx = null;
+  const active = {}; // key -> { gain, stop() }
+
+  function ensureCtx() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC();
+    }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+
+  function makeNoiseBuffer(ctx, color = 'pink') {
+    const len = ctx.sampleRate * 4;
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buf.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        if (color === 'brown') {
+          last = (last + 0.02 * w) / 1.02;
+          out[i] = last * 3.4;
+        } else {
+          b0 = 0.99886 * b0 + w * 0.0555179;
+          b1 = 0.99332 * b1 + w * 0.0750759;
+          b2 = 0.96900 * b2 + w * 0.1538520;
+          b3 = 0.86650 * b3 + w * 0.3104856;
+          b4 = 0.55000 * b4 + w * 0.5329522;
+          b5 = -0.7616 * b5 - w * 0.0168980;
+          out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.06;
+          b6 = w * 0.115926;
+        }
+      }
+    }
+    return buf;
+  }
+
+  function startSound(kind, volPct = 40) {
+    const ctx = ensureCtx();
+    const src = ctx.createBufferSource();
+    src.buffer = makeNoiseBuffer(ctx, (kind === 'ocean' || kind === 'fire') ? 'brown' : 'pink');
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    let lfo = null;
+    const baseGain = (volPct / 100) * (kind === 'rain' ? 0.34 : (kind === 'wind' ? 0.30 : 0.42));
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(baseGain, ctx.currentTime + 0.6);
+
+    if (kind === 'rain') {
+      filter.type = 'bandpass'; filter.frequency.value = 1150; filter.Q.value = 0.55;
+    } else if (kind === 'ocean') {
+      filter.type = 'lowpass'; filter.frequency.value = 460;
+      lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = 0.11;
+      lfoGain.gain.value = 240;
+      lfo.connect(lfoGain); lfoGain.connect(filter.frequency);
+      lfo.start();
+    } else if (kind === 'fire') {
+      filter.type = 'lowpass'; filter.frequency.value = 310;
+      lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = 3.2;
+      lfoGain.gain.value = 0.06;
+      lfo.connect(lfoGain); lfoGain.connect(gain.gain);
+      lfo.start();
+    } else {
+      filter.type = 'bandpass'; filter.frequency.value = 520; filter.Q.value = 1.6;
+      lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = 0.16;
+      lfoGain.gain.value = 220;
+      lfo.connect(lfoGain); lfoGain.connect(filter.frequency);
+      lfo.start();
+    }
+
+    src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+    src.start();
+    active[kind] = {
+      gain, kind,
+      stop: () => {
+        try {
+          gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+          setTimeout(() => { try { src.stop(); if (lfo) lfo.stop(); } catch {} }, 400);
+        } catch {}
+      },
+    };
+  }
+
+  function syncUI() {
+    const anyOn = Object.keys(active).length > 0;
+    if ($('#ambStopAllBtn')) $('#ambStopAllBtn').hidden = !anyOn;
+    $$('[data-amb-btn]').forEach(b => b.classList.toggle('on', Boolean(active[b.dataset.ambBtn])));
+  }
+
+  return {
+    toggle(kind) {
+      if (active[kind]) {
+        active[kind].stop();
+        delete active[kind];
+      } else {
+        const sl = $(`[data-amb-vol="${kind}"]`);
+        startSound(kind, sl ? Number(sl.value) : 40);
+      }
+      syncUI();
+    },
+    setVol(kind, pct) {
+      if (!active[kind] || !actx) return;
+      const scale = kind === 'rain' ? 0.34 : (kind === 'wind' ? 0.30 : 0.42);
+      active[kind].gain.gain.setTargetAtTime((pct / 100) * scale, actx.currentTime, 0.08);
+    },
+    stopAll() {
+      Object.keys(active).forEach(k => { active[k].stop(); delete active[k]; });
+      syncUI();
+    },
+  };
+})();
+
+$$('[data-amb-btn]').forEach(b => { b.onclick = () => AttuneAmbient.toggle(b.dataset.ambBtn); });
+$$('[data-amb-vol]').forEach(sl => { sl.oninput = () => AttuneAmbient.setVol(sl.dataset.ambVol, Number(sl.value)); });
+if ($('#ambStopAllBtn')) $('#ambStopAllBtn').onclick = () => { AttuneAmbient.stopAll(); toast('已关闭所有伴听声景'); };
+
+/* --- Card 3: Interactive Lyric Trivia Mini-Game --- */
+function renderHomeQuiz() {
+  if (!homeQuizPool.length) return;
+  const q = homeQuizPool[homeQuizIdx % homeQuizPool.length];
+  homeQuizAnswered = false;
+  if ($('#quizStreakTag')) $('#quizStreakTag').textContent = `连胜 ${homeQuizStreak}`;
+  if ($('#quizLyricText')) $('#quizLyricText').textContent = `“${q.lyric}”`;
+  if ($('#quizFoot')) $('#quizFoot').hidden = true;
+  const box = $('#quizChoices');
+  if (!box) return;
+  box.innerHTML = '';
+  (q.choices || []).forEach(ch => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quiz-opt';
+    btn.textContent = ch;
+    btn.onclick = () => {
+      if (homeQuizAnswered) return;
+      homeQuizAnswered = true;
+      const ok = ch === q.answer;
+      box.querySelectorAll('.quiz-opt').forEach(b => {
+        b.disabled = true;
+        if (b.textContent === q.answer) b.classList.add('correct');
+        else if (b === btn && !ok) b.classList.add('wrong');
+      });
+      if (ok) {
+        homeQuizStreak += 1;
+        if ($('#quizFeedback')) $('#quizFeedback').textContent = `答对了！《${q.answer}》— ${q.artist}`;
+      } else {
+        homeQuizStreak = 0;
+        if ($('#quizFeedback')) $('#quizFeedback').textContent = `正确答案是《${q.answer}》— ${q.artist}`;
+      }
+      localStorage.setItem('attune_quiz_streak', String(homeQuizStreak));
+      if ($('#quizStreakTag')) $('#quizStreakTag').textContent = `连胜 ${homeQuizStreak}`;
+      if ($('#quizFoot')) $('#quizFoot').hidden = false;
+      if ($('#quizListenBtn')) $('#quizListenBtn').onclick = () => quickSearchKeyword(`${q.answer} ${q.artist}`);
+    };
+    box.appendChild(btn);
+  });
+}
+if ($('#quizNextBtn')) $('#quizNextBtn').onclick = () => { homeQuizIdx += 1; renderHomeQuiz(); };
+
+/* --- Card 4: Real Song Hot Comment Spotlight --- */
+function renderHomeComment(c) {
+  if (!c) return;
+  activeHomeComment = c;
+  if ($('#homeCmtText')) $('#homeCmtText').textContent = `“${c.content}”`;
+  if ($('#homeCmtSong')) $('#homeCmtSong').textContent = `${c.song_name} · ${c.singers}`;
+  const likes = c.liked_count >= 10000 ? `${(c.liked_count / 10000).toFixed(1)}万赞` : `${c.liked_count || 0} 赞`;
+  if ($('#homeCmtUser')) $('#homeCmtUser').textContent = `${c.user || '知音乐迷'} · ${likes}`;
+  const cov = $('#homeCmtCover');
+  if (cov) {
+    if (c.cover_url) { cov.src = c.cover_url; cov.hidden = false; }
+    else cov.hidden = true;
+  }
+}
+if ($('#homeCmtNextBtn')) {
+  $('#homeCmtNextBtn').onclick = async () => {
+    const btn = $('#homeCmtNextBtn');
+    btn.disabled = true;
+    try {
+      const d = await fetch('/api/home-fun?refresh_cmt=1').then(r => r.json());
+      if (d && d.hot_comment) renderHomeComment(d.hot_comment);
+    } catch {}
+    btn.disabled = false;
+  };
+}
+if ($('#homeCmtPlayBtn')) {
+  $('#homeCmtPlayBtn').onclick = () => {
+    if (!activeHomeComment) return;
+    quickSearchKeyword(`${activeHomeComment.song_name} ${activeHomeComment.singers}`);
+  };
+}
+
+async function initAttuneHomeFun() {
+  quoteLastHourKey = `${new Date().getFullYear()}-${new Date().getMonth()}-${new Date().getDate()}-${new Date().getHours()}`;
+  try {
+    const d = await fetch('/api/home-fun').then(r => r.json());
+    if (d && d.quote) renderAttuneQuote(d.quote);
+    if (d && Array.isArray(d.quiz) && d.quiz.length) { homeQuizPool = d.quiz; renderHomeQuiz(); }
+    if (d && d.hot_comment) renderHomeComment(d.hot_comment);
+  } catch {}
+}
+
 init();
+initAttuneHomeFun();
