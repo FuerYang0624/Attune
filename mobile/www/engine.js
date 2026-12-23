@@ -684,26 +684,36 @@
   ];
 
   const BUILTIN_WALLPAPERS = [
-    { id: 'ink_mountains',  name: '水墨远山', cat: '山水', url: './wallpapers/ink_mountains.jpg' },
-    { id: 'misty_lake',     name: '烟雨江南', cat: '山水', url: './wallpapers/misty_lake.jpg' },
-    { id: 'bamboo_mist',    name: '翠竹清风', cat: '山水', url: './wallpapers/bamboo_mist.jpg' },
-    { id: 'sunset_boat',    name: '孤舟晚照', cat: '山水', url: './wallpapers/sunset_boat.jpg' },
-    { id: 'space_nebula',   name: '深空星云', cat: '宇宙', url: './wallpapers/space_nebula.jpg' },
-    { id: 'aurora_sky',     name: '冰岛极光', cat: '宇宙', url: './wallpapers/aurora_sky.jpg' },
-    { id: 'cyber_city',     name: '赛博雨夜', cat: '科幻', url: './wallpapers/cyber_city.jpg' },
-    { id: 'moon_clouds',    name: '满月星幕', cat: '宇宙', url: './wallpapers/moon_clouds.jpg' },
-    { id: 'alpine_sunset',  name: '雪山金晖', cat: '风景', url: './wallpapers/alpine_sunset.jpg' },
-    { id: 'ocean_calm',     name: '深海蔚蓝', cat: '风景', url: './wallpapers/ocean_calm.jpg' },
-    { id: 'misty_forest',   name: '松林晨雾', cat: '风景', url: './wallpapers/misty_forest.jpg' },
-    { id: 'sakura_spring',  name: '樱吹春晴', cat: '风景', url: './wallpapers/sakura_spring.jpg' },
-    { id: 'cute_cat',       name: '暖光橘猫', cat: '萌宠', url: './wallpapers/cute_cat.jpg' },
-    { id: 'cute_shiba',     name: '元气柴犬', cat: '萌宠', url: './wallpapers/cute_shiba.jpg' },
-    { id: 'fluffy_kitten',  name: '软萌布偶', cat: '萌宠', url: './wallpapers/fluffy_kitten.jpg' },
-    { id: 'forest_deer',    name: '林间小鹿', cat: '萌宠', url: './wallpapers/forest_deer.jpg' },
-    { id: 'music_portrait', name: '耳机光影', cat: '光影', url: './wallpapers/music_portrait.jpg' },
-    { id: 'retro_film',     name: '胶片日落', cat: '光影', url: './wallpapers/retro_film.jpg' },
-    { id: 'rainy_window',   name: '霓虹雨窗', cat: '光影', url: './wallpapers/rainy_window.jpg' },
-    { id: 'minimal_arch',   name: '极简光影', cat: '光影', url: './wallpapers/minimal_arch.jpg' },
+    { id: 'ink_mountains',  name: '水墨远山',     cat: '山水', url: './wallpapers/ink_mountains.jpg' },
+    { id: 'misty_lake',     name: '烟雨江南',     cat: '山水', url: './wallpapers/misty_lake.jpg' },
+    { id: 'bamboo_mist',    name: '翠竹清风',     cat: '山水', url: './wallpapers/bamboo_mist.jpg' },
+    { id: 'sunset_boat',    name: '孤舟晚照',     cat: '山水', url: './wallpapers/sunset_boat.jpg' },
+    { id: 'cloud_sea',      name: '云海峰岚',     cat: '山水', url: './wallpapers/cloud_sea.jpg' },
+    { id: 'autumn_maple',   name: '霜林红枫',     cat: '山水', url: './wallpapers/autumn_maple.jpg' },
+    { id: 'space_nebula',   name: '深空星云',     cat: '宇宙', url: './wallpapers/space_nebula.jpg' },
+    { id: 'aurora_sky',     name: '冰岛极光',     cat: '宇宙', url: './wallpapers/aurora_sky.jpg' },
+    { id: 'cyber_city',     name: '赛博雨夜',     cat: '宇宙', url: './wallpapers/cyber_city.jpg' },
+    { id: 'moon_clouds',    name: '满月星幕',     cat: '宇宙', url: './wallpapers/moon_clouds.jpg' },
+    { id: 'milky_way',      name: '银河星野',     cat: '宇宙', url: './wallpapers/milky_way.jpg' },
+    { id: 'neon_tokyo',     name: '霓虹夜都',     cat: '宇宙', url: './wallpapers/neon_tokyo.jpg' },
+    { id: 'alpine_sunset',  name: '雪山金晖',     cat: '风景', url: './wallpapers/alpine_sunset.jpg' },
+    { id: 'ocean_calm',     name: '深海蔚蓝',     cat: '风景', url: './wallpapers/ocean_calm.jpg' },
+    { id: 'misty_forest',   name: '松林晨雾',     cat: '风景', url: './wallpapers/misty_forest.jpg' },
+    { id: 'sakura_spring',  name: '樱吹春晴',     cat: '风景', url: './wallpapers/sakura_spring.jpg' },
+    { id: 'lavender_field', name: '紫海薰衣草',   cat: '风景', url: './wallpapers/lavender_field.jpg' },
+    { id: 'snow_cabin',     name: '冬夜雪屋',     cat: '风景', url: './wallpapers/snow_cabin.jpg' },
+    { id: 'cute_cat',       name: '暖光橘猫',     cat: '萌宠', url: './wallpapers/cute_cat.jpg' },
+    { id: 'cute_shiba',     name: '元气柴犬',     cat: '萌宠', url: './wallpapers/cute_shiba.jpg' },
+    { id: 'fluffy_kitten',  name: '软萌布偶',     cat: '萌宠', url: './wallpapers/fluffy_kitten.jpg' },
+    { id: 'forest_deer',    name: '林间小鹿',     cat: '萌宠', url: './wallpapers/forest_deer.jpg' },
+    { id: 'golden_puppy',   name: '阳光金毛',     cat: '萌宠', url: './wallpapers/golden_puppy.jpg' },
+    { id: 'red_panda',      name: '软萌小熊猫',   cat: '萌宠', url: './wallpapers/red_panda.jpg' },
+    { id: 'music_portrait', name: '耳机光影',     cat: '光影', url: './wallpapers/music_portrait.jpg' },
+    { id: 'retro_film',     name: '胶片日落',     cat: '光影', url: './wallpapers/retro_film.jpg' },
+    { id: 'rainy_window',   name: '霓虹雨窗',     cat: '光影', url: './wallpapers/rainy_window.jpg' },
+    { id: 'minimal_arch',   name: '极简光影',     cat: '光影', url: './wallpapers/minimal_arch.jpg' },
+    { id: 'vinyl_warm',     name: '暖灯黑胶',     cat: '光影', url: './wallpapers/vinyl_warm.jpg' },
+    { id: 'coastal_road',   name: '滨海日落公路', cat: '光影', url: './wallpapers/coastal_road.jpg' },
   ];
 
   const ATTUNE_QUOTES = [
@@ -1542,7 +1552,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.4.0') {
+  async function checkAppUpdate(currentVersion = '2.5.0') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');

@@ -1499,7 +1499,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var managedBackend: Process?
     private var pendingDownloads: [ObjectIdentifier: URL] = [:]
     private var currentThemeSetting: String = "system"
-    private var currentIconId: String = "attune_ink"
+    private var currentIconId: String = "attune_zen_ink"
     private var isMiniMode: Bool = false
     private var savedFullWindowFrame: NSRect = NSRect(x: 0, y: 0, width: 1240, height: 790)
     private var lastArtworkURL: String = ""
@@ -1507,13 +1507,13 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if !UserDefaults.standard.bool(forKey: "AttuneIconMigratedV24") {
-            UserDefaults.standard.set(true, forKey: "AttuneIconMigratedV24")
-            UserDefaults.standard.set("attune_ink", forKey: PrefKey.appIconId)
-            currentIconId = "attune_ink"
-            applyAppIcon("attune_ink", persistToBundle: true)
+        if !UserDefaults.standard.bool(forKey: "AttuneZenLineIconMigratedV25") {
+            UserDefaults.standard.set(true, forKey: "AttuneZenLineIconMigratedV25")
+            UserDefaults.standard.set("attune_zen_ink", forKey: PrefKey.appIconId)
+            currentIconId = "attune_zen_ink"
+            applyAppIcon("attune_zen_ink", persistToBundle: true)
         } else {
-            currentIconId = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? "attune_ink"
+            currentIconId = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? "attune_zen_ink"
             applyAppIcon(currentIconId, persistToBundle: false)
         }
 

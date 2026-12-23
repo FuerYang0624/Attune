@@ -130,8 +130,18 @@ jobs:
           )
           if perm_xml:
               txt = txt.replace("<application", perm_xml + "\n\n    <application", 1)
+          if "supports-screens" not in txt:
+              screens_xml = (
+                  '    <supports-screens android:smallScreens="true" android:normalScreens="true" '
+                  'android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true" />\n'
+              )
+              txt = txt.replace("<application", screens_xml + "\n    <application", 1)
           if "usesCleartextTraffic" not in txt:
               txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          if "resizeableActivity" not in txt:
+              txt = txt.replace("<application", '<application android:resizeableActivity="true"', 1)
+          if "screenOrientation=" not in txt and "<activity" in txt:
+              txt = txt.replace("<activity", '<activity android:screenOrientation="unspecified"', 1)
           if "LyraBackgroundService" not in txt:
               svc_xml = '        <service android:name=".LyraBackgroundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>'
               txt = txt.replace("</application>", svc_xml, 1)

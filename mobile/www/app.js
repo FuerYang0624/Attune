@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -153,13 +153,19 @@ function syncWallpaper() {
     c.style.outline = (c.dataset.mwp === wpData) ? '2px solid var(--accent)' : 'none';
   });
 }
-if ($('#mobBuiltinWpGrid') && Array.isArray(E.BUILTIN_WALLPAPERS)) {
-  $('#mobBuiltinWpGrid').innerHTML = E.BUILTIN_WALLPAPERS.map(w => `
+let activeMobWpCat = '全部';
+function renderMobWallpapers() {
+  if (!$('#mobBuiltinWpGrid') || !Array.isArray(E.BUILTIN_WALLPAPERS)) return;
+  const list = activeMobWpCat === '全部'
+    ? E.BUILTIN_WALLPAPERS
+    : E.BUILTIN_WALLPAPERS.filter(w => w.cat === activeMobWpCat);
+  $('#mobBuiltinWpGrid').innerHTML = list.map(w => `
     <button type="button" class="pl-plaza-card" data-mwp="${esc(w.url)}" style="min-height:66px;padding:6px">
       <img src="${esc(w.url)}" alt="${esc(w.name)}" loading="lazy">
       <strong style="font-size:11px">${esc(w.name)}</strong>
     </button>`).join('');
   $$('#mobBuiltinWpGrid [data-mwp]').forEach(btn => {
+    btn.style.outline = (btn.dataset.mwp === wpData) ? '2px solid var(--accent)' : 'none';
     btn.onclick = () => {
       wpData = btn.dataset.mwp;
       try { localStorage.setItem('lyra_mob_wp', wpData); } catch {}
@@ -168,7 +174,79 @@ if ($('#mobBuiltinWpGrid') && Array.isArray(E.BUILTIN_WALLPAPERS)) {
     };
   });
 }
+$$('#mobWpCats [data-mwpcat]').forEach(btn => {
+  btn.onclick = () => {
+    activeMobWpCat = btn.dataset.mwpcat || '全部';
+    $$('#mobWpCats [data-mwpcat]').forEach(b => b.classList.toggle('active', b === btn));
+    renderMobWallpapers();
+  };
+});
+renderMobWallpapers();
 syncWallpaper();
+
+// ---------------- Adaptive Device Layout Engine (Phone / Tablet Split / Car Cockpit) ----------------
+let layoutModePref = localStorage.getItem('attune_layout_mode') || 'auto';
+if (!['auto', 'phone', 'tablet', 'car'].includes(layoutModePref)) layoutModePref = 'auto';
+let carDeckTab = 'drive';
+let carCockpitOpen = false;
+let carClockTimer = null;
+let carDriveCache = [];
+
+function resolveEffectiveLayout() {
+  if (layoutModePref === 'car') return 'car';
+  if (layoutModePref === 'tablet') return 'tablet';
+  if (layoutModePref === 'phone') return 'phone';
+  return window.innerWidth >= 720 ? 'tablet' : 'phone';
+}
+
+function updateCarClock() {
+  if (!$('#carClock')) return;
+  const d = new Date();
+  $('#carClock').textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function applyLayoutMode(announce = false) {
+  const eff = resolveEffectiveLayout();
+  document.documentElement.classList.toggle('layout-tablet', eff === 'tablet');
+  document.documentElement.classList.toggle('layout-car', eff === 'car');
+  $$('#layoutModeSeg [data-lmode]').forEach(b => b.classList.toggle('active', b.dataset.lmode === layoutModePref));
+  const hints = {
+    auto: `当前自动匹配为「${eff === 'tablet' ? '平板分栏' : '手机竖屏'}」布局（屏幕宽 ${window.innerWidth}px）；车机横屏可随时一键切换「车载大屏」。`,
+    phone: '已锁定为手机紧凑单栏排版，底部导航更适合单手握持。',
+    tablet: '已切换为平板分栏排版：左侧玻璃导航栏 + 多列歌单网格 + 播放页双栏同步歌词。',
+    car: '已进入车载驾驶大屏：超大防误触按键 + 高对比度实时歌词 + 一键驾车歌单。',
+  };
+  if ($('#layoutModeHint')) $('#layoutModeHint').textContent = hints[layoutModePref] || hints.auto;
+
+  const cockpit = $('#carCockpit');
+  if (cockpit) {
+    carCockpitOpen = (eff === 'car');
+    cockpit.hidden = !carCockpitOpen;
+    cockpit.setAttribute('aria-hidden', carCockpitOpen ? 'false' : 'true');
+    if (carCockpitOpen) {
+      updateCarClock();
+      if (!carClockTimer) carClockTimer = setInterval(updateCarClock, 15000);
+      syncCarDeck(carDeckTab);
+      if (curTrack()) syncCarNowPlaying(curTrack());
+    } else if (carClockTimer) {
+      clearInterval(carClockTimer);
+      carClockTimer = null;
+    }
+  }
+  if (announce) toast({ auto: '已恢复自动适配形态', phone: '已切换为手机端排版', tablet: '已切换为平板分栏模式', car: '已进入车载驾驶大屏模式' }[layoutModePref]);
+}
+
+function setLayoutMode(mode, announce = true) {
+  layoutModePref = mode;
+  localStorage.setItem('attune_layout_mode', mode);
+  applyLayoutMode(announce);
+}
+$$('#layoutModeSeg [data-lmode]').forEach(b => { b.onclick = () => setLayoutMode(b.dataset.lmode, true); });
+if ($('#mobCarModeBtn')) $('#mobCarModeBtn').onclick = () => setLayoutMode('car', true);
+if ($('#mobSearchCarBtn')) $('#mobSearchCarBtn').onclick = () => setLayoutMode('car', true);
+if ($('#tbCarModeBtn')) $('#tbCarModeBtn').onclick = () => setLayoutMode('car', true);
+if ($('#carExitBtn')) $('#carExitBtn').onclick = () => setLayoutMode('auto', true);
+window.addEventListener('resize', () => { if (layoutModePref === 'auto') applyLayoutMode(false); });
 
 $('#wpPickBtn').onclick = () => $('#wpFileInput').click();
 $('#wpFileInput').addEventListener('change', (e) => {
@@ -200,7 +278,7 @@ $('#wpDimRange').oninput = () => { wpDim = Number($('#wpDimRange').value); local
 let deskLrc = loadJSON('lyra_mob_desklrc_v1', {
   enabled: false, doubleLine: true, locked: false, fontSize: 19, subScale: 82, lineSpacing: 5, color: '#66D9E8',
 });
-let deskLine1 = 'Lyra · 天琴';
+let deskLine1 = 'Attune · 知音';
 let deskLine2 = '';
 
 function saveDeskLrc() { saveJSON('lyra_mob_desklrc_v1', deskLrc); }
@@ -226,7 +304,7 @@ function renderDeskLrcControls() {
 
 async function pushDeskLrcState() {
   renderDeskLrcControls();
-  const l1 = deskLine1 || (curTrack() ? curTrack().song_name : 'Lyra · 天琴');
+  const l1 = deskLine1 || (curTrack() ? curTrack().song_name : 'Attune · 知音');
   const l2 = deskLrc.doubleLine ? (deskLine2 || (curTrack() ? curTrack().singers : '')) : '';
   if (Native && typeof Native.setDesktopLyrics === 'function') {
     $('#inAppDeskLrc').hidden = true;
@@ -300,6 +378,8 @@ $$('#tabbar .tb-item').forEach(b => { b.onclick = () => switchTab(b.dataset.tab)
 
 let lastBackPressAt = 0;
 window.__lyraHandleBack = function () {
+  if (carCockpitOpen) { setLayoutMode('auto', false); toast('已退出车载模式'); return true; }
+  if ($('#mobPlayQualModal') && !$('#mobPlayQualModal').hidden) { $('#mobPlayQualModal').hidden = true; return true; }
   if ($('#mobDlQualModal') && !$('#mobDlQualModal').hidden) { $('#mobDlQualModal').hidden = true; return true; }
   if ($('#mobCoffeeModal') && !$('#mobCoffeeModal').hidden) { $('#mobCoffeeModal').hidden = true; return true; }
   if (!$('#newPlModal').hidden) { $('#newPlModal').hidden = true; return true; }
@@ -475,6 +555,7 @@ function createRow(t, opts = {}) {
 function syncFavUI() {
   const cur = curTrack();
   $('#npFavBtn').classList.toggle('on', isFav(cur));
+  if ($('#carFavBtn')) $('#carFavBtn').classList.toggle('on', isFav(cur));
   $$('.t-row').forEach(row => {
     const on = favPlaylist().tracks.some(x => trackKey(x) === row.dataset.tk);
     const btn = row.querySelector('.fav');
@@ -597,11 +678,13 @@ function renderPopularPlaza() {
 }
 renderPopularPlaza();
 
+let currentMobQuote = null;
 async function loadMobQuote(refresh = false) {
   if (!E.fetchHourlyQuote) return;
   try {
     const q = await E.fetchHourlyQuote(refresh);
     if (!q) return;
+    currentMobQuote = q;
     if ($('#mobQuoteZh')) $('#mobQuoteZh').textContent = q.zh || '';
     if ($('#mobQuoteEn')) $('#mobQuoteEn').textContent = q.en || '';
     if ($('#mobQuoteCat')) $('#mobQuoteCat').textContent = q.cat || '此刻一言';
@@ -609,7 +692,108 @@ async function loadMobQuote(refresh = false) {
   } catch {}
 }
 if ($('#mobQuoteNextBtn')) $('#mobQuoteNextBtn').onclick = () => loadMobQuote(true);
+if ($('#mobQuotePlayBtn')) $('#mobQuotePlayBtn').onclick = () => {
+  const kw = (currentMobQuote && currentMobQuote.mood) || (currentMobQuote && currentMobQuote.cat === '东方诗词' ? '高山流水 纯音乐' : '治愈 轻音乐');
+  $('#searchInput').value = kw;
+  $('#searchClearBtn').hidden = false;
+  runSearch();
+};
 loadMobQuote(false);
+
+// ---------------- Mobile Blind Box & Procedural Web Audio Ambient White Noise ----------------
+const MOB_BB_SEEDS = {
+  random: ['青花瓷 周杰伦', '富士山下 陈奕迅', '海阔天空 Beyond', '晴天 周杰伦', '红豆 方大同', '起风了 买辣椒也用券', '平凡之路 朴树', '夜曲 周杰伦'],
+  midnight: ['消愁 毛不易', '斑马斑马 宋冬野', '成全 林宥嘉', '说谎 林宥嘉', '像我这样的人 毛不易', '安和桥 宋冬野'],
+  canto: ['富士山下 陈奕迅', '海阔天空 Beyond', '千千阙歌 陈慧娴', '月半小夜曲 李克勤', '喜欢你 Beyond', '红日 李克勤'],
+  focus: ['River Flows In You Yiruma', 'Kiss The Rain Yiruma', 'Summer 久石让', '高山流水 古琴', '城南花已开 三亩地', '卡农 钢琴'],
+  drive: ['一路向北 周杰伦', '蓝莲花 许巍', '曾经的你 许巍', 'Blinding Lights The Weeknd', '夜空中最亮的星 逃跑计划', '光辉岁月 Beyond'],
+};
+let mobBbMood = 'random';
+$$('#mobBbMoods [data-mbb]').forEach(btn => {
+  btn.onclick = () => {
+    mobBbMood = btn.dataset.mbb || 'random';
+    $$('#mobBbMoods [data-mbb]').forEach(b => b.classList.toggle('active', b === btn));
+    rollMobBlindBox();
+  };
+});
+async function rollMobBlindBox() {
+  const stage = $('#mobBbStage');
+  const btn = $('#mobBbRollBtn');
+  if (!stage) return;
+  if (btn) { btn.disabled = true; btn.textContent = '拆盒中…'; }
+  stage.innerHTML = `<span class="top-sub"><span class="spin"></span>正在寻觅知音曲目…</span>`;
+  try {
+    const pool = MOB_BB_SEEDS[mobBbMood] || MOB_BB_SEEDS.random;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const res = await E.unifiedSearch(pick, 'all');
+    const tr = (res || []).find(t => !t.is_preview) || (res || [])[0];
+    if (!tr) throw new Error('empty');
+    stage.innerHTML = `
+      <img class="mob-bb-cov" src="${esc(tr.cover_url || './icon.png')}" alt="" onerror="this.src='./icon.png'">
+      <div class="mob-bb-info">
+        <strong>${esc(tr.song_name)}</strong>
+        <small>${esc(tr.singers)} · 知音盲盒</small>
+      </div>
+      <button type="button" class="btn-primary btn-xs" id="mobBbPlayBtn">播放</button>`;
+    const pb = stage.querySelector('#mobBbPlayBtn');
+    if (pb) pb.onclick = () => startQueue([tr], 0);
+  } catch {
+    stage.innerHTML = `<span class="top-sub">盲盒打盹了，再点一次试试</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '再拆一枚'; }
+  }
+}
+if ($('#mobBbRollBtn')) $('#mobBbRollBtn').onclick = rollMobBlindBox;
+
+const MobAmbient = (() => {
+  let ctx = null;
+  const active = {};
+  function getCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function makeBuf(c, kind) {
+    const len = c.sampleRate * 3;
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.1; }
+      else { b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2 + w * 0.05) * 0.4; }
+    }
+    return buf;
+  }
+  function syncStop() { if ($('#mobAmbStopBtn')) $('#mobAmbStopBtn').hidden = Object.keys(active).length === 0; }
+  function toggle(key) {
+    const btn = document.querySelector(`[data-mamb="${key}"]`);
+    if (active[key]) {
+      try { active[key].src.stop(); } catch {}
+      delete active[key];
+      if (btn) btn.classList.remove('on');
+      syncStop(); return;
+    }
+    const c = getCtx();
+    const src = c.createBufferSource();
+    src.buffer = makeBuf(c, key === 'rain' ? 'pink' : 'brown');
+    src.loop = true;
+    const flt = c.createBiquadFilter();
+    flt.type = key === 'rain' ? 'bandpass' : 'lowpass';
+    flt.frequency.value = { rain: 1400, ocean: 320, fire: 460, wind: 620 }[key] || 700;
+    const gain = c.createGain();
+    gain.gain.value = 0.16;
+    src.connect(flt); flt.connect(gain); gain.connect(c.destination);
+    src.start();
+    active[key] = { src, gain };
+    if (btn) btn.classList.add('on');
+    syncStop();
+  }
+  function stopAll() { Object.keys(active).forEach(k => toggle(k)); }
+  return { toggle, stopAll };
+})();
+$$('#mobAmbGrid [data-mamb]').forEach(b => { b.onclick = () => MobAmbient.toggle(b.dataset.mamb); });
+if ($('#mobAmbStopBtn')) $('#mobAmbStopBtn').onclick = () => MobAmbient.stopAll();
 
 const MOB_PLAZA_CATS = ['全部精选', '华语', '经典老歌', '抖音热歌', '粤语', '欧美', '日韩ACG', '古风', '说唱电音', '民谣摇滚', '学习专注', '深夜治愈', '运动驾车'];
 function renderMobPlazaCats() {
@@ -682,6 +866,7 @@ if ($('#discoverMorePlazaBtn')) {
 
 // Prominent Coffee & Support Modal
 if ($('#mobCoffeeBtn')) $('#mobCoffeeBtn').onclick = () => { $('#mobCoffeeModal').hidden = false; };
+if ($('#mobSearchCoffeeBtn')) $('#mobSearchCoffeeBtn').onclick = () => { $('#mobCoffeeModal').hidden = false; };
 if ($('#mobCoffeeCloseBtn')) $('#mobCoffeeCloseBtn').onclick = () => { $('#mobCoffeeModal').hidden = true; };
 if ($('#mobCoffeeBg')) $('#mobCoffeeBg').onclick = () => { $('#mobCoffeeModal').hidden = true; };
 if ($('#coffeeCheckUpdBtn')) $('#coffeeCheckUpdBtn').onclick = () => { $('#mobCoffeeModal').hidden = true; switchTab('settings'); checkMobileUpdates(true); };
@@ -753,7 +938,7 @@ $('#plDetailSaveBtn').onclick = () => {
 function showSearchExplore() {
   $('#searchExplore').hidden = false;
   $('#searchResultsArea').hidden = true;
-  $('#searchCountTag').textContent = '简体优先 · 无损直连';
+  $('#searchCountTag').textContent = 'Attune: music that understands you.';
 }
 
 function renderSearchHistory() {
@@ -1005,7 +1190,9 @@ applySpeed(playSpeed);
 
 const MOB_PQ_LABELS = { standard: '标准', high: '极高', lossless: '无损', hires: 'Hi-Res' };
 function syncMobPlayQualUI() {
-  if ($('#npPlayQualBtn')) $('#npPlayQualBtn').textContent = MOB_PQ_LABELS[mobPlayQual] || '极高';
+  const lbl = MOB_PQ_LABELS[mobPlayQual] || '极高';
+  if ($('#npPlayQualBtn')) $('#npPlayQualBtn').textContent = lbl;
+  if ($('#carQualBtn')) $('#carQualBtn').textContent = lbl;
   $$('#mobPlayQualSeg [data-mpq]').forEach(b => b.classList.toggle('active', b.dataset.mpq === mobPlayQual));
 }
 async function setMobPlayQual(tier, reloadNow = true) {
@@ -1074,7 +1261,21 @@ async function playAt(idx) {
 function notifyNativePlayback(t, playing) {
   if (!Native || typeof Native.updatePlayback !== 'function') return;
   const tr = t || curTrack();
-  Native.updatePlayback({ title: tr ? tr.song_name : 'Lyra · 天琴', artist: tr ? tr.singers : '', playing: Boolean(playing) }).catch(() => {});
+  Native.updatePlayback({ title: tr ? tr.song_name : 'Attune · 知音', artist: tr ? tr.singers : '', playing: Boolean(playing) }).catch(() => {});
+}
+
+function syncCarNowPlaying(t) {
+  if (!t) return;
+  if ($('#carTitle')) $('#carTitle').textContent = t.song_name || 'Attune · 知音';
+  if ($('#carArtist')) $('#carArtist').textContent = `${t.singers || ''}${t.lossless ? ' · 无损' : ''}`;
+  if ($('#carLrc1')) $('#carLrc1').textContent = t.song_name || '';
+  if ($('#carLrc2')) $('#carLrc2').textContent = t.singers || '';
+  const covHTML = t.cover_url ? `<img src="${esc(t.cover_url)}">` : ICON_NOTE;
+  if ($('#carCover')) $('#carCover').innerHTML = covHTML;
+  if ($('#carBg')) $('#carBg').style.backgroundImage = t.cover_url ? `url("${t.cover_url}")` : '';
+  if ($('#carDeskLrcBtn')) $('#carDeskLrcBtn').classList.toggle('on', deskLrc.enabled);
+  const ck = trackKey(t);
+  $$('#carTrackList .car-trow').forEach(r => r.classList.toggle('playing', r.dataset.tk === ck));
 }
 
 function updateNowPlayingUI(t) {
@@ -1086,12 +1287,14 @@ function updateNowPlayingUI(t) {
   const covHTML = t.cover_url ? `<img src="${esc(t.cover_url)}">` : ICON_NOTE;
   $('#mpCov').innerHTML = covHTML; $('#npArtBox').innerHTML = covHTML;
   $('#npSheetBg').style.backgroundImage = t.cover_url ? `url("${t.cover_url}")` : '';
+  syncCarNowPlaying(t);
   syncFavUI(); syncDlUI();
 }
 
 function syncRowHighlight() {
   const cur = curTrack(), ck = cur ? trackKey(cur) : '';
   $$('.t-row').forEach(r => r.classList.toggle('playing', Boolean(ck && r.dataset.tk === ck)));
+  $$('#carTrackList .car-trow').forEach(r => r.classList.toggle('playing', Boolean(ck && r.dataset.tk === ck)));
 }
 function syncPlayButtons(playing) {
   const p = Boolean(playing);
@@ -1099,6 +1302,9 @@ function syncPlayButtons(playing) {
     lastPlayingState = p;
     $('#mpPlayBtn').innerHTML = p ? ICON_PAUSE_SM : ICON_PLAY_SM;
     $('#npPlayBtn').innerHTML = p ? ICON_PAUSE_LG : ICON_PLAY_LG;
+    if ($('#carPlayBtn')) $('#carPlayBtn').innerHTML = p
+      ? `<svg viewBox="0 0 24 24" width="34" height="34"><rect x="6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="34" height="34"><polygon points="7.5,4.5 20,12 7.5,19.5" fill="currentColor"/></svg>`;
     notifyNativePlayback(curTrack(), p);
   }
   $('#npArtBox').classList.toggle('spinning', p);
@@ -1144,13 +1350,92 @@ $('#npPrevBtn').onclick = playPrev;
 $('#npFavBtn').onclick = () => toggleFavorite(curTrack());
 $('#npAddPlBtn').onclick = () => openAddToPlModal(curTrack());
 $('#npDlBtn').onclick = () => downloadMobileTrack(curTrack(), $('#npDlBtn'));
-$('#npShuffleBtn').onclick = () => { shuffleOn = !shuffleOn; $('#npShuffleBtn').classList.toggle('on', shuffleOn); toast(shuffleOn ? '随机播放：开' : '随机播放：关'); };
+$('#npShuffleBtn').onclick = () => {
+  shuffleOn = !shuffleOn;
+  $('#npShuffleBtn').classList.toggle('on', shuffleOn);
+  if ($('#carShuffleBtn')) $('#carShuffleBtn').classList.toggle('on', shuffleOn);
+  toast(shuffleOn ? '随机播放：开' : '随机播放：关');
+};
 $('#npRepeatBtn').onclick = () => {
   const order = ['all', 'one', 'off'];
   repeatMode = order[(order.indexOf(repeatMode) + 1) % order.length];
   $('#npRepeatBtn').classList.toggle('on', repeatMode !== 'off');
   toast(`循环模式：${{ all: '列表循环', one: '单曲循环', off: '顺序播放' }[repeatMode]}`);
 };
+
+// Car Cockpit Controls & Quick Driving Deck
+async function syncCarDeck(deck) {
+  carDeckTab = deck || 'drive';
+  $$('#carDeckTabs [data-cdeck]').forEach(b => b.classList.toggle('active', b.dataset.cdeck === carDeckTab));
+  const ul = $('#carTrackList');
+  if (!ul) return;
+  let tracks = [];
+  if (carDeckTab === 'fav') {
+    tracks = favPlaylist().tracks || [];
+  } else if (carDeckTab === 'queue') {
+    tracks = queue || [];
+  } else if (carDeckTab === 'hot' || carDeckTab === 'taste') {
+    if (chartCache[carDeckTab] && chartCache[carDeckTab].length) {
+      tracks = chartCache[carDeckTab];
+    } else {
+      ul.innerHTML = `<li class="empty-box"><span class="spin"></span>加载中…</li>`;
+      await loadChart(carDeckTab, false);
+      tracks = chartCache[carDeckTab] || [];
+    }
+  } else {
+    if (carDriveCache.length) {
+      tracks = carDriveCache;
+    } else {
+      ul.innerHTML = `<li class="empty-box"><span class="spin"></span>正在准备驾车兜风歌单…</li>`;
+      const driveMeta = (E.POPULAR_PLAYLISTS || []).find(p => p.id === 'lyra_midnight_drive') || (E.POPULAR_PLAYLISTS || [])[0];
+      try {
+        tracks = driveMeta ? await E.resolveCuratedPlaylist(driveMeta) : [];
+        carDriveCache = tracks;
+      } catch { tracks = chartCache.hot || []; }
+    }
+  }
+  if (!tracks.length) {
+    ul.innerHTML = `<li class="empty-box">暂无曲目，请切换其他车载频道</li>`;
+    return;
+  }
+  const ck = curTrack() ? trackKey(curTrack()) : '';
+  ul.innerHTML = tracks.map((t, i) => `
+    <li class="car-trow${ck && trackKey(t) === ck ? ' playing' : ''}" data-cidx="${i}" data-tk="${esc(trackKey(t))}">
+      <img src="${esc(t.cover_url || './icon.png')}" alt="" loading="lazy" onerror="this.src='./icon.png'">
+      <div class="car-trow-meta">
+        <strong>${esc(t.song_name)}</strong>
+        <small>${esc(t.singers)}${t.lossless ? ' · 无损' : ''}</small>
+      </div>
+    </li>`).join('');
+  ul.querySelectorAll('.car-trow').forEach(li => {
+    li.onclick = () => {
+      const idx = Number(li.dataset.cidx);
+      if (carDeckTab === 'queue') playAt(idx);
+      else startQueue(tracks, idx);
+    };
+  });
+}
+$$('#carDeckTabs [data-cdeck]').forEach(b => { b.onclick = () => syncCarDeck(b.dataset.cdeck); });
+if ($('#carPlayBtn')) $('#carPlayBtn').onclick = togglePlayPause;
+if ($('#carPrevBtn')) $('#carPrevBtn').onclick = playPrev;
+if ($('#carNextBtn')) $('#carNextBtn').onclick = () => playNext(false);
+if ($('#carFavBtn')) $('#carFavBtn').onclick = () => toggleFavorite(curTrack());
+if ($('#carShuffleBtn')) $('#carShuffleBtn').onclick = () => $('#npShuffleBtn').click();
+if ($('#carQualBtn')) $('#carQualBtn').onclick = () => { if ($('#mobPlayQualModal')) $('#mobPlayQualModal').hidden = false; };
+if ($('#carDeskLrcBtn')) $('#carDeskLrcBtn').onclick = async () => { await toggleMobileDeskLrc(); $('#carDeskLrcBtn').classList.toggle('on', deskLrc.enabled); };
+if ($('#carSeek')) {
+  $('#carSeek').addEventListener('input', () => { seeking = true; if (isFinite(activeAudio.duration) && $('#carCurTime')) $('#carCurTime').textContent = E.fmtSec((Number($('#carSeek').value) / 1000) * activeAudio.duration); });
+  $('#carSeek').addEventListener('change', () => { if (isFinite(activeAudio.duration)) activeAudio.currentTime = (Number($('#carSeek').value) / 1000) * activeAudio.duration; seeking = false; });
+}
+if ($('#carSwipeArea')) {
+  let csx = 0, csy = 0;
+  $('#carSwipeArea').addEventListener('touchstart', (e) => { if (e.touches.length === 1) { csx = e.touches[0].clientX; csy = e.touches[0].clientY; } }, { passive: true });
+  $('#carSwipeArea').addEventListener('touchend', (e) => {
+    if (!e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - csx, dy = e.changedTouches[0].clientY - csy;
+    if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.4) { if (dx < 0) playNext(false); else playPrev(); }
+  }, { passive: true });
+}
 
 let seeking = false;
 audioDirect.addEventListener('play', () => syncPlayButtons(true));
@@ -1160,6 +1445,7 @@ audioDirect.addEventListener('ended', () => { syncPlayButtons(false); playNext(t
 audioDirect.addEventListener('loadedmetadata', () => {
   const d = audioDirect.duration;
   $('#npDurTime').textContent = E.fmtSec(d);
+  if ($('#carDurTime')) $('#carDurTime').textContent = E.fmtSec(d);
   const cur = curTrack();
   if (cur && (cur.duration_sec || 0) >= 90 && isFinite(d) && d > 0 && d < 20) {
     audioDirect.pause();
@@ -1170,7 +1456,12 @@ audioDirect.addEventListener('loadedmetadata', () => {
 audioDirect.addEventListener('timeupdate', () => {
   if (lastPlayingState !== !audioDirect.paused) syncPlayButtons(!audioDirect.paused);
   const c = audioDirect.currentTime || 0, d = audioDirect.duration || 0;
-  if (!seeking) { $('#npCurTime').textContent = E.fmtSec(c); $('#npSeek').value = d ? String(Math.round((c / d) * 1000)) : '0'; }
+  if (!seeking) {
+    const val = d ? String(Math.round((c / d) * 1000)) : '0';
+    $('#npCurTime').textContent = E.fmtSec(c); $('#npSeek').value = val;
+    if ($('#carCurTime')) $('#carCurTime').textContent = E.fmtSec(c);
+    if ($('#carSeek')) $('#carSeek').value = val;
+  }
   syncLyrics(c);
 });
 $('#npSeek').addEventListener('input', () => { seeking = true; if (isFinite(activeAudio.duration)) $('#npCurTime').textContent = E.fmtSec((Number($('#npSeek').value) / 1000) * activeAudio.duration); });
@@ -1289,6 +1580,8 @@ function syncLyrics(sec) {
   if (line) {
     const l1 = line.text, l2 = line.sub || (next ? next.text : '');
     $('#npLrc1').textContent = l1; $('#npLrc2').textContent = l2;
+    if ($('#carLrc1')) $('#carLrc1').textContent = l1;
+    if ($('#carLrc2')) $('#carLrc2').textContent = l2;
     $('#mpSub').textContent = l1; $('#mpSub').classList.add('lyric');
     deskLine1 = l1; deskLine2 = l2;
     if (deskLrc.enabled) pushDeskLrcState();
@@ -1544,7 +1837,7 @@ async function checkMobileUpdates(manual = false) {
       const snooze = loadJSON('lyra_mob_upd_snooze', {});
       const snoozed = !manual && snooze.ver === info.latestVersion && (Date.now() - (snooze.ts || 0) < 6 * 3600 * 1000);
       if (!snoozed) {
-        $('#mobUpdateTitle').textContent = `Lyra v${info.latestVersion} 已发布`;
+        $('#mobUpdateTitle').textContent = `Attune · 知音 v${info.latestVersion} 已发布`;
         $('#mobUpdateDesc').textContent = '点击应用内直接下载并安装更新';
         $('#mobUpdateBanner').hidden = false;
       }
@@ -1562,7 +1855,8 @@ $('#mobUpdateGoBtn').onclick = () => startAndroidInAppUpdate();
 if ($('#mobInstallUpdateBtn')) $('#mobInstallUpdateBtn').onclick = () => startAndroidInAppUpdate();
 $('#mobUpdateDismissBtn').onclick = () => { $('#mobUpdateBanner').hidden = true; saveJSON('lyra_mob_upd_snooze', { ver: latestUpdateVer, ts: Date.now() }); };
 
-// ---------------- Boot Immediately (Default Home: Discover!) ----------------
+// ---------------- Boot Immediately (Default Home: Search + Adaptive Layout!) ----------------
+applyLayoutMode(false);
 loadChart('hot', false);
 renderSearchHistory();
 if (deskLrc.enabled) pushDeskLrcState();

@@ -12,6 +12,7 @@ import uuid
 import json
 import queue
 import random
+import shlex
 import shutil
 import hashlib
 import inspect
@@ -69,38 +70,48 @@ SYNC_FILE = os.path.join(DATA_DIR, 'sync.json')
 COVER_CACHE_DIR = os.path.join(DATA_DIR, 'covers')
 
 ICON_CATALOG = [
-    {'id': 'attune_ink',        'name': '水墨青岚', 'desc': '高山流水 · 墨蓝远山与青岚流波（默认）', 'tier': 'classic', 'preview': '/static/assets/icons/attune_ink.png'},
-    {'id': 'attune_porcelain',  'name': '宣纸素白', 'desc': '宋瓷留白 · 淡墨青山与朱砂落款',         'tier': 'classic', 'preview': '/static/assets/icons/attune_porcelain.png'},
-    {'id': 'attune_celadon',    'name': '天青汝窑', 'desc': '雨过天青 · 汝瓷釉色与白玉山影',         'tier': 'classic', 'preview': '/static/assets/icons/attune_celadon.png'},
-    {'id': 'attune_mist_blue',  'name': '晴岚雾蓝', 'desc': 'macOS 极简 · 晴空瓷白与湛蓝声浪',       'tier': 'classic', 'preview': '/static/assets/icons/attune_mist_blue.png'},
-    {'id': 'attune_twilight',   'name': '暮山紫岚', 'desc': '微醺夜色 · 暮紫远峦与星河涟漪',         'tier': 'classic', 'preview': '/static/assets/icons/attune_twilight.png'},
-    {'id': 'attune_pine',       'name': '松烟黛绿', 'desc': '幽谷松风 · 黛绿深林与清泉水纹',         'tier': 'classic', 'preview': '/static/assets/icons/attune_pine.png'},
-    {'id': 'attune_dawn',       'name': '晓雾晨曦', 'desc': '暖杏微光 · 晨曦暖雾与赭石山脊',         'tier': 'classic', 'preview': '/static/assets/icons/attune_dawn.png'},
-    {'id': 'attune_monochrome', 'name': '极简墨白', 'desc': '建筑极简 · 石墨深灰与纯白流线',         'tier': 'classic', 'preview': '/static/assets/icons/attune_monochrome.png'},
-    {'id': 'attune_zen_line',   'name': '听涛细弦', 'desc': '一笔成画 · 极细山峦与清音长弦',         'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_line.png'},
+    {'id': 'attune_zen_ink',       'name': '听涛星夜', 'desc': '高山流水 · 深海星夜单线极简（默认）', 'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_ink.png'},
+    {'id': 'attune_zen_porcelain', 'name': '宣纸墨线', 'desc': '宋瓷留白 · 温润宣纸与清雅水墨',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_porcelain.png'},
+    {'id': 'attune_zen_celadon',   'name': '天青青瓷', 'desc': '雨过天青 · 汝窑釉色与白玉流波',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_celadon.png'},
+    {'id': 'attune_zen_mist',      'name': '晴岚瓷蓝', 'desc': 'macOS 极简 · 霜白底色与湛蓝声浪',     'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_mist.png'},
+    {'id': 'attune_zen_aurora',    'name': '极光流弦', 'desc': '北欧星夜 · 翡翠极光与冰青水纹',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_aurora.png'},
+    {'id': 'attune_zen_twilight',  'name': '暮山紫韵', 'desc': '微醺暮色 · 紫岚远山与星光涟漪',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_twilight.png'},
+    {'id': 'attune_zen_pine',      'name': '松烟幽谷', 'desc': '幽谷松风 · 墨绿松林与玉露清泉',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_pine.png'},
+    {'id': 'attune_zen_dawn',      'name': '晓雾暖晨', 'desc': '晨曦微光 · 暖杏晴雾与琥珀峰线',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_dawn.png'},
+    {'id': 'attune_zen_mono',      'name': '纯粹黑白', 'desc': '包豪斯极简 · 石墨深黑与素白线条',     'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_mono.png'},
 ]
 
 WALLPAPER_CATALOG = [
-    {'id': 'ink_mountains',  'name': '水墨远山', 'cat': '东方山水', 'url': '/static/assets/wallpapers/ink_mountains.jpg'},
-    {'id': 'misty_lake',     'name': '烟雨江南', 'cat': '东方山水', 'url': '/static/assets/wallpapers/misty_lake.jpg'},
-    {'id': 'bamboo_mist',    'name': '翠竹清风', 'cat': '东方山水', 'url': '/static/assets/wallpapers/bamboo_mist.jpg'},
-    {'id': 'sunset_boat',    'name': '孤舟晚照', 'cat': '东方山水', 'url': '/static/assets/wallpapers/sunset_boat.jpg'},
-    {'id': 'space_nebula',   'name': '深空星云', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/space_nebula.jpg'},
-    {'id': 'aurora_sky',     'name': '冰岛极光', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/aurora_sky.jpg'},
-    {'id': 'cyber_city',     'name': '赛博雨夜', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/cyber_city.jpg'},
-    {'id': 'moon_clouds',    'name': '满月星幕', 'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/moon_clouds.jpg'},
-    {'id': 'alpine_sunset',  'name': '雪山金晖', 'cat': '自然风景', 'url': '/static/assets/wallpapers/alpine_sunset.jpg'},
-    {'id': 'ocean_calm',     'name': '深海蔚蓝', 'cat': '自然风景', 'url': '/static/assets/wallpapers/ocean_calm.jpg'},
-    {'id': 'misty_forest',   'name': '松林晨雾', 'cat': '自然风景', 'url': '/static/assets/wallpapers/misty_forest.jpg'},
-    {'id': 'sakura_spring',  'name': '樱吹春晴', 'cat': '自然风景', 'url': '/static/assets/wallpapers/sakura_spring.jpg'},
-    {'id': 'cute_cat',       'name': '暖光橘猫', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_cat.jpg'},
-    {'id': 'cute_shiba',     'name': '元气柴犬', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_shiba.jpg'},
-    {'id': 'fluffy_kitten',  'name': '软萌布偶', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/fluffy_kitten.jpg'},
-    {'id': 'forest_deer',    'name': '林间小鹿', 'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/forest_deer.jpg'},
-    {'id': 'music_portrait', 'name': '耳机光影', 'cat': '光影极简', 'url': '/static/assets/wallpapers/music_portrait.jpg'},
-    {'id': 'retro_film',     'name': '胶片日落', 'cat': '光影极简', 'url': '/static/assets/wallpapers/retro_film.jpg'},
-    {'id': 'rainy_window',   'name': '霓虹雨窗', 'cat': '光影极简', 'url': '/static/assets/wallpapers/rainy_window.jpg'},
-    {'id': 'minimal_arch',   'name': '极简光影', 'cat': '光影极简', 'url': '/static/assets/wallpapers/minimal_arch.jpg'},
+    {'id': 'ink_mountains',  'name': '水墨远山',     'cat': '东方山水', 'url': '/static/assets/wallpapers/ink_mountains.jpg'},
+    {'id': 'misty_lake',     'name': '烟雨江南',     'cat': '东方山水', 'url': '/static/assets/wallpapers/misty_lake.jpg'},
+    {'id': 'bamboo_mist',    'name': '翠竹清风',     'cat': '东方山水', 'url': '/static/assets/wallpapers/bamboo_mist.jpg'},
+    {'id': 'sunset_boat',    'name': '孤舟晚照',     'cat': '东方山水', 'url': '/static/assets/wallpapers/sunset_boat.jpg'},
+    {'id': 'cloud_sea',      'name': '云海峰岚',     'cat': '东方山水', 'url': '/static/assets/wallpapers/cloud_sea.jpg'},
+    {'id': 'autumn_maple',   'name': '霜林红枫',     'cat': '东方山水', 'url': '/static/assets/wallpapers/autumn_maple.jpg'},
+    {'id': 'space_nebula',   'name': '深空星云',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/space_nebula.jpg'},
+    {'id': 'aurora_sky',     'name': '冰岛极光',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/aurora_sky.jpg'},
+    {'id': 'cyber_city',     'name': '赛博雨夜',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/cyber_city.jpg'},
+    {'id': 'moon_clouds',    'name': '满月星幕',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/moon_clouds.jpg'},
+    {'id': 'milky_way',      'name': '银河星野',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/milky_way.jpg'},
+    {'id': 'neon_tokyo',     'name': '霓虹夜都',     'cat': '宇宙科幻', 'url': '/static/assets/wallpapers/neon_tokyo.jpg'},
+    {'id': 'alpine_sunset',  'name': '雪山金晖',     'cat': '自然风景', 'url': '/static/assets/wallpapers/alpine_sunset.jpg'},
+    {'id': 'ocean_calm',     'name': '深海蔚蓝',     'cat': '自然风景', 'url': '/static/assets/wallpapers/ocean_calm.jpg'},
+    {'id': 'misty_forest',   'name': '松林晨雾',     'cat': '自然风景', 'url': '/static/assets/wallpapers/misty_forest.jpg'},
+    {'id': 'sakura_spring',  'name': '樱吹春晴',     'cat': '自然风景', 'url': '/static/assets/wallpapers/sakura_spring.jpg'},
+    {'id': 'lavender_field', 'name': '紫海薰衣草',   'cat': '自然风景', 'url': '/static/assets/wallpapers/lavender_field.jpg'},
+    {'id': 'snow_cabin',     'name': '冬夜雪屋',     'cat': '自然风景', 'url': '/static/assets/wallpapers/snow_cabin.jpg'},
+    {'id': 'cute_cat',       'name': '暖光橘猫',     'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_cat.jpg'},
+    {'id': 'cute_shiba',     'name': '元气柴犬',     'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/cute_shiba.jpg'},
+    {'id': 'fluffy_kitten',  'name': '软萌布偶',     'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/fluffy_kitten.jpg'},
+    {'id': 'forest_deer',    'name': '林间小鹿',     'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/forest_deer.jpg'},
+    {'id': 'golden_puppy',   'name': '阳光金毛',     'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/golden_puppy.jpg'},
+    {'id': 'red_panda',      'name': '软萌小熊猫',   'cat': '萌宠治愈', 'url': '/static/assets/wallpapers/red_panda.jpg'},
+    {'id': 'music_portrait', 'name': '耳机光影',     'cat': '光影极简', 'url': '/static/assets/wallpapers/music_portrait.jpg'},
+    {'id': 'retro_film',     'name': '胶片日落',     'cat': '光影极简', 'url': '/static/assets/wallpapers/retro_film.jpg'},
+    {'id': 'rainy_window',   'name': '霓虹雨窗',     'cat': '光影极简', 'url': '/static/assets/wallpapers/rainy_window.jpg'},
+    {'id': 'minimal_arch',   'name': '极简光影',     'cat': '光影极简', 'url': '/static/assets/wallpapers/minimal_arch.jpg'},
+    {'id': 'vinyl_warm',     'name': '暖灯黑胶',     'cat': '光影极简', 'url': '/static/assets/wallpapers/vinyl_warm.jpg'},
+    {'id': 'coastal_road',   'name': '滨海日落公路', 'cat': '光影极简', 'url': '/static/assets/wallpapers/coastal_road.jpg'},
 ]
 
 LYRICS_CACHE_FILE = os.path.join(DATA_DIR, 'lyrics_cache.json')
@@ -2028,15 +2039,202 @@ def api_check_update():
         dl_url = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
 
     has_update = _parse_ver_tuple(latest) > _parse_ver_tuple(cur)
+    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+    direct_gh = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
+    cand_urls = []
+    for u in (
+        dl_url if dl_url and dl_url != release_url else '',
+        f'https://gh-proxy.com/{direct_gh}',
+        f'https://ghfast.top/{direct_gh}',
+        direct_gh,
+    ):
+        if u and u not in cand_urls:
+            cand_urls.append(u)
     return jsonify({
         'ok': True,
         'current_version': cur,
         'latest_version': latest,
         'has_update': has_update,
+        'can_auto_install': (plat == 'darwin'),
         'release_url': release_url,
         'download_url': dl_url,
+        'download_urls': cand_urls,
         'notes': notes,
     })
+
+
+_UPDATE_LOCK = threading.Lock()
+_UPDATE_JOB = {
+    'state': 'idle',
+    'progress': 0,
+    'version': '',
+    'message': '',
+}
+
+
+def _set_update_job(state, progress=0, message='', version=None):
+    with _UPDATE_LOCK:
+        _UPDATE_JOB['state'] = state
+        _UPDATE_JOB['progress'] = int(max(0, min(100, progress)))
+        _UPDATE_JOB['message'] = message
+        if version is not None:
+            _UPDATE_JOB['version'] = version
+
+
+def _detect_macos_app_target():
+    user_app = os.path.expanduser('~/Applications/Attune.app')
+    sys_app = '/Applications/Attune.app'
+    if os.path.isdir(user_app):
+        return user_app
+    if os.path.isdir(sys_app) and os.access('/Applications', os.W_OK):
+        return sys_app
+    return user_app
+
+
+def _run_macos_self_update(urls, version):
+    import tempfile
+    dmg_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.dmg')
+    mnt_dir = tempfile.mkdtemp(prefix='attune_upd_mnt_')
+    mounted = False
+    try:
+        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Attune v{version}…', version)
+        downloaded = False
+        last_err = '下载通道不可达'
+        for idx, url in enumerate(urls):
+            try:
+                _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx + 1}/{len(urls)}）…')
+                with requests.get(url, headers={'User-Agent': 'Attune-Updater/2.5'}, stream=True, timeout=(10, 120), allow_redirects=True) as r:
+                    if r.status_code != 200:
+                        last_err = f'HTTP {r.status_code}'
+                        continue
+                    total = int(r.headers.get('Content-Length') or 0)
+                    got = 0
+                    with open(dmg_path, 'wb') as f:
+                        for chunk in r.iter_content(chunk_size=131072):
+                            if not chunk:
+                                continue
+                            f.write(chunk)
+                            got += len(chunk)
+                            if total > 0:
+                                pct = 5 + int((got / total) * 75)
+                                mb_got = got / (1024 * 1024)
+                                mb_tot = total / (1024 * 1024)
+                                _set_update_job('downloading', pct, f'正在下载 v{version} · {mb_got:.1f} / {mb_tot:.1f} MB')
+                    if got < 80_000:
+                        last_err = '安装包文件过小'
+                        continue
+                    downloaded = True
+                    break
+            except Exception as e:
+                last_err = str(e)[:80]
+                continue
+
+        if not downloaded:
+            _set_update_job('error', 0, f'自动下载失败（{last_err}），可点击右侧链接手动下载 DMG')
+            return
+
+        _set_update_job('installing', 84, '下载完成，正在校验并挂载安装包…')
+        res = subprocess.run(
+            ['hdiutil', 'attach', dmg_path, '-nobrowse', '-readonly', '-mountpoint', mnt_dir],
+            capture_output=True, text=True, timeout=45,
+        )
+        if res.returncode != 0:
+            _set_update_job('error', 0, '挂载 DMG 失败，请改用浏览器手动打开下载')
+            return
+        mounted = True
+
+        src_app = os.path.join(mnt_dir, 'Attune.app')
+        if not os.path.isdir(src_app):
+            apps = [os.path.join(mnt_dir, n) for n in os.listdir(mnt_dir) if n.endswith('.app')]
+            if not apps:
+                _set_update_job('error', 0, '安装包内未找到 Attune.app')
+                return
+            src_app = apps[0]
+
+        target_app = _detect_macos_app_target()
+        os.makedirs(os.path.dirname(target_app), exist_ok=True)
+        stage_app = target_app + '.updating'
+        backup_app = target_app + '.prev'
+        _set_update_job('installing', 91, f'正在安装新版到 {os.path.basename(os.path.dirname(target_app))}/Attune.app…')
+        shutil.rmtree(stage_app, ignore_errors=True)
+        shutil.rmtree(backup_app, ignore_errors=True)
+        cp_res = subprocess.run(['ditto', src_app, stage_app], capture_output=True, text=True, timeout=60)
+        if cp_res.returncode != 0:
+            _set_update_job('error', 0, '复制新版应用失败，请检查应用目录权限')
+            return
+
+        if os.path.exists(target_app):
+            os.rename(target_app, backup_app)
+        os.rename(stage_app, target_app)
+        shutil.rmtree(backup_app, ignore_errors=True)
+
+        # Cleanly unmount and clear temp DMG
+        subprocess.run(['hdiutil', 'detach', mnt_dir, '-quiet'], capture_output=True, timeout=20)
+        mounted = False
+        shutil.rmtree(mnt_dir, ignore_errors=True)
+        try:
+            os.remove(dmg_path)
+        except Exception:
+            pass
+
+        _set_update_job('restarting', 100, f'Attune v{version} 安装完成，正在自动重启…')
+        # Relaunch updated Attune.app after allowing the UI poll to observe "restarting"
+        relaunch_cmd = (
+            f'sleep 1.2; pkill -x Lyra 2>/dev/null || true; sleep 0.7; '
+            f'open -n {shlex.quote(target_app)}'
+        )
+        subprocess.Popen(
+            ['/bin/bash', '-c', relaunch_cmd],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as e:
+        _set_update_job('error', 0, f'更新过程出错：{str(e)[:90]}')
+    finally:
+        if mounted:
+            try:
+                subprocess.run(['hdiutil', 'detach', mnt_dir, '-force', '-quiet'], capture_output=True, timeout=15)
+            except Exception:
+                pass
+        shutil.rmtree(mnt_dir, ignore_errors=True)
+
+
+@app.route('/api/update/install', methods=['POST'])
+def api_install_update():
+    if sys.platform != 'darwin':
+        return jsonify({'ok': False, 'message': '当前系统请使用浏览器下载安装包覆盖安装'})
+    with _UPDATE_LOCK:
+        if _UPDATE_JOB['state'] in ('downloading', 'installing', 'restarting'):
+            return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
+    body = request.get_json(silent=True) or {}
+    version = str(body.get('version') or '').lstrip('vV').strip()
+    urls = body.get('urls') or []
+    if not isinstance(urls, list) or not urls:
+        if not version:
+            return jsonify({'ok': False, 'message': '请先检查更新以获取最新版本号'})
+        direct = f'https://github.com/FuerYang0624/Lyra/releases/download/v{version}/Lyra-macOS-arm64.dmg'
+        urls = [f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}', direct]
+    # Validate URLs strictly stay on trusted GitHub / proxy hosts
+    safe_urls = [
+        u for u in urls
+        if isinstance(u, str) and (
+            u.startswith('https://github.com/FuerYang0624/Lyra/')
+            or u.startswith('https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/')
+            or u.startswith('https://ghfast.top/https://github.com/FuerYang0624/Lyra/')
+        )
+    ]
+    if not safe_urls:
+        return jsonify({'ok': False, 'message': '无效的更新包地址'})
+    _set_update_job('downloading', 1, f'准备自动更新至 v{version}…', version)
+    threading.Thread(target=_run_macos_self_update, args=(safe_urls, version), daemon=True).start()
+    return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
+
+
+@app.route('/api/update/status')
+def api_update_status():
+    with _UPDATE_LOCK:
+        return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
 
 
 @app.route('/api/theme/wallpaper', methods=['GET', 'POST', 'DELETE'])

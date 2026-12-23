@@ -1145,22 +1145,24 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loading-row{display:flex;align-items:center;justify-content:center;gap:9px;padding:34px 14px;color:var(--muted);font-size:13px}
 
-.search-landing{padding:12px 14px 48px;align-items:stretch;text-align:left;max-width:1040px;margin:0 auto;width:100%}
+.search-landing{padding:10px 10px 56px;align-items:stretch;text-align:left;max-width:1080px;margin:0 auto;width:100%}
 .attune-home{display:flex;flex-direction:column;gap:14px}
 .home-quick-strip{
-  display:flex;flex-direction:column;gap:8px;padding:10px 14px;border-radius:14px;
+  display:flex;flex-direction:column;gap:9px;padding:12px 16px;border-radius:16px;
+  width:100%;flex-shrink:0;overflow:visible;
   background:var(--surface);border:1px solid var(--line);
   backdrop-filter:saturate(170%) blur(18px);-webkit-backdrop-filter:saturate(170%) blur(18px);
 }
-.hq-row{display:flex;align-items:center;gap:10px;min-height:26px}
+.hq-row{display:flex;align-items:flex-start;gap:10px;min-height:26px;width:100%;min-width:0}
 .hq-row[hidden]{display:none}
-.hq-label{font-size:11px;font-weight:700;color:var(--accent);letter-spacing:.3px;flex-shrink:0;padding:2px 7px;border-radius:6px;background:var(--accent-soft)}
-.hq-chips{flex:1;display:flex;gap:6px;flex-wrap:wrap}
-.hq-clear{flex-shrink:0;font-size:11.5px}
+.hq-label{font-size:11px;font-weight:700;color:var(--accent);letter-spacing:.3px;flex-shrink:0;padding:2.5px 8px;border-radius:6px;background:var(--accent-soft);margin-top:2px}
+.hq-chips{flex:1;min-width:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hq-clear{flex-shrink:0;font-size:11.5px;margin-top:3px}
 
 /* Hero Hourly Bilingual Quote Card */
 .attune-quote-card{
-  position:relative;padding:18px 22px 16px;border-radius:18px;overflow:hidden;
+  position:relative;width:100%;flex-shrink:0;padding:20px 24px 16px;border-radius:18px;overflow:hidden;
+  text-align:left;
   background:
     radial-gradient(120% 100% at 100% 0%, rgba(var(--cover-rgb), .14), transparent 58%),
     var(--surface);
@@ -1189,23 +1191,23 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
   font-size:19px;font-weight:600;line-height:1.58;letter-spacing:.01em;color:var(--text);
 }
 .aq-en{
-  margin:0;font-size:13px;font-style:italic;line-height:1.55;color:var(--muted);
+  margin:0;width:100%;max-width:none;text-align:left;font-size:13.5px;font-style:italic;line-height:1.58;color:var(--muted);
   font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Georgia,serif;
 }
 .aq-foot{
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
-  padding-top:8px;margin-top:2px;border-top:1px solid var(--line);
+  padding-top:9px;margin-top:2px;border-top:1px solid var(--line);
 }
 .aq-slogan{font-size:11px;letter-spacing:.35px;color:var(--muted-2);font-style:italic}
-.aq-cite{font-style:normal;font-size:12px;font-weight:600;color:var(--text);opacity:.86}
+.aq-cite{font-style:normal;font-size:12px;font-weight:600;color:var(--text);opacity:.88}
 
 /* 2x2 Interactive Bento Playground */
-.attune-bento-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.attune-bento-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;width:100%;flex-shrink:0}
 @media (max-width: 820px){.attune-bento-grid{grid-template-columns:1fr}}
 .attune-tile{
-  padding:15px 16px;border-radius:16px;background:var(--surface);border:1px solid var(--line);
+  padding:16px 18px;border-radius:18px;background:var(--surface);border:1px solid var(--line);
   backdrop-filter:saturate(175%) blur(20px);-webkit-backdrop-filter:saturate(175%) blur(20px);
-  box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:10px;min-height:186px;
+  box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:11px;min-height:192px;
 }
 .at-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .at-head h3{font-family:var(--font-d);font-size:14px;font-weight:700;color:var(--text);margin:0}
@@ -1242,7 +1244,16 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
 .amb-dot{width:7px;height:7px;border-radius:50%;background:var(--muted-2);transition:background .15s, box-shadow .15s}
 .amb-toggle.on{color:var(--accent);background:var(--accent-soft);border-color:transparent;font-weight:600}
 .amb-toggle.on .amb-dot{background:var(--accent);box-shadow:0 0 8px var(--accent)}
-.amb-vol{flex:1;min-width:0}
+.amb-vol{
+  flex:1;min-width:0;width:auto !important;height:5px;-webkit-appearance:none;appearance:none;
+  border-radius:999px;background:var(--surface-soft);border:1px solid var(--line);outline:none;cursor:pointer;
+}
+.amb-vol::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--accent);border:2px solid rgba(255,255,255,.92);
+  box-shadow:0 2px 7px rgba(0,0,0,.32);transition:transform .12s ease;
+}
+.amb-vol:hover::-webkit-slider-thumb{transform:scale(1.14)}
 
 /* Lyric Trivia Mini-Game */
 .quiz-streak{font-family:var(--font-m);font-size:11px;font-weight:700;color:var(--accent);padding:2px 7px;border-radius:999px;background:var(--accent-soft)}
@@ -1555,6 +1566,14 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
 .placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6vh 20px;color:var(--muted)}
 .placeholder h2{font-family:var(--font-d);font-weight:600;font-size:18px;color:var(--text);margin-bottom:6px}
 .placeholder p{font-size:13px;max-width:420px;line-height:1.55}
+/* Override generic centered .placeholder for Attune Search Inspiration Hub */
+.placeholder.search-landing.attune-home{
+  align-items:stretch;justify-content:flex-start;text-align:left;
+  padding:8px 10px 56px;max-width:1080px;width:100%;margin:0 auto;gap:14px;
+}
+.placeholder.search-landing.attune-home p{max-width:none}
+.placeholder.search-landing.attune-home .search-empty-notice h2,
+.placeholder.search-landing.attune-home .search-empty-notice p{text-align:center;max-width:460px;margin-left:auto;margin-right:auto}
 
 /* ---------- macOS Frosted Glass Context Menu ---------- */
 .ctx-menu{

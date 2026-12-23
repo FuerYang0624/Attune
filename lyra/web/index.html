@@ -8,9 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="Attune">
 <title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/attune_ink.png">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_ink.png">
-<link rel="stylesheet" href="/static/style.css?v=24">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png">
+<link rel="stylesheet" href="/static/style.css?v=25">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -23,7 +23,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-app-icon" aria-hidden="true">
-        <img id="brandIconImg" src="/static/assets/icons/attune_ink.png" alt="Attune">
+        <img id="brandIconImg" src="/static/assets/icons/attune_zen_ink.png" alt="Attune">
       </div>
       <div class="brand-text">
         <h1>Attune</h1>
@@ -114,8 +114,9 @@
     </div>
     <div class="update-banner" id="updateBanner" hidden>
       <span id="updateBannerText">发现新版本 Attune · 知音</span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <a class="btn-accent btn-xs" id="updateDownloadLink" href="https://github.com/FuerYang0624/Lyra/releases/latest" target="_blank" rel="noopener">立即下载更新</a>
+      <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
+        <button type="button" class="btn-accent btn-xs" id="updateAutoInstallBtn" hidden>一键自动更新</button>
+        <a class="btn-subtle btn-xs" id="updateDownloadLink" href="https://github.com/FuerYang0624/Lyra/releases/latest" target="_blank" rel="noopener">手动下载</a>
         <button type="button" class="link-btn" id="updateDismissBtn">稍后</button>
       </div>
     </div>
@@ -1153,7 +1154,7 @@
 
         <div class="pref-row">
           <div>
-            <strong>精选高清壁纸库（20 张 · 山水 / 宇宙 / 风景 / 萌宠 / 光影）</strong>
+            <strong>精选高清壁纸库（30 张 · 山水 / 宇宙 / 风景 / 萌宠 / 光影）</strong>
             <small id="wallpaperStatusText">点击下方内置高清摄影壁纸秒换，或上传你自己的本地图片，自动叠加护眼阅读磨砂层</small>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
@@ -1163,7 +1164,7 @@
           </div>
         </div>
         <div class="wp-cat-tabs" id="wpCatTabs">
-          <button type="button" class="tag-pill active" data-wpcat="全部">全部 (20)</button>
+          <button type="button" class="tag-pill active" data-wpcat="全部">全部 (30)</button>
           <button type="button" class="tag-pill" data-wpcat="东方山水">东方山水</button>
           <button type="button" class="tag-pill" data-wpcat="宇宙科幻">宇宙科幻</button>
           <button type="button" class="tag-pill" data-wpcat="自然风景">自然风景</button>
@@ -1193,7 +1194,7 @@
           </div>
         </div>
 
-        <div class="pref-section-label" style="margin-top:4px">应用图标风格（9 套「高山流水 · 知音 Attune」极简设计，实时同步程序坞与访达图标）</div>
+        <div class="pref-section-label" style="margin-top:4px">应用图标风格（9 套统一极简线条「高山流水」配色，实时同步程序坞与访达图标）</div>
         <div class="icon-picker-sections" id="iconPickerGrid"></div>
 
         <div class="pref-row">
@@ -1505,10 +1506,11 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v2.4.0</strong>
+            <strong>Attune · 知音 v2.5.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
+            <button type="button" class="btn-accent btn-xs" id="aboutAutoUpdateBtn" hidden>立即自动更新</button>
             <button type="button" class="btn-subtle btn-xs" id="checkUpdateBtn">检查更新</button>
             <a class="link-btn" href="https://github.com/FuerYang0624/Lyra" target="_blank" rel="noopener">GitHub 开源主页</a>
             <button type="button" class="link-btn subtle-sponsor-link" id="toggleSponsorBtn">请作者喝杯咖啡</button>
@@ -1707,7 +1709,7 @@
   <div class="modal modal-md">
     <div class="modal-head">
       <div class="coffee-head-brand">
-        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_ink.png" alt="Attune">
+        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_zen_ink.png" alt="Attune">
         <div>
           <h3>Attune · 知音</h3>
           <p class="modal-sub">Attune: music that understands you. · 高山流水，觅一知音</p>
@@ -1727,7 +1729,7 @@
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.4.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.5.0)</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
       </div>
@@ -1847,6 +1849,6 @@
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
 <script src="/static/fx.js?v=3"></script>
-<script src="/static/app.js?v=23"></script>
+<script src="/static/app.js?v=25"></script>
 </body>
 </html>

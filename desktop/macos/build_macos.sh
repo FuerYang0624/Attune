@@ -17,7 +17,7 @@ rm -rf "$BUILD_APP"
 mkdir -p "$BUILD_APP/Contents/MacOS" "$BUILD_APP/Contents/Resources/icons"
 
 echo "[1/5] Preparing Attune (知音) minimalist mountain-stream icons & AppIcon.icns..."
-if [ ! -f "$MAC_DIR/AppIcon.icns" ] || [ ! -f "$MAC_DIR/icons/attune_ink.png" ]; then
+if [ ! -f "$MAC_DIR/AppIcon.icns" ] || [ ! -f "$MAC_DIR/icons/attune_zen_ink.png" ]; then
   swift "$MAC_DIR/generate_icons.swift" "$REPO_ROOT"
   iconutil -c icns "$MAC_DIR/Lyra.iconset" -o "$MAC_DIR/AppIcon.icns"
   rm -rf "$MAC_DIR/Lyra.iconset"
@@ -29,7 +29,7 @@ echo "[2/5] Compiling native Swift 6 binary (+ Cocoa, WebKit, MediaPlayer)..."
 swiftc -O -framework Cocoa -framework WebKit -framework MediaPlayer \
   "$MAC_DIR/Lyra.swift" -o "$BUILD_APP/Contents/MacOS/Lyra"
 
-echo "[3/5] Assembling app bundle & 10 dynamic Dock icons..."
+echo "[3/5] Assembling app bundle & 9 unified minimalist mountain-stream Dock icons..."
 cp "$MAC_DIR/Info.plist" "$BUILD_APP/Contents/Info.plist"
 cp "$MAC_DIR/AppIcon.icns" "$BUILD_APP/Contents/Resources/AppIcon.icns"
 cp "$MAC_DIR/icons/"*.png "$BUILD_APP/Contents/Resources/icons/"

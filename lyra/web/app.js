@@ -66,7 +66,7 @@ let desktopLyricsState = {
   color: 'cover', karaoke: true, autoFade: true, fontSize: 28, opacity: 100,
 };
 let iconCatalog = [];
-let currentAppIcon = localStorage.getItem('lyra_app_icon') || 'mac_classic';
+let currentAppIcon = localStorage.getItem('lyra_app_icon') || 'attune_zen_ink';
 let currentUiFont = localStorage.getItem('lyra_ui_font') || 'system';
 let hasCustomWallpaper = false;
 let wpBlur = Number(localStorage.getItem('lyra_wp_blur') ?? 10);
@@ -159,9 +159,9 @@ function syncDesktopLyricsUI() {
 }
 
 function applyAppIconUI(iconId, syncNative = false) {
-  currentAppIcon = iconId || 'attune_ink';
+  currentAppIcon = iconId || 'attune_zen_ink';
   localStorage.setItem('lyra_app_icon', currentAppIcon);
-  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=24`;
+  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=25`;
   if ($('#brandIconImg')) $('#brandIconImg').src = src;
   if ($('#coffeeBrandIcon')) $('#coffeeBrandIcon').src = src;
   if ($('#dynamicFavicon')) $('#dynamicFavicon').href = src;
@@ -169,9 +169,9 @@ function applyAppIconUI(iconId, syncNative = false) {
   if (syncNative) postNative({ type: 'setAppIcon', iconId: currentAppIcon });
 }
 
-if (!localStorage.getItem('attune_icon_v24')) {
-  localStorage.setItem('attune_icon_v24', '1');
-  localStorage.setItem('lyra_app_icon', 'attune_ink');
+if (!localStorage.getItem('attune_icon_v25')) {
+  localStorage.setItem('attune_icon_v25', '1');
+  localStorage.setItem('lyra_app_icon', 'attune_zen_ink');
 }
 
 function renderIconPicker() {
@@ -183,7 +183,7 @@ function renderIconPicker() {
 
   const head = document.createElement('div');
   head.className = 'icon-tier-head';
-  head.innerHTML = `<span>高山流水 · 极简美学系列（9 款）</span><span class="icon-tier-badge">Attune 知音</span>`;
+  head.innerHTML = `<span>高山流水 · 统一单线极简系列（9 款配色）</span><span class="icon-tier-badge">Attune 知音</span>`;
   wrap.appendChild(head);
   const grid = document.createElement('div');
   grid.className = 'icon-picker-grid';
@@ -192,7 +192,7 @@ function renderIconPicker() {
     btn.type = 'button';
     btn.className = 'icon-pick-card' + (ic.id === currentAppIcon ? ' active' : '');
     btn.dataset.iconId = ic.id;
-    btn.innerHTML = `<img src="${ic.preview}?v=24" alt="${esc(ic.name)}"><strong>${esc(ic.name)}</strong><small>${esc(ic.desc)}</small>`;
+    btn.innerHTML = `<img src="${ic.preview}?v=25" alt="${esc(ic.name)}"><strong>${esc(ic.name)}</strong><small>${esc(ic.desc)}</small>`;
     btn.onclick = () => {
       applyAppIconUI(ic.id, true);
       toast(`已切换应用图标：${ic.name}`);
@@ -298,10 +298,10 @@ let plazaCategory = '全部精选';
 let plazaKeyword = '';
 let playQuality = localStorage.getItem('lyra_play_quality') || 'high';
 if (!['standard', 'high', 'lossless', 'hires'].includes(playQuality)) playQuality = 'high';
-if (!localStorage.getItem('lyra_pure_wave_migrated_v23')) {
-  localStorage.setItem('lyra_pure_wave_migrated_v23', '1');
-  currentAppIcon = 'mac_classic';
-  localStorage.setItem('lyra_app_icon', 'mac_classic');
+if (!localStorage.getItem('attune_icon_v25')) {
+  localStorage.setItem('attune_icon_v25', '1');
+  currentAppIcon = 'attune_zen_ink';
+  localStorage.setItem('lyra_app_icon', 'attune_zen_ink');
 }
 let uiPolarity = localStorage.getItem('lyra_ui_polarity') || 'auto';
 if (!['auto', 'light', 'dark'].includes(uiPolarity)) uiPolarity = 'auto';
@@ -515,6 +515,61 @@ async function init() {
 /* ------------------------------------------------------------------ */
 /* Built-in Automatic & Manual Update Checker                          */
 /* ------------------------------------------------------------------ */
+let lastUpdateInfo = null;
+let updatePollTimer = null;
+
+async function startDesktopAutoUpdate() {
+  if (!lastUpdateInfo || !lastUpdateInfo.latest_version) return;
+  const autoBtn = $('#updateAutoInstallBtn');
+  const aboutBtn = $('#aboutAutoUpdateBtn');
+  if (autoBtn) { autoBtn.disabled = true; autoBtn.textContent = '更新中…'; }
+  if (aboutBtn) { aboutBtn.disabled = true; aboutBtn.textContent = '更新中…'; }
+  $('#updateBanner').hidden = false;
+  $('#updateBannerText').textContent = `正在启动自动更新至 Attune v${lastUpdateInfo.latest_version}…`;
+  try {
+    const res = await fetch('/api/update/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: lastUpdateInfo.latest_version, urls: lastUpdateInfo.download_urls || [] }),
+    }).then(r => r.json());
+    if (!res.ok) {
+      toast(res.message || '自动更新不可用，请点击手动下载');
+      if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '一键自动更新'; }
+      if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '立即自动更新'; }
+      return;
+    }
+    if (updatePollTimer) clearInterval(updatePollTimer);
+    updatePollTimer = setInterval(async () => {
+      try {
+        const st = await fetch('/api/update/status').then(r => r.json());
+        const job = st.job || {};
+        const txt = job.message || `更新进度 ${job.progress || 0}%`;
+        if ($('#updateBannerText')) $('#updateBannerText').textContent = txt;
+        if ($('#updateStatusText')) $('#updateStatusText').textContent = txt;
+        if (job.state === 'restarting') {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          toast(`Attune v${job.version || lastUpdateInfo.latest_version} 安装完成，正在自动重启…`);
+        } else if (job.state === 'error') {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          toast(txt);
+          if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '重试自动更新'; }
+          if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '重试自动更新'; }
+        }
+      } catch {
+        // Server likely restarting with the newly installed Attune.app!
+        clearInterval(updatePollTimer);
+        updatePollTimer = null;
+      }
+    }, 750);
+  } catch {
+    toast('启动自动更新失败，请点击手动下载');
+    if (autoBtn) { autoBtn.disabled = false; autoBtn.textContent = '一键自动更新'; }
+    if (aboutBtn) { aboutBtn.disabled = false; aboutBtn.textContent = '立即自动更新'; }
+  }
+}
+
 async function checkForUpdates(manual = false) {
   if (!manual) {
     const snoozedAt = Number(localStorage.getItem('lyra_update_snooze_at') || 0);
@@ -528,14 +583,26 @@ async function checkForUpdates(manual = false) {
       if (manual) toast(d.message || '检查更新失败，请稍后重试');
       return;
     }
+    lastUpdateInfo = d;
     const statusEl = $('#updateStatusText');
+    const autoBtn = $('#updateAutoInstallBtn');
+    const aboutBtn = $('#aboutAutoUpdateBtn');
+    const dlLink = $('#updateDownloadLink');
     if (d.has_update) {
-      $('#updateBannerText').textContent = `发现新版本 Lyra v${d.latest_version}（当前 v${d.current_version}），建议更新体验最新功能`;
-      $('#updateDownloadLink').href = d.download_url || d.release_url;
+      $('#updateBannerText').textContent = `发现新版本 Attune · 知音 v${d.latest_version}（当前 v${d.current_version}）`;
+      if (dlLink) {
+        dlLink.href = d.download_url || d.release_url;
+        dlLink.textContent = d.can_auto_install ? '手动下载' : '立即下载更新';
+        dlLink.className = d.can_auto_install ? 'btn-subtle btn-xs' : 'btn-accent btn-xs';
+      }
+      if (autoBtn) autoBtn.hidden = !d.can_auto_install;
+      if (aboutBtn) aboutBtn.hidden = !d.can_auto_install;
       $('#updateBanner').hidden = false;
-      if (statusEl) statusEl.textContent = `发现新版 v${d.latest_version}（当前 v${d.current_version}）· 可前往 Releases 更新`;
-      if (manual) toast(`发现新版本 v${d.latest_version}！已在页面顶部展示下载入口`);
+      if (statusEl) statusEl.textContent = `发现新版 v${d.latest_version}（当前 v${d.current_version}）${d.can_auto_install ? ' · 支持一键自动更新并重启' : ''}`;
+      if (manual) toast(`发现新版本 v${d.latest_version}！${d.can_auto_install ? '点击顶部「一键自动更新」即可自动完成升级' : '已在页面顶部展示下载入口'}`);
     } else {
+      if (autoBtn) autoBtn.hidden = true;
+      if (aboutBtn) aboutBtn.hidden = true;
       if (statusEl) statusEl.textContent = `当前 v${d.current_version} 已是最新版本 · Created by Fuer Yang`;
       if (manual) toast(`当前 v${d.current_version} 已是最新版本`);
     }
@@ -543,6 +610,8 @@ async function checkForUpdates(manual = false) {
     if (manual) toast('检查更新失败，请检查网络连接');
   }
 }
+if ($('#updateAutoInstallBtn')) $('#updateAutoInstallBtn').onclick = startDesktopAutoUpdate;
+if ($('#aboutAutoUpdateBtn')) $('#aboutAutoUpdateBtn').onclick = startDesktopAutoUpdate;
 if ($('#checkUpdateBtn')) $('#checkUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#coffeeCheckUpdateBtn')) $('#coffeeCheckUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => {
@@ -1896,6 +1965,7 @@ $('#searchInput').addEventListener('blur', () => setTimeout(hideSearchSuggest, 1
 $('#searchClearBtn').onclick = () => {
   $('#searchInput').value = '';
   $('#searchClearBtn').hidden = true;
+  if ($('#searchEmptyNotice')) $('#searchEmptyNotice').hidden = true;
   hideSearchSuggest();
   $('#searchInput').focus();
 };
@@ -5669,10 +5739,10 @@ async function rollBlindBox() {
     const res = await fetch(`/api/discovery/blindbox?mood=${encodeURIComponent(blindboxMood)}`).then(r => r.json());
     if (!res.ok || !res.track) throw new Error('empty');
     const tr = normalizeTrackMeta(res.track);
-    const cov = tr.cover_url ? `/api/cover-url?u=${encodeURIComponent(tr.cover_url)}` : '/static/assets/icons/attune_ink.png';
+    const cov = tr.cover_url ? `/api/cover-url?u=${encodeURIComponent(tr.cover_url)}` : '/static/assets/icons/attune_zen_ink.png';
     stage.innerHTML = `
       <div class="bb-result">
-        <img class="bb-cov" src="${esc(cov)}" alt="" onerror="this.src='/static/assets/icons/attune_ink.png'">
+        <img class="bb-cov" src="${esc(cov)}" alt="" onerror="this.src='/static/assets/icons/attune_zen_ink.png'">
         <div class="bb-info">
           <strong>${esc(tr.song_name)}</strong>
           <small>${esc(tr.singers)} · ${esc(res.mood_label || '知音盲盒')}</small>

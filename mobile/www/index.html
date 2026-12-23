@@ -38,8 +38,21 @@
   <!-- TAB 1 (FAR LEFT · DEFAULT HOME): SEARCH & MULTI-PLATFORM PLAYLIST PLAZA -->
   <main class="tab-view active" id="viewSearch">
     <header class="top-head">
-      <h1>全网搜歌</h1>
-      <span class="top-sub" id="searchCountTag">简体优先 · 无损直连</span>
+      <div class="top-brand">
+        <img src="./icon.png" alt="Attune">
+        <div>
+          <h1>Attune · 知音</h1>
+          <div class="top-sub" id="searchCountTag">Attune: music that understands you.</div>
+        </div>
+      </div>
+      <div class="top-head-acts">
+        <button class="top-icon-btn" id="mobSearchCarBtn" type="button" aria-label="进入车载模式" title="切换车载驾驶大屏模式">
+          <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 10.5h17M12 14.2V21"/></svg>
+        </button>
+        <button class="top-icon-btn" id="mobSearchCoffeeBtn" type="button" aria-label="关于与打赏" title="关于 Attune 知音与请作者喝杯咖啡">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 2v2.5M10 2v2.5M14 2v2.5"/></svg>
+        </button>
+      </div>
     </header>
 
     <form class="search-box" id="searchForm" autocomplete="off">
@@ -68,16 +81,55 @@
         <div class="chip-grid" id="searchHistChips" style="margin-bottom:0"></div>
       </div>
 
-      <div class="card" id="mobQuoteCard" style="margin-bottom:10px">
+      <div class="card attune-mob-quote" id="mobQuoteCard">
         <div class="card-head">
-          <h2>此刻一言 · Attune</h2>
-          <button type="button" class="btn-ghost btn-sm" id="mobQuoteNextBtn">换一句</button>
+          <div class="mq-badges">
+            <span class="mq-pill">此刻一言</span>
+            <small id="mobQuoteCat">知音美学</small>
+          </div>
+          <div class="mq-acts">
+            <button type="button" class="btn-ghost btn-xs" id="mobQuotePlayBtn">应景之曲</button>
+            <button type="button" class="btn-ghost btn-xs" id="mobQuoteNextBtn">换一句</button>
+          </div>
         </div>
-        <div id="mobQuoteZh" style="font-size:14.5px;font-weight:600;line-height:1.58;margin-bottom:5px">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</div>
-        <div id="mobQuoteEn" class="top-sub" style="font-style:italic;line-height:1.5;margin-bottom:6px">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined, Zhong Ziqi heard in his heart.</div>
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted)">
-          <span id="mobQuoteCat">知音美学</span>
-          <span id="mobQuoteCite">—— 列御寇 · 《列子 · 汤问》</span>
+        <blockquote id="mobQuoteZh" class="mq-zh">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</blockquote>
+        <p id="mobQuoteEn" class="mq-en">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined, Zhong Ziqi heard in his heart.</p>
+        <div class="mq-foot">
+          <span class="mq-slogan">Attune: music that understands you.</span>
+          <cite id="mobQuoteCite">—— 列御寇 · 《列子 · 汤问》</cite>
+        </div>
+      </div>
+
+      <!-- Mobile Interactive Fun Bento (Blind Box + Procedural Ambient Soundscapes) -->
+      <div class="mob-fun-grid">
+        <div class="card mob-fun-card" id="mobBlindboxCard">
+          <div class="card-head">
+            <h2>知音盲盒</h2>
+            <button type="button" class="btn-primary btn-xs" id="mobBbRollBtn">拆一枚</button>
+          </div>
+          <div class="mob-bb-moods" id="mobBbMoods">
+            <button type="button" class="tag-chip active" data-mbb="random">随缘</button>
+            <button type="button" class="tag-chip" data-mbb="midnight">深夜</button>
+            <button type="button" class="tag-chip" data-mbb="canto">港乐</button>
+            <button type="button" class="tag-chip" data-mbb="focus">纯音</button>
+            <button type="button" class="tag-chip" data-mbb="drive">兜风</button>
+          </div>
+          <div class="mob-bb-stage" id="mobBbStage">
+            <span class="top-sub">轻点「拆一枚」，邂逅一首刚好懂你的歌</span>
+          </div>
+        </div>
+
+        <div class="card mob-fun-card" id="mobAmbientCard">
+          <div class="card-head">
+            <h2>伴听白噪音</h2>
+            <button type="button" class="btn-ghost btn-xs" id="mobAmbStopBtn" hidden>全部静音</button>
+          </div>
+          <div class="mob-amb-grid" id="mobAmbGrid">
+            <button type="button" class="mob-amb-btn" data-mamb="rain"><span class="amb-dot"></span><span>细雨落窗</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="ocean"><span class="amb-dot"></span><span>深海潮汐</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="fire"><span class="amb-dot"></span><span>壁炉微火</span></button>
+            <button type="button" class="mob-amb-btn" data-mamb="wind"><span class="amb-dot"></span><span>山间清风</span></button>
+          </div>
         </div>
       </div>
 
@@ -108,7 +160,7 @@
       </div>
 
       <div class="section-title-row">
-        <h2>Lyra 策展 · 时变主题歌单</h2>
+        <h2>知音策展 · 时变主题歌单</h2>
         <small>每 4 小时自动轮换</small>
       </div>
       <div class="pl-plaza-grid" id="popPlaylistsGrid"></div>
@@ -138,12 +190,15 @@
         </div>
       </div>
       <div class="top-head-acts">
-        <button class="top-icon-btn" id="mobCoffeeBtn" type="button" aria-label="关于与打赏" title="关于 Lyra 与请作者喝杯咖啡">
+        <button class="top-icon-btn" id="mobCarModeBtn" type="button" aria-label="车载模式" title="切换车载驾驶大屏模式">
+          <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 10.5h17M12 14.2V21"/></svg>
+        </button>
+        <button class="top-icon-btn" id="mobCoffeeBtn" type="button" aria-label="关于与打赏" title="关于 Attune 知音与请作者喝杯咖啡">
           <svg class="sf" viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 2v2.5M10 2v2.5M14 2v2.5"/></svg>
         </button>
         <button class="btn-primary btn-sm" id="discoverPlayAllBtn" type="button">
           <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6.5,4 19.5,12 6.5,20"/></svg>
-          <span>播放榜单</span>
+          <span>播榜</span>
         </button>
       </div>
     </header>
@@ -234,12 +289,26 @@
     </div>
   </main>
 
-  <!-- TAB 4: SETTINGS, GLASS THEMES, DESKTOP LYRICS, SYNC & UPDATES -->
+  <!-- TAB 4: SETTINGS, DEVICE LAYOUTS (PHONE/TABLET/CAR), THEMES, DESKTOP LYRICS, SYNC & UPDATES -->
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
       <h1>设置与同步</h1>
-      <span class="top-sub">Attune Mobile v2.4.0</span>
+      <span class="top-sub">Attune v2.5.0</span>
     </header>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>多终端形态适配</h2>
+        <small>同一安装包 · 手机 / 平板 / 车机通吃</small>
+      </div>
+      <div class="seg-bar cols-4" id="layoutModeSeg" style="margin-bottom:8px">
+        <button type="button" class="seg-item active" data-lmode="auto">自动适配</button>
+        <button type="button" class="seg-item" data-lmode="phone">手机端</button>
+        <button type="button" class="seg-item" data-lmode="tablet">平板分栏</button>
+        <button type="button" class="seg-item" data-lmode="car">车载大屏</button>
+      </div>
+      <div class="top-sub" id="layoutModeHint" style="line-height:1.5">自动根据屏幕尺寸在手机与平板侧边栏布局间切换；车机或横屏驾驶时可随时一键切换「车载大屏」超大按钮防误触界面。</div>
+    </div>
 
     <div class="card">
       <div class="card-head"><h2>外观主题</h2><small>12 套炫酷暗/亮流光玻璃</small></div>
@@ -318,8 +387,16 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>高清壁纸库与相册壁纸</h2><small>宇宙 / 科幻 / 风景 / 萌宠</small></div>
-      <div class="pl-plaza-grid" id="mobBuiltinWpGrid" style="margin-bottom:10px;grid-template-columns:repeat(3,1fr);gap:7px"></div>
+      <div class="card-head"><h2>高清壁纸库（30 张）</h2><small>山水 / 宇宙 / 风景 / 萌宠 / 光影</small></div>
+      <div class="chip-grid" id="mobWpCats" style="margin-bottom:9px">
+        <button type="button" class="tag-chip active" data-mwpcat="全部">全部</button>
+        <button type="button" class="tag-chip" data-mwpcat="山水">山水</button>
+        <button type="button" class="tag-chip" data-mwpcat="宇宙">宇宙</button>
+        <button type="button" class="tag-chip" data-mwpcat="风景">风景</button>
+        <button type="button" class="tag-chip" data-mwpcat="萌宠">萌宠</button>
+        <button type="button" class="tag-chip" data-mwpcat="光影">光影</button>
+      </div>
+      <div class="pl-plaza-grid mob-wp-grid" id="mobBuiltinWpGrid" style="margin-bottom:10px"></div>
       <div class="set-row">
         <div><strong>本地相册背景图</strong><small id="wpStatus">点击上方内置高清壁纸，或从相册选图</small></div>
         <div style="display:flex;gap:6px">
@@ -430,7 +507,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.4.0</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.5.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -479,8 +556,15 @@
   </div>
 </div>
 
-<!-- BOTTOM NATIVE TAB BAR (Search First -> Recommend -> Library -> Settings) -->
+<!-- BOTTOM NATIVE TAB BAR (Auto-Transforms into Left Glass Navigation Rail on Tablet!) -->
 <nav class="tabbar" id="tabbar">
+  <div class="tb-brand" aria-hidden="true">
+    <img src="./icon.png" alt="Attune">
+    <div>
+      <strong>Attune · 知音</strong>
+      <small>高山流水 · 觅一知音</small>
+    </div>
+  </div>
   <button type="button" class="tb-item active" data-tab="search">
     <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <span>搜索</span>
@@ -497,7 +581,86 @@
     <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
     <span>设置</span>
   </button>
+  <button type="button" class="tb-car-btn" id="tbCarModeBtn">
+    <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 10.5h17M12 14.2V21"/></svg>
+    <span>车载大屏</span>
+  </button>
 </nav>
+
+<!-- DEDICATED CAR INFOTAINMENT COCKPIT OVERLAY (CarPlay / HiCar Driving UI · Same Universal APK!) -->
+<section class="car-cockpit" id="carCockpit" hidden aria-hidden="true">
+  <div class="car-bg" id="carBg"></div>
+  <div class="car-inner">
+    <header class="car-topbar">
+      <div class="car-brand">
+        <img src="./icon.png" alt="Attune">
+        <strong>Attune · 知音</strong>
+        <span class="car-badge">车载驾驶模式</span>
+      </div>
+      <div class="car-top-right">
+        <span class="car-clock" id="carClock">12:00</span>
+        <button type="button" class="car-pill-btn" id="carQualBtn">极高</button>
+        <button type="button" class="car-pill-btn" id="carDeskLrcBtn" title="开关悬浮桌面歌词">词</button>
+        <button type="button" class="car-pill-btn accent" id="carExitBtn">退出车载</button>
+      </div>
+    </header>
+
+    <div class="car-body">
+      <div class="car-left" id="carSwipeArea">
+        <div class="car-now-hero">
+          <div class="car-cover" id="carCover">
+            <svg class="sf" viewBox="0 0 24 24" style="width:46px;height:46px;opacity:.45"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <div class="car-meta">
+            <h2 id="carTitle">Attune · 知音</h2>
+            <p id="carArtist">选择右侧频道即刻启程</p>
+            <div class="car-lyrics">
+              <div class="car-l1" id="carLrc1">高山流水，一路知音相伴</div>
+              <div class="car-l2" id="carLrc2">左右滑动此区即可安全切歌</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="car-seek-row">
+          <span id="carCurTime">0:00</span>
+          <input type="range" class="car-range" id="carSeek" min="0" max="1000" value="0">
+          <span id="carDurTime">0:00</span>
+        </div>
+
+        <div class="car-transport">
+          <button type="button" class="car-cbtn" id="carFavBtn" aria-label="喜欢">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          </button>
+          <button type="button" class="car-cbtn lg" id="carPrevBtn" aria-label="上一首">
+            <svg viewBox="0 0 24 24" width="30" height="30"><path d="M6 5.5v13M18.5 6.2L9.2 12l9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="car-cbtn play" id="carPlayBtn" aria-label="播放/暂停">
+            <svg viewBox="0 0 24 24" width="34" height="34"><polygon points="7.5,4.5 20,12 7.5,19.5" fill="currentColor"/></svg>
+          </button>
+          <button type="button" class="car-cbtn lg" id="carNextBtn" aria-label="下一首">
+            <svg viewBox="0 0 24 24" width="30" height="30"><path d="M18 5.5v13M5.5 6.2L14.8 12l-9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="car-cbtn" id="carShuffleBtn" aria-label="随机播放">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="car-right">
+        <div class="car-deck-tabs" id="carDeckTabs">
+          <button type="button" class="car-dtab active" data-cdeck="drive">驾车兜风</button>
+          <button type="button" class="car-dtab" data-cdeck="hot">全网热榜</button>
+          <button type="button" class="car-dtab" data-cdeck="taste">猜你喜欢</button>
+          <button type="button" class="car-dtab" data-cdeck="fav">我喜欢</button>
+          <button type="button" class="car-dtab" data-cdeck="queue">待播</button>
+        </div>
+        <ul class="car-track-list" id="carTrackList">
+          <li class="empty-box">点击上方频道加载驾车歌单</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- FULL-SCREEN NOW PLAYING SHEET (DISC / SYNCED LYRICS / HOT COMMENTS) -->
 <section class="np-sheet" id="npSheet" aria-hidden="true">
@@ -527,7 +690,7 @@
           <svg class="sf" viewBox="0 0 24 24" style="width:52px;height:52px;opacity:.4"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         </div>
         <div class="np-live-lrc" id="npLiveLrc">
-          <div class="l1" id="npLrc1">Lyra · 天琴</div>
+          <div class="l1" id="npLrc1">Attune · 知音</div>
           <div class="l2" id="npLrc2">点此查看全屏逐行歌词</div>
         </div>
       </div>
@@ -726,7 +889,7 @@
     <div class="coffee-head">
       <img src="./icon.png" alt="Lyra">
       <div>
-        <h3>Attune · 知音 v2.4.0</h3>
+        <h3>Attune · 知音 v2.5.0</h3>
         <p class="top-sub">Attune: music that understands you.</p>
       </div>
     </div>
