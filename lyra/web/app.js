@@ -680,6 +680,11 @@ function applyTheme(id, notify = true, fromQuickToggle = false) {
   localStorage.setItem('musebox_theme_v2', currentTheme);
   $$('[data-set-theme]').forEach(c => c.classList.toggle('active', c.dataset.setTheme === currentTheme));
 
+  // When user explicitly picks a theme card, reveal the theme backdrop immediately
+  if (notify && !fromQuickToggle && document.documentElement.classList.contains('has-wallpaper')) {
+    applyWallpaperUI(false, false);
+  }
+
   // Auto-enable matching live audio-reactive FX when user explicitly chooses a sci-fi FX theme
   if (!fromQuickToggle && window.LyraFX && THEME_AUTO_FX[currentTheme]) {
     window.LyraFX.setMode(THEME_AUTO_FX[currentTheme]);
@@ -947,6 +952,26 @@ function pushNavEntry(entry) {
   syncNavHistoryUI();
 }
 
+function resetSearchHome(pushHistory = false) {
+  if (searchES) { searchES.close(); searchES = null; }
+  activeSearchId += 1;
+  searchResults = [];
+  mergedDuplicateCount = 0;
+  showPreviewTracks = false;
+  searchKbdIndex = -1;
+  if ($('#searchInput')) $('#searchInput').value = '';
+  if ($('#searchClearBtn')) $('#searchClearBtn').hidden = true;
+  if ($('#searchToolbar')) $('#searchToolbar').hidden = true;
+  if ($('#searchTopMatch')) $('#searchTopMatch').hidden = true;
+  if ($('#resultsHead')) $('#resultsHead').hidden = true;
+  if ($('#searchEmptyNotice')) $('#searchEmptyNotice').hidden = true;
+  if ($('#results')) $('#results').innerHTML = '';
+  if ($('#searchStatus')) $('#searchStatus').textContent = '';
+  if ($('#placeholder')) $('#placeholder').hidden = false;
+  hideSearchSuggest();
+  if (pushHistory) pushNavEntry({ view: 'search', playlistId: null, query: '' });
+}
+
 function restoreNavEntry(entry) {
   if (!entry) return;
   _suppressNavPush = true;
@@ -955,10 +980,12 @@ function restoreNavEntry(entry) {
       openPlaylist(entry.playlistId);
     } else if (entry.view === 'search') {
       switchView('search');
-      if (entry.query != null && $('#searchInput')) {
-        $('#searchInput').value = entry.query;
-        $('#searchClearBtn').hidden = !entry.query;
-        if (entry.query) runSearch(true);
+      if (entry.query) {
+        if ($('#searchInput')) $('#searchInput').value = entry.query;
+        if ($('#searchClearBtn')) $('#searchClearBtn').hidden = false;
+        runSearch(true);
+      } else {
+        resetSearchHome(false);
       }
     } else {
       switchView(entry.view);
@@ -1027,7 +1054,15 @@ function switchView(view, playlistId = null) {
   try { localStorage.setItem('musebox_last_view', JSON.stringify({ view, playlistId })); } catch {}
 }
 
-if ($('#navSearch')) $('#navSearch').onclick = () => { switchView('search'); $('#searchInput')?.focus(); };
+if ($('#navSearch')) $('#navSearch').onclick = () => {
+  if (activeView === 'search' && $('#placeholder')?.hidden) {
+    resetSearchHome(true);
+  } else {
+    switchView('search');
+  }
+  $('#searchInput')?.focus();
+};
+if ($('#searchBackHomeBtn')) $('#searchBackHomeBtn').onclick = () => resetSearchHome(true);
 $('#navDiscover').onclick = () => switchView('discover');
 $('#navCharts').onclick = () => switchView('charts');
 $('#navImport').onclick = () => switchView('import');
@@ -1963,11 +1998,8 @@ $('#searchInput').addEventListener('keydown', (e) => {
 $('#searchInput').addEventListener('blur', () => setTimeout(hideSearchSuggest, 140));
 
 $('#searchClearBtn').onclick = () => {
-  $('#searchInput').value = '';
-  $('#searchClearBtn').hidden = true;
-  if ($('#searchEmptyNotice')) $('#searchEmptyNotice').hidden = true;
-  hideSearchSuggest();
-  $('#searchInput').focus();
+  resetSearchHome(true);
+  $('#searchInput')?.focus();
 };
 
 function renderQuickChips() {
@@ -2206,9 +2238,17 @@ $('#togglePreviewFilterBtn').onclick = () => {
   rerenderSearchResults();
 };
 
-function runSearch() {
+function runSearch(fromNav = false) {
   const q = $('#searchInput').value.trim();
-  if (!q) return;
+  if (!q) { resetSearchHome(false); return; }
+  if (!fromNav) {
+    // Guarantee the empty Search Inspiration Hub is immediately reachable via "<" Back!
+    const curNav = navHistory[navHistIdx];
+    if (!curNav || curNav.view !== 'search') {
+      pushNavEntry({ view: 'search', playlistId: null, query: '' });
+    }
+    pushNavEntry({ view: 'search', playlistId: null, query: q });
+  }
   hideSearchSuggest();
   addSearchHistory(q);
   if (searchES) { searchES.close(); searchES = null; }
@@ -5761,94 +5801,113 @@ async function rollBlindBox() {
 if ($('#blindboxRollBtn')) $('#blindboxRollBtn').onclick = rollBlindBox;
 
 /* --- Card 2: Pure Web Audio Procedural Ambient Soundscape Mixer --- */
+const AMB_NAMES = { rain: '细雨落窗', ocean: '深海潮汐', fire: '壁炉微火', wind: '山间清风' };
 const AttuneAmbient = (() => {
   let actx = null;
-  const active = {}; // key -> { gain, stop() }
+  const active = {}; // key -> { gain, kind, stop() }
 
   function ensureCtx() {
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) throw new Error('Web Audio 不可用');
       actx = new AC();
     }
-    if (actx.state === 'suspended') actx.resume();
+    if (actx.state === 'suspended') {
+      actx.resume().catch(() => {});
+    }
     return actx;
   }
 
-  function makeNoiseBuffer(ctx, color = 'pink') {
-    const len = ctx.sampleRate * 4;
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  function makeSoundBuffer(ctx, kind) {
+    const sr = ctx.sampleRate || 44100;
+    const len = sr * 4;
+    const buf = ctx.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
       const out = buf.getChannelData(ch);
       let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
       for (let i = 0; i < len; i++) {
         const w = Math.random() * 2 - 1;
-        if (color === 'brown') {
-          last = (last + 0.02 * w) / 1.02;
-          out[i] = last * 3.4;
+        if (kind === 'ocean') {
+          last = (last + 0.025 * w) / 1.025;
+          out[i] = Math.max(-1, Math.min(1, last * 4.5));
+        } else if (kind === 'fire') {
+          last = (last + 0.03 * w) / 1.03;
+          // Cozy hearth rumble + soft sporadic warm wood crackles
+          const crackle = (Math.random() < 0.00055) ? ((Math.random() * 2 - 1) * 0.72) : 0;
+          out[i] = Math.max(-1, Math.min(1, last * 4.2 + crackle));
         } else {
+          // Rich normalized pink noise for rain & mountain wind
           b0 = 0.99886 * b0 + w * 0.0555179;
           b1 = 0.99332 * b1 + w * 0.0750759;
           b2 = 0.96900 * b2 + w * 0.1538520;
           b3 = 0.86650 * b3 + w * 0.3104856;
           b4 = 0.55000 * b4 + w * 0.5329522;
           b5 = -0.7616 * b5 - w * 0.0168980;
-          out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.06;
+          const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.22;
           b6 = w * 0.115926;
+          const drop = (kind === 'rain' && Math.random() < 0.00035) ? (Math.random() * 0.35) : 0;
+          out[i] = Math.max(-1, Math.min(1, pink + drop));
         }
+      }
+      // Crossfade last 4096 samples with start for seamless zero-click stereo loop
+      const xf = Math.min(4096, Math.floor(len / 8));
+      for (let i = 0; i < xf; i++) {
+        const alpha = i / xf;
+        out[len - xf + i] = out[len - xf + i] * (1 - alpha) + out[i] * alpha;
       }
     }
     return buf;
   }
 
-  function startSound(kind, volPct = 40) {
+  function gainScale(kind) {
+    return { rain: 0.68, ocean: 0.78, fire: 0.85, wind: 0.65 }[kind] || 0.72;
+  }
+
+  function startSound(kind, volPct = 42) {
     const ctx = ensureCtx();
     const src = ctx.createBufferSource();
-    src.buffer = makeNoiseBuffer(ctx, (kind === 'ocean' || kind === 'fire') ? 'brown' : 'pink');
+    src.buffer = makeSoundBuffer(ctx, kind);
     src.loop = true;
 
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
     let lfo = null;
-    const baseGain = (volPct / 100) * (kind === 'rain' ? 0.34 : (kind === 'wind' ? 0.30 : 0.42));
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(baseGain, ctx.currentTime + 0.6);
+    const targetGain = Math.max(0.02, (volPct / 100) * gainScale(kind));
+    gain.gain.value = targetGain;
 
     if (kind === 'rain') {
-      filter.type = 'bandpass'; filter.frequency.value = 1150; filter.Q.value = 0.55;
+      filter.type = 'bandpass'; filter.frequency.value = 1450; filter.Q.value = 0.45;
     } else if (kind === 'ocean') {
-      filter.type = 'lowpass'; filter.frequency.value = 460;
+      filter.type = 'lowpass'; filter.frequency.value = 520;
       lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
-      lfo.frequency.value = 0.11;
-      lfoGain.gain.value = 240;
+      lfo.frequency.value = 0.12;
+      lfoGain.gain.value = 280;
       lfo.connect(lfoGain); lfoGain.connect(filter.frequency);
       lfo.start();
     } else if (kind === 'fire') {
-      filter.type = 'lowpass'; filter.frequency.value = 310;
-      lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      lfo.frequency.value = 3.2;
-      lfoGain.gain.value = 0.06;
-      lfo.connect(lfoGain); lfoGain.connect(gain.gain);
-      lfo.start();
+      filter.type = 'lowpass'; filter.frequency.value = 780;
     } else {
-      filter.type = 'bandpass'; filter.frequency.value = 520; filter.Q.value = 1.6;
+      filter.type = 'bandpass'; filter.frequency.value = 580; filter.Q.value = 1.25;
       lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
       lfo.frequency.value = 0.16;
-      lfoGain.gain.value = 220;
+      lfoGain.gain.value = 260;
       lfo.connect(lfoGain); lfoGain.connect(filter.frequency);
       lfo.start();
     }
 
     src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
-    src.start();
+    src.start(0);
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     active[kind] = {
       gain, kind,
       stop: () => {
         try {
-          gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-          setTimeout(() => { try { src.stop(); if (lfo) lfo.stop(); } catch {} }, 400);
+          gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+          setTimeout(() => { try { src.stop(); src.disconnect(); if (lfo) { lfo.stop(); lfo.disconnect(); } } catch {} }, 320);
         } catch {}
       },
     };
@@ -5862,19 +5921,39 @@ const AttuneAmbient = (() => {
 
   return {
     toggle(kind) {
-      if (active[kind]) {
-        active[kind].stop();
-        delete active[kind];
-      } else {
-        const sl = $(`[data-amb-vol="${kind}"]`);
-        startSound(kind, sl ? Number(sl.value) : 40);
+      try {
+        if (active[kind]) {
+          active[kind].stop();
+          delete active[kind];
+          syncUI();
+          toast(`已关闭伴听声景：${AMB_NAMES[kind] || kind}`);
+        } else {
+          const sl = $(`[data-amb-vol="${kind}"]`);
+          const v = sl ? Math.max(15, Number(sl.value) || 42) : 42;
+          if (sl && Number(sl.value) < 15) sl.value = String(v);
+          startSound(kind, v);
+          syncUI();
+          toast(`已开启伴听声景：${AMB_NAMES[kind] || kind}`);
+        }
+      } catch (err) {
+        toast(`伴听声景启动失败：${err?.message || '请重试'}`);
       }
-      syncUI();
     },
     setVol(kind, pct) {
-      if (!active[kind] || !actx) return;
-      const scale = kind === 'rain' ? 0.34 : (kind === 'wind' ? 0.30 : 0.42);
-      active[kind].gain.gain.setTargetAtTime((pct / 100) * scale, actx.currentTime, 0.08);
+      try {
+        if (pct <= 0) {
+          if (active[kind]) { active[kind].stop(); delete active[kind]; syncUI(); }
+          return;
+        }
+        if (!active[kind]) {
+          startSound(kind, pct);
+          syncUI();
+          return;
+        }
+        if (!actx) return;
+        if (actx.state === 'suspended') actx.resume().catch(() => {});
+        active[kind].gain.gain.setTargetAtTime((pct / 100) * gainScale(kind), actx.currentTime, 0.06);
+      } catch {}
     },
     stopAll() {
       Object.keys(active).forEach(k => { active[k].stop(); delete active[k]; });

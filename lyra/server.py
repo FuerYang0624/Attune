@@ -2445,7 +2445,11 @@ def api_bootstrap():
             artist_counts[a] = artist_counts.get(a, 0) + 1
     top_artists = [{'name': k, 'score': v} for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]]
 
-    from . import vocal_ai
+    try:
+        from . import vocal_ai
+        ai_vocal_caps = vocal_ai.runtime_capabilities()
+    except Exception:
+        ai_vocal_caps = {'available': False}
     local_items = _scan_local_downloads()
     local_key_counts = {}
     for it in local_items:
@@ -2462,7 +2466,7 @@ def api_bootstrap():
         'icons': ICON_CATALOG,
         'wallpapers': WALLPAPER_CATALOG,
         'has_wallpaper': os.path.exists(WALLPAPER_FILE),
-        'ai_vocal': vocal_ai.runtime_capabilities(),
+        'ai_vocal': ai_vocal_caps,
         'local_keys': list(local_key_counts.keys()),
         'local_duplicate_count': dup_extra,
         'taste': {
@@ -2957,14 +2961,20 @@ def api_accompaniment():
 
 @app.route('/api/ai-vocal/capabilities')
 def api_ai_vocal_capabilities():
-    from . import vocal_ai
-    return jsonify({'ok': True, **vocal_ai.runtime_capabilities()})
+    try:
+        from . import vocal_ai
+        return jsonify({'ok': True, **vocal_ai.runtime_capabilities()})
+    except Exception:
+        return jsonify({'ok': True, 'available': False})
 
 
 @app.route('/api/ai-vocal/separate', methods=['POST'])
 def api_ai_vocal_separate():
     '''Start or return cached local AI neural vocal/accompaniment separation (UVR-MDX-Net).'''
-    from . import vocal_ai
+    try:
+        from . import vocal_ai
+    except Exception:
+        return jsonify({'ok': False, 'error': '当前精简版本未内置本地 AI 人声分离模型'}), 501
     data = request.get_json(force=True, silent=True) or {}
     token = (data.get('token') or '').strip()
     local_rel = (data.get('local_relpath') or '').strip()
@@ -3027,7 +3037,10 @@ def api_ai_vocal_separate():
 
 @app.route('/api/ai-vocal/status/<job_id>')
 def api_ai_vocal_status(job_id):
-    from . import vocal_ai
+    try:
+        from . import vocal_ai
+    except Exception:
+        return jsonify({'ok': False, 'status': 'not_found'}), 404
     safe_id = re.sub(r'[^a-zA-Z0-9_-]', '', job_id or '')
     if not safe_id:
         return jsonify({'ok': False, 'status': 'not_found'}), 404
@@ -3037,7 +3050,10 @@ def api_ai_vocal_status(job_id):
 
 @app.route('/api/ai-vocal/stem/<stem_key>/<kind>')
 def api_ai_vocal_stem(stem_key, kind):
-    from . import vocal_ai
+    try:
+        from . import vocal_ai
+    except Exception:
+        return 'not found', 404
     safe_key = re.sub(r'[^a-zA-Z0-9_-]', '', stem_key or '')
     if not safe_key or kind not in ('accomp', 'vocal', 'preview_accomp', 'preview_vocal'):
         return 'not found', 404

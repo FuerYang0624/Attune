@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lyra-music"
-version = "2.5.2"
+version = "2.5.3"
 description = "Attune (知音) — Attune: music that understands you. Cross-platform poetic Hi-Fi music player with minimalist mountain-stream craft, multi-source lossless streaming, borderless Karaoke desktop lyrics, and cross-device sync."
 readme = "README.md"
 license = { text = "MIT" }
