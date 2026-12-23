@@ -529,6 +529,16 @@ class TasteStore:
             self._data = base
             self._save_unlocked()
 
+    def update_profile(self, preferred_artists=None, preferred_styles=None, onboarded=True):
+        with self._lock:
+            if isinstance(preferred_artists, list):
+                self._data['preferred_artists'] = [str(x).strip() for x in preferred_artists if str(x).strip()][:20]
+            if isinstance(preferred_styles, list):
+                self._data['preferred_styles'] = [str(x).strip() for x in preferred_styles if str(x).strip()][:12]
+            self._data['onboarded'] = bool(onboarded)
+            self._save_unlocked()
+            return json.loads(json.dumps(self._data, ensure_ascii=False))
+
     def record_signal(self, signal_type: str, track: dict):
         if not isinstance(track, dict):
             return
@@ -1044,7 +1054,8 @@ def api_bootstrap():
         'cloud_config': CLOUD.get_public_config(),
         'plugins_count': len([p for p in plugins if p.get('enabled', True)]),
         'subscriptions_count': len(subs),
-        'recent_local': local_items[:12],
+        'recent_local': local_items[:30],
+        'taste': TASTE.snapshot(),
         'stats': {
             'favorites_count': len(favs),
             'playlists_count': len(pls),
@@ -1793,6 +1804,19 @@ def api_history():
         HISTORY.record(data['track'])
         TASTE.record_signal('play', data['track'])
     return jsonify({'ok': True})
+
+
+@app.route('/api/taste/profile', methods=['GET', 'POST'])
+def api_taste_profile():
+    if request.method == 'GET':
+        return jsonify({'ok': True, **TASTE.snapshot()})
+    data = request.get_json(force=True, silent=True) or {}
+    snap = TASTE.update_profile(
+        preferred_artists=data.get('preferred_artists'),
+        preferred_styles=data.get('preferred_styles'),
+        onboarded=data.get('onboarded', True),
+    )
+    return jsonify({'ok': True, **snap})
 
 
 @app.route('/api/taste/signal', methods=['POST'])

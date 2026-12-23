@@ -125,14 +125,24 @@
     </div>
     <div class="radio-strip" id="mobRadioStrip"></div>
 
-    <!-- Quick Plugin Status Hub -->
+    <!-- Quick Roam FM & Plugin Hub -->
     <div class="card hero-banner compact-banner" style="margin-top:12px">
       <div style="flex:1;min-width:0">
-        <h2 id="mobHomePlgTitle">音源插件扩展引擎</h2>
-        <p id="mobHomePlgSub">兼容 MusicFree 标准 .js 插件与订阅链接，跨端同步一次配置全端生效</p>
+        <h2 id="mobHomePlgTitle">私人漫游与插件引擎</h2>
+        <p id="mobHomePlgSub">兼容 MusicFree 标准 .js 插件与订阅链接，一次配置跨端同步生效</p>
       </div>
-      <button type="button" class="btn-primary btn-sm" id="mobHomePlgBtn">管理插件</button>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button type="button" class="btn-primary btn-sm" id="mobRoamBtn">漫游 FM</button>
+        <button type="button" class="btn-ghost btn-sm" id="mobHomePlgBtn">插件</button>
+      </div>
     </div>
+
+    <!-- Time-Aware Curated Theme Playlists (Rotates Every 4 Hours!) -->
+    <div class="section-title-row">
+      <h2>时变策展主题歌单</h2>
+      <small id="mobCuratedPeriod">每 4 小时随时间自动轮换</small>
+    </div>
+    <div class="pl-plaza-grid" id="discoverCuratedGrid"></div>
 
     <!-- Plugin-Powered Top Lists -->
     <div class="section-title-row">
@@ -203,7 +213,7 @@
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
       <h1>设置与插件</h1>
-      <span class="top-sub">Lyra Mobile v2.0.0</span>
+      <span class="top-sub">Lyra Mobile v2.1.0</span>
     </header>
 
     <!-- Flagship Plugin Manager Card -->
@@ -325,7 +335,16 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>下载音质与播放倍速</h2><small>高速直连下载</small></div>
+      <div class="card-head"><h2>播放与下载音质 · 倍速</h2><small>四档实时切换</small></div>
+      <div class="set-row">
+        <div><strong>在线播放音质</strong><small>支持在播放页右上角实时无中断切换</small></div>
+        <div class="seg-mini" id="mobPlayQualSeg">
+          <button type="button" data-mpq="standard">标准</button>
+          <button type="button" class="active" data-mpq="high">极高</button>
+          <button type="button" data-mpq="lossless">无损</button>
+          <button type="button" data-mpq="hires">Hi-Res</button>
+        </div>
+      </div>
       <div class="set-row">
         <div><strong>默认下载音质</strong><small>默认高品质 320k，单曲下载时也可临时自选</small></div>
         <div class="seg-mini" id="mobDlQualSeg">
@@ -405,7 +424,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.0.0</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v2.1.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -484,6 +503,7 @@
         <button type="button" data-nptab="comments">热评</button>
       </div>
       <div class="np-top-right">
+        <button type="button" class="np-top-btn" id="npPlayQualBtn" title="实时切换播放音质" style="width:auto;padding:0 8px;font-size:11px;font-weight:700">极高</button>
         <button type="button" class="np-top-btn" id="npDeskLrcLockBtn" hidden title="锁定 / 解锁桌面歌词穿透">
           <svg class="sf" viewBox="0 0 24 24" style="width:15px;height:15px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
         </button>
@@ -671,6 +691,24 @@
   </div>
 </div>
 
+<!-- FROSTED GLASS MODAL: LIVE PLAYBACK QUALITY SWITCHER (v2.1.0) -->
+<div class="mob-modal" id="mobPlayQualModal" hidden>
+  <div class="mob-modal-bg" id="mobPlayQualBg"></div>
+  <div class="mob-modal-card">
+    <h3>切换在线播放音质</h3>
+    <p class="top-sub">切换后自动保持当前播放进度无缝续播</p>
+    <div class="pick-pl-list">
+      <button type="button" class="pick-pl-item" data-pick-pq="standard"><span>标准音质 · 128k（省流秒播）</span><small>标准</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="high"><span>极高音质 · 320k（均衡推荐）</span><small>320k</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span>无损音质 · FLAC</span><small>SQ</small></button>
+      <button type="button" class="pick-pl-item" data-pick-pq="hires"><span>Hi-Res 臻品（最高码率优先）</span><small>Hi-Res</small></button>
+    </div>
+    <div class="mob-modal-foot">
+      <button type="button" class="btn-ghost btn-sm" id="mobPlayQualCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
 <!-- FROSTED GLASS MODAL: CLEAN NEUTRAL ABOUT LYRA (MIT OPEN SOURCE) -->
 <div class="mob-modal" id="mobAboutModal" hidden>
   <div class="mob-modal-bg" id="mobAboutBg"></div>
@@ -678,7 +716,7 @@
     <div class="coffee-head">
       <img src="./icon.png" alt="Lyra">
       <div>
-        <h3>Lyra · 天琴 v2.0.0</h3>
+        <h3>Lyra · 天琴 v2.1.0</h3>
         <p class="top-sub">MIT 开源 · 纯净插件与开放电台播放器</p>
       </div>
     </div>

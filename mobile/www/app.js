@@ -8,7 +8,7 @@
    - 3-Way Cross-Device Sync (LAN / WebDAV / Gist) syncing plugin subscriptions!
    ========================================================================== */
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -279,6 +279,7 @@ $$('#tabbar .tb-item').forEach(b => { b.onclick = () => switchTab(b.dataset.tab)
 
 let lastBackPressAt = 0;
 window.__lyraHandleBack = function () {
+  if ($('#mobPlayQualModal') && !$('#mobPlayQualModal').hidden) { $('#mobPlayQualModal').hidden = true; return true; }
   if ($('#mobDlQualModal') && !$('#mobDlQualModal').hidden) { $('#mobDlQualModal').hidden = true; return true; }
   if ($('#mobAboutModal') && !$('#mobAboutModal').hidden) { $('#mobAboutModal').hidden = true; return true; }
   if (!$('#newPlModal').hidden) { $('#newPlModal').hidden = true; return true; }
@@ -303,6 +304,58 @@ window.__lyraHandleBack = function () {
   toast('再按一次退至后台继续播放');
   return true;
 };
+
+// ---------------- Live Playback Quality Switcher (v2.1.0) ----------------
+let mobPlayQuality = localStorage.getItem('lyra_mob_play_qual') || 'high';
+if (!['standard', 'high', 'lossless', 'hires'].includes(mobPlayQuality)) mobPlayQuality = 'high';
+const MOB_PQ_SHORT = { standard: '标准', high: '极高', lossless: '无损', hires: 'Hi-Res' };
+const MOB_PQ_FULL = { standard: '标准 128k', high: '极高 320k', lossless: '无损 FLAC', hires: 'Hi-Res 臻品' };
+
+function syncMobPlayQualUI() {
+  if ($('#npPlayQualBtn')) $('#npPlayQualBtn').textContent = MOB_PQ_SHORT[mobPlayQuality] || '极高';
+  $$('#mobPlayQualSeg button').forEach(b => b.classList.toggle('active', b.dataset.mpq === mobPlayQuality));
+}
+syncMobPlayQualUI();
+
+async function setMobPlayQuality(tier, applyLive = true) {
+  if (!MOB_PQ_SHORT[tier]) return;
+  const changed = tier !== mobPlayQuality;
+  mobPlayQuality = tier;
+  localStorage.setItem('lyra_mob_play_qual', tier);
+  syncMobPlayQualUI();
+  if ($('#mobPlayQualModal')) $('#mobPlayQualModal').hidden = true;
+  toast(`在线播放音质已切至：${MOB_PQ_FULL[tier]}`);
+
+  const cur = curTrack();
+  if (applyLive && changed && cur && !cur.is_radio && cur.plugin_id && P) {
+    const resumeAt = isFinite(audioDirect.currentTime) ? audioDirect.currentTime : 0;
+    const wasPlaying = !audioDirect.paused;
+    try {
+      const m = await P.resolveMediaSource(cur, mobPlayQuality);
+      if (m && m.url && curTrack() && trackKey(curTrack()) === trackKey(cur)) {
+        cur.lossless = Boolean(m.lossless);
+        updateNowPlayingUI(cur);
+        audioDirect.src = m.url;
+        audioDirect.playbackRate = playSpeed;
+        const onMeta = () => {
+          if (resumeAt > 1 && isFinite(audioDirect.duration) && resumeAt < audioDirect.duration - 2) {
+            audioDirect.currentTime = resumeAt;
+          }
+          audioDirect.removeEventListener('loadedmetadata', onMeta);
+        };
+        audioDirect.addEventListener('loadedmetadata', onMeta);
+        if (wasPlaying) audioDirect.play().catch(() => {});
+        toast(`已无缝切换至 ${m.qualityLabel || MOB_PQ_FULL[tier]}`);
+      }
+    } catch {}
+  }
+}
+
+$$('#mobPlayQualSeg button').forEach(b => { b.onclick = () => setMobPlayQuality(b.dataset.mpq, true); });
+if ($('#npPlayQualBtn')) $('#npPlayQualBtn').onclick = () => { if ($('#mobPlayQualModal')) $('#mobPlayQualModal').hidden = false; };
+if ($('#mobPlayQualCancelBtn')) $('#mobPlayQualCancelBtn').onclick = () => { $('#mobPlayQualModal').hidden = true; };
+if ($('#mobPlayQualBg')) $('#mobPlayQualBg').onclick = () => { $('#mobPlayQualModal').hidden = true; };
+$$('[data-pick-pq]').forEach(b => { b.onclick = () => setMobPlayQuality(b.dataset.pickPq, true); });
 
 // ---------------- High-Speed Direct Native Download + Single-Track Quality Picker ----------------
 let mobDlQuality = localStorage.getItem('lyra_mob_dl_qual') || 'high';
@@ -369,11 +422,11 @@ $$('[data-pick-dlq]').forEach(btn => {
   };
 });
 
-async function resolveMobileMedia(t, quality = mobDlQuality) {
+async function resolveMobileMedia(t, quality = mobPlayQuality) {
   if (!t) throw new Error('无效曲目');
   if (t.is_radio && t.direct_url) return { url: t.direct_url, headers: {}, ext: 'mp3' };
   if (t.plugin_id && P) {
-    const m = await P.resolveMediaSource(t, quality);
+    const m = await P.resolveWithAutoFallback(t, quality);
     if (m && m.url) return m;
   }
   if (P && P.getEnabledCount() > 0 && t.song_name) {
@@ -550,7 +603,8 @@ function renderMobilePluginUI() {
     html += `
       <div class="set-row" style="padding:8px 0">
         <div style="min-width:0;flex:1"><strong>${esc(p.platform)} <small style="font-weight:400">v${esc(p.version)}</small></strong><small>${esc(p.error || p.description || '外部音源插件')}</small></div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
+        <div style="display:flex;gap:5px;flex-shrink:0">
+          <button type="button" class="btn-ghost btn-sm" data-test-plg="${esc(p.id)}">测速</button>
           <button type="button" class="btn-ghost btn-sm" data-tog-plg="${esc(p.id)}">${p.enabled ? '已启' : '停用'}</button>
           <button type="button" class="btn-ghost btn-sm" data-del-plg="${esc(p.id)}">卸载</button>
         </div>
@@ -559,6 +613,14 @@ function renderMobilePluginUI() {
   box.innerHTML = html;
   box.querySelectorAll('[data-rm-sub]').forEach(b => {
     b.onclick = async () => { await P.removeSubscription(b.dataset.rmSub); toast('已移除订阅'); };
+  });
+  box.querySelectorAll('[data-test-plg]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = '…';
+      const r = await P.testPlugin(b.dataset.testPlg);
+      b.disabled = false; b.textContent = '测速';
+      toast(r.ok ? `插件正常 · ${r.ms}ms (${r.detail})` : `插件异常：${r.error}`);
+    };
   });
   box.querySelectorAll('[data-tog-plg]').forEach(b => {
     b.onclick = async () => {
@@ -707,6 +769,74 @@ function renderOpenRadios() {
   });
 }
 renderOpenRadios();
+
+// Time-Aware Curated Theme Playlists & Smart Roam FM (Mobile v2.1.0)
+const MOB_CURATED_PLAZA = [
+  { id: 'focus',     title: '深度专注 · 伴读', sub: 'Lo-Fi 节拍与器乐', tag: '专注', radio: 'lofi',       query: 'lofi study',      cover: './radios/focus_study.jpg',     slots: [1, 2, 3] },
+  { id: 'classical', title: '古典钢琴 · 无损', sub: '巴赫肖邦公版名录', tag: '古典', radio: 'classical',  query: 'piano classical', cover: './radios/chinese_classic.jpg', slots: [0, 1, 2] },
+  { id: 'night',     title: '深夜微醺 · 爵士', sub: '午夜爵士放松治愈', tag: '深夜', radio: 'jazz',       query: 'jazz chill',      cover: './radios/night_chill.jpg',     slots: [4, 5] },
+  { id: 'workout',   title: '律动电子 · 充能', sub: '高燃合成器节拍',   tag: '动感', radio: 'electronic', query: 'electronic',      cover: './radios/workout.jpg',         slots: [2, 3] },
+];
+let mobCuratedMeta = null;
+let mobCuratedSeed = 0;
+
+function renderMobCuratedGrid() {
+  const grid = $('#discoverCuratedGrid');
+  if (!grid) return;
+  const slot = Math.floor(new Date().getHours() / 4);
+  const slotNames = ['凌晨静谧', '清晨醒耳', '上午高效', '午后漫游', '傍晚微风', '深夜治愈'];
+  if ($('#mobCuratedPeriod')) $('#mobCuratedPeriod').textContent = `${slotNames[slot]} · 每 4 小时轮换`;
+  const ranked = [...MOB_CURATED_PLAZA].sort((a, b) => (b.slots.includes(slot) ? 1 : 0) - (a.slots.includes(slot) ? 1 : 0));
+  grid.innerHTML = ranked.map(p => `
+    <button type="button" class="pl-plaza-card" data-cid="${esc(p.id)}">
+      <img src="${esc(p.cover)}" alt="" loading="lazy">
+      <span class="pl-plaza-tag">${esc(p.slots.includes(slot) ? p.tag + '·推荐' : p.tag)}</span>
+      <strong>${esc(p.title)}</strong>
+      <small>${esc(p.sub)}</small>
+    </button>`).join('');
+  grid.querySelectorAll('.pl-plaza-card').forEach(card => {
+    const meta = MOB_CURATED_PLAZA.find(x => x.id === card.dataset.cid);
+    card.onclick = () => openMobCurated(meta, false);
+  });
+}
+renderMobCuratedGrid();
+
+async function openMobCurated(meta, refresh = false) {
+  if (!meta) return;
+  mobCuratedMeta = meta;
+  if (refresh) mobCuratedSeed += 1;
+  activePlazaData = { name: meta.title, tracks: [] };
+  $('#plDetailTitle').textContent = meta.title;
+  $('#plDetailSub').textContent = `${meta.sub} · 正在加载…`;
+  if ($('#plDetailRefreshBtn')) $('#plDetailRefreshBtn').hidden = false;
+  $('#plDetailList').innerHTML = `<li class="empty-box"><span class="spin"></span>正在汇集曲目…</li>`;
+  $('#plDetailSheet').classList.add('open');
+  $('#plDetailSheet').setAttribute('aria-hidden', 'false');
+
+  const pool = [];
+  if (P && P.getEnabledCount() > 0) {
+    try { const r = await P.search(meta.query, 1, 'music', { timeoutMs: 7500 }); pool.push(...(r.items || [])); } catch {}
+  }
+  try { const rd = await E.fetchOpenRadioStations(meta.radio, 12); pool.push(...rd); } catch {}
+  const tracks = pool.sort(() => Math.random() - 0.5).slice(0, 25);
+  activePlazaData = { name: meta.title, tracks };
+  $('#plDetailSub').textContent = `${meta.sub} · 共 ${tracks.length} 首`;
+  const ul = $('#plDetailList');
+  ul.innerHTML = '';
+  if (!tracks.length) { ul.innerHTML = `<li class="empty-box">暂无曲目，请检查网络</li>`; return; }
+  tracks.forEach((t, idx) => ul.appendChild(createRow(t, { showRank: true, onPlay: () => startQueue(tracks, idx) })));
+}
+if ($('#plDetailRefreshBtn')) $('#plDetailRefreshBtn').onclick = () => { if (mobCuratedMeta) openMobCurated(mobCuratedMeta, true); };
+if ($('#mobRoamBtn')) $('#mobRoamBtn').onclick = async () => {
+  toast('正在开启私人漫游 FM…');
+  const pool = [...mobChartTracks, ...(store.history || []).slice(0, 15)];
+  if (pool.length < 8) {
+    const rd = await E.fetchOpenRadioStations('lofi', 16).catch(() => []);
+    pool.push(...rd);
+  }
+  if (!pool.length) { toast('暂未找到可漫游曲目'); return; }
+  startQueue(pool.sort(() => Math.random() - 0.5), 0);
+};
 
 async function startOpenRadio(radio) {
   if (!radio) return;
@@ -1032,8 +1162,9 @@ async function playAt(idx) {
   if ($('#npSheet').classList.contains('open') && $('#npPaneComments').classList.contains('active')) loadComments(t);
 
   try {
-    const stream = await resolveMobileMedia(t, mobDlQuality);
+    const stream = await resolveMobileMedia(t, mobPlayQuality);
     if (reqId !== playReq) return;
+    if (stream.lossless) t.lossless = true;
     audioDirect.src = stream.url; audioDirect.playbackRate = playSpeed;
     await audioDirect.play();
     syncPlayButtons(true); notifyNativePlayback(t, true);

@@ -1,4 +1,4 @@
-# Lyra · 天琴 (v2.0.0)
+# Lyra · 天琴 (v2.1.0)
 
 <p align="center">
   <img src="lyra/web/assets/icons/mac_classic.png" width="108" height="108" alt="Lyra App Icon">
@@ -27,7 +27,10 @@
   - Runs standard **MusicFree-compatible `.js` plugins** and **`.json` subscription feeds** identically across macOS, Windows, Linux, Android, and iOS.
   - Desktop outbound HTTP relay enforces strict **SSRF protection** (blocks loopback/RFC1918/link-local targets on every redirect hop).
   - **Configure Once, Sync Everywhere**: Tri-engine sync (LAN Direct, WebDAV, GitHub Private Gist) merges playlists, history, and **plugin subscription URLs** across desktop and mobile.
-- **Immersive Craft & Desktop Lyrics**:
+- **Live Playback Quality & Full Immersive Craft**:
+  - **4-Tier Live Playback Quality Switcher**: Switch between `Standard 128k / High 320k / Lossless FLAC / Hi-Res` right from the desktop player bar or mobile Now Playing sheet with seamless timestamp resume, plus per-track download quality selection and deduplication.
+  - **Daily Picks, Smart Roam FM & Time-Aware Curated Plaza**: Personalized Daily Picks, continuous Smart Roam FM, Taste Customizer, and 4-hour rotating mood playlists blended across your local library, personal cloud, and enabled plugins.
+  - **4-in-1 Official Open Legal Plugin Pack**: One-click installation of Audius Open Music, Open Radio Browser, Public Podcasts RSS, and Internet Archive Audio, plus per-plugin speed testing and automatic cross-plugin fallback.
   - Borderless macOS CoreGraphics desktop lyrics (horizontal/vertical single & double-line layouts, 0–64pt spacing, karaoke sweep, click-through lock) + Android native lockable overlay lyrics.
   - Spinning vinyl turntable mode with tonearm animation, swipe/arrow track switching, 10-band Web Audio equalizer, 16 glass themes, 6 poetic overlay FX, and 11 app icon editions.
 

@@ -2485,3 +2485,35 @@ html[data-theme="lavender_frost"] .t-btn.play{background:#1D1D1F;color:#FFFFFF}
   resize: vertical;
   min-height: 84px;
 }
+
+
+/* =========================================================================
+ * v2.1.0 Live Playback Quality Pill & Restored Curated Plaza Polish
+ * ========================================================================= */
+.play-qual-pill {
+  width: auto !important;
+  min-width: 40px;
+  padding: 0 8px !important;
+  height: 24px !important;
+  border-radius: 7px !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line-strong)) !important;
+  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  color: var(--accent) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.2px;
+  line-height: 1;
+}
+.play-qual-pill:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+.play-qual-pill[data-tier="lossless"],
+.play-qual-pill[data-tier="hires"] {
+  border-color: color-mix(in srgb, #F59E0B 58%, transparent) !important;
+  background: color-mix(in srgb, #F59E0B 15%, transparent) !important;
+  color: #F59E0B !important;
+}
+.pq-opt.active {
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-strong)) !important;
+}

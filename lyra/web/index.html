@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/mac_classic.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/mac_classic.png">
-<link rel="stylesheet" href="/static/style.css?v=22">
+<link rel="stylesheet" href="/static/style.css?v=23">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -49,7 +49,7 @@
       </button>
       <button class="nav-item" data-view="import" id="navImport">
         <svg class="sf" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span>歌单导入</span>
+        <span>歌单广场</span>
       </button>
       <button class="nav-item mobile-only-nav" data-view="search" id="mobNavSearch">
         <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -136,6 +136,7 @@
           </div>
           <div class="bento-header-right">
             <div class="taste-pills" id="tastePills"></div>
+            <button type="button" class="taste-pill clickable" id="openTasteBtn" title="定制常听歌手与曲风偏好">品味定制</button>
             <button type="button" class="taste-pill clickable" id="pluginStatusPill" title="管理外部音源插件与订阅链接">音源插件：0</button>
             <button type="button" class="taste-pill clickable" id="openCloudBtn" title="连接个人 WebDAV / Navidrome 私有云">私有云盘</button>
             <button type="button" class="taste-pill clickable" id="openReportBtn" title="查看本月与历史听歌报告">听歌报告</button>
@@ -143,7 +144,7 @@
         </header>
 
         <div class="bento-grid">
-          <!-- Left Main Column (Local Hi-Fi, Personal Cloud & Plugin Quick Hub) -->
+          <!-- Left Main Column (Daily Picks mixing Local + Cloud + Enabled Plugins) -->
           <div class="bento-col-main">
             <div class="mac-card daily-banner">
               <div class="date-badge" id="dailyDateCard">
@@ -151,23 +152,24 @@
                 <span class="date-day" id="dailyDay">23</span>
               </div>
               <div class="daily-banner-meta">
-                <span class="bento-eyebrow" id="dailyBadge">纯净 Hi-Fi 播放器</span>
-                <h3>本地曲库与精选</h3>
-                <p id="dailySub">离线 Hi-Fi 本地曲库 · 个人私有云 · 外部插件扩展</p>
+                <span class="bento-eyebrow" id="dailyBadge">每日推荐 · 智能精选</span>
+                <h3>今日精选</h3>
+                <p id="dailySub">融合你的本地无损曲库、私有云与已启用音源插件动态精选</p>
               </div>
               <div class="daily-banner-actions">
                 <button class="btn-accent" id="dailyPlayAllBtn">
                   <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6,4 20,12 6,20"/></svg>
-                  <span>随机播放</span>
+                  <span>播放全部</span>
                 </button>
-                <button class="btn-subtle" id="dailyManagePluginsBtn">音源插件</button>
-                <button class="btn-subtle" id="dailyAddFolderBtn">添加音乐文件夹</button>
+                <button class="btn-subtle" id="dailyShuffleBtn">换一批</button>
+                <button class="btn-subtle" id="dailySaveBtn">存歌单</button>
+                <button class="btn-subtle" id="dailyAddFolderBtn" title="添加本机音乐目录">+ 本地目录</button>
               </div>
             </div>
 
             <div class="mac-card daily-list-card">
               <div class="card-bar">
-                <h3>我的本地与云盘曲目</h3>
+                <h3>今日精选曲目</h3>
                 <span id="dailyCountHint">0 首</span>
               </div>
               <div class="results-wrap bento-results" id="dailyResultsWrap">
@@ -176,34 +178,36 @@
                   <span class="col col-title">曲目</span>
                   <span class="col col-album">专辑</span>
                   <span class="col col-dur">时长</span>
-                  <span class="col col-src">音质</span>
+                  <span class="col col-src">来源</span>
                   <span class="col col-act"></span>
                 </div>
                 <ul class="results compact-rows" id="dailyResults">
-                  <li class="loading-row"><span class="spin"></span> 正在扫描本地曲库…</li>
+                  <li class="loading-row"><span class="spin"></span> 正在生成今日精选…</li>
                 </ul>
               </div>
             </div>
           </div>
 
-          <!-- Right Structured Side Column (Plugin & Cloud Hub + 2x3 Open Internet Radios) -->
+          <!-- Right Structured Side Column (Smart Roam FM + Plugin/Cloud + 2x3 Open Radios) -->
           <div class="bento-col-side">
             <div class="mac-card roam-card">
               <div class="roam-top">
                 <div class="roam-emblem" aria-hidden="true">
-                  <svg class="sf" viewBox="0 0 24 24" width="22" height="22"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                  <svg class="sf" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.5 15.5a5 5 0 010-7m7 0a5 5 0 010 7M5.5 18.5a9.2 9.2 0 010-13m13 0a9.2 9.2 0 010 13"/></svg>
                 </div>
                 <div class="roam-meta">
-                  <span class="bento-eyebrow">开源纯净架构 v2.0</span>
-                  <h3>插件与私有云中心</h3>
+                  <span class="bento-eyebrow">智能电台 · v2.1</span>
+                  <h3>私人漫游 FM</h3>
                 </div>
               </div>
-              <p class="roam-desc" id="roamSub">兼容 MusicFree 标准 .js 插件与订阅链接，或直连你的 WebDAV / Navidrome 私有曲库</p>
+              <p class="roam-desc" id="roamSub">顺着你的曲风品味，在本地曲库、私有云与已启用插件间无限漫游</p>
               <div class="roam-actions">
-                <button class="btn-accent" id="roamPluginsBtn">
-                  <span>导入插件</span>
+                <button class="btn-accent" id="roamFmBtn">
+                  <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6,4 20,12 6,20"/></svg>
+                  <span>开启漫游</span>
                 </button>
-                <button class="btn-subtle" id="roamCloudBtn">配置私有云</button>
+                <button class="btn-subtle" id="roamPluginsBtn">音源插件</button>
+                <button class="btn-subtle" id="roamCloudBtn">私有云</button>
               </div>
             </div>
 
@@ -340,21 +344,22 @@
       </div>
     </div>
 
-    <!-- VIEW 3: Plugin Sheet Import & Plain-Text Playlist Creator -->
+    <!-- VIEW 3: Time-Aware Curated Plaza, Plugin Sheet Import & Plain-Text Creator -->
     <div class="view" id="viewImport">
       <header class="stage-top import-header">
         <div class="import-top-bar">
           <div>
-            <h2 class="page-title-sm">歌单导入</h2>
-            <p class="charts-sub">通过已导入的外部插件解析歌单链接，或粘贴纯文本「歌名 - 歌手」快速生成本地歌单</p>
+            <h2 class="page-title-sm">歌单广场与导入</h2>
+            <p class="charts-sub">每 4 小时自动轮换时变主题策展歌单，亦可通过已安装插件解析歌单链接或纯文本批量生成</p>
           </div>
           <div class="seg-tabs">
-            <button type="button" class="seg-tab active" data-itab="link" id="itabLink">插件链接导入</button>
+            <button type="button" class="seg-tab active" data-itab="plaza" id="itabPlaza">时变策展广场</button>
+            <button type="button" class="seg-tab" data-itab="link" id="itabLink">插件链接导入</button>
             <button type="button" class="seg-tab" data-itab="text" id="itabText">纯文本导入</button>
           </div>
         </div>
 
-        <div id="importLinkBox">
+        <div id="importLinkBox" hidden>
           <form class="import-form" id="importForm" autocomplete="off">
             <input id="importUrlInput" type="text" placeholder="粘贴可由已安装插件解析的歌单链接或 ID…" spellcheck="false">
             <button type="submit" class="btn-accent" id="importBtn">插件解析</button>
@@ -376,18 +381,30 @@
         </div>
       </header>
 
+      <div class="plaza-grid-wrap" id="plazaGridWrap">
+        <div class="plaza-curated-sec" id="plazaCuratedSec">
+          <div class="plaza-section-head">
+            <h3>Lyra 策展 · 时变主题歌单</h3>
+            <span id="plazaCuratedPeriod">每 4 小时随清晨 / 午后 / 深夜自动轮换曲目</span>
+          </div>
+          <div class="plaza-curated-grid" id="plazaCuratedGrid"></div>
+        </div>
+      </div>
+
       <div class="list-toolbar" id="importToolbar" hidden>
+        <button class="btn-subtle" id="importBackPlazaBtn" hidden>← 返回广场</button>
         <span class="import-pl-name" id="importPlName"></span>
         <button class="btn-accent" id="importPlayAllBtn">
           <svg class="sf-fill" viewBox="0 0 24 24" width="13" height="13"><polygon points="6,4 20,12 6,20"/></svg>
           <span>播放全部</span>
         </button>
+        <button class="btn-subtle" id="importRefreshCuratedBtn" hidden>换一批</button>
         <button class="btn-subtle" id="importSelectBtn">批量选择</button>
         <button class="btn-subtle" id="importSaveBtn">保存到我的歌单</button>
         <span class="toolbar-meta" id="importToolbarMeta"></span>
       </div>
 
-      <div class="results-wrap" id="importResultsWrap">
+      <div class="results-wrap" id="importResultsWrap" hidden>
         <div class="results-head" id="importHead" hidden>
           <span class="col col-cover"></span>
           <span class="col col-title">曲目</span>
@@ -641,6 +658,34 @@
         </ul>
       </div>
     </aside>
+  </div>
+</div>
+
+<!-- Live Playback Audio Quality Switcher Popover (v2.1.0) -->
+<div class="dlq-pop play-qual-pop" id="playQualPop" hidden>
+  <div class="dlq-head">
+    <strong>在线播放音质</strong>
+    <button type="button" class="icon-mini" id="playQualCloseBtn" aria-label="关闭">
+      <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="dlq-opts">
+    <button type="button" class="dlq-opt pq-opt" data-pq="standard">
+      <div class="dlq-opt-main"><strong>标准音质</strong><small>128kbps · 省流低延迟秒开</small></div>
+      <span class="dlq-tag">标准</span>
+    </button>
+    <button type="button" class="dlq-opt pq-opt" data-pq="high">
+      <div class="dlq-opt-main"><strong>极高音质</strong><small>320kbps · 均衡清晰推荐</small></div>
+      <span class="dlq-tag">320k</span>
+    </button>
+    <button type="button" class="dlq-opt pq-opt" data-pq="lossless">
+      <div class="dlq-opt-main"><strong>无损音质</strong><small>FLAC · 无损母带优先</small></div>
+      <span class="dlq-tag">SQ</span>
+    </button>
+    <button type="button" class="dlq-opt pq-opt" data-pq="hires">
+      <div class="dlq-opt-main"><strong>Hi-Res 臻品</strong><small>最高码率优先 · 自动回退</small></div>
+      <span class="dlq-tag">Hi-Res</span>
+    </button>
   </div>
 </div>
 
@@ -1319,8 +1364,20 @@
       <div class="prefs-pane" id="ppData">
         <div class="pref-row" style="border-top:none;padding-top:2px">
           <div>
-            <strong>默认下载音质</strong>
-            <small>默认使用高品质 320k；批量下载自动沿用此音质，无需逐首选择</small>
+            <strong>默认在线播放音质</strong>
+            <small>决定插件串流播放时的首选音质档位（也可随时在底部播放栏一键实时切换）</small>
+          </div>
+          <div class="seg-tabs" id="prefPlayQualityTabs">
+            <button type="button" class="seg-tab" data-pref-pq="standard">标准</button>
+            <button type="button" class="seg-tab active" data-pref-pq="high">极高 320k</button>
+            <button type="button" class="seg-tab" data-pref-pq="lossless">无损 FLAC</button>
+            <button type="button" class="seg-tab" data-pref-pq="hires">Hi-Res</button>
+          </div>
+        </div>
+        <div class="pref-row">
+          <div>
+            <strong>默认下载 / 缓存音质</strong>
+            <small>默认使用高品质 320k；批量缓存自动沿用此音质，无需逐首选择</small>
           </div>
           <div class="seg-tabs" id="prefDlQualityTabs">
             <button type="button" class="seg-tab" data-pref-dlq="standard">标准 128k</button>
@@ -1379,7 +1436,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Lyra · 天琴 v2.0.0</strong>
+            <strong>Lyra · 天琴 v2.1.0</strong>
             <small id="updateStatusText">Created by Fuer Yang · MIT Open-Source License · Pure Local, Cloud & Plugin Player</small>
           </div>
           <div class="about-links">
@@ -1527,6 +1584,35 @@
   </div>
 </div>
 
+<!-- Taste Customization Modal (Local Preference Profile for Daily Picks & Roam FM) -->
+<div class="modal-backdrop" id="tasteModal" hidden>
+  <div class="modal modal-md">
+    <div class="modal-head">
+      <div>
+        <h3>定制你的音乐品味</h3>
+        <p class="modal-sub">挑选喜欢的曲风、主题或歌手关键词，今日精选与私人漫游 FM 将结合你的本地曲库与已启用插件动态排序。</p>
+      </div>
+      <button class="icon-mini" id="tasteModalClose">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="pref-section-label">偏好风格与氛围（可多选）</div>
+      <div class="taste-pick-grid" id="tasteStylePicks"></div>
+      <div class="pref-section-label" style="margin-top:8px">关注的音乐人 / 关键词</div>
+      <div class="taste-pick-grid" id="tasteArtistPicks"></div>
+      <form class="inline-create-form" id="tasteCustomArtistForm" style="border-top:none;padding-top:4px">
+        <input type="text" id="tasteCustomArtistInput" placeholder="输入自定义歌手或关键词并回车添加…">
+        <button type="submit" class="btn-subtle">添加</button>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <span class="modal-foot-info" id="tasteSelInfo">已选 0 项</span>
+      <button type="button" class="btn-accent" id="tasteSaveBtn">保存并刷新今日精选</button>
+    </div>
+  </div>
+</div>
+
 <!-- Clean Neutral About Lyra Modal (MIT Open Source, Zero Commercial Monetization) -->
 <div class="modal-backdrop" id="aboutModal" hidden>
   <div class="modal modal-md">
@@ -1534,7 +1620,7 @@
       <div class="coffee-head-brand">
         <img id="aboutBrandIcon" src="/static/assets/icons/mac_classic.png" alt="Lyra">
         <div>
-          <h3>Lyra · 天琴 v2.0.0</h3>
+          <h3>Lyra · 天琴 v2.1.0</h3>
           <p class="modal-sub">纯净开源 · 本地 Hi-Fi · 私有云与可扩展插件播放器</p>
         </div>
       </div>
@@ -1544,7 +1630,7 @@
     </div>
     <div class="modal-body coffee-body">
       <p class="coffee-story">
-        Lyra（天琴）由 <strong>Fuer Yang</strong> 设计与构建，遵循 <strong>MIT 开源协议</strong>。应用专注于跨端高质感聆听体验：支持本地多目录 Hi-Fi 曲库、WebDAV 与 Navidrome 个人私有云、全球开放网络电台、四向无框桌面歌词、全局诗意动效、10 段均衡器与跨端云同步。
+        Lyra（天琴）由 <strong>Fuer Yang</strong> 设计与构建，遵循 <strong>MIT 开源协议</strong>。应用专注于跨端高质感聆听体验：支持本地多目录 Hi-Fi 曲库、WebDAV 与 Navidrome 个人私有云、全球开放网络电台、实时播放音质切换、今日精选与漫游 FM、四向无框桌面歌词、全局诗意动效、10 段均衡器与跨端云同步。
       </p>
       <p class="coffee-story" style="opacity:.82;font-size:12.5px">
         <strong>合规与架构说明：</strong>Lyra 本身不含任何商业音乐平台的抓取代码或版权音频资源。用户可通过标准 MusicFree 兼容插件接口自行扩展外部音频来源，所有插件均在用户本地设备沙箱运行，跨端仅同步歌单与订阅链接。
@@ -1553,7 +1639,7 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <a class="btn-subtle" href="https://github.com/FuerYang0624/Lyra" target="_blank" rel="noopener">GitHub 开源仓库</a>
           <a class="btn-subtle" href="https://github.com/FuerYang0624/Lyra/blob/main/docs/PLUGIN_SPEC.md" target="_blank" rel="noopener">插件规范</a>
-          <button type="button" class="btn-subtle" id="aboutCheckUpdateBtn">检查更新 (v2.0.0)</button>
+          <button type="button" class="btn-subtle" id="aboutCheckUpdateBtn">检查更新 (v2.1.0)</button>
         </div>
         <span class="coffee-license-tag">MIT License · 100% Open Source</span>
       </div>
@@ -1622,6 +1708,9 @@
       <button class="player-icon-btn mini-only-btn" id="miniExpandBtn" title="恢复主窗口 (⌘⇧M)">
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
       </button>
+      <button class="player-icon-btn play-qual-pill" id="npPlayQualBtn" title="切换在线播放音质（标准 / 极高 / 无损 / Hi-Res）">
+        <span id="npPlayQualLbl">极高</span>
+      </button>
       <button class="player-icon-btn" id="dockSplitToggle" title="侧栏歌词 (L)">
         <svg class="sf-fill" viewBox="0 0 24 24" width="16" height="16"><path d="M6.2 17.5h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2H7.6c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4C6.9 5.3 5 7.9 5 11.4v4.1c0 1.1.5 2 1.2 2zm9.2 0h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2h-1.8c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4-2.6 1.1-4.5 3.7-4.5 7.2v4.1c0 1.1.5 2 1.2 2z"/></svg>
       </button>
@@ -1651,8 +1740,8 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/plugin_runtime.js?v=2"></script>
+<script src="/static/plugin_runtime.js?v=3"></script>
 <script src="/static/fx.js?v=2"></script>
-<script src="/static/app.js?v=22"></script>
+<script src="/static/app.js?v=23"></script>
 </body>
 </html>

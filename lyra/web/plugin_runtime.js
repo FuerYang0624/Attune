@@ -1359,27 +1359,35 @@
     return { items: allItems, byPlugin, errors };
   }
 
+  const QUALITY_ORDERS = {
+    standard: ['standard', 'low', 'high', 'super'],
+    high:     ['high', 'standard', 'low', 'super'],
+    lossless: ['super', 'high', 'standard', 'low'],
+    hires:    ['super', 'high', 'standard', 'low'],
+  };
+  const QUALITY_LABELS = {
+    low: '标准',
+    standard: '标准 128k',
+    high: '极高 320k',
+    super: '无损 FLAC',
+  };
+
   async function resolveMediaSource(track, preferredQuality = 'high') {
     if (!track) return null;
     if (track.direct_url && !track.plugin_id) {
-      return { url: track.direct_url, headers: {}, qualityUsed: 'standard' };
+      return { url: track.direct_url, headers: {}, qualityUsed: 'standard', qualityLabel: '标准', lossless: false, ext: 'mp3' };
     }
     const entry = track.plugin_id ? registry.get(track.plugin_id) : null;
     if (!entry || !entry.instance) {
-      if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard' };
+      if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard', qualityLabel: '标准', lossless: false, ext: 'mp3' };
       return null;
     }
     if (typeof entry.instance.getMediaSource !== 'function') {
-      if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard' };
+      if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard', qualityLabel: '标准', lossless: false, ext: 'mp3' };
       return null;
     }
 
-    const orderMap = {
-      standard: ['standard', 'low', 'high', 'super'],
-      high: ['high', 'standard', 'low', 'super'],
-      lossless: ['super', 'high', 'standard', 'low'],
-    };
-    const qualities = orderMap[preferredQuality] || orderMap.high;
+    const qualities = QUALITY_ORDERS[preferredQuality] || QUALITY_ORDERS.high;
     const rawItem = track.raw_item || {
       id: String(track.track_id || '').split(':').slice(2).join(':'),
       title: track.song_name,
@@ -1394,19 +1402,58 @@
         if (res && typeof res.url === 'string' && /^https?:\/\//i.test(res.url)) {
           const headers = Object.assign({}, res.headers || {});
           if (res.userAgent && !headers['User-Agent']) headers['User-Agent'] = res.userAgent;
+          const lower = res.url.toLowerCase();
+          const ext = lower.includes('.flac') ? 'flac' : (lower.includes('.wav') ? 'wav' : (lower.includes('.m4a') ? 'm4a' : 'mp3'));
+          const isLossless = q === 'super' || ext === 'flac' || ext === 'wav';
           return {
             url: res.url,
             headers,
             qualityUsed: q,
-            ext: res.url.toLowerCase().includes('.flac') ? 'flac' : (res.url.toLowerCase().includes('.m4a') ? 'm4a' : 'mp3'),
+            qualityLabel: isLossless ? '无损 FLAC' : (QUALITY_LABELS[q] || '高品质'),
+            lossless: isLossless,
+            ext,
           };
         }
       } catch (_) {
         // try next quality tier
       }
     }
-    if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard' };
+    if (track.direct_url) return { url: track.direct_url, headers: {}, qualityUsed: 'standard', qualityLabel: '标准', lossless: false, ext: 'mp3' };
     return null;
+  }
+
+  async function resolveWithAutoFallback(track, preferredQuality = 'high') {
+    const primary = await resolveMediaSource(track, preferredQuality);
+    if (primary && primary.url) return primary;
+    if (!track || !track.song_name) return null;
+    const otherIds = getEnabledEntries().map((e) => e.id).filter((id) => id !== track.plugin_id);
+    if (!otherIds.length) return null;
+    const sr = await search(`${track.song_name} ${track.singers || ''}`.trim(), 1, 'music', { pluginIds: otherIds, timeoutMs: 7000 });
+    for (const cand of (sr.items || []).slice(0, 4)) {
+      const m = await resolveMediaSource(cand, preferredQuality);
+      if (m && m.url) return Object.assign({}, m, { fallbackPlatform: cand.plugin_platform });
+    }
+    return null;
+  }
+
+  async function testPlugin(id) {
+    const entry = registry.get(id);
+    if (!entry || !entry.instance) return { ok: false, error: '插件未加载' };
+    const t0 = Date.now();
+    try {
+      if (typeof entry.instance.getTopLists === 'function') {
+        const tl = await withTimeout(entry.instance.getTopLists(), 8000, entry.platform);
+        return { ok: true, ms: Date.now() - t0, detail: `榜单组 ${(tl || []).length} 个` };
+      }
+      if (typeof entry.instance.search === 'function') {
+        const sr = await withTimeout(entry.instance.search('piano', 1, 'music'), 8000, entry.platform);
+        const cnt = Array.isArray(sr) ? sr.length : ((sr && Array.isArray(sr.data)) ? sr.data.length : 0);
+        return { ok: true, ms: Date.now() - t0, detail: `返回 ${cnt} 条结果` };
+      }
+      return { ok: true, ms: Date.now() - t0, detail: '插件结构正常' };
+    } catch (err) {
+      return { ok: false, ms: Date.now() - t0, error: err.message || String(err) };
+    }
   }
 
   async function getLyric(track) {
@@ -1495,7 +1542,7 @@
    * 8. Public API
    * ========================================================================= */
   global.LyraPlugins = {
-    version: '2.0.0',
+    version: '2.1.0',
     configure(opts = {}) {
       Object.assign(runtimeCfg, opts);
     },
@@ -1515,8 +1562,10 @@
     removePlugin,
     removeSubscription,
     refreshAllSubscriptions,
+    testPlugin,
     search,
     resolveMediaSource,
+    resolveWithAutoFallback,
     getLyric,
     getTopLists,
     getTopListDetail,
