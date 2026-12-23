@@ -1183,9 +1183,13 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
 }
 .plaza-plat-badge.plat-netease{background:rgba(194,35,44,.82)}
 .plaza-plat-badge.plat-qq{background:rgba(28,168,94,.84)}
+.plaza-plat-badge.plat-migu{background:rgba(219,39,119,.84)}
 .plaza-plat-badge.plat-soda{background:rgba(124,58,237,.84)}
 .plaza-plat-badge.plat-kugou{background:rgba(28,118,225,.84)}
 .plaza-plat-badge.plat-kuwo{background:rgba(217,125,14,.86)}
+.plaza-plat-badge.plat-global{background:rgba(14,132,168,.88)}
+.plaza-load-more-wrap{display:flex;justify-content:center;padding:22px 0 12px}
+.plaza-load-more-btn{padding:8px 22px;border-radius:999px;font-size:12.5px;font-weight:500}
 .tag-pill{
   font-size:11.5px;padding:4px 11px;border-radius:999px;background:var(--surface);
   border:1px solid var(--line);color:var(--muted);transition:all .12s;
@@ -1528,7 +1532,7 @@ html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#1214
 .dock-resizer{display:none}
 .workspace.dock-open .dock-resizer{display:block}
 
-/* ---------- Independent Multi-Column Right Glass Panels (Wide Single-Lyrics + Smooth Narrow on Comments) ---------- */
+/* ---------- Refined macOS Floating Glass Right Panels (Sleek Apple-Music Proportions) ---------- */
 .dock-columns{
   display:flex; align-items:stretch; flex-shrink:0; gap:0;
   padding:12px 0 calc(var(--player-h) + 22px) 0;
@@ -1538,32 +1542,29 @@ html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#1214
 .dock-col{
   position:relative;
   width:0; opacity:0; overflow:hidden; flex-shrink:0; pointer-events:none;
-  border-radius:18px;
+  border-radius:16px;
   background:
-    linear-gradient(175deg, rgba(var(--cover-rgb), var(--dock-wash-alpha)) 0%, rgba(var(--cover-rgb2), calc(var(--dock-wash-alpha) * .58)) 48%, transparent 100%),
+    linear-gradient(180deg, rgba(var(--cover-rgb), calc(var(--dock-wash-alpha) * 1.15)) 0%, rgba(var(--cover-rgb2), calc(var(--dock-wash-alpha) * .48)) 38%, transparent 82%),
     var(--dock-bg);
-  backdrop-filter:saturate(180%) blur(26px);-webkit-backdrop-filter:saturate(180%) blur(26px);
+  backdrop-filter:saturate(185%) blur(28px);-webkit-backdrop-filter:saturate(185%) blur(28px);
   border:0 solid var(--glass-border);
   box-shadow:none;
   display:flex; flex-direction:column; min-height:0;
-  transition:width .28s cubic-bezier(.22,1,.36,1), opacity .18s, background .65s ease;
+  transition:width .26s cubic-bezier(.22,1,.36,1), opacity .18s, background .65s ease;
 }
 .dock-col.open{
-  width:var(--dock-col-w, clamp(300px, 26vw, 356px)); opacity:1; pointer-events:auto;
-  border-width:1px; box-shadow:var(--shadow-md);
+  width:var(--dock-col-w, clamp(288px, 23vw, 344px)); opacity:1; pointer-events:auto;
+  border-width:1px; box-shadow:var(--shadow-md), inset 0 1px 0 rgba(255,255,255,.10);
 }
-/* Single Lyrics Wide Mode (roughly width of Lyrics + Comments combined!) */
+/* Sleek, well-proportioned Solo Lyrics width (drag #dockResizer anytime for custom width) */
 .dock-columns.single-lyrics .dock-col.open{
-  width:var(--dock-single-w, clamp(490px, 43vw, 660px));
+  width:var(--dock-single-w, clamp(308px, 24vw, 368px));
 }
-.dock-columns.single-lyrics .lyrics-scroll{padding:28px 34px 56px}
-.dock-columns.single-lyrics .lyrics-scroll .lr{font-size:17px;line-height:1.68;padding:9px 10px}
-.dock-columns.single-lyrics .lyrics-scroll .lr.active{font-size:19.5px}
 .dock-columns.multi-open .dock-col.open{
-  width:var(--dock-multi-w, clamp(266px, 23.5vw, 332px));
+  width:var(--dock-multi-w, clamp(260px, 21vw, 310px));
 }
 .dock-columns.triple-open .dock-col.open{
-  width:clamp(228px, 19vw, 276px);
+  width:clamp(224px, 18.5vw, 268px);
 }
 .dock-columns.resizing .dock-col{transition:none !important}
 
@@ -1610,33 +1611,55 @@ html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#1214
 .dock-pane{display:none;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .dock-pane.active{display:flex}
 
-.dock-now{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:1px solid var(--line);flex-shrink:0}
-.dock-now-cover{width:38px;height:38px;border-radius:8px;background:var(--surface-2);overflow:hidden;display:grid;place-items:center;color:var(--muted-2);flex-shrink:0;border:1px solid var(--line);box-shadow:0 3px 10px rgba(var(--cover-rgb),.22)}
+.dock-now{
+  display:flex;align-items:center;gap:10px;
+  margin:9px 12px 2px;padding:8px 10px;border-radius:12px;
+  background:var(--surface-soft);border:1px solid var(--line);flex-shrink:0;
+}
+.dock-now-cover{
+  width:42px;height:42px;border-radius:9px;background:var(--surface-2);overflow:hidden;
+  display:grid;place-items:center;color:var(--muted-2);flex-shrink:0;
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 5px 14px rgba(var(--cover-rgb),.28);
+}
 .dock-now-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .dock-now-meta{min-width:0;flex:1}
-.dock-now-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dock-now-artist{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.dock-now-title{font-size:13px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dock-now-artist{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 
-/* High-Contrast Crisp Lyrics Typography (Effortless to read on EVERY theme & wallpaper!) */
+/* Refined Apple-Music-Grade Side Lyrics Typography & Atmospheric Rhythm */
 .lyrics-scroll{
-  position:relative;flex:1;overflow-y:auto;padding:24px 20px 46px;scroll-behavior:smooth;
-  mask-image:linear-gradient(transparent, #000 8%, #000 88%, transparent);
-  -webkit-mask-image:linear-gradient(transparent, #000 8%, #000 88%, transparent);
+  position:relative;flex:1;overflow-y:auto;padding:18px 14px 64px;scroll-behavior:smooth;
+  mask-image:linear-gradient(transparent, #000 10%, #000 84%, transparent);
+  -webkit-mask-image:linear-gradient(transparent, #000 10%, #000 84%, transparent);
+  scrollbar-width:thin;
 }
+.lyrics-scroll::-webkit-scrollbar{width:4px}
+.lyrics-scroll::-webkit-scrollbar-thumb{background:transparent;border-radius:99px}
+.lyrics-scroll:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
 .lyrics-scroll .lr{
-  font-size:15px;line-height:1.62;color:var(--text);opacity:.66;padding:7.5px 8px;border-radius:8px;
-  cursor:pointer;transition:opacity .22s, color .22s, transform .22s, background .14s;transform-origin:left;
+  font-size:14px;line-height:1.56;letter-spacing:-.005em;
+  color:var(--text);opacity:.44;padding:6.5px 10px;border-radius:10px;
+  cursor:pointer;
+  transition:opacity .26s ease, color .24s ease, transform .26s cubic-bezier(.22,1,.36,1), background .18s ease, font-size .2s ease;
+  transform-origin:left center;
 }
-.lyrics-scroll .lr:hover{opacity:.94;background:var(--surface-hover)}
-.lyrics-scroll .lr .lr-sub{display:block;font-size:12.5px;opacity:.84;margin-top:2px}
-.lyrics-scroll .lr.active{color:var(--text);opacity:1;font-weight:750;transform:scale(1.032)}
+.lyrics-scroll .lr:hover{opacity:.86;background:var(--surface-soft)}
+.lyrics-scroll .lr .lr-sub{display:block;font-size:11.5px;line-height:1.45;opacity:.76;margin-top:2.5px;font-weight:400}
+.lyrics-scroll .lr.active{
+  font-size:16.5px;line-height:1.52;letter-spacing:-.015em;
+  color:var(--text);opacity:1;font-weight:700;
+  padding:8.5px 10px;transform:translateX(2px);
+  background:linear-gradient(90deg, rgba(var(--cover-rgb), .12) 0%, rgba(var(--cover-rgb), .03) 76%, transparent 100%);
+}
+.lyrics-scroll .lr.active .lr-sub{opacity:.9;font-size:12px}
 .lyrics-scroll .lr.active .lr-txt{
   display:inline;
-  background-image:linear-gradient(90deg, var(--text) 0%, var(--text) var(--k-pct, 100%), var(--muted) calc(var(--k-pct, 100%) + 10%), var(--muted) 100%);
+  background-image:linear-gradient(90deg, var(--text) 0%, var(--text) var(--k-pct, 100%), var(--muted) calc(var(--k-pct, 100%) + 12%), var(--muted) 100%);
   -webkit-background-clip:text; background-clip:text; color:transparent;
 }
-.immersive-lyrics-scroll .lr{color:rgba(255,255,255,.72);opacity:1}
-.immersive-lyrics-scroll .lr.active{color:#FFFFFF;text-shadow:0 2px 18px rgba(var(--cover-rgb),.55)}
+.immersive-lyrics-scroll .lr{color:rgba(255,255,255,.72);opacity:1;background:none !important;transform:none}
+.immersive-lyrics-scroll .lr.active{color:#FFFFFF;font-size:inherit;background:none !important;transform:scale(var(--imm-active-scale, 1.12));text-shadow:0 2px 18px rgba(var(--cover-rgb),.55)}
 .immersive-lyrics-scroll .lr.active .lr-txt{
   background-image:linear-gradient(90deg, #FFFFFF 0%, #FFFFFF var(--k-pct, 100%), rgba(255,255,255,.56) calc(var(--k-pct, 100%) + 10%), rgba(255,255,255,.56) 100%);
   -webkit-background-clip:text; background-clip:text; color:transparent;

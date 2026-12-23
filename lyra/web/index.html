@@ -327,7 +327,7 @@
         <div class="import-top-bar">
           <div>
             <h2 class="page-title-sm">歌单广场</h2>
-            <p class="charts-sub">搜全网精选公开歌单，或粘贴汽水、网易云、QQ、酷我、咪咕、酷狗等 24 平台歌单链接秒速导入</p>
+            <p class="charts-sub">聚合全网口碑公开歌单（国内主流 + 咪咕 + 海外 Deezer / Audius 全球精选），或粘贴 24 平台链接秒速导入</p>
           </div>
           <div class="seg-tabs">
             <button type="button" class="seg-tab active" data-itab="plaza" id="itabPlaza">发现歌单</button>
@@ -338,16 +338,19 @@
         <div id="importPlazaBox">
           <form class="import-form" id="plazaSearchForm" autocomplete="off">
             <svg class="sf search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input id="plazaSearchInput" type="text" placeholder="搜索网易云、QQ、汽水、酷狗、酷我公开歌单，如：经典老歌、学习专注、周杰伦…" spellcheck="false">
+            <input id="plazaSearchInput" type="text" placeholder="搜全网公开歌单（不限平台），如：经典老歌、Lo-Fi、学习专注、周杰伦、电影原声…" spellcheck="false">
             <button type="submit" class="btn-accent" id="plazaSearchBtn">搜索</button>
           </form>
           <div class="plaza-platform-tabs" id="plazaPlatformTabs">
-            <button type="button" class="p-pill active" data-pplat="all">全部平台</button>
-            <button type="button" class="p-pill" data-pplat="netease">网易云音乐</button>
+            <button type="button" class="p-pill active" data-pplat="all">全网精选</button>
+            <button type="button" class="p-pill" data-pplat="hq">口碑精品</button>
+            <button type="button" class="p-pill" data-pplat="netease">网易云</button>
             <button type="button" class="p-pill" data-pplat="qq">QQ 音乐</button>
-            <button type="button" class="p-pill" data-pplat="soda">汽水音乐</button>
+            <button type="button" class="p-pill" data-pplat="migu">咪咕音乐</button>
             <button type="button" class="p-pill" data-pplat="kugou">酷狗音乐</button>
             <button type="button" class="p-pill" data-pplat="kuwo">酷我音乐</button>
+            <button type="button" class="p-pill" data-pplat="soda">汽水 / 抖音</button>
+            <button type="button" class="p-pill" data-pplat="global">海外全球</button>
           </div>
           <div class="plaza-tags" id="plazaTags">
             <button type="button" class="tag-pill active" data-pq="全部精选">全部精选</button>
@@ -403,6 +406,9 @@
           <span id="plazaPublicHint">按主题检索全网高赞歌单</span>
         </div>
         <div class="plaza-grid" id="plazaGrid"></div>
+        <div class="plaza-load-more-wrap" id="plazaLoadMoreWrap" hidden>
+          <button type="button" class="btn-subtle plaza-load-more-btn" id="plazaLoadMoreBtn">加载更多全网公开歌单</button>
+        </div>
       </div>
 
       <div class="list-toolbar" id="importToolbar" hidden>
@@ -1362,7 +1368,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Lyra · 天琴 v2.3.0</strong>
+            <strong>Lyra · 天琴 v2.3.1</strong>
             <small id="updateStatusText">Created by Fuer Yang · MIT Open-Source License · Upstream musicdl (Apache-2.0)</small>
           </div>
           <div class="about-links">
@@ -1584,7 +1590,7 @@
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.3.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.3.1)</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
       </div>

@@ -11,6 +11,7 @@ import time
 import uuid
 import json
 import queue
+import random
 import shutil
 import hashlib
 import inspect
@@ -3485,16 +3486,22 @@ def api_plaza_browse():
     category = (request.args.get('category') or '全部精选').strip() or '全部精选'
     q = (request.args.get('q') or '').strip()
     try:
-        limit = max(8, min(36, int(request.args.get('limit') or 24)))
+        limit = max(8, min(60, int(request.args.get('limit') or 36)))
     except Exception:
-        limit = 24
+        limit = 36
     try:
-        items = browse_plaza_playlists(platform=platform, category=category, keyword=q, limit=limit)
+        page = max(1, min(15, int(request.args.get('page') or 1)))
+    except Exception:
+        page = 1
+    try:
+        items = browse_plaza_playlists(platform=platform, category=category, keyword=q, limit=limit, page=page)
         return jsonify({
             'ok': True,
             'platform': platform,
             'category': category,
             'query': q,
+            'page': page,
+            'has_more': len(items) >= min(12, limit // 2),
             'count': len(items),
             'playlists': items,
         })
@@ -4214,30 +4221,73 @@ def api_plaza_curated_detail(cid):
     cache_key = (cid, slot, manual_off)
     cached = _CURATED_CACHE.get(cache_key)
     if cached and (time.time() - cached['ts'] < 3600):
+        META_CACHE.put_many(cached['tracks'])
         return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': cached['tracks']})
 
     pool = list(pl['queries'])
     rng = random.Random(f'{cid}:{slot}:{manual_off}')
     rng.shuffle(pool)
-    selected_queries = pool[:10]
+    selected_queries = pool[:12]
 
     def _fetch_one(q):
-        recs = _direct_migu_search_records(q, limit=1)
-        if not recs:
-            recs = _direct_netease_search_records(q, limit=1)
-        if not recs:
-            recs = _direct_kuwo_search_records(q, limit=1)
-        if not recs:
-            return None
-        _, payload = REGISTRY.add_persisted(recs[0])
-        return payload
+        try:
+            recs = _direct_migu_search_records(q, limit=1)
+            if not recs:
+                recs = _direct_netease_search_records(q, limit=1)
+            if not recs:
+                recs = _direct_kuwo_search_records(q, limit=1)
+            if recs:
+                _, payload = REGISTRY.add_persisted(recs[0])
+                return payload
+        except Exception:
+            pass
+        # Resilient metadata-only fallback via NetEase cloudsearch so curated tracks NEVER drop!
+        try:
+            r = requests.post(
+                'https://music.163.com/api/cloudsearch/pc',
+                data={'s': q, 'type': 1, 'limit': 1, 'offset': 0},
+                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
+                timeout=4, verify=False,
+            )
+            songs = ((r.json() or {}).get('result') or {}).get('songs') or []
+            if songs:
+                s = songs[0]
+                name = (s.get('name') or '').strip()
+                singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or '未知艺人'
+                al = s.get('al') or {}
+                dur_s = int(round((s.get('dt') or 0) / 1000.0))
+                m, sec = divmod(dur_s, 60)
+                return {
+                    'track_id': f'NeteaseMusicClient:{s.get("id") or make_norm_key(name, singers)}',
+                    'identifier': str(s.get('id') or ''),
+                    'source_id': 'NeteaseMusicClient',
+                    'source': '网易云',
+                    'source_label': '网易云音乐',
+                    'song_name': name,
+                    'singers': singers,
+                    'album': al.get('name') or '',
+                    'duration': f'{m:02d}:{sec:02d}' if dur_s else '',
+                    'duration_sec': dur_s,
+                    'cover_url': al.get('picUrl') or '',
+                    'ext': '', 'file_size': '', 'lossless': False, 'has_lyric': True, 'needs_resolve': True,
+                }
+        except Exception:
+            pass
+        return None
 
     tracks = []
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    seen = set()
+    with ThreadPoolExecutor(max_workers=8) as ex:
         for t in ex.map(_fetch_one, selected_queries):
-            if t:
-                tracks.append(t)
+            if not t or not t.get('song_name'):
+                continue
+            nk = make_norm_key(t['song_name'], t.get('singers', ''))
+            if nk in seen:
+                continue
+            seen.add(nk)
+            tracks.append(t)
     if tracks:
+        META_CACHE.put_many(tracks)
         _CURATED_CACHE[cache_key] = {'ts': time.time(), 'tracks': tracks}
     return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': tracks})
 

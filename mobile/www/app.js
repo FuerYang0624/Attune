@@ -9,7 +9,7 @@
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -606,16 +606,32 @@ function renderMobPlazaCats() {
     b.onclick = () => { mobPlazaCat = b.dataset.mcat; renderMobPlazaCats(); loadMobilePublicPlaza(); };
   });
 }
-async function loadMobilePublicPlaza() {
+let mobPlazaPage = 1;
+let mobPlazaItems = [];
+
+async function loadMobilePublicPlaza(append = false) {
   const grid = $('#mobPublicPlazaGrid');
+  const moreBtn = $('#mobPlazaMoreBtn');
   if (!grid || !E.browseMobilePlaza) return;
-  grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:18px 0"><span class="spin"></span>正在加载歌单…</div>`;
-  const list = await E.browseMobilePlaza(mobPlazaPlatform, mobPlazaCat);
-  if (!list.length) {
+  if (!append) {
+    mobPlazaPage = 1;
+    mobPlazaItems = [];
+    grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:18px 0"><span class="spin"></span>正在聚合全网公开歌单…</div>`;
+    if (moreBtn) moreBtn.hidden = true;
+  } else {
+    mobPlazaPage += 1;
+    if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = '加载中…'; }
+  }
+  const list = await E.browseMobilePlaza(mobPlazaPlatform, mobPlazaCat, mobPlazaPage);
+  if (!append && !list.length) {
     grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:14px 0">暂无相关歌单，换个分类试试</div>`;
+    if (moreBtn) moreBtn.hidden = true;
     return;
   }
-  grid.innerHTML = list.map((p, idx) => `
+  const seen = new Set(mobPlazaItems.map(x => x.id));
+  const fresh = list.filter(x => x && !seen.has(x.id));
+  mobPlazaItems = append ? [...mobPlazaItems, ...fresh] : fresh;
+  grid.innerHTML = mobPlazaItems.map((p, idx) => `
     <button type="button" class="pl-plaza-card" data-pubidx="${idx}">
       <img src="${esc(p.cover)}" alt="" loading="lazy">
       <span class="pl-plaza-tag">${esc(p.tag)}</span>
@@ -623,19 +639,25 @@ async function loadMobilePublicPlaza() {
       <small>${esc(p.sub)}</small>
     </button>`).join('');
   grid.querySelectorAll('[data-pubidx]').forEach(card => {
-    const meta = list[Number(card.dataset.pubidx)];
+    const meta = mobPlazaItems[Number(card.dataset.pubidx)];
     card.onclick = () => openPopularPlaylist(meta, false);
   });
+  if (moreBtn) {
+    moreBtn.disabled = false;
+    moreBtn.textContent = '加载更多全网歌单';
+    moreBtn.hidden = fresh.length < 4;
+  }
 }
+if ($('#mobPlazaMoreBtn')) $('#mobPlazaMoreBtn').onclick = () => loadMobilePublicPlaza(true);
 $$('#mobPlazaPlatTabs [data-mp]').forEach(b => {
   b.onclick = () => {
     mobPlazaPlatform = b.dataset.mp || 'all';
     $$('#mobPlazaPlatTabs [data-mp]').forEach(x => x.classList.toggle('active', x === b));
-    loadMobilePublicPlaza();
+    loadMobilePublicPlaza(false);
   };
 });
 renderMobPlazaCats();
-loadMobilePublicPlaza();
+loadMobilePublicPlaza(false);
 
 if ($('#discoverMorePlazaBtn')) {
   $('#discoverMorePlazaBtn').onclick = () => {
@@ -669,9 +691,15 @@ async function openPopularPlaylist(meta, forceRefresh = false) {
   try {
     let tracks = forceRefresh ? null : curatedCache[cacheKey];
     if (!tracks || !tracks.length) {
-      tracks = meta.queries
-        ? await E.resolveCuratedPlaylist(meta, seed)
-        : ((await E.fetchNetEasePlaylist(meta.id, 60)).tracks || []);
+      if (meta.queries) {
+        tracks = await E.resolveCuratedPlaylist(meta, seed);
+      } else if (meta.platform === 'migu' && E.fetchMiguPlaylist) {
+        tracks = ((await E.fetchMiguPlaylist(meta.rawId || String(meta.id).replace(/^mg:/, ''))).tracks) || [];
+      } else if (meta.platform === 'deezer' && E.fetchDeezerPlaylist) {
+        tracks = ((await E.fetchDeezerPlaylist(meta.rawId || String(meta.id).replace(/^dz:/, ''))).tracks) || [];
+      } else {
+        tracks = ((await E.fetchNetEasePlaylist(meta.id, 60)).tracks) || [];
+      }
       if (tracks.length) curatedCache[cacheKey] = tracks;
     }
     activePlazaData = { name: meta.title, tracks };

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lyra-music"
-version = "2.3.0"
+version = "2.3.1"
 description = "Lyra (天琴) — Celestial cross-platform music workspace with native macOS app, borderless Karaoke desktop lyrics, multi-source lossless streaming, hot comments, and cloud sync."
 readme = "README.md"
 license = { text = "MIT" }

@@ -2326,17 +2326,28 @@ async function openCuratedPlaylist(pl, forceRefresh = false) {
   $('#importResults').innerHTML = `<li class="loading-row"><span class="spin"></span> 正在为你加载「${esc(pl.name)}」曲目…</li>`;
   setStatus('#importStatus', true, `正在加载策展歌单「${pl.name}」…`);
   try {
-    const res = await fetch(`/api/plaza/curated/${encodeURIComponent(pl.id)}${forceRefresh ? '?refresh=1' : ''}`).then(r => r.json());
+    const resp = await fetch(`/api/plaza/curated/${encodeURIComponent(pl.id)}${forceRefresh ? '?refresh=1' : ''}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const res = await resp.json();
     if (myId !== activeImportId) return;
-    importResults = res.tracks || [];
+    importResults = (res.tracks || []).map(normalizeTrackMeta);
     const ul = $('#importResults');
     ul.innerHTML = '';
-    importResults.forEach((tr, i) => ul.appendChild(createTrackRow(tr, { list: importResults, index: i, ctxId: `curated:${pl.id}` })));
+    if (!importResults.length) {
+      ul.innerHTML = `<li class="loading-row">暂时未匹配到曲目，点击上方「换一批」重试</li>`;
+      $('#importToolbarMeta').textContent = '0 首';
+      setStatus('#importStatus', false, '暂未获取到曲目');
+      return;
+    }
+    importResults.forEach((tr, i) => ul.appendChild(createTrackRow(tr, {
+      onPlay: () => { isRoamMode = false; startQueueFromList(importResults, i, `curated:${pl.id}`); },
+    })));
     $('#importToolbarMeta').textContent = `${importResults.length} 首 · ${res.period_badge || '每4小时自动更新'}`;
     setStatus('#importStatus', false, `已加载「${pl.name}」共 ${importResults.length} 首（每 4 小时自动轮换）`);
   } catch {
     if (myId !== activeImportId) return;
-    $('#importResults').innerHTML = `<li class="loading-row">策展歌单加载失败，请重试</li>`;
+    $('#importResults').innerHTML = `<li class="loading-row">策展歌单加载失败，请点击「换一批」重试</li>`;
+    $('#importToolbarMeta').textContent = '加载失败';
     setStatus('#importStatus', false, '加载失败');
   }
 }
@@ -2388,67 +2399,108 @@ $$('#plazaTags .tag-pill').forEach(btn => {
   };
 });
 
-async function browsePlazaPlaylists() {
+let plazaPage = 1;
+let plazaShownIds = new Set();
+
+function renderPlazaCards(list, grid, append = false) {
+  if (!append) {
+    grid.innerHTML = '';
+    plazaShownIds.clear();
+  }
+  let added = 0;
+  list.forEach(pl => {
+    const uid = pl.id || pl.url || pl.name;
+    if (uid && plazaShownIds.has(uid)) return;
+    if (uid) plazaShownIds.add(uid);
+    added++;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'plaza-card';
+    const csrc = pl.cover_url ? `/api/cover-url?u=${encodeURIComponent(pl.cover_url)}` : '';
+    const playStr = pl.play_count >= 10000 ? `${(pl.play_count / 10000).toFixed(1)}万` : (pl.play_count ? String(pl.play_count) : '');
+    const countStr = pl.track_count ? `${pl.track_count}首` : '';
+    const badgeTxt = [countStr, playStr].filter(Boolean).join(' · ');
+    const platCls = `plat-${pl.platform || 'netease'}`;
+    card.innerHTML = `
+      <div class="plaza-cover">
+        ${csrc ? `<img src="${csrc}" loading="lazy">` : ''}
+        <span class="plaza-plat-badge ${platCls}">${esc(pl.source_label || '歌单')}</span>
+        ${badgeTxt ? `<span class="plaza-count">${esc(badgeTxt)}</span>` : ''}
+        <span class="plaza-play-ov">${SVG.playLg}</span>
+      </div>
+      <div class="plaza-info">
+        <div class="plaza-title">${esc(pl.name)}</div>
+        <div class="plaza-creator">${esc(pl.creator || pl.source_label || '公开歌单')}</div>
+      </div>`;
+    card.onclick = () => {
+      $('#importUrlInput').value = pl.url;
+      if ($('#importSourceSelect')) $('#importSourceSelect').value = pl.source || 'auto';
+      $('#plazaGridWrap').hidden = true;
+      $('#importResultsWrap').hidden = false;
+      $('#importBackPlazaBtn').hidden = false;
+      if ($('#importRefreshCuratedBtn')) $('#importRefreshCuratedBtn').hidden = true;
+      runImportPlaylist(pl.url, pl.source || 'auto');
+    };
+    grid.appendChild(card);
+  });
+  return added;
+}
+
+async function browsePlazaPlaylists(append = false) {
   plazaLoaded = true;
-  const platLabels = { all: '全平台', netease: '网易云音乐', qq: 'QQ 音乐', soda: '汽水音乐', kugou: '酷狗音乐', kuwo: '酷我音乐' };
-  const scope = plazaKeyword ? `搜索「${plazaKeyword}」` : `${platLabels[plazaPlatform] || '全平台'} · ${plazaCategory}`;
-  setStatus('#importStatus', true, `正在加载 ${scope} 歌单…`);
-  $('#plazaGridWrap').hidden = false;
-  $('#importResultsWrap').hidden = true;
-  $('#importToolbar').hidden = true;
-  if ($('#plazaPublicHint')) $('#plazaPublicHint').textContent = `${scope} · 点击即刻展开播放或收藏`;
-  $('#plazaGrid').innerHTML = `<div class="loading-row" style="grid-column:1/-1"><span class="spin"></span> 正在同步五大平台歌单…</div>`;
+  if (!append) plazaPage = 1;
+  else plazaPage += 1;
+
+  const platLabels = {
+    all: '全网多平台精选', hq: '全网口碑精品', netease: '网易云音乐',
+    qq: 'QQ 音乐', migu: '咪咕音乐', kugou: '酷狗音乐', kuwo: '酷我音乐',
+    soda: '汽水 / 抖音', global: '海外全球精选',
+  };
+  const scope = plazaKeyword ? `搜索「${plazaKeyword}」` : `${platLabels[plazaPlatform] || '全网精选'} · ${plazaCategory}`;
+  const loadWrap = $('#plazaLoadMoreWrap');
+  const loadBtn = $('#plazaLoadMoreBtn');
+  if (append && loadBtn) { loadBtn.disabled = true; loadBtn.textContent = '正在加载更多歌单…'; }
+  else {
+    setStatus('#importStatus', true, `正在聚合 ${scope} 歌单…`);
+    $('#plazaGridWrap').hidden = false;
+    $('#importResultsWrap').hidden = true;
+    $('#importToolbar').hidden = true;
+    if ($('#plazaPublicHint')) $('#plazaPublicHint').textContent = `${scope} · 全网好歌单不限平台，点击即刻播放`;
+    $('#plazaGrid').innerHTML = `<div class="loading-row" style="grid-column:1/-1"><span class="spin"></span> 正在同步全网各大平台高质量公开歌单…</div>`;
+    if (loadWrap) loadWrap.hidden = true;
+  }
   try {
     const qs = new URLSearchParams({
       platform: plazaPlatform,
       category: plazaCategory,
       q: plazaKeyword,
-      limit: '24',
+      limit: '36',
+      page: String(plazaPage),
     });
     const data = await fetch(`/api/plaza/browse?${qs.toString()}`).then(r => r.json());
     const list = data.playlists || [];
     const grid = $('#plazaGrid');
-    grid.innerHTML = '';
-    if (!list.length) {
-      grid.innerHTML = `<div class="loading-row" style="grid-column:1/-1">当前筛选下暂未找到歌单，换个分类或平台试试</div>`;
+    if (!append && !list.length) {
+      grid.innerHTML = `<div class="loading-row" style="grid-column:1/-1">当前筛选下暂未找到歌单，换个分类或关键词试试</div>`;
       setStatus('#importStatus', false, '');
+      if (loadWrap) loadWrap.hidden = true;
       return;
     }
-    setStatus('#importStatus', false, `${scope} · 共加载 ${list.length} 张精选歌单`);
-    list.forEach(pl => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'plaza-card';
-      const csrc = pl.cover_url ? `/api/cover-url?u=${encodeURIComponent(pl.cover_url)}` : '';
-      const playStr = pl.play_count >= 10000 ? `${(pl.play_count / 10000).toFixed(1)}万` : (pl.play_count ? String(pl.play_count) : '');
-      const countStr = pl.track_count ? `${pl.track_count}首` : '';
-      const badgeTxt = [countStr, playStr].filter(Boolean).join(' · ');
-      const platCls = `plat-${pl.platform || 'netease'}`;
-      card.innerHTML = `
-        <div class="plaza-cover">
-          ${csrc ? `<img src="${csrc}" loading="lazy">` : ''}
-          <span class="plaza-plat-badge ${platCls}">${esc(pl.source_label || '歌单')}</span>
-          ${badgeTxt ? `<span class="plaza-count">${esc(badgeTxt)}</span>` : ''}
-          <span class="plaza-play-ov">${SVG.playLg}</span>
-        </div>
-        <div class="plaza-info">
-          <div class="plaza-title">${esc(pl.name)}</div>
-          <div class="plaza-creator">${esc(pl.creator || pl.source_label || '公开歌单')}</div>
-        </div>`;
-      card.onclick = () => {
-        $('#importUrlInput').value = pl.url;
-        if ($('#importSourceSelect')) $('#importSourceSelect').value = pl.source || 'auto';
-        $('#plazaGridWrap').hidden = true;
-        $('#importResultsWrap').hidden = false;
-        $('#importBackPlazaBtn').hidden = false;
-        if ($('#importRefreshCuratedBtn')) $('#importRefreshCuratedBtn').hidden = true;
-        runImportPlaylist(pl.url, pl.source || 'auto');
-      };
-      grid.appendChild(card);
-    });
+    const added = renderPlazaCards(list, grid, append);
+    setStatus('#importStatus', false, `${scope} · 已展示 ${plazaShownIds.size} 张全网精选歌单`);
+    if (loadWrap && loadBtn) {
+      loadBtn.disabled = false;
+      loadBtn.textContent = '加载更多全网公开歌单';
+      loadWrap.hidden = !(data.has_more && added > 0);
+    }
   } catch {
-    setStatus('#importStatus', false, '歌单广场加载失败');
+    if (loadBtn) { loadBtn.disabled = false; loadBtn.textContent = '重试加载更多'; }
+    if (!append) setStatus('#importStatus', false, '歌单广场加载失败');
   }
+}
+
+if ($('#plazaLoadMoreBtn')) {
+  $('#plazaLoadMoreBtn').onclick = () => browsePlazaPlaylists(true);
 }
 
 function searchPublicPlaylists(query) {
@@ -3397,12 +3449,18 @@ function syncDockColumnsUI() {
 /* ---------- Draggable Left Sidebar & Right Lyrics/Comments Resizers ---------- */
 (function initSplitResizers() {
   const root = document.documentElement.style;
+  // One-time v2.3.1 migration: reset oversized v2.3.0 wide single-lyrics width to sleek default!
+  if (!localStorage.getItem('lyra_dock_w_v231')) {
+    const oldW = Number(localStorage.getItem('lyra_dock_single_w') || 0);
+    if (oldW > 420) localStorage.removeItem('lyra_dock_single_w');
+    localStorage.setItem('lyra_dock_w_v231', '1');
+  }
   const savedSb = Number(localStorage.getItem('lyra_sidebar_w') || 0);
   if (savedSb >= 176 && savedSb <= 320) root.setProperty('--sidebar-w', `${savedSb}px`);
   const savedSingle = Number(localStorage.getItem('lyra_dock_single_w') || 0);
-  if (savedSingle >= 360 && savedSingle <= 780) root.setProperty('--dock-single-w', `${savedSingle}px`);
+  if (savedSingle >= 268 && savedSingle <= 520) root.setProperty('--dock-single-w', `${savedSingle}px`);
   const savedMulti = Number(localStorage.getItem('lyra_dock_multi_w') || 0);
-  if (savedMulti >= 220 && savedMulti <= 420) root.setProperty('--dock-multi-w', `${savedMulti}px`);
+  if (savedMulti >= 220 && savedMulti <= 400) root.setProperty('--dock-multi-w', `${savedMulti}px`);
 
   const sbHandle = $('#sidebarResizer');
   if (sbHandle) {
@@ -3438,17 +3496,17 @@ function syncDockColumnsUI() {
       const openCount = Number(openCols.lyrics) + Number(openCols.comments) + Number(openCols.utility);
       const isSingleLyrics = openCols.lyrics && openCount === 1;
       const onMove = (ev) => {
-        const totalRight = Math.max(260, window.innerWidth - ev.clientX - 18);
+        const totalRight = Math.max(250, window.innerWidth - ev.clientX - 18);
         if (isSingleLyrics) {
-          const w = Math.max(360, Math.min(Math.min(780, window.innerWidth - 460), Math.round(totalRight)));
+          const w = Math.max(268, Math.min(Math.min(520, window.innerWidth - 520), Math.round(totalRight)));
           root.setProperty('--dock-single-w', `${w}px`);
           localStorage.setItem('lyra_dock_single_w', String(w));
         } else if (openCount >= 2) {
-          const per = Math.max(220, Math.min(420, Math.round((totalRight - (openCount - 1) * 10) / openCount)));
+          const per = Math.max(220, Math.min(400, Math.round((totalRight - (openCount - 1) * 10) / openCount)));
           root.setProperty('--dock-multi-w', `${per}px`);
           localStorage.setItem('lyra_dock_multi_w', String(per));
         } else {
-          const w = Math.max(260, Math.min(540, Math.round(totalRight)));
+          const w = Math.max(250, Math.min(480, Math.round(totalRight)));
           root.setProperty('--dock-col-w', `${w}px`);
         }
       };

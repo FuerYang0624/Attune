@@ -1,6 +1,6 @@
 {
   "name": "lyra-mobile",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Lyra (天琴) Android APK & iOS Xcode wrapper via Capacitor",
   "private": true,
   "scripts": {

@@ -1115,49 +1115,124 @@ def _fast_qq_playlist(final_url: str):
     if not pl_id:
         m = re.search(r'/playlist/(\d+)', final_url)
         pl_id = m.group(1) if m else None
-    if not pl_id:
+    if not pl_id or not str(pl_id).isdigit():
         return None
 
-    r = requests.get(
-        'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg',
-        params={'type': 1, 'json': 1, 'utf8': 1, 'onlysong': 0, 'disstid': pl_id, 'format': 'json'},
-        headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
-        timeout=12, verify=False,
-    )
-    cd = (r.json().get('cdlist') or [{}])[0]
-    pl_name = cd.get('dissname') or f'QQ歌单 {pl_id}'
-    pl_cover = cd.get('logo') or ''
+    pl_name = ''
+    pl_cover = ''
     tracks = []
-    for t in (cd.get('songlist') or [])[:200]:
-        name = (t.get('songname') or '').strip()
-        if not name:
-            continue
-        singers = ' / '.join(s.get('name', '') for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
-        alb_mid = t.get('albummid') or ''
-        cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
-        tid = str(t.get('songmid') or t.get('songid') or '')
-        tracks.append({
-            'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
-            'identifier': tid,
-            'source_id': 'QQMusicClient',
-            'source': 'QQ',
-            'source_label': 'QQ音乐',
-            'song_name': name,
-            'singers': singers,
-            'album': t.get('albumname') or '',
-            'duration': fmt_duration_sec(t.get('interval')),
-            'cover_url': cover,
-            'ext': '',
-            'file_size': '',
-            'lossless': False,
-            'has_lyric': True,
-            'needs_resolve': True,
-        })
+    seen = set()
+
+    # Primary: Official QQ musicu.fcg uniform_get_Dissinfo (never blocked by privacy check!)
+    try:
+        for begin in (0, 100):
+            payload = {
+                'req_0': {
+                    'module': 'music.srfDissInfo.aiDissInfo',
+                    'method': 'uniform_get_Dissinfo',
+                    'param': {
+                        'disstid': int(pl_id), 'userinfo': 1, 'tag': 1, 'orderlist': 1,
+                        'song_begin': begin, 'song_num': 100, 'onlysonglist': 0 if begin == 0 else 1, 'ctx': 1,
+                    },
+                }
+            }
+            r = requests.post(
+                'https://u.y.qq.com/cgi-bin/musicu.fcg',
+                json=payload,
+                headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
+                timeout=10, verify=False,
+            )
+            data = ((r.json() or {}).get('req_0') or {}).get('data') or {}
+            if begin == 0:
+                di = data.get('dirinfo') or {}
+                pl_name = (di.get('title') or '').strip()
+                pl_cover = (di.get('picurl') or di.get('picurl2') or '').strip()
+            sl = data.get('songlist') or []
+            if not sl:
+                break
+            for t in sl:
+                name = (t.get('title') or t.get('name') or '').strip()
+                if not name:
+                    continue
+                tid = str(t.get('mid') or t.get('id') or '')
+                if tid and tid in seen:
+                    continue
+                if tid:
+                    seen.add(tid)
+                singers = ' / '.join(s.get('name', '') for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
+                alb = t.get('album') or {}
+                alb_mid = alb.get('mid') or ''
+                alb_name = alb.get('name') or alb.get('title') or ''
+                cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
+                tracks.append({
+                    'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
+                    'identifier': tid,
+                    'source_id': 'QQMusicClient',
+                    'source': 'QQ',
+                    'source_label': 'QQ音乐',
+                    'song_name': name,
+                    'singers': singers,
+                    'album': alb_name,
+                    'duration': fmt_duration_sec(t.get('interval')),
+                    'cover_url': cover,
+                    'ext': '',
+                    'file_size': '',
+                    'lossless': False,
+                    'has_lyric': True,
+                    'needs_resolve': True,
+                })
+            if len(sl) < 100:
+                break
+    except Exception:
+        pass
+
+    # Secondary fallback: legacy qzone endpoint
+    if not tracks:
+        try:
+            r = requests.get(
+                'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg',
+                params={'type': 1, 'json': 1, 'utf8': 1, 'onlysong': 0, 'disstid': pl_id, 'format': 'json'},
+                headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
+                timeout=10, verify=False,
+            )
+            cd = (r.json().get('cdlist') or [{}])[0]
+            pl_name = pl_name or cd.get('dissname') or f'QQ歌单 {pl_id}'
+            pl_cover = pl_cover or cd.get('logo') or ''
+            for t in (cd.get('songlist') or [])[:200]:
+                name = (t.get('songname') or '').strip()
+                if not name:
+                    continue
+                singers = ' / '.join(s.get('name', '') for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
+                alb_mid = t.get('albummid') or ''
+                cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
+                tid = str(t.get('songmid') or t.get('songid') or '')
+                tracks.append({
+                    'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
+                    'identifier': tid,
+                    'source_id': 'QQMusicClient',
+                    'source': 'QQ',
+                    'source_label': 'QQ音乐',
+                    'song_name': name,
+                    'singers': singers,
+                    'album': t.get('albumname') or '',
+                    'duration': fmt_duration_sec(t.get('interval')),
+                    'cover_url': cover,
+                    'ext': '',
+                    'file_size': '',
+                    'lossless': False,
+                    'has_lyric': True,
+                    'needs_resolve': True,
+                })
+        except Exception:
+            pass
+
+    if not tracks:
+        return None
     return {
         'fast': True,
         'source': 'QQMusicClient',
         'source_label': 'QQ音乐',
-        'playlist_name': pl_name,
+        'playlist_name': pl_name or f'QQ歌单 {pl_id}',
         'cover_url': pl_cover,
         'tracks': tracks,
     }
@@ -1337,6 +1412,134 @@ def _fast_kugou_playlist(final_url: str):
     }
 
 
+def _fast_deezer_playlist(final_url: str):
+    m = re.search(r'/playlist/(\d+)', final_url)
+    pl_id = m.group(1) if m else None
+    if not pl_id:
+        return None
+    pl_name = f'Deezer 歌单 {pl_id}'
+    pl_cover = ''
+    raw_tracks = []
+    try:
+        r = requests.get(f'https://api.deezer.com/playlist/{pl_id}', headers=DEFAULT_HEADERS, timeout=10, verify=False)
+        jd = r.json() or {}
+        if jd.get('title'):
+            pl_name = jd['title']
+        pl_cover = jd.get('picture_medium') or jd.get('picture_big') or ''
+        raw_tracks = ((jd.get('tracks') or {}).get('data')) or []
+    except Exception:
+        pass
+    if len(raw_tracks) < 40:
+        try:
+            r2 = requests.get(f'https://api.deezer.com/playlist/{pl_id}/tracks', params={'limit': 100}, headers=DEFAULT_HEADERS, timeout=10, verify=False)
+            extra = (r2.json() or {}).get('data') or []
+            if len(extra) > len(raw_tracks):
+                raw_tracks = extra
+        except Exception:
+            pass
+    tracks = []
+    seen = set()
+    for t in raw_tracks[:120]:
+        name = (t.get('title_short') or t.get('title') or '').strip()
+        if not name:
+            continue
+        artist = ((t.get('artist') or {}).get('name') or '').strip() or 'Unknown Artist'
+        tid = str(t.get('id') or '')
+        if tid and tid in seen:
+            continue
+        if tid:
+            seen.add(tid)
+        alb = t.get('album') or {}
+        tracks.append({
+            'track_id': f'DeezerMusicClient:{tid or make_norm_key(name, artist)}',
+            'identifier': tid,
+            'source_id': 'DeezerMusicClient',
+            'source': 'Deezer',
+            'source_label': '海外 · Deezer',
+            'song_name': name,
+            'singers': artist,
+            'album': alb.get('title') or '',
+            'duration': fmt_duration_sec(t.get('duration') or 0),
+            'cover_url': alb.get('cover_medium') or alb.get('cover_big') or pl_cover,
+            'ext': '',
+            'file_size': '',
+            'lossless': False,
+            'has_lyric': True,
+            'needs_resolve': True,
+        })
+    if not tracks:
+        return None
+    return {
+        'fast': True,
+        'source': 'DeezerMusicClient',
+        'source_label': '海外 · Deezer',
+        'playlist_name': pl_name,
+        'cover_url': pl_cover,
+        'tracks': tracks,
+    }
+
+
+def _fast_audius_playlist(final_url: str):
+    m = re.search(r'/playlists/([A-Za-z0-9_-]+)', final_url)
+    pl_id = m.group(1) if m else None
+    if not pl_id:
+        return None
+    pl_name = f'Audius 歌单 {pl_id}'
+    pl_cover = ''
+    try:
+        rm = requests.get(f'https://discoveryprovider.audius.co/v1/playlists/{pl_id}', headers=DEFAULT_HEADERS, timeout=8, verify=False)
+        arr = (rm.json() or {}).get('data') or []
+        if isinstance(arr, list) and arr:
+            meta = arr[0]
+            pl_name = meta.get('playlist_name') or pl_name
+            art = meta.get('artwork') or {}
+            pl_cover = art.get('480x480') or art.get('150x150') or ''
+    except Exception:
+        pass
+    r = requests.get(f'https://discoveryprovider.audius.co/v1/playlists/{pl_id}/tracks', headers=DEFAULT_HEADERS, timeout=10, verify=False)
+    items = (r.json() or {}).get('data') or []
+    tracks = []
+    seen = set()
+    for t in items[:100]:
+        name = (t.get('title') or '').strip()
+        if not name:
+            continue
+        artist = ((t.get('user') or {}).get('name') or '').strip() or 'Indie Artist'
+        tid = str(t.get('id') or '')
+        if tid and tid in seen:
+            continue
+        if tid:
+            seen.add(tid)
+        art = t.get('artwork') or {}
+        tracks.append({
+            'track_id': f'AudiusMusicClient:{tid or make_norm_key(name, artist)}',
+            'identifier': tid,
+            'source_id': 'AudiusMusicClient',
+            'source': 'Audius',
+            'source_label': '海外 · Audius',
+            'song_name': name,
+            'singers': artist,
+            'album': t.get('genre') or '',
+            'duration': fmt_duration_sec(t.get('duration') or 0),
+            'cover_url': art.get('480x480') or art.get('150x150') or pl_cover,
+            'ext': '',
+            'file_size': '',
+            'lossless': False,
+            'has_lyric': True,
+            'needs_resolve': True,
+        })
+    if not tracks:
+        return None
+    return {
+        'fast': True,
+        'source': 'AudiusMusicClient',
+        'source_label': '海外 · Audius',
+        'playlist_name': pl_name,
+        'cover_url': pl_cover,
+        'tracks': tracks,
+    }
+
+
 FAST_PLAYLIST_FETCHERS = {
     'SodaMusicClient':    _fast_soda_playlist,
     'NeteaseMusicClient': _fast_netease_playlist,
@@ -1344,6 +1547,8 @@ FAST_PLAYLIST_FETCHERS = {
     'KuwoMusicClient':    _fast_kuwo_playlist,
     'MiguMusicClient':    _fast_migu_playlist,
     'KugouMusicClient':   _fast_kugou_playlist,
+    'DeezerMusicClient':  _fast_deezer_playlist,
+    'AudiusMusicClient':  _fast_audius_playlist,
 }
 
 
@@ -1351,10 +1556,17 @@ def fast_fetch_playlist(raw_input: str, source_hint: str = 'auto', detect_fn=Non
     url = extract_url_from_text(raw_input)
     if not url.startswith('http'):
         return None, url, source_hint
-    final_url = _resolve_redirect_url(url)
+    final_url = url if re.search(r'(deezer\.com/playlist/|audius\.co/playlists/|music\.163\.com/#/playlist|y\.qq\.com/n/ryqq/playlist|kugou\.com/yy/special|kuwo\.cn/playlist_detail|music\.migu\.cn/v3/music/playlist)', url, re.I) else _resolve_redirect_url(url)
     source = source_hint if (source_hint and source_hint != 'auto') else None
     if not source and detect_fn:
         source = detect_fn(final_url) or detect_fn(url)
+    if not source:
+        if 'deezer.com' in final_url:
+            source = 'DeezerMusicClient'
+        elif 'audius.co' in final_url:
+            source = 'AudiusMusicClient'
+        elif 'migu.cn' in final_url:
+            source = 'MiguMusicClient'
     fetcher = FAST_PLAYLIST_FETCHERS.get(source)
     if not fetcher:
         return None, final_url, source
@@ -1370,11 +1582,11 @@ def fast_fetch_playlist(raw_input: str, source_hint: str = 'auto', detect_fn=Non
 # ---------------------------------------------------------------------------
 # public playlist search & curated mood radios
 # ---------------------------------------------------------------------------
-def search_public_playlists(keyword: str, limit: int = 18):
+def search_public_playlists(keyword: str, limit: int = 18, offset: int = 0):
     kw = (keyword or '').strip() or '华语精选'
     r = requests.post(
         'https://music.163.com/api/cloudsearch/pc',
-        data={'s': kw, 'type': 1000, 'limit': limit, 'offset': 0},
+        data={'s': kw, 'type': 1000, 'limit': limit, 'offset': max(0, int(offset))},
         headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
         timeout=10, verify=False,
     )
@@ -1385,14 +1597,16 @@ def search_public_playlists(keyword: str, limit: int = 18):
         if not pid:
             continue
         out.append({
-            'id': str(pid),
+            'id': f'ne_{pid}',
+            'raw_id': str(pid),
             'name': p.get('name') or '',
             'cover_url': p.get('coverImgUrl') or '',
             'track_count': int(p.get('trackCount') or 0),
             'play_count': int(p.get('playCount') or 0),
             'creator': (p.get('creator') or {}).get('nickname') or '',
+            'platform': 'netease',
             'source': 'NeteaseMusicClient',
-            'source_label': '网易云音乐',
+            'source_label': '网易云',
             'url': f'https://music.163.com/#/playlist?id={pid}',
         })
     return out
@@ -1869,15 +2083,18 @@ def get_category_charts(
 
 
 # ---------------------------------------------------------------------------
-# Multi-Platform Playlist Plaza (NetEase / QQ / Qishui / Kugou / Kuwo)
+# Open-Web Multi-Platform Playlist Plaza (NetEase HQ / QQ / Migu / Kugou / Kuwo / Qishui / Global Deezer & Audius)
 # ---------------------------------------------------------------------------
 PLAZA_PLATFORMS = [
-    {'id': 'all',     'label': '全部平台'},
-    {'id': 'netease', 'label': '网易云音乐'},
+    {'id': 'all',     'label': '全网精选'},
+    {'id': 'hq',      'label': '口碑精品'},
+    {'id': 'netease', 'label': '网易云'},
     {'id': 'qq',      'label': 'QQ 音乐'},
-    {'id': 'soda',    'label': '汽水音乐'},
+    {'id': 'migu',    'label': '咪咕音乐'},
     {'id': 'kugou',   'label': '酷狗音乐'},
     {'id': 'kuwo',    'label': '酷我音乐'},
+    {'id': 'soda',    'label': '汽水 / 抖音'},
+    {'id': 'global',  'label': '海外全球'},
 ]
 
 PLAZA_CATEGORIES = [
@@ -1903,18 +2120,97 @@ _QQ_CAT_ID_MAP = {
     '影视原声': 133, 'KTV必点': 64,
 }
 
+_GLOBAL_CAT_QUERY = {
+    '全部精选': '', '华语': 'mandopop chinese', '流行': 'pop hits', '经典老歌': '80s 90s classics',
+    '抖音热歌': 'tiktok viral hits', '粤语': 'cantopop', '欧美': 'billboard top hits', '日韩': 'k-pop j-pop',
+    'ACG动漫': 'anime ost', '古风': 'chinese instrumental', '说唱': 'hip hop rap', '电子': 'electronic edm',
+    '民谣': 'acoustic indie folk', '摇滚': 'rock classics', '轻音乐': 'piano ambient', '学习专注': 'lofi study focus',
+    '深夜治愈': 'chill night sleep', '运动燃脂': 'workout running gym', '驾车兜风': 'road trip drive',
+    '影视原声': 'movie soundtrack ost', 'KTV必点': 'sing along party',
+}
+
 _PLAZA_BROWSE_CACHE = {}
 _PLAZA_BROWSE_LOCK = threading.Lock()
 
 
-def _browse_netease_plaza(category: str = '全部精选', keyword: str = '', limit: int = 18):
+def _browse_netease_hq(category: str = '全部精选', keyword: str = '', limit: int = 18, page: int = 1):
     if keyword:
-        return search_public_playlists(keyword, limit=limit)
+        return search_public_playlists(keyword, limit=limit, offset=(page - 1) * limit)
+    out = []
+    seen = set()
+    cat = _NETEASE_CAT_MAP.get(category, '全部')
+    # 1. Official High-Quality Editorial Playlists (精品歌单)
+    if page == 1:
+        try:
+            r = requests.get(
+                'https://music.163.com/api/playlist/highquality/list',
+                params={'cat': cat, 'limit': max(12, limit)},
+                headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
+                timeout=7, verify=False,
+            )
+            for p in ((r.json() or {}).get('playlists') or []):
+                pid = str(p.get('id') or '')
+                if not pid or pid in seen:
+                    continue
+                seen.add(pid)
+                out.append({
+                    'id': f'nehq_{pid}', 'raw_id': pid, 'name': p.get('name') or '',
+                    'cover_url': p.get('coverImgUrl') or '',
+                    'track_count': int(p.get('trackCount') or 0),
+                    'play_count': int(p.get('playCount') or 0),
+                    'creator': (p.get('creator') or {}).get('nickname') or '网易云精品',
+                    'platform': 'netease', 'source': 'NeteaseMusicClient',
+                    'source_label': '网易精品',
+                    'tag': category if category != '全部精选' else ((p.get('tags') or ['精品'])[0]),
+                    'url': f'https://music.163.com/#/playlist?id={pid}',
+                })
+        except Exception:
+            pass
+    # 2. Personalized Official Featured Playlists (编辑精选推荐)
+    if page == 1 and category == '全部精选' and len(out) < limit:
+        try:
+            r2 = requests.get(
+                'https://music.163.com/api/personalized/playlist',
+                params={'limit': limit},
+                headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
+                timeout=7, verify=False,
+            )
+            for p in ((r2.json() or {}).get('result') or []):
+                pid = str(p.get('id') or '')
+                if not pid or pid in seen:
+                    continue
+                seen.add(pid)
+                out.append({
+                    'id': f'nere_{pid}', 'raw_id': pid, 'name': p.get('name') or '',
+                    'cover_url': p.get('picUrl') or '',
+                    'track_count': int(p.get('trackCount') or 0),
+                    'play_count': int(p.get('playCount') or 0),
+                    'creator': '编辑精选',
+                    'platform': 'netease', 'source': 'NeteaseMusicClient',
+                    'source_label': '编辑精选',
+                    'tag': '官方推荐',
+                    'url': f'https://music.163.com/#/playlist?id={pid}',
+                })
+        except Exception:
+            pass
+    if len(out) < limit:
+        more = _browse_netease_plaza(category=category, keyword=keyword, limit=limit, page=page)
+        for p in more:
+            if p.get('raw_id') not in seen:
+                seen.add(p.get('raw_id'))
+                out.append(p)
+    return out[:limit]
+
+
+def _browse_netease_plaza(category: str = '全部精选', keyword: str = '', limit: int = 18, page: int = 1):
+    offset = max(0, (page - 1) * limit)
+    if keyword:
+        return search_public_playlists(keyword, limit=limit, offset=offset)
     cat = _NETEASE_CAT_MAP.get(category, '全部')
     try:
         r = requests.get(
             'https://music.163.com/api/playlist/list',
-            params={'cat': cat, 'order': 'hot', 'limit': limit, 'offset': 0},
+            params={'cat': cat, 'order': 'hot', 'limit': limit, 'offset': offset},
             headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
             timeout=8, verify=False,
         )
@@ -1925,15 +2221,12 @@ def _browse_netease_plaza(category: str = '全部精选', keyword: str = '', lim
             if not pid:
                 continue
             out.append({
-                'id': f'ne_{pid}',
-                'raw_id': str(pid),
-                'name': p.get('name') or '',
+                'id': f'ne_{pid}', 'raw_id': str(pid), 'name': p.get('name') or '',
                 'cover_url': p.get('coverImgUrl') or '',
                 'track_count': int(p.get('trackCount') or 0),
                 'play_count': int(p.get('playCount') or 0),
                 'creator': (p.get('creator') or {}).get('nickname') or '网易云音乐',
-                'platform': 'netease',
-                'source': 'NeteaseMusicClient',
+                'platform': 'netease', 'source': 'NeteaseMusicClient',
                 'source_label': '网易云',
                 'tag': category if category != '全部精选' else ((p.get('tags') or ['精选'])[0]),
                 'url': f'https://music.163.com/#/playlist?id={pid}',
@@ -1942,11 +2235,13 @@ def _browse_netease_plaza(category: str = '全部精选', keyword: str = '', lim
             return out
     except Exception:
         pass
-    return search_public_playlists(category if category != '全部精选' else '华语精选', limit=limit)
+    return search_public_playlists(category if category != '全部精选' else '华语精选', limit=limit, offset=offset)
 
 
-def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: int = 18):
+def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: int = 18, page: int = 1):
     out = []
+    sin = max(0, (page - 1) * limit)
+    ein = sin + max(12, limit) - 1
     if not keyword:
         cid = _QQ_CAT_ID_MAP.get(category, 10000000)
         try:
@@ -1956,7 +2251,7 @@ def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: i
                     'picmid': 1, 'rnd': 0.52, 'g_tk': 5381, 'loginUin': 0, 'hostUin': 0,
                     'format': 'json', 'inCharset': 'utf8', 'outCharset': 'utf-8',
                     'notice': 0, 'platform': 'yqq.json', 'needNewCode': 0,
-                    'categoryId': cid, 'sortId': 5, 'sin': 0, 'ein': max(12, limit - 1),
+                    'categoryId': cid, 'sortId': 5, 'sin': sin, 'ein': ein,
                 },
                 headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
                 timeout=8, verify=False,
@@ -1967,16 +2262,11 @@ def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: i
                 if not did:
                     continue
                 out.append({
-                    'id': f'qq_{did}',
-                    'raw_id': did,
-                    'name': (p.get('dissname') or '').strip(),
+                    'id': f'qq_{did}', 'raw_id': did, 'name': (p.get('dissname') or '').strip(),
                     'cover_url': p.get('imgurl') or '',
-                    'track_count': 0,
-                    'play_count': int(p.get('listennum') or 0),
+                    'track_count': 0, 'play_count': int(p.get('listennum') or 0),
                     'creator': (p.get('creator') or {}).get('name') or 'QQ音乐',
-                    'platform': 'qq',
-                    'source': 'QQMusicClient',
-                    'source_label': 'QQ音乐',
+                    'platform': 'qq', 'source': 'QQMusicClient', 'source_label': 'QQ音乐',
                     'tag': category if category != '全部精选' else 'QQ推荐',
                     'url': f'https://y.qq.com/n/ryqq/playlist/{did}',
                 })
@@ -1984,12 +2274,11 @@ def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: i
                 return out
         except Exception:
             pass
-    # Keyword / fallback via QQ playlist search API
     q = keyword or (category if category != '全部精选' else '华语经典')
     try:
         r = requests.get(
             'https://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist',
-            params={'remoteplace': 'txt.yqq.playlist', 'searchid': 1, 'flag_qc': 0, 'page_no': 0, 'num_per_page': limit, 'query': q, 'format': 'json'},
+            params={'remoteplace': 'txt.yqq.playlist', 'searchid': 1, 'flag_qc': 0, 'page_no': max(0, page - 1), 'num_per_page': limit, 'query': q, 'format': 'json'},
             headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
             timeout=8, verify=False,
         )
@@ -1999,16 +2288,13 @@ def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: i
             if not did:
                 continue
             out.append({
-                'id': f'qq_{did}',
-                'raw_id': did,
+                'id': f'qq_{did}', 'raw_id': did,
                 'name': re.sub(r'<[^>]+>', '', p.get('dissname') or '').strip(),
                 'cover_url': p.get('imgurl') or '',
                 'track_count': int(p.get('song_count') or 0),
                 'play_count': int(p.get('listennum') or 0),
                 'creator': (p.get('creator') or {}).get('name') or 'QQ音乐',
-                'platform': 'qq',
-                'source': 'QQMusicClient',
-                'source_label': 'QQ音乐',
+                'platform': 'qq', 'source': 'QQMusicClient', 'source_label': 'QQ音乐',
                 'tag': category if category != '全部精选' else 'QQ歌单',
                 'url': f'https://y.qq.com/n/ryqq/playlist/{did}',
             })
@@ -2017,21 +2303,49 @@ def _browse_qq_plaza(category: str = '全部精选', keyword: str = '', limit: i
     return out
 
 
-def _browse_kugou_plaza(category: str = '全部精选', keyword: str = '', limit: int = 16):
+def _browse_migu_plaza(category: str = '全部精选', keyword: str = '', limit: int = 16, page: int = 1):
+    out = []
+    q = keyword or (category if category != '全部精选' else '华语 精选')
+    try:
+        r = requests.get(
+            'https://pd.musicapp.migu.cn/MIGUM3.0/v1.0/content/search_all.do',
+            params={'text': q, 'pageNo': max(1, page), 'pageSize': limit, 'searchSwitch': '{"songlist":1}'},
+            headers=DEFAULT_HEADERS, timeout=8, verify=False,
+        )
+        lst = ((r.json() or {}).get('songListResultData') or {}).get('result') or []
+        for p in lst[:limit]:
+            mid = str(p.get('id') or '').strip()
+            if not mid:
+                continue
+            out.append({
+                'id': f'mg_{mid}', 'raw_id': mid, 'name': (p.get('name') or '').strip(),
+                'cover_url': p.get('musicListPicUrl') or '',
+                'track_count': int(p.get('musicNum') or 0),
+                'play_count': int(p.get('playNum') or 0),
+                'creator': '咪咕歌单',
+                'platform': 'migu', 'source': 'MiguMusicClient', 'source_label': '咪咕',
+                'tag': category if category != '全部精选' else '咪咕精选',
+                'url': f'https://music.migu.cn/v3/music/playlist/{mid}',
+            })
+    except Exception:
+        pass
+    return out
+
+
+def _browse_kugou_plaza(category: str = '全部精选', keyword: str = '', limit: int = 16, page: int = 1):
     out = []
     q = keyword or ('' if category == '全部精选' else category)
     try:
         if not q:
             r = requests.get(
-                'http://mobilecdn.kugou.com/api/v3/plist/index',
-                params={'json': 'true', 'page': 1, 'pagesize': limit},
+                f'https://m.kugou.com/plist/index&json=true&page={max(1, page)}',
                 headers=DEFAULT_HEADERS, timeout=8, verify=False,
             )
             lst = ((r.json() or {}).get('plist') or {}).get('list', {}).get('info') or []
         else:
             r = requests.get(
-                'http://mobilecdn.kugou.com/api/v3/search/special',
-                params={'format': 'json', 'keyword': q, 'page': 1, 'pagesize': limit},
+                'https://mobilecdn.kugou.com/api/v3/search/special',
+                params={'format': 'json', 'keyword': q, 'page': max(1, page), 'pagesize': limit},
                 headers=DEFAULT_HEADERS, timeout=8, verify=False,
             )
             lst = ((r.json() or {}).get('data') or {}).get('info') or []
@@ -2041,16 +2355,12 @@ def _browse_kugou_plaza(category: str = '全部精选', keyword: str = '', limit
                 continue
             img = (p.get('imgurl') or '').replace('{size}', '400')
             out.append({
-                'id': f'kg_{sid}',
-                'raw_id': sid,
-                'name': (p.get('specialname') or '').strip(),
+                'id': f'kg_{sid}', 'raw_id': sid, 'name': (p.get('specialname') or '').strip(),
                 'cover_url': img,
                 'track_count': int(p.get('songcount') or 0),
                 'play_count': int(p.get('playcount') or 0),
                 'creator': (p.get('nickname') or p.get('username') or '酷狗音乐'),
-                'platform': 'kugou',
-                'source': 'KugouMusicClient',
-                'source_label': '酷狗',
+                'platform': 'kugou', 'source': 'KugouMusicClient', 'source_label': '酷狗',
                 'tag': category if category != '全部精选' else '酷狗精选',
                 'url': f'https://www.kugou.com/yy/special/single/{sid}.html',
             })
@@ -2059,14 +2369,14 @@ def _browse_kugou_plaza(category: str = '全部精选', keyword: str = '', limit
     return out
 
 
-def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit: int = 16):
+def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit: int = 16, page: int = 1):
     out = []
     q = keyword or ('' if category == '全部精选' else category)
     try:
         if not q:
             r = requests.get(
                 'https://m.kuwo.cn/newh5app/wapi/api/www/classify/playlist/getRcmPlayList',
-                params={'pn': 1, 'rn': limit, 'order': 'hot'},
+                params={'pn': max(1, page), 'rn': limit, 'order': 'hot'},
                 headers={**DEFAULT_HEADERS, 'Referer': 'https://www.kuwo.cn/'},
                 timeout=8, verify=False,
             )
@@ -2074,7 +2384,7 @@ def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit:
         else:
             r = requests.get(
                 'https://m.kuwo.cn/newh5app/wapi/api/www/search/searchPlayListBykeyWord',
-                params={'key': q, 'pn': 1, 'rn': limit},
+                params={'key': q, 'pn': max(1, page), 'rn': limit},
                 headers={**DEFAULT_HEADERS, 'Referer': 'https://www.kuwo.cn/'},
                 timeout=8, verify=False,
             )
@@ -2084,16 +2394,12 @@ def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit:
             if not pid:
                 continue
             out.append({
-                'id': f'kw_{pid}',
-                'raw_id': pid,
-                'name': (p.get('name') or '').strip(),
+                'id': f'kw_{pid}', 'raw_id': pid, 'name': (p.get('name') or '').strip(),
                 'cover_url': p.get('img') or '',
                 'track_count': int(p.get('total') or 0),
                 'play_count': int(p.get('listencnt') or 0),
                 'creator': p.get('uname') or '酷我音乐',
-                'platform': 'kuwo',
-                'source': 'KuwoMusicClient',
-                'source_label': '酷我',
+                'platform': 'kuwo', 'source': 'KuwoMusicClient', 'source_label': '酷我',
                 'tag': category if category != '全部精选' else '酷我热推',
                 'url': f'https://www.kuwo.cn/playlist_detail/{pid}',
             })
@@ -2102,16 +2408,16 @@ def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit:
     return out
 
 
-def _browse_soda_plaza(category: str = '全部精选', keyword: str = '', limit: int = 14):
-    # Qishui / Douyin style hot & mood playlists (backed by live public playlist search tagged 汽水/抖音风格!)
+def _browse_soda_plaza(category: str = '全部精选', keyword: str = '', limit: int = 14, page: int = 1):
+    offset = max(0, (page - 1) * limit)
     q = keyword or (f'汽水音乐 {category}' if category != '全部精选' else '汽水音乐 抖音热歌')
-    raw = search_public_playlists(q, limit=limit)
+    raw = search_public_playlists(q, limit=limit, offset=offset)
     if len(raw) < 4 and category != '全部精选':
-        raw = search_public_playlists(f'抖音 {category}', limit=limit)
+        raw = search_public_playlists(f'抖音 {category}', limit=limit, offset=offset)
     out = []
     for p in raw[:limit]:
         item = dict(p)
-        item['id'] = f'sd_{p["id"]}'
+        item['id'] = f'sd_{p["raw_id"]}'
         item['platform'] = 'soda'
         item['source_label'] = '汽水风向'
         item['tag'] = category if category != '全部精选' else '汽水热门'
@@ -2119,40 +2425,153 @@ def _browse_soda_plaza(category: str = '全部精选', keyword: str = '', limit:
     return out
 
 
-def browse_plaza_playlists(platform: str = 'all', category: str = '全部精选', keyword: str = '', limit: int = 24):
+def _browse_global_plaza(category: str = '全部精选', keyword: str = '', limit: int = 18, page: int = 1):
+    '''Global open-web playlists from Deezer Charts/Search + Audius Trending Indie/Electronic!'''
+    out = []
+    q = keyword or _GLOBAL_CAT_QUERY.get(category, '')
+    idx_off = max(0, (page - 1) * limit)
+    # 1. Deezer Global Playlists
+    try:
+        if not q:
+            r = requests.get(
+                'https://api.deezer.com/chart/0/playlists',
+                params={'limit': limit, 'index': idx_off},
+                headers=DEFAULT_HEADERS, timeout=7, verify=False,
+            )
+        else:
+            r = requests.get(
+                'https://api.deezer.com/search/playlist',
+                params={'q': q, 'limit': limit, 'index': idx_off},
+                headers=DEFAULT_HEADERS, timeout=7, verify=False,
+            )
+        for p in ((r.json() or {}).get('data') or []):
+            did = str(p.get('id') or '').strip()
+            if not did or int(p.get('nb_tracks') or 0) < 5:
+                continue
+            out.append({
+                'id': f'dz_{did}', 'raw_id': did, 'name': (p.get('title') or '').strip(),
+                'cover_url': p.get('picture_medium') or p.get('picture_big') or '',
+                'track_count': int(p.get('nb_tracks') or 0),
+                'play_count': 0,
+                'creator': (p.get('user') or {}).get('name') or 'Deezer Editors',
+                'platform': 'global', 'source': 'DeezerMusicClient', 'source_label': '海外 · Deezer',
+                'tag': category if category != '全部精选' else 'Global Top',
+                'url': f'https://www.deezer.com/playlist/{did}',
+            })
+    except Exception:
+        pass
+    # 2. Audius Global Indie/Electronic Playlists
+    if page <= 2 and len(out) < limit:
+        try:
+            if not q:
+                r2 = requests.get(
+                    'https://discoveryprovider.audius.co/v1/playlists/trending',
+                    params={'limit': max(6, limit // 2), 'offset': (page - 1) * 8},
+                    headers=DEFAULT_HEADERS, timeout=7, verify=False,
+                )
+            else:
+                r2 = requests.get(
+                    'https://discoveryprovider.audius.co/v1/playlists/search',
+                    params={'query': q, 'limit': max(6, limit // 2)},
+                    headers=DEFAULT_HEADERS, timeout=7, verify=False,
+                )
+            for p in ((r2.json() or {}).get('data') or []):
+                aid = str(p.get('id') or '').strip()
+                if not aid:
+                    continue
+                art = p.get('artwork') or {}
+                out.append({
+                    'id': f'au_{aid}', 'raw_id': aid, 'name': (p.get('playlist_name') or '').strip(),
+                    'cover_url': art.get('480x480') or art.get('150x150') or '',
+                    'track_count': len(p.get('playlist_contents') or []),
+                    'play_count': int(p.get('favorite_count') or 0),
+                    'creator': (p.get('user') or {}).get('name') or 'Audius',
+                    'platform': 'global', 'source': 'AudiusMusicClient', 'source_label': '海外 · Audius',
+                    'tag': '独立 / 全球',
+                    'url': f'https://audius.co/playlists/{aid}',
+                })
+        except Exception:
+            pass
+    return out[:limit]
+
+
+def browse_plaza_playlists(platform: str = 'all', category: str = '全部精选', keyword: str = '', limit: int = 36, page: int = 1):
     plat = (platform or 'all').strip().lower()
     cat = (category or '全部精选').strip() or '全部精选'
     kw = (keyword or '').strip()
-    cache_key = f'{plat}::{cat}::{kw}::{limit}'
+    page = max(1, int(page or 1))
+    cache_key = f'{plat}::{cat}::{kw}::{limit}::{page}'
     with _PLAZA_BROWSE_LOCK:
         hit = _PLAZA_BROWSE_CACHE.get(cache_key)
         if hit and (time.time() - hit['ts'] < 1800):
             return hit['items']
 
     fetchers = {
+        'hq':      _browse_netease_hq,
         'netease': _browse_netease_plaza,
         'qq':      _browse_qq_plaza,
+        'migu':    _browse_migu_plaza,
         'kugou':   _browse_kugou_plaza,
         'kuwo':    _browse_kuwo_plaza,
         'soda':    _browse_soda_plaza,
+        'global':  _browse_global_plaza,
     }
 
     items = []
-    if plat in fetchers:
-        items = fetchers[plat](category=cat, keyword=kw, limit=limit)
-    else:
-        # Interleave across all 5 platforms concurrently!
-        per_plat = max(5, (limit + 4) // 4)
+    if plat == 'hq':
+        # Combine NetEase HighQuality + QQ High-Listen + Global Deezer Editors for maximum quality!
+        per = max(8, (limit + 2) // 3)
         buckets = {}
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            futs = {pool.submit(fn, cat, kw, per_plat): name for name, fn in fetchers.items()}
+        hq_jobs = {'hq': _browse_netease_hq, 'qq': _browse_qq_plaza, 'global': _browse_global_plaza}
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futs = {pool.submit(fn, cat, kw, per, page): name for name, fn in hq_jobs.items()}
             for fut in as_completed(futs, timeout=10):
+                try:
+                    buckets[futs[fut]] = fut.result() or []
+                except Exception:
+                    buckets[futs[fut]] = []
+        seen_names = set()
+        idx = 0
+        while len(items) < limit:
+            progressed = False
+            for name in ('hq', 'qq', 'global'):
+                arr = buckets.get(name) or []
+                if idx < len(arr):
+                    pl = arr[idx]
+                    nk = re.sub(r'\s+', '', (pl.get('name') or '').lower())
+                    if nk and nk not in seen_names:
+                        seen_names.add(nk)
+                        items.append(pl)
+                    progressed = True
+                    if len(items) >= limit:
+                        break
+            if not progressed:
+                break
+            idx += 1
+    elif plat in fetchers:
+        items = fetchers[plat](category=cat, keyword=kw, limit=limit, page=page)
+    else:
+        # Interleave across ALL 7 open-web engines concurrently!
+        all_jobs = {
+            'hq':      _browse_netease_hq,
+            'qq':      _browse_qq_plaza,
+            'migu':    _browse_migu_plaza,
+            'kugou':   _browse_kugou_plaza,
+            'kuwo':    _browse_kuwo_plaza,
+            'soda':    _browse_soda_plaza,
+            'global':  _browse_global_plaza,
+        }
+        per_plat = max(6, (limit + 5) // 5)
+        buckets = {}
+        with ThreadPoolExecutor(max_workers=7) as pool:
+            futs = {pool.submit(fn, cat, kw, per_plat, page): name for name, fn in all_jobs.items()}
+            for fut in as_completed(futs, timeout=11):
                 name = futs[fut]
                 try:
                     buckets[name] = fut.result() or []
                 except Exception:
                     buckets[name] = []
-        order = ['netease', 'qq', 'soda', 'kugou', 'kuwo']
+        order = ['hq', 'qq', 'migu', 'kugou', 'kuwo', 'soda', 'global']
         seen_names = set()
         idx = 0
         while len(items) < limit:
@@ -2174,7 +2593,7 @@ def browse_plaza_playlists(platform: str = 'all', category: str = '全部精选'
 
     if items:
         with _PLAZA_BROWSE_LOCK:
-            if len(_PLAZA_BROWSE_CACHE) > 96:
+            if len(_PLAZA_BROWSE_CACHE) > 140:
                 _PLAZA_BROWSE_CACHE.pop(next(iter(_PLAZA_BROWSE_CACHE)))
             _PLAZA_BROWSE_CACHE[cache_key] = {'ts': time.time(), 'items': items}
     return items

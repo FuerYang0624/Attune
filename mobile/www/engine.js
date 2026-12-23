@@ -479,33 +479,168 @@
     return merged.slice(0, 100).map((t, i) => ({ ...t, rank: i + 1, _w: undefined }));
   }
 
-  async function browseMobilePlaza(platform = 'all', category = '全部精选') {
+  async function browseMobilePlaza(platform = 'all', category = '全部精选', page = 1) {
     const qMap = {
       '全部精选': '华语精选', '华语': '华语流行', '经典老歌': '经典怀旧老歌', '抖音热歌': '抖音 汽水热歌',
       '粤语': '粤语经典金曲', '欧美': '欧美流行 Billboard', '日韩ACG': '日韩 ACG 动漫',
       '古风': '古风国潮', '说唱电音': '说唱 电音', '民谣摇滚': '民谣 独立乐队',
       '学习专注': '纯音乐 学习专注', '深夜治愈': '深夜治愈 轻柔', '运动驾车': '运动燃脂 车载',
     };
+    const globalMap = {
+      '全部精选': '', '华语': 'mandopop', '经典老歌': '90s classics', '抖音热歌': 'viral hits',
+      '粤语': 'cantopop', '欧美': 'billboard pop', '日韩ACG': 'kpop anime',
+      '古风': 'chinese instrumental', '说唱电音': 'hip hop edm', '民谣摇滚': 'indie rock folk',
+      '学习专注': 'lofi study', '深夜治愈': 'chill sleep', '运动驾车': 'workout drive',
+    };
+    const neCatMap = {
+      '全部精选': '全部', '华语': '华语', '经典老歌': '怀旧', '抖音热歌': '网络歌曲',
+      '粤语': '粤语', '欧美': '欧美', '日韩ACG': 'ACG', '古风': '古风',
+      '说唱电音': '说唱', '民谣摇滚': '民谣', '学习专注': '学习', '深夜治愈': '夜晚', '运动驾车': '运动',
+    };
     const kw = qMap[category] || category || '华语精选';
-    const platPrefix = { netease: '', qq: 'QQ音乐 ', soda: '汽水音乐 ', kugou: '酷狗 ', kuwo: '酷我 ' };
-    const q = (platPrefix[platform] || '') + kw;
-    try {
-      const d = await httpJson(
-        `https://music.163.com/api/cloudsearch/pc?s=${encodeURIComponent(q)}&type=1000&limit=14&offset=0`,
-        { headers: { Referer: 'https://music.163.com/' }, timeout: 9000 }
-      );
-      const pls = (d && d.result && d.result.playlists) || [];
-      const tagLabel = { all: '全网精选', netease: '网易云', qq: 'QQ风向', soda: '汽水风向', kugou: '酷狗风向', kuwo: '酷我风向' }[platform] || '精选';
-      return pls.filter(p => p && p.id).map(p => ({
-        id: String(p.id),
-        title: cleanHtml(p.name),
-        sub: `${p.trackCount || 0}首 · ${cleanHtml((p.creator && p.creator.nickname) || tagLabel)}`,
-        tag: `${tagLabel} · ${category}`,
-        cover: String(p.coverImgUrl || '').replace(/^http:/, 'https:'),
-      }));
-    } catch {
-      return [];
+    const pg = Math.max(1, Number(page) || 1);
+    const offset = (pg - 1) * 18;
+
+    const pullNetEaseHQ = async () => {
+      try {
+        const cat = neCatMap[category] || '全部';
+        const url = pg === 1
+          ? `https://music.163.com/api/playlist/highquality/list?cat=${encodeURIComponent(cat)}&limit=16`
+          : `https://music.163.com/api/playlist/list?cat=${encodeURIComponent(cat)}&order=hot&limit=16&offset=${offset}`;
+        const d = await httpJson(url, { headers: { Referer: 'https://music.163.com/' }, timeout: 7500 });
+        return ((d && d.playlists) || []).filter(p => p && p.id).map(p => ({
+          id: String(p.id), platform: 'netease',
+          title: cleanHtml(p.name),
+          sub: `${p.trackCount || 0}首 · ${cleanHtml((p.creator && p.creator.nickname) || '网易精品')}`,
+          tag: '网易精品',
+          cover: String(p.coverImgUrl || '').replace(/^http:/, 'https:'),
+        }));
+      } catch { return []; }
+    };
+
+    const pullNetEaseSearch = async (prefix, tagLabel) => {
+      try {
+        const d = await httpJson(
+          `https://music.163.com/api/cloudsearch/pc?s=${encodeURIComponent(prefix + kw)}&type=1000&limit=16&offset=${offset}`,
+          { headers: { Referer: 'https://music.163.com/' }, timeout: 7500 }
+        );
+        return (((d && d.result && d.result.playlists) || [])).filter(p => p && p.id).map(p => ({
+          id: String(p.id), platform: 'netease',
+          title: cleanHtml(p.name),
+          sub: `${p.trackCount || 0}首 · ${cleanHtml((p.creator && p.creator.nickname) || tagLabel)}`,
+          tag: tagLabel,
+          cover: String(p.coverImgUrl || '').replace(/^http:/, 'https:'),
+        }));
+      } catch { return []; }
+    };
+
+    const pullMigu = async () => {
+      try {
+        const d = await httpJson(
+          `https://pd.musicapp.migu.cn/MIGUM3.0/v1.0/content/search_all.do?text=${encodeURIComponent(kw)}&pageNo=${pg}&pageSize=14&searchSwitch=${encodeURIComponent('{"songlist":1}')}`,
+          { timeout: 7500 }
+        );
+        return (((d && d.songListResultData && d.songListResultData.result) || [])).filter(p => p && p.id).map(p => ({
+          id: `mg:${p.id}`, rawId: String(p.id), platform: 'migu',
+          title: cleanHtml(p.name),
+          sub: `${p.musicNum || 0}首 · 咪咕歌单`,
+          tag: '咪咕精选',
+          cover: String(p.musicListPicUrl || '').replace(/^http:/, 'https:'),
+        }));
+      } catch { return []; }
+    };
+
+    const pullDeezer = async () => {
+      try {
+        const gq = globalMap[category] || '';
+        const url = gq
+          ? `https://api.deezer.com/search/playlist?q=${encodeURIComponent(gq)}&limit=14&index=${(pg - 1) * 14}`
+          : `https://api.deezer.com/chart/0/playlists?limit=14&index=${(pg - 1) * 14}`;
+        const d = await httpJson(url, { timeout: 7500 });
+        return ((d && d.data) || []).filter(p => p && p.id && Number(p.nb_tracks || 0) >= 5).map(p => ({
+          id: `dz:${p.id}`, rawId: String(p.id), platform: 'deezer',
+          title: cleanHtml(p.title),
+          sub: `${p.nb_tracks || 0}首 · ${cleanHtml((p.user && p.user.name) || 'Deezer')}`,
+          tag: '海外 · Deezer',
+          cover: String(p.picture_medium || p.picture_big || '').replace(/^http:/, 'https:'),
+        }));
+      } catch { return []; }
+    };
+
+    if (platform === 'hq') {
+      const [a, b] = await Promise.all([pullNetEaseHQ(), pullDeezer()]);
+      return [...a.slice(0, 12), ...b.slice(0, 6)];
     }
+    if (platform === 'netease') return pullNetEaseHQ();
+    if (platform === 'migu') return pullMigu();
+    if (platform === 'global') return pullDeezer();
+    if (platform === 'qq') return pullNetEaseSearch('QQ音乐 ', 'QQ风向');
+    if (platform === 'soda') return pullNetEaseSearch('汽水音乐 ', '汽水风向');
+    if (platform === 'kugou') return pullNetEaseSearch('酷狗 ', '酷狗风向');
+    if (platform === 'kuwo') return pullNetEaseSearch('酷我 ', '酷我风向');
+
+    // 'all': Interleave NetEase HighQuality + Migu + Deezer Global + Qishui/Hot for maximum variety!
+    const [hq, mg, dz, sd] = await Promise.all([
+      pullNetEaseHQ(), pullMigu(), pullDeezer(), pullNetEaseSearch('', '全网热推'),
+    ]);
+    const out = [];
+    const seen = new Set();
+    const buckets = [hq, mg, sd, dz];
+    for (let i = 0; i < 12 && out.length < 24; i++) {
+      for (const b of buckets) {
+        const it = b[i];
+        if (!it || seen.has(it.title)) continue;
+        seen.add(it.title);
+        out.push(it);
+        if (out.length >= 24) break;
+      }
+    }
+    return out;
+  }
+
+  async function fetchMiguPlaylist(plId) {
+    const d = await httpJson(
+      `https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=1&pageSize=80&playlistId=${encodeURIComponent(plId)}`,
+      { timeout: 10000 }
+    );
+    const sl = (d && d.data && d.data.songList) || [];
+    const tracks = sl.map((t, idx) => {
+      const name = cleanHtml(t.songName);
+      if (!name) return null;
+      const singers = cleanHtml(t.singer || ((t.singerList || []).map(x => x.name).filter(Boolean).join(' / ')) || '未知艺人');
+      const imgs = t.albumImgs || [];
+      const cover = (imgs[0] && imgs[0].img) ? String(imgs[0].img).replace(/^http:/, 'https:') : '';
+      return {
+        id: `migu:${t.copyrightId || t.songId || idx}`,
+        source: 'migu_import', sourceLabel: '咪咕',
+        miguContentId: String(t.contentId || ''),
+        miguCopyrightId: String(t.copyrightId || ''),
+        rank: idx + 1, song_name: name, singers,
+        album: cleanAlbum(t.album), duration_sec: 0, duration: '—',
+        cover_url: cover, lossless: true, is_preview: false,
+      };
+    }).filter(Boolean);
+    return { name: `咪咕歌单 ${plId}`, cover: tracks[0] ? tracks[0].cover_url : '', tracks };
+  }
+
+  async function fetchDeezerPlaylist(plId) {
+    const d = await httpJson(`https://api.deezer.com/playlist/${encodeURIComponent(plId)}/tracks?limit=80`, { timeout: 10000 });
+    const list = (d && d.data) || [];
+    const tracks = list.map((t, idx) => {
+      const name = cleanHtml(t.title_short || t.title);
+      if (!name) return null;
+      const artist = cleanHtml((t.artist && t.artist.name) || 'Unknown Artist');
+      const dur = Number(t.duration) || 0;
+      const cover = String((t.album && (t.album.cover_medium || t.album.cover_big)) || '').replace(/^http:/, 'https:');
+      return {
+        id: `deezer:${t.id || idx}`,
+        source: 'deezer_import', sourceLabel: '海外 · Deezer',
+        rank: idx + 1, song_name: name, singers: artist,
+        album: cleanAlbum(t.album && t.album.title), duration_sec: dur, duration: fmtSec(dur),
+        cover_url: cover, lossless: true, is_preview: false,
+      };
+    }).filter(Boolean);
+    return { name: `Deezer 歌单 ${plId}`, cover: tracks[0] ? tracks[0].cover_url : '', tracks };
   }
 
   const SCENE_RADIOS = [
@@ -637,40 +772,46 @@
   }
 
   async function fetchQQPlaylist(disstid) {
-    const url = `https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=${encodeURIComponent(disstid)}&format=json&inCharset=utf8&outCharset=utf-8`;
-    const res = await httpRequest(url, {
-      ua: UA_DESKTOP,
-      headers: { Referer: 'https://y.qq.com/' },
-      timeout: 11000,
-    });
-    if (!res.ok) throw new Error('QQ音乐接口无响应');
-    let raw = res.text.trim();
-    if (raw.startsWith('jsonCallback(') || raw.startsWith('playlistinfoCallback(')) {
-      raw = raw.replace(/^[^(]+\(/, '').replace(/\);?$/, '');
-    }
-    const d = JSON.parse(raw);
-    const cd = d && d.cdlist && d.cdlist[0];
-    if (!cd || !Array.isArray(cd.songlist)) throw new Error('未读取到 QQ 音乐歌单');
-    const tracks = cd.songlist.slice(0, 150).map((s, idx) => {
-      const singers = (s.singer || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
-      const durSec = Number(s.interval) || 0;
-      const albMid = s.albummid || '';
-      return {
-        id: `qq:${s.songmid || s.songid || idx}`,
-        source: 'qq_import',
-        sourceLabel: 'QQ音乐',
-        rank: idx + 1,
-        song_name: cleanHtml(s.songname || s.name),
-        singers: cleanHtml(singers),
-        album: cleanAlbum(s.albumname),
-        duration_sec: durSec,
-        duration: fmtSec(durSec),
-        cover_url: albMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMid}.jpg` : '',
-        lossless: true,
-        is_preview: false,
-      };
-    }).filter(t => t.song_name);
-    return { name: cleanHtml(cd.dissname || `QQ歌单 ${disstid}`), cover: cd.logo || '', tracks };
+    // Primary: Official QQ musicu.fcg uniform_get_Dissinfo (works cleanly without privacy error!)
+    try {
+      const res = await httpRequest('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+        method: 'POST', ua: UA_DESKTOP,
+        headers: { Referer: 'https://y.qq.com/', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          req_0: {
+            module: 'music.srfDissInfo.aiDissInfo', method: 'uniform_get_Dissinfo',
+            param: { disstid: Number(disstid), userinfo: 1, tag: 1, orderlist: 1, song_begin: 0, song_num: 150, onlysonglist: 0, ctx: 1 },
+          },
+        }),
+        timeout: 11000,
+      });
+      if (res.ok) {
+        const d = JSON.parse(res.text);
+        const data = d && d.req_0 && d.req_0.data;
+        const sl = (data && data.songlist) || [];
+        if (sl.length) {
+          const tracks = sl.map((s, idx) => {
+            const singers = (s.singer || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
+            const durSec = Number(s.interval) || 0;
+            const alb = s.album || {};
+            const albMid = alb.mid || '';
+            return {
+              id: `qq:${s.mid || s.id || idx}`,
+              source: 'qq_import', sourceLabel: 'QQ音乐', rank: idx + 1,
+              song_name: cleanHtml(s.title || s.name),
+              singers: cleanHtml(singers),
+              album: cleanAlbum(alb.name || alb.title),
+              duration_sec: durSec, duration: fmtSec(durSec),
+              cover_url: albMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMid}.jpg` : '',
+              lossless: true, is_preview: false,
+            };
+          }).filter(t => t.song_name);
+          const di = data.dirinfo || {};
+          return { name: cleanHtml(di.title || `QQ歌单 ${disstid}`), cover: di.picurl || '', tracks };
+        }
+      }
+    } catch {}
+    throw new Error('未读取到 QQ 音乐歌单，请确认该歌单为公开状态');
   }
 
   async function fetchKuwoPlaylist(pid) {
@@ -1065,13 +1206,14 @@
       results.sort((a, b) => b.sc - a.sc);
       return results[0];
     }
+    const baseNid = track.neteaseId || '';
     try {
       const mainArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
       const lrUrl = `https://lrclib.net/api/search?track_name=${encodeURIComponent(track.song_name)}${mainArtist ? '&artist_name=' + encodeURIComponent(mainArtist) : ''}`;
       const arr = await httpJson(lrUrl, { timeout: 6500 }).catch(() => []);
       if (Array.isArray(arr) && arr.length) {
         const best = arr.find(x => x && x.syncedLyrics && parseLRC(x.syncedLyrics).length >= 5);
-        if (best) return { lrc: best.syncedLyrics, tlyric: '', neteaseId: nid };
+        if (best) return { lrc: best.syncedLyrics, tlyric: '', neteaseId: baseNid };
       }
     } catch {}
     try {
@@ -1079,10 +1221,10 @@
       const hits = await searchGDStudio(q, 'joox', 2).catch(() => []);
       for (const h of hits) {
         const d = await httpJson(`https://music-api.gdstudio.xyz/api.php?types=lyric&source=joox&id=${encodeURIComponent(h.lyricId || h.urlId)}`, { timeout: 7000 }).catch(() => null);
-        if (d && d.lyric && parseLRC(d.lyric).length >= 3) return { lrc: d.lyric, tlyric: d.tlyric || '', neteaseId: nid };
+        if (d && d.lyric && parseLRC(d.lyric).length >= 3) return { lrc: d.lyric, tlyric: d.tlyric || '', neteaseId: baseNid };
       }
     } catch {}
-    return { lrc: '', tlyric: '', neteaseId: nid };
+    return { lrc: '', tlyric: '', neteaseId: baseNid };
   }
 
   async function fetchNetEaseComments(track) {
@@ -1360,7 +1502,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.3.0') {
+  async function checkAppUpdate(currentVersion = '2.3.1') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -1504,6 +1646,8 @@
     searchNetEaseDirect,
     resolvePlayable,
     fetchNetEasePlaylist,
+    fetchMiguPlaylist,
+    fetchDeezerPlaylist,
     fetchQishuiPlaylist,
     importAnyPlaylist,
     fetchNetEaseLyrics,
