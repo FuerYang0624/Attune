@@ -14,8 +14,16 @@ pyinstaller --noconfirm --clean \
   --name "Lyra" \
   --add-data "lyra/web:lyra/web" \
   --collect-all "musicdl" \
+  --collect-all "curl_cffi" \
+  --collect-data "certifi" \
+  --collect-data "fake_useragent" \
+  --collect-data "puremagic" \
   --collect-submodules "lyra" \
   --hidden-import "tinytag" \
+  --exclude-module "lyra.vocal_ai" \
+  --exclude-module "onnxruntime" \
+  --exclude-module "scipy" \
+  --exclude-module "numpy" \
   desktop/cross_platform/lyra_desktop.py
 
 mkdir -p dist_release

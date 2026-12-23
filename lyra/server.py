@@ -2180,7 +2180,8 @@ def _run_macos_self_update(urls, version):
         _set_update_job('restarting', 100, f'Attune v{version} 安装完成，正在自动重启…')
         # Relaunch updated Attune.app after allowing the UI poll to observe "restarting"
         relaunch_cmd = (
-            f'sleep 1.2; pkill -x Lyra 2>/dev/null || true; sleep 0.7; '
+            f'sleep 1.2; pkill -x Lyra 2>/dev/null || true; '
+            f'pkill -x attune-backend 2>/dev/null || true; sleep 0.7; '
             f'open -n {shlex.quote(target_app)}'
         )
         subprocess.Popen(

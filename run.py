@@ -11,10 +11,26 @@ Usage:
 import os
 import sys
 import argparse
+import multiprocessing
+
+
+def _configure_frozen_env():
+    # Ensure TLS certificates work inside PyInstaller-bundled apps on clean machines
+    if getattr(sys, "frozen", False):
+        try:
+            import certifi
+            ca = certifi.where()
+            if ca and os.path.isfile(ca):
+                os.environ.setdefault("SSL_CERT_FILE", ca)
+                os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
+        except Exception:
+            pass
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Lyra (天琴) — Multi-source Hi-Fi Music Workspace")
+    multiprocessing.freeze_support()
+    _configure_frozen_env()
+    parser = argparse.ArgumentParser(description="Attune (知音) — Multi-source Hi-Fi Music Workspace")
     parser.add_argument("--host", default=None, help="Bind host (default: 127.0.0.1, or 0.0.0.0 with --lan)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 5050)), help="HTTP port (default: 5050)")
     parser.add_argument("--lan", action="store_true", help="Bind 0.0.0.0 so phones/tablets on the same Wi-Fi can connect")

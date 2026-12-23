@@ -1,24 +1,24 @@
 {
-  "version": "2.5.0",
-  "tag": "v2.5.0",
+  "version": "2.5.1",
+  "tag": "v2.5.1",
   "released_at": "2026-12-23",
-  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.5.0",
-  "notes": "v2.5.0「Attune · 知音」全端美学与三形态重塑：1) 9 款应用图标全面统一为「高山流水」单线极简线条家族（听涛星夜默认 + 宣纸墨线 / 天青青瓷 / 晴岚瓷蓝 / 极光流弦 / 暮山紫韵 / 松烟幽谷 / 晓雾暖晨 / 纯粹黑白）；2) 开源高清摄影壁纸库由 20 张扩充至 30 张（新增云海、红枫、银河、东京夜霓虹、薰衣草、雪屋、阳光金毛、小熊猫、暖灯黑胶、滨海公路）；3) 桌面端修复「搜一搜」双语卡片对齐与热搜换行裁切，并升级 macOS 真正的一键下载、安装并自动重启自更新引擎；4) 移动端彻底修复标题折行与紧凑排版，新增知音盲盒与白噪音伴听台，并在同一通用 APK 内完整适配手机端、平板侧栏双栏分屏模式与车载驾驶大屏模式！",
+  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.5.1",
+  "notes": "v2.5.1 重大安装与启动稳定性修复：1) macOS `Attune.app` 全面升级为真正独立免环境版，直接内置完整后端引擎、57 音源、TLS 证书与 30 张壁纸，彻底解决他人电脑安装后无 Python 环境导致一直转圈的问题；2) 新增端口 5050 冲突自动避让（自动切换空闲端口）与崩溃熔断诊断重试页；3) 同步加固 Windows / Linux 打包数据依赖（curl_cffi / certifi / fake_useragent / puremagic）与自更新进程重启清理。",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Android.apk",
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Android.apk"
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Android.apk",
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.0/Lyra-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.5.1/Lyra-Linux-x86_64.tar.gz"
   ]
 }

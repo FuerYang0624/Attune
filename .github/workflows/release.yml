@@ -14,7 +14,14 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build Native macOS App & DMG
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Backend Build Dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt pyinstaller
+      - name: Build Self-Contained Native macOS App & DMG
         env:
           LYRA_SKIP_INSTALL: "1"
         run: bash desktop/macos/build_macos.sh

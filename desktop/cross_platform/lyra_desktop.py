@@ -10,25 +10,54 @@ gracefully falling back to the system browser if pywebview is unavailable.
 import os
 import sys
 import time
+import socket
 import threading
 import webbrowser
 import urllib.request
+import multiprocessing
 
 # Ensure package root is importable when frozen via PyInstaller or run directly
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-PORT = int(os.environ.get("PORT", 5050))
+DEFAULT_PORT = int(os.environ.get("PORT", 5050))
 HOST = os.environ.get("HOST", "0.0.0.0")
-URL = f"http://127.0.0.1:{PORT}/"
 
 
-def _wait_for_health(timeout_sec: float = 15.0) -> bool:
+def _configure_frozen_env():
+    if getattr(sys, "frozen", False):
+        try:
+            import certifi
+            ca = certifi.where()
+            if ca and os.path.isfile(ca):
+                os.environ.setdefault("SSL_CERT_FILE", ca)
+                os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
+        except Exception:
+            pass
+
+
+def _is_port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def _pick_port(start: int = DEFAULT_PORT) -> int:
+    for p in range(start, start + 30):
+        if _is_port_free(p):
+            return p
+    return start
+
+
+def _wait_for_health(port: int, timeout_sec: float = 25.0) -> bool:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/health", timeout=0.8) as r:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=0.8) as r:
                 if r.status == 200:
                     return True
         except Exception:
@@ -37,18 +66,26 @@ def _wait_for_health(timeout_sec: float = 15.0) -> bool:
 
 
 def main():
+    multiprocessing.freeze_support()
+    _configure_frozen_env()
     from lyra.server import run_server
 
-    server_thread = threading.Thread(target=run_server, kwargs={"host": HOST, "port": PORT}, daemon=True)
-    server_thread.start()
-    _wait_for_health()
+    port = DEFAULT_PORT
+    if not _wait_for_health(port, timeout_sec=0.5):
+        if not _is_port_free(port):
+            port = _pick_port(DEFAULT_PORT + 1)
+        os.environ["PORT"] = str(port)
+        server_thread = threading.Thread(target=run_server, kwargs={"host": HOST, "port": port}, daemon=True)
+        server_thread.start()
+        _wait_for_health(port, timeout_sec=25.0)
 
+    url = f"http://127.0.0.1:{port}/"
     try:
         import webview  # type: ignore
 
         webview.create_window(
-            "Lyra · 天琴",
-            URL,
+            "Attune · 知音",
+            url,
             width=1240,
             height=790,
             min_size=(960, 640),
@@ -56,8 +93,8 @@ def main():
         )
         webview.start()
     except Exception:
-        webbrowser.open(URL)
-        print(f"Lyra is running at {URL} (Press Ctrl+C to quit)")
+        webbrowser.open(url)
+        print(f"Attune is running at {url} (Press Ctrl+C to quit)")
         try:
             while True:
                 time.sleep(1)

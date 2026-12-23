@@ -1,6 +1,7 @@
 import Cocoa
 import WebKit
 import MediaPlayer
+import Darwin
 
 // ============================================================================
 // Lyra (天琴) — Native macOS Desktop Music Client
@@ -23,8 +24,7 @@ import MediaPlayer
 
 private let kDefaultRepoRoot = NSString(string: "~/Code/Lyra").expandingTildeInPath
 private let kUserDataDir     = NSString(string: "~/.lyra").expandingTildeInPath
-private let kPort            = 5050
-private let kBaseURLString   = "http://127.0.0.1:\(kPort)"
+private let kDefaultPort     = 5050
 private let kSidebarWidth: CGFloat = 212
 private let kPlayerHeight: CGFloat = 72
 
@@ -1497,6 +1497,10 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var menuAutoFadeItem = NSMenuItem()
 
     private var managedBackend: Process?
+    private var activePort: Int = kDefaultPort
+    private var baseURLString: String { "http://127.0.0.1:\(activePort)" }
+    private var backendCrashCount: Int = 0
+    private var lastBackendError: String = ""
     private var pendingDownloads: [ObjectIdentifier: URL] = [:]
     private var currentThemeSetting: String = "system"
     private var currentIconId: String = "attune_zen_ink"
@@ -1825,7 +1829,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         if !coverUrl.isEmpty && coverUrl != lastArtworkURL {
             lastArtworkURL = coverUrl
             cachedArtwork = nil
-            let fullURLString = coverUrl.hasPrefix("http") ? coverUrl : "\(kBaseURLString)\(coverUrl)"
+            let fullURLString = coverUrl.hasPrefix("http") ? coverUrl : "\(baseURLString)\(coverUrl)"
             if let url = URL(string: fullURLString) {
                 Task { @MainActor [weak self] in
                     guard let (data, _) = try? await URLSession.shared.data(from: url),
@@ -2010,8 +2014,76 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         webView.loadHTMLString(html, baseURL: nil)
     }
 
-    private func isBackendHealthy() async -> Bool {
-        guard let url = URL(string: "\(kBaseURLString)/api/health") else { return false }
+    private func loadBootErrorHTML(reason: String) {
+        let logTail = readBackendLogTail()
+        let escReason = reason
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let escLog = logTail
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let html = """
+        <!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        html,body{margin:0;height:100%;background:#1C1C1E;color:#F2F2F7;
+        font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang SC',sans-serif;
+        display:grid;place-items:center;padding:24px;box-sizing:border-box}
+        .card{max-width:520px;width:100%;background:rgba(44,44,50,.76);border:1px solid rgba(255,255,255,.12);
+        border-radius:18px;padding:22px 24px;box-shadow:0 18px 48px rgba(0,0,0,.4)}
+        h1{margin:0 0 8px;font-size:18px}
+        p{margin:0 0 12px;font-size:13px;line-height:1.6;color:rgba(255,255,255,.78)}
+        pre{margin:0 0 16px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.38);
+        font-size:11px;line-height:1.45;color:#FCA5A5;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+        button{background:#5E5CE6;color:#fff;border:none;border-radius:10px;padding:9px 18px;
+        font-size:13px;font-weight:600;cursor:pointer}
+        button:hover{filter:brightness(1.08)}
+        </style></head><body><div class="card">
+        <h1>Attune · 知音 后端启动遇到问题</h1>
+        <p>\(escReason)</p>
+        \(escLog.isEmpty ? "" : "<pre>\(escLog)</pre>")
+        <button onclick="window.webkit && window.webkit.messageHandlers.lyra.postMessage({type:'retryBoot'})">重试启动</button>
+        </div></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func readBackendLogTail() -> String {
+        let logPath = "\(kUserDataDir)/lyra_native.log"
+        guard let txt = try? String(contentsOfFile: logPath, encoding: .utf8) else { return "" }
+        let lines = txt.split(separator: "\n", omittingEmptySubsequences: true)
+        return lines.suffix(10).joined(separator: "\n")
+    }
+
+    private func isPortAvailable(_ port: Int) -> Bool {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { Darwin.close(fd) }
+        var reuse: Int32 = 1
+        Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(port).bigEndian
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let res = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return res == 0
+    }
+
+    private func pickAvailablePort() -> Int {
+        for p in kDefaultPort..<(kDefaultPort + 30) {
+            if isPortAvailable(p) { return p }
+        }
+        return kDefaultPort
+    }
+
+    private func isBackendHealthy(port: Int? = nil) async -> Bool {
+        let p = port ?? activePort
+        guard let url = URL(string: "http://127.0.0.1:\(p)/api/health") else { return false }
         var req = URLRequest(url: url)
         req.timeoutInterval = 0.8
         do {
@@ -2024,7 +2096,8 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
     }
 
-    private func spawnBackendProcess() {
+    @discardableResult
+    private func spawnBackendProcess() -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: kUserDataDir, withIntermediateDirectories: true)
         let logPath = "\(kUserDataDir)/lyra_native.log"
@@ -2032,21 +2105,35 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let logHandle = FileHandle(forWritingAtPath: logPath)
         logHandle?.seekToEndOfFile()
 
-        let repoRoot = ProcessInfo.processInfo.environment["LYRA_HOME"] ?? kDefaultRepoRoot
-        let pythonBin = "\(repoRoot)/.venv/bin/python"
-        let runScript = "\(repoRoot)/run.py"
-
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: fm.fileExists(atPath: pythonBin) ? pythonBin : "/usr/bin/env")
-        proc.arguments = fm.fileExists(atPath: pythonBin) ? [runScript] : ["python3", runScript]
-        proc.currentDirectoryURL = URL(fileURLWithPath: repoRoot)
+        let bundledBackend = (Bundle.main.resourcePath ?? "") + "/backend/attune-backend"
+
+        if fm.isExecutableFile(atPath: bundledBackend) {
+            // Standalone zero-dependency embedded backend inside Attune.app!
+            proc.executableURL = URL(fileURLWithPath: bundledBackend)
+            proc.arguments = []
+            proc.currentDirectoryURL = URL(fileURLWithPath: kUserDataDir)
+        } else {
+            // Local developer source checkout fallback
+            let repoRoot = ProcessInfo.processInfo.environment["LYRA_HOME"] ?? kDefaultRepoRoot
+            let pythonBin = "\(repoRoot)/.venv/bin/python"
+            let runScript = "\(repoRoot)/run.py"
+            guard fm.fileExists(atPath: runScript) else {
+                lastBackendError = "未找到内置后端程序（attune-backend），也未找到源码目录。请重新下载最新版完整 DMG 安装包。"
+                return false
+            }
+            proc.executableURL = URL(fileURLWithPath: fm.fileExists(atPath: pythonBin) ? pythonBin : "/usr/bin/env")
+            proc.arguments = fm.fileExists(atPath: pythonBin) ? [runScript] : ["python3", runScript]
+            proc.currentDirectoryURL = URL(fileURLWithPath: repoRoot)
+        }
 
         var env = ProcessInfo.processInfo.environment
         env.removeValue(forKey: "PYTHONPATH")
+        env.removeValue(forKey: "PYTHONHOME")
         let basePath = env["PATH"] ?? "/usr/bin:/bin"
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(basePath)"
         env["HOST"] = env["LYRA_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"
-        env["PORT"] = String(kPort)
+        env["PORT"] = String(activePort)
         env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
 
@@ -2054,9 +2141,14 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             proc.standardOutput = lh
             proc.standardError = lh
         }
-        proc.terminationHandler = { [weak self] _ in
+        proc.terminationHandler = { [weak self] p in
             Task { @MainActor in
                 guard let s = self, !s.isQuitting else { return }
+                s.backendCrashCount += 1
+                if s.backendCrashCount > 3 {
+                    s.lastBackendError = "本地音源引擎连续退出（状态码 \(p.terminationStatus)）。"
+                    return
+                }
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 guard !s.isQuitting else { return }
                 if !(await s.isBackendHealthy()) {
@@ -2067,21 +2159,42 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         do {
             try proc.run()
             managedBackend = proc
+            lastBackendError = ""
+            return true
         } catch {
-            NSLog("Lyra failed to start backend: \(error)")
+            lastBackendError = "启动本地后端进程失败：\(error.localizedDescription)"
+            NSLog("Attune failed to start backend: \(error)")
+            return false
         }
     }
 
     private func ensureBackendAndLoad() async {
-        if !(await isBackendHealthy()) {
-            spawnBackendProcess()
-            for _ in 0..<100 {
-                try? await Task.sleep(nanoseconds: 140_000_000)
+        backendCrashCount = 0
+        lastBackendError = ""
+        activePort = kDefaultPort
+        if !(await isBackendHealthy(port: kDefaultPort)) {
+            if !isPortAvailable(kDefaultPort) {
+                activePort = pickAvailablePort()
+            }
+            if !spawnBackendProcess() {
+                loadBootErrorHTML(reason: lastBackendError.isEmpty ? "无法启动本地音源引擎" : lastBackendError)
+                return
+            }
+            for _ in 0..<180 {
+                try? await Task.sleep(nanoseconds: 125_000_000)
                 if await isBackendHealthy() { break }
+                if backendCrashCount > 3 { break }
             }
         }
-        if let url = URL(string: "\(kBaseURLString)/") {
-            webView.load(URLRequest(url: url))
+        if await isBackendHealthy() {
+            if let url = URL(string: "\(baseURLString)/") {
+                webView.load(URLRequest(url: url))
+            }
+        } else {
+            let msg = lastBackendError.isEmpty
+                ? "本地音源服务（端口 \(activePort)）启动超时。若首次打开被 macOS 安全机制拦截，请在终端运行 xattr -cr /Applications/Attune.app 后点击重试。"
+                : lastBackendError
+            loadBootErrorHTML(reason: msg)
         }
     }
 
@@ -2186,7 +2299,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     @objc private func menuFocusSearch() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("focusSearch") }
     @objc private func menuOpenPrefs() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("openPrefs") }
     @objc private func menuCheckUpdate() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("checkUpdate") }
-    @objc private func menuReloadWeb() { if let url = URL(string: "\(kBaseURLString)/") { webView.load(URLRequest(url: url)) } }
+    @objc private func menuReloadWeb() { if let url = URL(string: "\(baseURLString)/") { webView.load(URLRequest(url: url)) } }
     @objc private func menuQuitApp() { isQuitting = true; NSApp.terminate(nil) }
 
     // MARK: - WKScriptMessageHandler (JS -> Native Swift)
@@ -2196,6 +2309,11 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
               let type = body["type"] as? String else { return }
 
         switch type {
+        case "retryBoot":
+            if let proc = managedBackend, proc.isRunning { proc.terminate() }
+            managedBackend = nil
+            loadBootSplashHTML()
+            Task { @MainActor in await ensureBackendAndLoad() }
         case "ready":
             if let theme = body["theme"] as? String { applyWindowTheme(theme) }
             syncLyricsStateEverywhere()

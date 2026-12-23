@@ -1552,7 +1552,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.5.0') {
+  async function checkAppUpdate(currentVersion = '2.5.1') {
     const repo = 'FuerYang0624/Lyra';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
