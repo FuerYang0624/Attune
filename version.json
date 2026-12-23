@@ -1,24 +1,24 @@
 {
-  "version": "2.7.0",
-  "tag": "v2.7.0",
-  "released_at": "2026-12-23",
-  "release_url": "https://github.com/FuerYang0624/Lyra/releases/tag/v2.7.0",
-  "notes": "v2.7.0 旗舰玻璃质感、精准原唱与全平台自动更新大升级：1) 彻底修复原唱与歌词匹配（严苛原唱歌手评分杜绝把《安和桥·宋冬野》误配为咪咕翻唱；歌词引擎自动拆解「歌名-歌手」并提供无歌手兜底 6 路并发简体匹配）；2) 特效层重构移至壁纸之上、内容与播控栏之后，永不遮挡文字与播放栏，并升级景深柔光飘雪、体积极光与立体樱瓣质感；3) 侧栏歌词与热评升级为高通透 Apple 液态磨砂玻璃，主播放页歌词新增上下 1–2 行柔和羽化渐变；4) 新增防误触手势：双击专辑封面进入全屏播放、全屏三击空白处退出、全端歌词仅双击跳转（单击不跳）；5) 在无损音质旁新增「定位当前歌单与播放歌曲」按钮（带柔光脉冲高亮）；6) 打通 macOS / Windows / Linux / Android 全平台应用内自动更新与多渠道直连检测，新增启动自动检查开关；7) 扩展 6 款全局中英文人文排版字体，咖啡打赏图标支持在外观/关于/赞助弹窗三处自由开关；8) 修复 GitHub Actions iOS 报错并切换 macOS 为高速 macos-14 节点！",
+  "version": "3.0.0",
+  "tag": "v3.0.0",
+  "released_at": "2026-12-24",
+  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v3.0.0",
+  "notes": "v3.0.0 全链路 Attune · 知音正式定名与 macOS 液态玻璃旗舰大版本：1) 全面完成 GitHub 仓库、本地工程、全平台包名与安装包（Attune-macOS / Windows / Linux / Android）的统一更名，并自动无损迁移历史歌单、收藏与设置；2) 重塑 macOS 原生亮/暗液态磨砂玻璃体系，彻底解决浅色壁纸模式下的阅读对比度与生硬表头问题，侧栏与主播控条更具通透呼吸感；3) 精修中英双语「Attune | 知音 · 高山流水」品牌字标，并优化隐藏咖啡按钮后侧栏底部设置与明暗开关的左右对称布局；4) 精细化点击手势：单击底部封面直达全屏沉浸播放，列表封面单击播放、双击直达全屏；将睡眠定时收纳进「···」菜单，并在播放区对称位放置「定位当前歌曲」；5) 极速歌词引擎升级：高置信国内源首包命中即刻返回，叠加下一曲歌词静默预拉取，切歌歌词近乎零等待，并自动清洗曲目艺人转义乱码！",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Android.apk",
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Android.apk"
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Android.apk",
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/releases/download/v2.7.0/Lyra-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.0.0/Attune-Linux-x86_64.tar.gz"
   ]
 }

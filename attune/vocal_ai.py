@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Lyra (天琴) — Local Neural AI Vocal & Accompaniment Stem Separator
+Attune (知音) — Local Neural AI Vocal & Accompaniment Stem Separator
 ==================================================================
 Runs UVR-MDX-Net (UVR-MDX-NET-Inst_HQ_4.onnx) locally with:
   1. Fast pre-buffered HTTP download (eliminates ffmpeg remote streaming stalls)
@@ -48,20 +48,20 @@ _JOBS_LOCK = threading.Lock()
 _JOBS: dict[str, dict] = {}
 
 
-def _lyra_home() -> Path:
-    d = Path(os.environ.get("LYRA_DATA_DIR") or (Path.home() / ".lyra"))
+def _attune_home() -> Path:
+    d = Path(os.environ.get("ATTUNE_DATA_DIR") or os.environ.get("LYRA_DATA_DIR") or (Path.home() / ".attune"))
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def models_dir() -> Path:
-    d = _lyra_home() / "models"
+    d = _attune_home() / "models"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def stems_dir() -> Path:
-    d = _lyra_home() / "stems"
+    d = _attune_home() / "stems"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

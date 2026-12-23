@@ -1,4 +1,4 @@
-name: Build & Release Lyra (Multi-Platform)
+name: Build & Release Attune (Multi-Platform)
 
 on:
   push:
@@ -30,12 +30,12 @@ jobs:
           python3 -m pip install -r requirements.txt pyinstaller
       - name: Build Self-Contained Native macOS App & DMG
         env:
-          LYRA_SKIP_INSTALL: "1"
+          ATTUNE_SKIP_INSTALL: "1"
         run: bash desktop/macos/build_macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Lyra-macOS-arm64
-          path: dist/Lyra-macOS-*.dmg
+          name: Attune-macOS-arm64
+          path: dist/Attune-macOS-*.dmg
 
   build-windows:
     runs-on: windows-latest
@@ -49,8 +49,8 @@ jobs:
         run: ./desktop/cross_platform/build_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Lyra-Windows-x64
-          path: dist_release/Lyra-Windows-x64.zip
+          name: Attune-Windows-x64
+          path: dist_release/Attune-Windows-x64.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -63,8 +63,8 @@ jobs:
         run: bash desktop/cross_platform/build_linux.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Lyra-Linux-x64
-          path: dist_release/Lyra-Linux-*.tar.gz
+          name: Attune-Linux-x64
+          path: dist_release/Attune-Linux-*.tar.gz
 
   build-android:
     runs-on: ubuntu-latest
@@ -87,18 +87,18 @@ jobs:
           import json, pathlib, re, shutil
 
           # 1. Inject native Android plugin (Foreground Media Service, Horizontal Floating Lyrics, DownloadManager, In-App APK Updater, CORS-free audio fetch)
-          pkg_dir = pathlib.Path("android/app/src/main/java/io/github/fueryang0624/lyra")
+          pkg_dir = pathlib.Path("android/app/src/main/java/io/github/fueryang0624/attune")
           pkg_dir.mkdir(parents=True, exist_ok=True)
           for src in pathlib.Path("android_native").glob("*.java"):
               shutil.copy(src, pkg_dir / src.name)
 
           # 2. Copy persistent 50-year PKCS12 signing keystore so all future versions can seamlessly upgrade in-place!
-          ks = pathlib.Path("android_native/lyra-community.p12")
+          ks = pathlib.Path("android_native/attune-community.p12")
           if ks.exists():
-              shutil.copy(ks, pathlib.Path("android/app/lyra-community.p12"))
+              shutil.copy(ks, pathlib.Path("android/app/attune-community.p12"))
 
           # 3. Patch android/app/build.gradle with monotonic versionCode, exact versionName, and persistent signingConfig
-          pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8")).get("version", "1.5.0")
+          pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8")).get("version", "3.0.0")
           parts = [int(x) for x in re.findall(r"\d+", pkg_ver)[:3]]
           while len(parts) < 3:
               parts.append(0)
@@ -109,12 +109,12 @@ jobs:
           bg_txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{pkg_ver}"', bg_txt, count=1)
           signing_block = """
               signingConfigs {
-                  lyra {
-                      storeFile file("lyra-community.p12")
+                  attune {
+                      storeFile file("attune-community.p12")
                       storeType "PKCS12"
-                      storePassword "lyra_music_open_source"
-                      keyAlias "lyra"
-                      keyPassword "lyra_music_open_source"
+                      storePassword "attune_music_open_source"
+                      keyAlias "attune"
+                      keyPassword "attune_music_open_source"
                   }
               }
           """
@@ -122,7 +122,7 @@ jobs:
               bg_txt = bg_txt.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
           bg_txt = bg_txt.replace(
               "release {",
-              "release {\n            signingConfig signingConfigs.lyra",
+              "release {\n            signingConfig signingConfigs.attune",
               1,
           )
           bg.write_text(bg_txt, encoding="utf-8")
@@ -156,8 +156,8 @@ jobs:
               txt = txt.replace("<application", '<application android:resizeableActivity="true"', 1)
           if "screenOrientation=" not in txt and "<activity" in txt:
               txt = txt.replace("<activity", '<activity android:screenOrientation="unspecified"', 1)
-          if "LyraBackgroundService" not in txt:
-              svc_xml = '        <service android:name=".LyraBackgroundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>'
+          if "AttuneBackgroundService" not in txt:
+              svc_xml = '        <service android:name=".AttuneBackgroundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>'
               txt = txt.replace("</application>", svc_xml, 1)
           mf.write_text(txt, encoding="utf-8")
 
@@ -166,20 +166,20 @@ jobs:
           fp_xml.parent.mkdir(parents=True, exist_ok=True)
           if fp_xml.exists():
               fp_txt = fp_xml.read_text(encoding="utf-8")
-              if "lyra_updates" not in fp_txt:
-                  fp_txt = fp_txt.replace("</paths>", '    <external-files-path name="lyra_updates" path="." />\n</paths>', 1)
+              if "attune_updates" not in fp_txt:
+                  fp_txt = fp_txt.replace("</paths>", '    <external-files-path name="attune_updates" path="." />\n</paths>', 1)
                   fp_xml.write_text(fp_txt, encoding="utf-8")
           else:
               fp_xml.write_text(
                   '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n'
                   '    <external-path name="my_images" path="." />\n'
-                  '    <external-files-path name="lyra_updates" path="." />\n'
+                  '    <external-files-path name="attune_updates" path="." />\n'
                   '    <cache-path name="my_cache" path="." />\n'
                   '</paths>\n',
                   encoding="utf-8",
               )
 
-          # 6. Replace default Capacitor launcher icons with Lyra pure soundwave app icon
+          # 6. Replace default Capacitor launcher icons with Attune minimalist mountain-stream app icon
           icon = pathlib.Path("www/icon.png")
           if icon.exists():
               for p in pathlib.Path("android/app/src/main/res").glob("mipmap-*/ic_launcher*.png"):
@@ -189,11 +189,11 @@ jobs:
           PY
           cd android && chmod +x gradlew && ./gradlew assembleRelease
           mkdir -p ../dist_android
-          cp app/build/outputs/apk/release/app-release.apk ../dist_android/Lyra-Android.apk
+          cp app/build/outputs/apk/release/app-release.apk ../dist_android/Attune-Android.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Lyra-Android-APK
-          path: mobile/dist_android/Lyra-Android.apk
+          name: Attune-Android-APK
+          path: mobile/dist_android/Attune-Android.apk
 
   build-ios:
     if: github.event_name == 'workflow_dispatch' && inputs.build_ios == 'true'
@@ -219,7 +219,7 @@ jobs:
           data["UIBackgroundModes"] = ["audio"]
           data["CFBundleDisplayName"] = "Attune"
           p.write_bytes(plistlib.dumps(data))
-          # Replace iOS app icon with Lyra icon
+          # Replace iOS app icon with Attune icon
           icon = pathlib.Path("www/icon.png")
           for ic in pathlib.Path("ios/App/App/Assets.xcassets/AppIcon.appiconset").glob("*.png"):
               shutil.copy(icon, ic)
@@ -234,12 +234,12 @@ jobs:
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           fi
           mkdir -p dist_ios/Payload
-          cp -R ios/build/Build/Products/Release-iphoneos/App.app dist_ios/Payload/Lyra.app
-          (cd dist_ios && zip -qry Lyra-iOS-Unsigned.ipa Payload)
+          cp -R ios/build/Build/Products/Release-iphoneos/App.app dist_ios/Payload/Attune.app
+          (cd dist_ios && zip -qry Attune-iOS-Unsigned.ipa Payload)
       - uses: actions/upload-artifact@v4
         with:
-          name: Lyra-iOS-IPA
-          path: mobile/dist_ios/Lyra-iOS-Unsigned.ipa
+          name: Attune-iOS-IPA
+          path: mobile/dist_ios/Attune-iOS-Unsigned.ipa
 
   publish-release:
     needs: [build-windows, build-linux, build-android]
@@ -263,12 +263,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Lyra-macOS-arm64
+          name: Attune-macOS-arm64
           path: release-macos
       - uses: softprops/action-gh-release@v2
         with:
           name: "Attune · 知音 ${{ github.ref_name }}"
-          files: release-macos/Lyra-macOS-*.dmg
+          files: release-macos/Attune-macOS-*.dmg
 
   publish-ios-release:
     needs: [build-ios]
@@ -277,9 +277,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Lyra-iOS-IPA
+          name: Attune-iOS-IPA
           path: release-ios
       - uses: softprops/action-gh-release@v2
         with:
           name: "Attune · 知音 ${{ github.ref_name }}"
-          files: release-ios/Lyra-iOS-*.ipa
+          files: release-ios/Attune-iOS-*.ipa

@@ -53,9 +53,28 @@ const RADIO_ART = {
 };
 
 /* ------------------------------------------------------------------ */
-/* Native macOS App (Lyra.app) WKWebView Bridge                        */
+/* Seamless One-Time Storage Migration (lyra_* -> attune_*)            */
 /* ------------------------------------------------------------------ */
-const IS_NATIVE_MAC = Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lyra);
+try {
+  if (!localStorage.getItem('attune_ls_migrated_v30')) {
+    const legacyKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('lyra_')) legacyKeys.push(k);
+    }
+    legacyKeys.forEach(k => {
+      const nk = 'attune_' + k.slice(5);
+      if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+    });
+    localStorage.setItem('attune_ls_migrated_v30', '1');
+  }
+} catch {}
+
+/* ------------------------------------------------------------------ */
+/* Native macOS App (Attune.app) WKWebView Bridge                      */
+/* ------------------------------------------------------------------ */
+const NATIVE_HANDLER = (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.attune || window.webkit.messageHandlers.lyra)) || null;
+const IS_NATIVE_MAC = Boolean(NATIVE_HANDLER);
 if (IS_NATIVE_MAC) document.documentElement.classList.add('is-native-mac');
 if ('serviceWorker' in navigator && !IS_NATIVE_MAC) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -67,11 +86,11 @@ let desktopLyricsState = {
   color: 'cover', karaoke: true, autoFade: true, fontSize: 28, opacity: 100,
 };
 let iconCatalog = [];
-let currentAppIcon = localStorage.getItem('lyra_app_icon') || 'attune_zen_ink';
-let currentUiFont = localStorage.getItem('lyra_ui_font') || 'system';
+let currentAppIcon = localStorage.getItem('attune_app_icon') || 'attune_zen_ink';
+let currentUiFont = localStorage.getItem('attune_ui_font') || 'system';
 let hasCustomWallpaper = false;
-let wpBlur = Number(localStorage.getItem('lyra_wp_blur') ?? 10);
-let wpDim = Number(localStorage.getItem('lyra_wp_dim') ?? 46);
+let wpBlur = Number(localStorage.getItem('attune_wp_blur') ?? 10);
+let wpDim = Number(localStorage.getItem('attune_wp_dim') ?? 46);
 let isMiniPlayerMode = false;
 let lastNativeLyricKey = '';
 let downloadedTrackKeys = new Set();
@@ -85,7 +104,7 @@ let mergedDuplicateCount = 0;
 
 function postNative(payload) {
   try {
-    if (IS_NATIVE_MAC) window.webkit.messageHandlers.lyra.postMessage(payload);
+    if (NATIVE_HANDLER) NATIVE_HANDLER.postMessage(payload);
   } catch {}
 }
 
@@ -93,8 +112,8 @@ function pushNativeLyric(force = false) {
   if (!IS_NATIVE_MAC) return;
   const cur = currentTrack();
   const playing = Boolean(cur && !audio.paused);
-  let main = cur ? cur.song_name : 'Lyra · 天琴';
-  let sub = cur ? cur.singers : '选择一首歌开始播放';
+  let main = cur ? stripSiteWm(cur.song_name) : 'Attune · 知音';
+  let sub = cur ? stripSiteWm(cur.singers) : '选择一首歌开始播放';
   let lineStart = null;
   let lineEnd = null;
   const nowAdjusted = (audio.currentTime || 0) + lyricOffset;
@@ -161,8 +180,8 @@ function syncDesktopLyricsUI() {
 
 function applyAppIconUI(iconId, syncNative = false) {
   currentAppIcon = iconId || 'attune_zen_ink';
-  localStorage.setItem('lyra_app_icon', currentAppIcon);
-  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=25`;
+  localStorage.setItem('attune_app_icon', currentAppIcon);
+  const src = `/static/assets/icons/${encodeURIComponent(currentAppIcon)}.png?v=30`;
   if ($('#brandIconImg')) $('#brandIconImg').src = src;
   if ($('#coffeeBrandIcon')) $('#coffeeBrandIcon').src = src;
   if ($('#dynamicFavicon')) $('#dynamicFavicon').href = src;
@@ -172,7 +191,7 @@ function applyAppIconUI(iconId, syncNative = false) {
 
 if (!localStorage.getItem('attune_icon_v25')) {
   localStorage.setItem('attune_icon_v25', '1');
-  localStorage.setItem('lyra_app_icon', 'attune_zen_ink');
+  localStorage.setItem('attune_app_icon', 'attune_zen_ink');
 }
 
 function renderIconPicker() {
@@ -203,7 +222,7 @@ function renderIconPicker() {
   wrap.appendChild(grid);
 }
 
-window.__lyraNativeAction = (action, payload = {}) => {
+window.__attuneNativeAction = window.__lyraNativeAction = (action, payload = {}) => {
   if (action === 'togglePlay') {
     $('#playBtn').click();
   } else if (action === 'play') {
@@ -297,19 +316,19 @@ let plazaLoaded = false;
 let plazaPlatform = 'all';
 let plazaCategory = '全部精选';
 let plazaKeyword = '';
-let playQuality = localStorage.getItem('lyra_play_quality') || 'high';
+let playQuality = localStorage.getItem('attune_play_quality') || 'high';
 if (!['standard', 'high', 'lossless', 'hires'].includes(playQuality)) playQuality = 'high';
 if (!localStorage.getItem('attune_icon_v25')) {
   localStorage.setItem('attune_icon_v25', '1');
   currentAppIcon = 'attune_zen_ink';
-  localStorage.setItem('lyra_app_icon', 'attune_zen_ink');
+  localStorage.setItem('attune_app_icon', 'attune_zen_ink');
 }
-let uiPolarity = localStorage.getItem('lyra_ui_polarity') || 'auto';
+let uiPolarity = localStorage.getItem('attune_ui_polarity') || 'auto';
 if (!['auto', 'light', 'dark'].includes(uiPolarity)) uiPolarity = 'auto';
 let builtinWallpapers = [];
-let activeBuiltinWp = localStorage.getItem('lyra_builtin_wp') || '';
+let activeBuiltinWp = localStorage.getItem('attune_builtin_wp') || '';
 let activeWpCat = '全部';
-let immZoom = Number(localStorage.getItem('lyra_imm_zoom') || 100);
+let immZoom = Number(localStorage.getItem('attune_imm_zoom') || 100);
 let lyricFetchedDuration = 0;
 let lyricAutoRealignedKey = '';
 
@@ -591,8 +610,8 @@ async function startDesktopAutoUpdate() {
 
 async function checkForUpdates(manual = false) {
   if (!manual) {
-    const snoozedVer = localStorage.getItem('lyra_update_snooze_ver') || '';
-    const snoozedAt = Number(localStorage.getItem('lyra_update_snooze_at') || 0);
+    const snoozedVer = localStorage.getItem('attune_update_snooze_ver') || '';
+    const snoozedAt = Number(localStorage.getItem('attune_update_snooze_at') || 0);
     if (snoozedVer && Date.now() - snoozedAt < 6 * 3600 * 1000) {
       // Still query lightly if user never saw a newer tag
     }
@@ -612,8 +631,8 @@ async function checkForUpdates(manual = false) {
     const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
     const dlLink = $('#updateDownloadLink');
     if (d.has_update) {
-      const snoozedVer = localStorage.getItem('lyra_update_snooze_ver') || '';
-      const snoozedAt = Number(localStorage.getItem('lyra_update_snooze_at') || 0);
+      const snoozedVer = localStorage.getItem('attune_update_snooze_ver') || '';
+      const snoozedAt = Number(localStorage.getItem('attune_update_snooze_at') || 0);
       const isSnoozedSame = !manual && snoozedVer === d.latest_version && (Date.now() - snoozedAt < 6 * 3600 * 1000);
       $('#updateBannerText').textContent = `发现新版本 Attune · 知音 v${d.latest_version}（当前 v${d.current_version}）`;
       if (dlLink) {
@@ -641,9 +660,9 @@ if ($('#checkUpdateBtn')) $('#checkUpdateBtn').onclick = () => checkForUpdates(t
 if ($('#coffeeCheckUpdateBtn')) $('#coffeeCheckUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => {
   $('#updateBanner').hidden = true;
-  localStorage.setItem('lyra_update_snooze_at', String(Date.now()));
+  localStorage.setItem('attune_update_snooze_at', String(Date.now()));
   if (lastUpdateInfo && lastUpdateInfo.latest_version) {
-    localStorage.setItem('lyra_update_snooze_ver', lastUpdateInfo.latest_version);
+    localStorage.setItem('attune_update_snooze_ver', lastUpdateInfo.latest_version);
   }
 };
 
@@ -682,15 +701,15 @@ const DARK_THEMES = new Set(['dark', 'cosmos', 'quantum', 'cyber_neon', 'starlig
 const LIGHT_THEMES = new Set(['light', 'paper', 'mist_blue', 'sakura_glass', 'mint_dew', 'lavender_frost']);
 const THEME_AUTO_FX = { cosmos: 'radial_halo', quantum: 'piano_keys', cyber_neon: 'silk_wave', sakura_glass: 'sakura_petals' };
 
-let lastLightTheme = localStorage.getItem('lyra_last_light_theme') || 'light';
-let lastDarkTheme = localStorage.getItem('lyra_last_dark_theme') || 'dark';
+let lastLightTheme = localStorage.getItem('attune_last_light_theme') || 'light';
+let lastDarkTheme = localStorage.getItem('attune_last_dark_theme') || 'dark';
 if (!LIGHT_THEMES.has(lastLightTheme)) lastLightTheme = 'light';
 if (!DARK_THEMES.has(lastDarkTheme)) lastDarkTheme = 'dark';
 
 function syncFxUI() {
-  if (!window.LyraFX) return;
-  const fm = window.LyraFX.getMode();
-  const fi = window.LyraFX.getIntensity();
+  if (!window.AttuneFX) return;
+  const fm = window.AttuneFX.getMode();
+  const fi = window.AttuneFX.getIntensity();
   $$('[data-fx-mode]').forEach(b => b.classList.toggle('active', b.dataset.fxMode === fm));
   $$('[data-fx-int]').forEach(b => b.classList.toggle('active', b.dataset.fxInt === fi));
   $$('#immFxGrid [data-imm-fx]').forEach(b => b.classList.toggle('active', b.dataset.immFx === fm));
@@ -702,10 +721,10 @@ function applyTheme(id, notify = true, fromQuickToggle = false) {
   currentTheme = THEME_NAMES[id] ? id : 'system';
   if (LIGHT_THEMES.has(currentTheme)) {
     lastLightTheme = currentTheme;
-    localStorage.setItem('lyra_last_light_theme', lastLightTheme);
+    localStorage.setItem('attune_last_light_theme', lastLightTheme);
   } else if (DARK_THEMES.has(currentTheme)) {
     lastDarkTheme = currentTheme;
-    localStorage.setItem('lyra_last_dark_theme', lastDarkTheme);
+    localStorage.setItem('attune_last_dark_theme', lastDarkTheme);
   }
   document.documentElement.setAttribute('data-theme', currentTheme);
   localStorage.setItem('musebox_theme_v2', currentTheme);
@@ -718,8 +737,8 @@ function applyTheme(id, notify = true, fromQuickToggle = false) {
   }
 
   // Auto-enable matching live audio-reactive FX when user explicitly chooses a sci-fi FX theme
-  if (!fromQuickToggle && window.LyraFX && THEME_AUTO_FX[currentTheme]) {
-    window.LyraFX.setMode(THEME_AUTO_FX[currentTheme]);
+  if (!fromQuickToggle && window.AttuneFX && THEME_AUTO_FX[currentTheme]) {
+    window.AttuneFX.setMode(THEME_AUTO_FX[currentTheme]);
     syncFxUI();
   }
   postNative({ type: 'theme', theme: currentTheme });
@@ -732,7 +751,7 @@ function applyTheme(id, notify = true, fromQuickToggle = false) {
 
 function applyPolarity(pol, notify = false) {
   uiPolarity = ['auto', 'light', 'dark'].includes(pol) ? pol : 'auto';
-  localStorage.setItem('lyra_ui_polarity', uiPolarity);
+  localStorage.setItem('attune_ui_polarity', uiPolarity);
   if (uiPolarity === 'auto') document.documentElement.removeAttribute('data-polarity');
   else document.documentElement.setAttribute('data-polarity', uiPolarity);
   $$('#polarityTabs [data-polarity]').forEach(b => b.classList.toggle('active', b.dataset.polarity === uiPolarity));
@@ -745,7 +764,7 @@ $$('#polarityTabs [data-polarity]').forEach(b => { b.onclick = () => applyPolari
 
 function applyBuiltinWallpaper(wpId, notify = false) {
   activeBuiltinWp = wpId || '';
-  localStorage.setItem('lyra_builtin_wp', activeBuiltinWp);
+  localStorage.setItem('attune_builtin_wp', activeBuiltinWp);
   const el = $('#appWallpaper');
   const item = builtinWallpapers.find(w => w.id === activeBuiltinWp);
   if (item && el) {
@@ -800,20 +819,20 @@ $('#quickThemeBtn').onclick = () => {
 };
 $$('[data-set-theme]').forEach(btn => { btn.onclick = () => applyTheme(btn.dataset.setTheme, true, false); });
 
-if (window.LyraFX) {
-  window.LyraFX.init($('#fxCanvas'));
+if (window.AttuneFX) {
+  window.AttuneFX.init($('#fxCanvas'));
   syncFxUI();
   $$('[data-fx-mode]').forEach(btn => {
     btn.onclick = () => {
-      window.LyraFX.setMode(btn.dataset.fxMode);
+      window.AttuneFX.setMode(btn.dataset.fxMode);
       syncFxUI();
-      const item = window.LyraFX.MODES.find(m => m.id === btn.dataset.fxMode);
+      const item = window.AttuneFX.MODES.find(m => m.id === btn.dataset.fxMode);
       toast(btn.dataset.fxMode === 'off' ? '已关闭科幻动效' : `已开启动效：${item ? item.name : btn.dataset.fxMode}`);
     };
   });
   $$('[data-fx-int]').forEach(btn => {
     btn.onclick = () => {
-      window.LyraFX.setIntensity(btn.dataset.fxInt);
+      window.AttuneFX.setIntensity(btn.dataset.fxInt);
       syncFxUI();
     };
   });
@@ -822,7 +841,7 @@ if (window.LyraFX) {
 function applyUiFont(font, notify = false) {
   currentUiFont = ['system', 'serif', 'rounded', 'kaiti', 'sans_clean', 'editorial'].includes(font) ? font : 'system';
   document.documentElement.setAttribute('data-font', currentUiFont);
-  localStorage.setItem('lyra_ui_font', currentUiFont);
+  localStorage.setItem('attune_ui_font', currentUiFont);
   $$('[data-ui-font]').forEach(b => b.classList.toggle('active', b.dataset.uiFont === currentUiFont));
   if (notify) {
     const names = {
@@ -848,7 +867,7 @@ function applyWallpaperUI(active, bust = true) {
   const el = $('#appWallpaper');
   if (hasCustomWallpaper) {
     activeBuiltinWp = '';
-    localStorage.removeItem('lyra_builtin_wp');
+    localStorage.removeItem('attune_builtin_wp');
     $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
     const ts = bust ? `?t=${Date.now()}` : '';
     if (el) el.style.backgroundImage = `url("/api/theme/wallpaper${ts}")`;
@@ -858,7 +877,7 @@ function applyWallpaperUI(active, bust = true) {
     if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '已启用自定义背景壁纸，可实时微调模糊度与亮/暗阅读模式';
   } else {
     activeBuiltinWp = '';
-    localStorage.removeItem('lyra_builtin_wp');
+    localStorage.removeItem('attune_builtin_wp');
     $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
     if (el) el.style.backgroundImage = '';
     document.documentElement.classList.remove('has-wallpaper');
@@ -893,12 +912,12 @@ $('#wallpaperClearBtn').onclick = async () => {
 };
 $('#wpBlurRange').oninput = () => {
   wpBlur = Number($('#wpBlurRange').value);
-  localStorage.setItem('lyra_wp_blur', String(wpBlur));
+  localStorage.setItem('attune_wp_blur', String(wpBlur));
   applyWallpaperTuning();
 };
 $('#wpDimRange').oninput = () => {
   wpDim = Number($('#wpDimRange').value);
-  localStorage.setItem('lyra_wp_dim', String(wpDim));
+  localStorage.setItem('attune_wp_dim', String(wpDim));
   applyWallpaperTuning();
 };
 
@@ -1291,7 +1310,7 @@ function toggleDesktopLyricsAction() {
   if (IS_NATIVE_MAC) {
     postNative({ type: 'toggleDesktopLyrics' });
   } else {
-    toast('无框桌面歌词可在 Lyra.app 桌面客户端中开启，已为你展开分栏歌词');
+    toast('无框桌面歌词可在 Attune.app 桌面客户端中开启，已为你展开分栏歌词');
     setDock(true, 'lyrics');
   }
 }
@@ -1299,11 +1318,11 @@ $('#desktopLyricsBtn').onclick = toggleDesktopLyricsAction;
 $('#prefToggleDesktopLyricsBtn').onclick = toggleDesktopLyricsAction;
 $('#prefLockDesktopLyricsBtn').onclick = () => {
   if (IS_NATIVE_MAC) postNative({ type: 'toggleDesktopLyricsLock' });
-  else toast('请在 Lyra.app 客户端中使用桌面歌词锁定');
+  else toast('请在 Attune.app 客户端中使用桌面歌词锁定');
 };
 $('#prefResetDesktopLyricsBtn').onclick = () => {
   if (IS_NATIVE_MAC) { postNative({ type: 'resetDesktopLyricsPos' }); toast('已重置桌面歌词位置'); }
-  else toast('请在 Lyra.app 客户端中使用桌面歌词');
+  else toast('请在 Attune.app 客户端中使用桌面歌词');
 };
 $$('[data-lrc-layout]').forEach(btn => {
   btn.onclick = () => { if (IS_NATIVE_MAC) postNative({ type: 'setDesktopLyricsLayout', layout: btn.dataset.lrcLayout }); };
@@ -1381,7 +1400,7 @@ async function loadSyncPanel() {
     $('#syncGistId').value = cfg.gist_id || '';
     $('#syncGistToken').value = '';
     $('#syncGistToken').placeholder = cfg.gist_configured ? '已安全保存 Token（留空保持不变）' : 'ghp_xxxxxxxx...（需勾选 gist 权限）';
-    $('#syncWebdavUrl').value = cfg.webdav_url || 'https://dav.jianguoyun.com/dav/Lyra/lyra-sync.json';
+    $('#syncWebdavUrl').value = cfg.webdav_url || 'https://dav.jianguoyun.com/dav/Attune/attune-sync.json';
     $('#syncWebdavUser').value = cfg.webdav_user || '';
     $('#syncWebdavPass').value = '';
     $('#syncWebdavPass').placeholder = cfg.webdav_configured ? '已保存应用密码（留空保持不变）' : '应用授权码';
@@ -1561,7 +1580,7 @@ function openPlayerMoreMenu(anchorEl) {
     { icon: SVG.splitPane, label: openCols.lyrics ? '隐藏侧栏歌词' : '展开侧栏歌词', action: () => toggleDockCol('lyrics') },
     { icon: SVG.comment,   label: openCols.comments ? '隐藏热评栏' : '展开热评栏', action: () => toggleDockCol('comments') },
     { icon: SVG.sliders,   label: '均衡器与倍速设置', hint: playbackSpeed !== 1 ? `${playbackSpeed}x` : '', action: () => { $('#eqModal').hidden = false; } },
-    { icon: SVG.disc,      label: '切换全局诗意动效', hint: window.LyraFX ? (window.LyraFX.MODES.find(m => m.id === window.LyraFX.getMode())?.name || '关') : '', action: () => cyclePoeticFx() },
+    { icon: SVG.disc,      label: '切换全局诗意动效', hint: window.AttuneFX ? (window.AttuneFX.MODES.find(m => m.id === window.AttuneFX.getMode())?.name || '关') : '', action: () => cyclePoeticFx() },
     { icon: SVG.download,  label: '下载管理列表', hint: dlCount ? `${dlCount}` : '', action: () => setDock(true, 'downloads') },
     { icon: SVG.moon,      label: '睡眠定时关闭', hint: sleepHint, action: () => { $('#sleepModal').hidden = false; } },
     { sep: true },
@@ -2296,7 +2315,7 @@ const COVER_GRADS = [
 ];
 function coverGradFor(seed) {
   let h = 0;
-  const s = String(seed || 'Lyra');
+  const s = String(seed || 'Attune');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return COVER_GRADS[h % COVER_GRADS.length];
 }
@@ -2586,7 +2605,7 @@ async function loadCuratedPlaza(force = false) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'curated-card';
-      const badge = pl.time_match ? `${pl.tag} · ${pl.period_badge || '此时推荐'}` : (pl.tag || 'Lyra 策展');
+      const badge = pl.time_match ? `${pl.tag} · ${pl.period_badge || '此时推荐'}` : (pl.tag || 'Attune 策展');
       card.innerHTML = `
         <img class="curated-card-bg" src="${esc(pl.cover)}" alt="" loading="lazy">
         <span class="curated-tag">${esc(badge)}</span>
@@ -2612,7 +2631,7 @@ async function openCuratedPlaylist(pl, forceRefresh = false, fromNav = false) {
   activeImportId += 1;
   const myId = activeImportId;
   importResults = [];
-  importPlaylistMeta = { name: pl.name, creator: 'Lyra 策展', source_label: 'Lyra 精选' };
+  importPlaylistMeta = { name: pl.name, creator: 'Attune 策展', source_label: 'Attune 精选' };
   $('#plazaGridWrap').hidden = true;
   $('#importResultsWrap').hidden = false;
   $('#importPlaceholder').hidden = true;
@@ -3611,16 +3630,18 @@ function createTrackRow(t, opts = {}) {
 
   const coverHtml = `
     ${chkHtml}
-    <div class="r-cover" title="点击播放">
+    <div class="r-cover" title="单击播放 · 双击进入全屏沉浸播放">
       ${cover}
       <span class="cov-play">${SVG.play}</span>
       <span class="eq"><i></i><i></i><i></i></span>
     </div>`;
 
+  const cleanTitleDisp = stripSiteWm(t.song_name);
+  const cleanSingerDisp = stripSiteWm(t.singers);
   const titleHtml = `
     <div class="r-title">
-      <div class="name">${esc(t.song_name)}</div>
-      <button type="button" class="artist-link" title="搜索 ${esc(primaryArtist)}">${esc(t.singers)}</button>
+      <div class="name">${esc(cleanTitleDisp)}</div>
+      <button type="button" class="artist-link" title="搜索 ${esc(primaryArtist)}">${esc(cleanSingerDisp)}</button>
     </div>`;
 
   const dlIcon = isDlAlready ? SVG.check : SVG.download;
@@ -3678,14 +3699,25 @@ function createTrackRow(t, opts = {}) {
       ${actionsHtml}`;
   }
 
-  li.querySelector('.r-cover').onclick = (e) => {
+  const rCoverEl = li.querySelector('.r-cover');
+  rCoverEl.onclick = (e) => {
     e.stopPropagation();
     if (batchCtx && li.parentElement === batchCtx.listEl) {
       const idx = [...batchCtx.listEl.children].indexOf(li);
       toggleBatchRowIdx(idx, e.shiftKey);
       return;
     }
+    if (e.detail >= 2) return;
     opts.onPlay && opts.onPlay();
+  };
+  rCoverEl.ondblclick = (e) => {
+    e.stopPropagation();
+    if (batchCtx && li.parentElement === batchCtx.listEl) return;
+    const cur = currentTrack();
+    if (!cur || cur.track_id !== t.track_id) {
+      opts.onPlay && opts.onPlay();
+    }
+    openImmersive();
   };
   li.addEventListener('click', (e) => {
     if (!batchCtx || li.parentElement !== batchCtx.listEl) return;
@@ -3762,16 +3794,16 @@ function syncDockColumnsUI() {
 (function initSplitResizers() {
   const root = document.documentElement.style;
   // One-time v2.3.1 migration: reset oversized v2.3.0 wide single-lyrics width to sleek default!
-  if (!localStorage.getItem('lyra_dock_w_v231')) {
-    const oldW = Number(localStorage.getItem('lyra_dock_single_w') || 0);
-    if (oldW > 420) localStorage.removeItem('lyra_dock_single_w');
-    localStorage.setItem('lyra_dock_w_v231', '1');
+  if (!localStorage.getItem('attune_dock_w_v231')) {
+    const oldW = Number(localStorage.getItem('attune_dock_single_w') || 0);
+    if (oldW > 420) localStorage.removeItem('attune_dock_single_w');
+    localStorage.setItem('attune_dock_w_v231', '1');
   }
-  const savedSb = Number(localStorage.getItem('lyra_sidebar_w') || 0);
+  const savedSb = Number(localStorage.getItem('attune_sidebar_w') || 0);
   if (savedSb >= 176 && savedSb <= 320) root.setProperty('--sidebar-w', `${savedSb}px`);
-  const savedSingle = Number(localStorage.getItem('lyra_dock_single_w') || 0);
+  const savedSingle = Number(localStorage.getItem('attune_dock_single_w') || 0);
   if (savedSingle >= 268 && savedSingle <= 520) root.setProperty('--dock-single-w', `${savedSingle}px`);
-  const savedMulti = Number(localStorage.getItem('lyra_dock_multi_w') || 0);
+  const savedMulti = Number(localStorage.getItem('attune_dock_multi_w') || 0);
   if (savedMulti >= 220 && savedMulti <= 400) root.setProperty('--dock-multi-w', `${savedMulti}px`);
 
   const sbHandle = $('#sidebarResizer');
@@ -3783,7 +3815,7 @@ function syncDockColumnsUI() {
       const onMove = (ev) => {
         const w = Math.max(176, Math.min(320, Math.round(ev.clientX)));
         root.setProperty('--sidebar-w', `${w}px`);
-        localStorage.setItem('lyra_sidebar_w', String(w));
+        localStorage.setItem('attune_sidebar_w', String(w));
       };
       const onUp = () => {
         sbHandle.classList.remove('dragging');
@@ -3812,11 +3844,11 @@ function syncDockColumnsUI() {
         if (isSingleLyrics) {
           const w = Math.max(268, Math.min(Math.min(520, window.innerWidth - 520), Math.round(totalRight)));
           root.setProperty('--dock-single-w', `${w}px`);
-          localStorage.setItem('lyra_dock_single_w', String(w));
+          localStorage.setItem('attune_dock_single_w', String(w));
         } else if (openCount >= 2) {
           const per = Math.max(220, Math.min(400, Math.round((totalRight - (openCount - 1) * 10) / openCount)));
           root.setProperty('--dock-multi-w', `${per}px`);
-          localStorage.setItem('lyra_dock_multi_w', String(per));
+          localStorage.setItem('attune_dock_multi_w', String(per));
         } else {
           const w = Math.max(250, Math.min(480, Math.round(totalRight)));
           root.setProperty('--dock-col-w', `${w}px`);
@@ -3998,7 +4030,7 @@ function downloadCommentsArchive(fmt = 'md') {
     source_id: t.source_id || '', identifier: t.identifier || '', format: fmt,
   });
   window.location.href = `/api/comments/export?${qs.toString()}`;
-  toast(`正在保存《${t.song_name}》热评 (.${fmt})，同时已备份至 ~/.lyra/downloads/comments`);
+  toast(`正在保存《${t.song_name}》热评 (.${fmt})，同时已备份至 ~/.attune/downloads/comments`);
 }
 function openCommentsExportMenu(anchorEl) {
   closeAllMenus();
@@ -4132,16 +4164,16 @@ if ($('#immLrcCycleAltBtn')) {
 
 function buildImmFxGrid() {
   const grid = $('#immFxGrid');
-  if (!grid || !window.LyraFX || grid.childElementCount) return;
-  const curMode = window.LyraFX.getMode();
-  window.LyraFX.MODES.forEach(m => {
+  if (!grid || !window.AttuneFX || grid.childElementCount) return;
+  const curMode = window.AttuneFX.getMode();
+  window.AttuneFX.MODES.forEach(m => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'imm-fx-item' + (m.id === curMode ? ' active' : '');
     b.dataset.immFx = m.id;
     b.innerHTML = `<strong>${esc(m.name)}</strong><small>${esc(m.desc || '')}</small>`;
     b.onclick = () => {
-      window.LyraFX.setMode(m.id);
+      window.AttuneFX.setMode(m.id);
       syncFxUI();
       toast(m.id === 'off' ? '已关闭氛围动效' : `已切换全屏动效：${m.name}`);
     };
@@ -4165,17 +4197,17 @@ if ($('#immFxPickerBtn')) {
 if ($('#immFxPop')) $('#immFxPop').addEventListener('click', (e) => e.stopPropagation());
 $$('#immFxIntTabs [data-imm-fxint]').forEach(btn => {
   btn.onclick = () => {
-    if (!window.LyraFX) return;
-    window.LyraFX.setIntensity(btn.dataset.immFxint);
+    if (!window.AttuneFX) return;
+    window.AttuneFX.setIntensity(btn.dataset.immFxint);
     syncFxUI();
   };
 });
 
 /* ---------------- Advanced Immersion Layout Tuning ---------------- */
-let immScale = Number(localStorage.getItem('lyra_imm_scale') || 100);
-let immLineGap = Number(localStorage.getItem('lyra_imm_gap') || 12);
-let immActScale = Number(localStorage.getItem('lyra_imm_act_scale') || 118);
-let immAlign = localStorage.getItem('lyra_imm_align') || 'left';
+let immScale = Number(localStorage.getItem('attune_imm_scale') || 100);
+let immLineGap = Number(localStorage.getItem('attune_imm_gap') || 12);
+let immActScale = Number(localStorage.getItem('attune_imm_act_scale') || 118);
+let immAlign = localStorage.getItem('attune_imm_align') || 'left';
 
 function applyImmTuning() {
   immScale = Math.max(75, Math.min(130, immScale));
@@ -4190,12 +4222,12 @@ function applyImmTuning() {
   r.setProperty('--imm-line-gap', `${immLineGap}px`);
   r.setProperty('--imm-active-scale', (immActScale / 100).toFixed(2));
   r.setProperty('--imm-align', immAlign);
-  localStorage.setItem('lyra_imm_zoom', String(immZoom));
-  localStorage.setItem('lyra_imm_scale', String(immScale));
+  localStorage.setItem('attune_imm_zoom', String(immZoom));
+  localStorage.setItem('attune_imm_scale', String(immScale));
   localStorage.setItem('soundtrack_imm_font', String(immFontSize));
-  localStorage.setItem('lyra_imm_gap', String(immLineGap));
-  localStorage.setItem('lyra_imm_act_scale', String(immActScale));
-  localStorage.setItem('lyra_imm_align', immAlign);
+  localStorage.setItem('attune_imm_gap', String(immLineGap));
+  localStorage.setItem('attune_imm_act_scale', String(immActScale));
+  localStorage.setItem('attune_imm_align', immAlign);
   if ($('#immZoomRange')) { $('#immZoomRange').value = immZoom; $('#immZoomVal').textContent = `${immZoom}%`; }
   if ($('#immScaleRange')) { $('#immScaleRange').value = immScale; $('#immScaleVal').textContent = `${immScale}%`; }
   if ($('#immFontRange')) { $('#immFontRange').value = immFontSize; $('#immFontVal').textContent = `${immFontSize}px`; }
@@ -4232,8 +4264,8 @@ if ($('#immTuneResetBtn')) {
 }
 
 /* ---------------- Silky Slow-Drift Floating Hot-Comment Bubbles ---------------- */
-let immBubblesOn = localStorage.getItem('lyra_imm_bubbles') !== 'false';
-let immBubbleSpeed = localStorage.getItem('lyra_imm_bubble_speed') || 'calm';
+let immBubblesOn = localStorage.getItem('attune_imm_bubbles') !== 'false';
+let immBubbleSpeed = localStorage.getItem('attune_imm_bubble_speed') || 'calm';
 if (!['slow', 'calm', 'normal'].includes(immBubbleSpeed)) immBubbleSpeed = 'calm';
 let immBubblePool = [];
 let immBubbleCursor = 0;
@@ -4242,9 +4274,9 @@ let immBubbleTrackKey = '';
 let immBubbleHovered = false;
 const immCommentsCache = new Map();
 let fakeLikedBubbles = new Set();
-try { fakeLikedBubbles = new Set(JSON.parse(localStorage.getItem('lyra_fake_likes') || '[]')); } catch {}
+try { fakeLikedBubbles = new Set(JSON.parse(localStorage.getItem('attune_fake_likes') || '[]')); } catch {}
 let userLocalBubbles = {};
-try { userLocalBubbles = JSON.parse(localStorage.getItem('lyra_user_bubbles') || '{}') || {}; } catch {}
+try { userLocalBubbles = JSON.parse(localStorage.getItem('attune_user_bubbles') || '{}') || {}; } catch {}
 
 function applyImmBubblesState() {
   const ov = $('#immersiveOverlay');
@@ -4263,7 +4295,7 @@ applyImmTuning();
 $$('#immBubbleSpeedTabs [data-bspeed]').forEach(b => {
   b.onclick = () => {
     immBubbleSpeed = b.dataset.bspeed || 'calm';
-    localStorage.setItem('lyra_imm_bubble_speed', immBubbleSpeed);
+    localStorage.setItem('attune_imm_bubble_speed', immBubbleSpeed);
     applyImmBubblesState();
     const labels = { slow: '慢读（约 11 秒/条）', calm: '舒缓（约 8 秒/条）', normal: '标准（约 5.5 秒/条）' };
     toast(`热评浮现速度：${labels[immBubbleSpeed] || '舒缓'}`);
@@ -4310,7 +4342,7 @@ function createImmBubbleSlot(c, isSelf = false) {
     ev.stopPropagation();
     const nowLiked = !fakeLikedBubbles.has(bid);
     if (nowLiked) fakeLikedBubbles.add(bid); else fakeLikedBubbles.delete(bid);
-    try { localStorage.setItem('lyra_fake_likes', JSON.stringify([...fakeLikedBubbles].slice(-200))); } catch {}
+    try { localStorage.setItem('attune_fake_likes', JSON.stringify([...fakeLikedBubbles].slice(-200))); } catch {}
     likeBtn.classList.toggle('liked', nowLiked);
     likeBtn.querySelector('.like-num').textContent = fmtLikes(Number(c.liked_count || 0) + (nowLiked ? 1 : 0));
     // Tactile jiggle + heart pulse right in place (NEVER exits fullscreen!)
@@ -4413,7 +4445,7 @@ if ($('#immQuickCmtForm')) {
     const key = cur ? (trackDlKey(cur) || `${cur.song_name}::${cur.singers}`) : 'global';
     const c = { user: '此刻 · 我', content: txt, liked_count: 1, avatar: '' };
     userLocalBubbles[key] = [c, ...(userLocalBubbles[key] || [])].slice(0, 10);
-    try { localStorage.setItem('lyra_user_bubbles', JSON.stringify(userLocalBubbles)); } catch {}
+    try { localStorage.setItem('attune_user_bubbles', JSON.stringify(userLocalBubbles)); } catch {}
     immBubblePool.unshift(c);
     pushOneImmBubble(c, true);
     scheduleNextImmBubble(computeBubbleDwellMs(c));
@@ -4497,7 +4529,7 @@ if ($('#immBubblesStage')) {
 
 function toggleImmBubbles() {
   immBubblesOn = !immBubblesOn;
-  localStorage.setItem('lyra_imm_bubbles', String(immBubblesOn));
+  localStorage.setItem('attune_imm_bubbles', String(immBubblesOn));
   applyImmBubblesState();
   if (immBubblesOn) {
     refreshImmBubblesForTrack(currentTrack());
@@ -4579,11 +4611,9 @@ function closeImmersive() {
 }
 
 $('#immersiveBtn').onclick = openImmersive;
-// Double-click album cover (player bar OR side dock) to open Full-Screen Immersive Player!
+// Bottom player bar cover: SINGLE-CLICK opens Full-Screen Immersive Player!
+// Side dock cover & song list covers: DOUBLE-CLICK opens Full-Screen Immersive Player!
 $('#npCover').onclick = () => {
-  if (isMiniPlayerMode) { postNative({ type: 'toggleMiniMode' }); }
-};
-$('#npCover').ondblclick = () => {
   if (isMiniPlayerMode) { postNative({ type: 'toggleMiniMode' }); return; }
   if (!$('#immersiveOverlay').hidden) { closeImmersive(); return; }
   openImmersive();
@@ -4630,11 +4660,11 @@ $('#immersiveOverlay').addEventListener('click', (e) => {
 });
 
 function cyclePoeticFx() {
-  if (!window.LyraFX) return;
-  const modes = window.LyraFX.MODES;
-  const curIdx = modes.findIndex(m => m.id === window.LyraFX.getMode());
+  if (!window.AttuneFX) return;
+  const modes = window.AttuneFX.MODES;
+  const curIdx = modes.findIndex(m => m.id === window.AttuneFX.getMode());
   const next = modes[(curIdx + 1) % modes.length];
-  window.LyraFX.setMode(next.id);
+  window.AttuneFX.setMode(next.id);
   syncFxUI();
   toast(next.id === 'off' ? '已关闭全局诗意动效' : `全局动效：${next.name}`);
 }
@@ -4650,7 +4680,7 @@ $('#immMoreBtn').onclick = (e) => {
   if (!menu.hidden) { menu.hidden = true; return; }
   closeAllMenus();
   const cur = currentTrack();
-  const fxCur = window.LyraFX ? window.LyraFX.MODES.find(m => m.id === window.LyraFX.getMode()) : null;
+  const fxCur = window.AttuneFX ? window.AttuneFX.MODES.find(m => m.id === window.AttuneFX.getMode()) : null;
   const items = [
     { icon: SVG.sliders, label: '沉浸视觉排版高级设置…', action: () => { applyImmTuning(); $('#immTuningPop').hidden = false; } },
     { icon: SVG.comment, label: immBubblesOn ? '关闭高赞热评气泡（居中歌词）' : '开启高赞热评气泡', action: () => toggleImmBubbles() },
@@ -5088,23 +5118,48 @@ function playPrev() {
   playAtIndex((queueIndex - 1 + playQueue.length) % playQueue.length);
 }
 
+const prefetchedLyrics = new Map();
+
 function schedulePrefetchNext() {
   clearTimeout(prefetchTimer);
   if (playQueue.length <= 1 || repeatMode === 'one') return;
   const nextIdx = (queueIndex + 1) % playQueue.length;
   const nextTrack = playQueue[nextIdx];
-  if (!nextTrack || nextTrack.token || nextTrack.is_local || prefetchedIds.has(nextTrack.track_id)) return;
+  if (!nextTrack) return;
   prefetchTimer = setTimeout(async () => {
-    if (!nextTrack || nextTrack.token || nextTrack.is_local) return;
-    prefetchedIds.add(nextTrack.track_id);
-    try {
-      const res = await fetch('/api/resolve', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ track_id: nextTrack.track_id, playlist_id: nextTrack._playlist_id || null, track: nextTrack, quality: playQuality }),
-      }).then(r => r.json());
-      if (res && res.token) Object.assign(nextTrack, res);
-    } catch {}
-  }, 750);
+    if (!nextTrack) return;
+    if (!nextTrack.token && !nextTrack.is_local && !prefetchedIds.has(nextTrack.track_id)) {
+      prefetchedIds.add(nextTrack.track_id);
+      try {
+        const res = await fetch('/api/resolve', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ track_id: nextTrack.track_id, playlist_id: nextTrack._playlist_id || null, track: nextTrack, quality: playQuality }),
+        }).then(r => r.json());
+        if (res && res.token) Object.assign(nextTrack, res);
+      } catch {}
+    }
+    // Silent turbo lyric pre-warm for next track -> 0ms instant lyrics on track switch!
+    if (nextTrack.track_id && nextTrack.song_name && !prefetchedLyrics.has(nextTrack.track_id)) {
+      try {
+        const durVal = Number(nextTrack.duration_sec) || parseDurSecs(nextTrack.duration) || 0;
+        const lrcUrl = (nextTrack.token && !nextTrack.is_local)
+          ? `/api/lyric/${encodeURIComponent(nextTrack.token)}?refresh=0&duration=${encodeURIComponent(Math.round(durVal))}`
+          : `/api/lyric/lookup?${new URLSearchParams({
+              song: nextTrack.song_name || '',
+              artist: nextTrack.singers || '',
+              source_id: nextTrack.source_id || '',
+              identifier: nextTrack.identifier || '',
+              duration: String(Math.round(durVal)),
+              refresh: '0',
+            }).toString()}`;
+        const lrcData = await fetch(lrcUrl).then(r => r.json());
+        if (lrcData && lrcData.lyric) {
+          if (prefetchedLyrics.size > 40) prefetchedLyrics.delete(prefetchedLyrics.keys().next().value);
+          prefetchedLyrics.set(nextTrack.track_id, lrcData);
+        }
+      } catch {}
+    }
+  }, 650);
 }
 
 /* ------------------------------------------------------------------ */
@@ -5128,12 +5183,13 @@ function ensureAudioGraph() {
   let eqOut = srcNode;
   eqFilters.forEach(f => { eqOut.connect(f); eqOut = f; });
 
-  // Real-time FFT AnalyserNode driving LyraFX top-layer poetic visuals
+  // Real-time FFT AnalyserNode driving AttuneFX top-layer poetic visuals
   const analyser = audioCtx.createAnalyser();
   analyser.fftSize = 256;
   analyser.smoothingTimeConstant = 0.80;
   eqOut.connect(analyser);
   analyser.connect(audioCtx.destination);
+  window.__attuneAnalyser = analyser;
   window.__lyraAnalyser = analyser;
 }
 
@@ -5153,7 +5209,7 @@ function syncPlayQualityUI() {
 async function setPlayQuality(tier, reloadCurrent = true) {
   if (!['standard', 'high', 'lossless', 'hires'].includes(tier)) return;
   playQuality = tier;
-  localStorage.setItem('lyra_play_quality', tier);
+  localStorage.setItem('attune_play_quality', tier);
   syncPlayQualityUI();
   closeAllMenus();
   const cur = currentTrack();
@@ -5378,7 +5434,7 @@ function updateMediaSession(t) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.song_name,
       artist: t.singers,
-      album: t.album || t.source_label || 'Lyra',
+      album: t.album || t.source_label || 'Attune',
       artwork: csrc ? [{ src: new URL(csrc, location.origin).href, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => audio.play());
@@ -5420,7 +5476,13 @@ $('#prevBtn').onclick = () => { consecutiveErrors = 0; playPrev(); };
 $('#nextBtn').onclick = () => { consecutiveErrors = 0; playNext(false); };
 $('#npFavBtn').onclick = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
 function stripSiteWm(v) {
-  return String(v || '').replace(/\s*[\[\(【（]\s*(?:music\.migu\.cn|migu\.cn|migu\s*music|kuwo\.cn|kugou\.com|music\.163\.com|y\.qq\.com)\s*[\]\)】）]\s*/ig, '').trim();
+  return String(v || '')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u0027/gi, "'")
+    .replace(/\\u003d/gi, '=')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s*[\[\(【（]\s*(?:music\.migu\.cn|migu\.cn|migu\s*music|kuwo\.cn|kugou\.com|music\.163\.com|y\.qq\.com)\s*[\]\)】）]\s*/ig, '')
+    .trim();
 }
 function trackDlKey(t) {
   if (!t) return '';
@@ -5664,7 +5726,7 @@ let lyricAltIdx = 0;
 function loadSavedLyricOffset(track) {
   if (!track || !track.track_id) return 0;
   try {
-    const map = JSON.parse(localStorage.getItem('lyra_lrc_offsets') || '{}');
+    const map = JSON.parse(localStorage.getItem('attune_lrc_offsets') || '{}');
     const v = Number(map[track.track_id]);
     return isFinite(v) ? v : 0;
   } catch { return 0; }
@@ -5672,12 +5734,12 @@ function loadSavedLyricOffset(track) {
 function saveLyricOffset(track, off) {
   if (!track || !track.track_id) return;
   try {
-    const map = JSON.parse(localStorage.getItem('lyra_lrc_offsets') || '{}');
+    const map = JSON.parse(localStorage.getItem('attune_lrc_offsets') || '{}');
     if (Math.abs(off) < 0.05) delete map[track.track_id];
     else map[track.track_id] = off;
     const keys = Object.keys(map);
     if (keys.length > 200) delete map[keys[0]];
-    localStorage.setItem('lyra_lrc_offsets', JSON.stringify(map));
+    localStorage.setItem('attune_lrc_offsets', JSON.stringify(map));
   } catch {}
 }
 
@@ -5748,6 +5810,19 @@ async function loadLyrics(trackOrToken, forceRefresh = false, exactDurOverride =
     ? exactDurOverride
     : ((isFinite(audio.duration) && audio.duration > 20 && currentTrack() === track) ? audio.duration : (Number(track && track.duration_sec) || parseDurSecs(track && track.duration) || 0));
   lyricFetchedDuration = durVal;
+
+  // Instant 0ms render when next-track silent lyric prefetch already warmed this song!
+  if (!forceRefresh && !exactDurOverride && track && track.track_id && prefetchedLyrics.has(track.track_id)) {
+    const data = prefetchedLyrics.get(track.track_id);
+    if (data && data.lyric) {
+      lyricAlts = Array.isArray(data.alternatives) && data.alternatives.length
+        ? data.alternatives
+        : [{ lyric: data.lyric, source: data.source || '同步歌词' }];
+      lyricAltIdx = 0;
+      renderLyricCandidate(data.lyric, data.source || '');
+      return;
+    }
+  }
 
   let url = '';
   if (token && !(track && track.is_local)) {
@@ -5922,9 +5997,9 @@ function syncLyricScroll(instant) {
 /* Downloads & Single-Track Quality Picker (Default: High 320k)        */
 /* ------------------------------------------------------------------ */
 const DL_QUALITY_LABELS = { standard: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
-let defaultDlQuality = localStorage.getItem('lyra_dl_quality') || 'high';
+let defaultDlQuality = localStorage.getItem('attune_dl_quality') || 'high';
 if (!DL_QUALITY_LABELS[defaultDlQuality]) defaultDlQuality = 'high';
-let dlAskSingleQuality = localStorage.getItem('lyra_dl_ask_single') !== 'false';
+let dlAskSingleQuality = localStorage.getItem('attune_dl_ask_single') !== 'false';
 let pendingSingleDl = null; // { track, btn }
 
 function syncDlQualityPrefsUI() {
@@ -5936,7 +6011,7 @@ syncDlQualityPrefsUI();
 $$('#prefDlQualityTabs [data-pref-dlq]').forEach(b => {
   b.onclick = () => {
     defaultDlQuality = b.dataset.prefDlq;
-    localStorage.setItem('lyra_dl_quality', defaultDlQuality);
+    localStorage.setItem('attune_dl_quality', defaultDlQuality);
     syncDlQualityPrefsUI();
     toast(`默认下载音质已设为：${DL_QUALITY_LABELS[defaultDlQuality]}`);
   };
@@ -5944,7 +6019,7 @@ $$('#prefDlQualityTabs [data-pref-dlq]').forEach(b => {
 if ($('#prefDlAskSingleChk')) {
   $('#prefDlAskSingleChk').onchange = () => {
     dlAskSingleQuality = $('#prefDlAskSingleChk').checked;
-    localStorage.setItem('lyra_dl_ask_single', String(dlAskSingleQuality));
+    localStorage.setItem('attune_dl_ask_single', String(dlAskSingleQuality));
   };
 }
 
@@ -5988,8 +6063,8 @@ $$('.dlq-opt').forEach(btn => {
     if (remember) {
       defaultDlQuality = q;
       dlAskSingleQuality = false;
-      localStorage.setItem('lyra_dl_quality', defaultDlQuality);
-      localStorage.setItem('lyra_dl_ask_single', 'false');
+      localStorage.setItem('attune_dl_quality', defaultDlQuality);
+      localStorage.setItem('attune_dl_ask_single', 'false');
       syncDlQualityPrefsUI();
     }
     const target = pendingSingleDl;

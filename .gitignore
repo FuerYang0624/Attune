@@ -9,7 +9,7 @@ dist/
 dist_release/
 *.spec
 
-# Runtime & Local Secrets (kept in ~/.lyra)
+# Runtime & Local Secrets (kept in ~/.attune)
 .runtime/
 *.log
 *.pid

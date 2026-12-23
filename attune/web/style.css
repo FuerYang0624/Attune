@@ -1,7 +1,7 @@
 /* =========================================================================
-   Lyra (天琴) · Apple-Craft Native macOS Design System
+   Attune (知音) · Apple-Craft Native macOS Liquid Glass Design System
    Single Celestial Indigo Accent (#5E5CE6 / #7D7AFF) + Cover Dual-Tone Wash
-   8 Curated Themes (4 Native + 4 Scenic Gallery) + Custom Wallpaper Glass
+   Luminous Porcelain Light Glass & Obsidian Dark Glass + Custom Wallpaper
    Floating Liquid Glass Capsule Player Bar + Split Lyrics & Comments Dock
    ========================================================================= */
 
@@ -474,13 +474,13 @@ html[data-font="editorial"]{
   content:''; position:absolute; width:64vw; height:64vw; max-width:860px; max-height:860px;
   border-radius:50%; filter:blur(92px); opacity:0; pointer-events:none; will-change:transform;
 }
-.scene-backdrop::before{top:-22%;left:-10%;animation:lyraMeshA 20s ease-in-out infinite alternate}
-.scene-backdrop::after{bottom:-26%;right:-12%;animation:lyraMeshB 24s ease-in-out infinite alternate}
-@keyframes lyraMeshA{
+.scene-backdrop::before{top:-22%;left:-10%;animation:attuneMeshA 20s ease-in-out infinite alternate}
+.scene-backdrop::after{bottom:-26%;right:-12%;animation:attuneMeshB 24s ease-in-out infinite alternate}
+@keyframes attuneMeshA{
   0%{transform:translate3d(0,0,0) scale(1)}
   100%{transform:translate3d(9vw,6vh,0) scale(1.16)}
 }
-@keyframes lyraMeshB{
+@keyframes attuneMeshB{
   0%{transform:translate3d(0,0,0) scale(1.06)}
   100%{transform:translate3d(-10vw,-7vh,0) scale(.92)}
 }
@@ -609,23 +609,24 @@ html.has-wallpaper .main-stage{
   --ink:transparent !important;
   background:transparent !important;
 }
-/* Seamless Theme + Wallpaper Fusion: airy Liquid Glass allowing wallpaper tones to breathe through! */
+/* Refined macOS Sequoia/Tahoe Light & Dark Liquid Glass Over Wallpaper */
 html.has-wallpaper{
   --ink:transparent !important;
-  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,32,.46));
+  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,34,.48));
   --surface-2:rgba(255,255,255,.11);
-  --surface-soft:rgba(255,255,255,.072);
-  --surface-hover:color-mix(in srgb, var(--accent, #7D7AFF) 14%, rgba(255,255,255,.09));
-  --sidebar-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(16,20,30,.50));
-  --dock-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(18,22,34,.36));
-  --player-glass:color-mix(in srgb, var(--accent, #7D7AFF) 6%, rgba(18,22,34,.56));
-  --glass-border:rgba(255,255,255,.20);
-  --menu-bg:rgba(22,25,36,.92);
-  --line:rgba(255,255,255,.11);
-  --line-2:rgba(255,255,255,.20);
+  --surface-soft:rgba(255,255,255,.076);
+  --surface-hover:color-mix(in srgb, var(--accent, #7D7AFF) 14%, rgba(255,255,255,.10));
+  --sidebar-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(14,18,28,.54));
+  --dock-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(16,20,32,.44));
+  --player-glass:color-mix(in srgb, var(--accent, #7D7AFF) 6%, rgba(16,20,32,.60));
+  --glass-border:rgba(255,255,255,.18);
+  --player-shadow:0 18px 46px rgba(0,0,0,.46), 0 2px 10px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.18);
+  --menu-bg:rgba(20,24,36,.90);
+  --line:rgba(255,255,255,.105);
+  --line-2:rgba(255,255,255,.19);
   --text:rgba(252,253,255,.97);
-  --muted:rgba(232,238,250,.80);
-  --muted-2:rgba(202,212,234,.58);
+  --muted:rgba(232,238,250,.82);
+  --muted-2:rgba(202,212,234,.60);
 }
 html.has-wallpaper[data-theme="light"],
 html.has-wallpaper[data-theme="paper"],
@@ -633,20 +634,21 @@ html.has-wallpaper[data-theme="mist_blue"],
 html.has-wallpaper[data-theme="sakura_glass"],
 html.has-wallpaper[data-theme="mint_dew"],
 html.has-wallpaper[data-theme="lavender_frost"]{
-  --surface:color-mix(in srgb, var(--accent, #5E5CE6) 3.5%, rgba(252,253,255,.64));
-  --surface-2:rgba(238,241,250,.74);
-  --surface-soft:rgba(18,22,42,.055);
-  --surface-hover:color-mix(in srgb, var(--accent, #5E5CE6) 10%, rgba(255,255,255,.68));
-  --sidebar-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(247,249,253,.66));
-  --dock-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(252,253,255,.54));
-  --player-glass:color-mix(in srgb, var(--accent, #5E5CE6) 4%, rgba(252,253,255,.72));
-  --glass-border:rgba(255,255,255,.68);
-  --menu-bg:rgba(255,255,255,.94);
-  --line:rgba(18,22,44,.085);
-  --line-2:rgba(18,22,44,.16);
-  --text:#161822;
-  --muted:#474D62;
-  --muted-2:#727990;
+  --surface:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(255,255,255,.68));
+  --surface-2:rgba(242,245,252,.78);
+  --surface-soft:rgba(16,22,42,.052);
+  --surface-hover:color-mix(in srgb, var(--accent, #5E5CE6) 9%, rgba(255,255,255,.78));
+  --sidebar-bg:color-mix(in srgb, var(--accent, #5E5CE6) 2.5%, rgba(248,250,255,.72));
+  --dock-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(252,253,255,.64));
+  --player-glass:color-mix(in srgb, var(--accent, #5E5CE6) 3.5%, rgba(255,255,255,.78));
+  --glass-border:rgba(255,255,255,.86);
+  --player-shadow:0 14px 40px rgba(15,23,42,.11), 0 2px 8px rgba(15,23,42,.05), inset 0 1px 0 rgba(255,255,255,.96);
+  --menu-bg:rgba(255,255,255,.92);
+  --line:rgba(16,22,44,.082);
+  --line-2:rgba(16,22,44,.155);
+  --text:#121520;
+  --muted:#4A5168;
+  --muted-2:#6E768E;
 }
 html.has-wallpaper[data-theme="light"] .app-wallpaper::after,
 html.has-wallpaper[data-theme="paper"] .app-wallpaper::after,
@@ -654,7 +656,7 @@ html.has-wallpaper[data-theme="mist_blue"] .app-wallpaper::after,
 html.has-wallpaper[data-theme="sakura_glass"] .app-wallpaper::after,
 html.has-wallpaper[data-theme="mint_dew"] .app-wallpaper::after,
 html.has-wallpaper[data-theme="lavender_frost"] .app-wallpaper::after{
-  background:rgba(244,246,252, calc(var(--wp-dim, .46) * 0.82));
+  background:linear-gradient(180deg, rgba(247,249,254, calc(0.64 + var(--wp-dim, .46) * 0.28)) 0%, rgba(242,245,252, calc(0.58 + var(--wp-dim, .46) * 0.30)) 100%);
 }
 html.has-wallpaper[data-theme="light"] .results-head,
 html.has-wallpaper[data-theme="paper"] .results-head,
@@ -662,7 +664,10 @@ html.has-wallpaper[data-theme="mist_blue"] .results-head,
 html.has-wallpaper[data-theme="sakura_glass"] .results-head,
 html.has-wallpaper[data-theme="mint_dew"] .results-head,
 html.has-wallpaper[data-theme="lavender_frost"] .results-head{
-  background:rgba(248,249,253,.78);
+  background:rgba(255,255,255,.46);
+  backdrop-filter:saturate(190%) blur(24px);
+  -webkit-backdrop-filter:saturate(190%) blur(24px);
+  border-radius:10px;
 }
 html.has-wallpaper[data-theme="light"] .modal,
 html.has-wallpaper[data-theme="paper"] .modal,
@@ -731,9 +736,10 @@ html[data-theme="aurora"] .results-head,
 html[data-theme="sunset"] .results-head,
 html[data-theme="kyoto"] .results-head,
 html[data-theme="vinyl_noir"] .results-head{
-  background:rgba(14,17,28,.62);
-  backdrop-filter:blur(18px);
-  -webkit-backdrop-filter:blur(18px);
+  background:rgba(16,19,30,.46);
+  backdrop-filter:saturate(185%) blur(24px);
+  -webkit-backdrop-filter:saturate(185%) blur(24px);
+  border-radius:10px;
 }
 html.has-wallpaper .modal,
 html[data-theme="cyber_neon"] .modal,
@@ -786,11 +792,15 @@ html.is-native-mac[data-theme="system"]:not(.has-wallpaper) .sidebar,
 html.is-native-mac[data-theme="light"]:not(.has-wallpaper) .sidebar,
 html.is-native-mac[data-theme="dark"]:not(.has-wallpaper) .sidebar{background:transparent}
 
-.brand{display:flex;align-items:center;gap:9px;padding:0 6px 2px}
-.brand-app-icon{width:30px;height:30px;border-radius:7.5px;overflow:hidden;box-shadow:var(--shadow-sm);flex-shrink:0;display:grid;place-items:center}
-.brand-app-icon img,.brand-app-icon svg{width:30px;height:30px;display:block;object-fit:cover}
-.brand-text h1{font-family:var(--font-d);font-weight:700;font-size:15.5px;letter-spacing:-.25px;line-height:1.1}
-.brand-text p{font-size:10px;color:var(--muted);margin-top:1px;letter-spacing:.15px}
+.brand{display:flex;align-items:center;gap:10px;padding:1px 6px 3px}
+.brand-app-icon{width:32px;height:32px;border-radius:8.5px;overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.28);flex-shrink:0;display:grid;place-items:center}
+.brand-app-icon img,.brand-app-icon svg{width:32px;height:32px;display:block;object-fit:cover}
+.brand-text{min-width:0;display:flex;flex-direction:column;justify-content:center}
+.brand-lockup{display:inline-flex;align-items:baseline;gap:6px;line-height:1.1;margin:0}
+.brand-en{font-family:var(--font-d);font-weight:700;font-size:15.5px;letter-spacing:-.35px;color:var(--text)}
+.brand-sep{display:inline-block;width:1px;height:10.5px;background:currentColor;opacity:.22;align-self:center;transform:translateY(.5px);flex-shrink:0}
+.brand-zh{font-family:'Songti SC','STSong','Noto Serif SC',var(--font-d),serif;font-weight:600;font-size:13px;letter-spacing:.8px;color:var(--text);opacity:.84}
+.brand-motto{font-size:9.5px;color:var(--muted);margin-top:2.5px;letter-spacing:2.4px;opacity:.76;line-height:1.1}
 
 .cmd-search-btn{
   display:flex;align-items:center;gap:7px;padding:6px 9px;border-radius:8px;
@@ -827,8 +837,8 @@ html.is-native-mac[data-theme="dark"]:not(.has-wallpaper) .sidebar{background:tr
 .playlist-nav-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:1.5px;padding-right:2px}
 
 .sidebar-foot{
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  padding:7px 4px 2px;border-top:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 12px 3px;border-top:1px solid var(--line);
 }
 .foot-pref-orb{
   position:relative;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;
@@ -1770,53 +1780,65 @@ html[data-theme="vinyl_noir"] .foot-theme-btn .ic-moon{display:none}
 
 /* ---------- Balanced Universal Light / Dark Polarity Override (Soft Pearl vs Smoky Graphite) ---------- */
 html[data-polarity="light"]{
-  --surface:color-mix(in srgb, var(--accent, #5E5CE6) 3.5%, rgba(251,252,255,.66)) !important;
-  --surface-2:rgba(235,238,248,.76) !important;
-  --surface-soft:rgba(18,22,42,.052) !important;
-  --surface-hover:color-mix(in srgb, var(--accent, #5E5CE6) 9%, rgba(255,255,255,.68)) !important;
-  --sidebar-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(245,247,252,.68)) !important;
-  --dock-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(250,251,255,.54)) !important;
-  --player-bg:rgba(251,252,255,.76) !important;
-  --player-glass:color-mix(in srgb, var(--accent, #5E5CE6) 4%, rgba(250,251,255,.72)) !important;
-  --glass-border:rgba(255,255,255,.68) !important;
-  --menu-bg:rgba(255,255,255,.94) !important;
-  --line:rgba(18,22,44,.082) !important;
-  --line-2:rgba(18,22,44,.155) !important;
-  --text:#161822 !important;
-  --muted:#474D62 !important;
-  --muted-2:#727990 !important;
-  --play-bg:#161822 !important;
+  --surface:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(255,255,255,.68)) !important;
+  --surface-2:rgba(242,245,252,.78) !important;
+  --surface-soft:rgba(16,22,42,.052) !important;
+  --surface-hover:color-mix(in srgb, var(--accent, #5E5CE6) 9%, rgba(255,255,255,.78)) !important;
+  --sidebar-bg:color-mix(in srgb, var(--accent, #5E5CE6) 2.5%, rgba(248,250,255,.72)) !important;
+  --dock-bg:color-mix(in srgb, var(--accent, #5E5CE6) 3%, rgba(252,253,255,.64)) !important;
+  --player-bg:rgba(255,255,255,.80) !important;
+  --player-glass:color-mix(in srgb, var(--accent, #5E5CE6) 3.5%, rgba(255,255,255,.78)) !important;
+  --glass-border:rgba(255,255,255,.86) !important;
+  --player-shadow:0 14px 40px rgba(15,23,42,.11), 0 2px 8px rgba(15,23,42,.05), inset 0 1px 0 rgba(255,255,255,.96) !important;
+  --menu-bg:rgba(255,255,255,.92) !important;
+  --line:rgba(16,22,44,.082) !important;
+  --line-2:rgba(16,22,44,.155) !important;
+  --text:#121520 !important;
+  --muted:#4A5168 !important;
+  --muted-2:#6E768E !important;
+  --play-bg:#121520 !important;
   --play-fg:#FFFFFF !important;
   --btn-ink:#FFFFFF !important;
 }
 html[data-polarity="light"].has-wallpaper .app-wallpaper::after{
-  background:rgba(244,246,252, calc(var(--wp-dim, .46) * 0.72)) !important;
+  background:linear-gradient(180deg, rgba(247,249,254, calc(0.64 + var(--wp-dim, .46) * 0.28)) 0%, rgba(242,245,252, calc(0.58 + var(--wp-dim, .46) * 0.30)) 100%) !important;
 }
-html[data-polarity="light"] .results-head{background:rgba(248,249,253,.80) !important}
-html[data-polarity="light"] .modal{background:rgba(252,253,255,.94) !important}
+html[data-polarity="light"] .results-head{
+  background:rgba(255,255,255,.46) !important;
+  backdrop-filter:saturate(190%) blur(24px);
+  -webkit-backdrop-filter:saturate(190%) blur(24px);
+  border-radius:10px;
+}
+html[data-polarity="light"] .modal{background:rgba(253,254,255,.92) !important}
 html[data-polarity="dark"]{
-  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,32,.48)) !important;
-  --surface-2:rgba(36,40,54,.68) !important;
-  --surface-soft:rgba(255,255,255,.072) !important;
-  --surface-hover:color-mix(in srgb, var(--accent, #7D7AFF) 12%, rgba(255,255,255,.09)) !important;
-  --sidebar-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(16,20,30,.52)) !important;
-  --dock-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(18,22,34,.36)) !important;
-  --player-bg:rgba(18,22,32,.66) !important;
-  --player-glass:color-mix(in srgb, var(--accent, #7D7AFF) 6%, rgba(18,22,34,.58)) !important;
-  --glass-border:rgba(255,255,255,.19) !important;
-  --menu-bg:rgba(22,25,36,.93) !important;
+  --surface:color-mix(in srgb, var(--accent, #7D7AFF) 5%, rgba(18,22,34,.48)) !important;
+  --surface-2:rgba(36,40,56,.66) !important;
+  --surface-soft:rgba(255,255,255,.074) !important;
+  --surface-hover:color-mix(in srgb, var(--accent, #7D7AFF) 12%, rgba(255,255,255,.095)) !important;
+  --sidebar-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(14,18,28,.54)) !important;
+  --dock-bg:color-mix(in srgb, var(--accent, #7D7AFF) 4%, rgba(16,20,32,.44)) !important;
+  --player-bg:rgba(16,20,32,.66) !important;
+  --player-glass:color-mix(in srgb, var(--accent, #7D7AFF) 6%, rgba(16,20,32,.60)) !important;
+  --glass-border:rgba(255,255,255,.18) !important;
+  --player-shadow:0 18px 46px rgba(0,0,0,.46), 0 2px 10px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.18) !important;
+  --menu-bg:rgba(20,24,36,.92) !important;
   --line:rgba(255,255,255,.10) !important;
   --line-2:rgba(255,255,255,.19) !important;
   --text:rgba(252,253,255,.97) !important;
-  --muted:rgba(230,236,250,.80) !important;
-  --muted-2:rgba(198,208,232,.58) !important;
+  --muted:rgba(230,236,250,.82) !important;
+  --muted-2:rgba(198,208,232,.60) !important;
   --play-bg:#FFFFFF !important;
   --play-fg:#12141E !important;
 }
 html[data-polarity="dark"].has-wallpaper .app-wallpaper::after{
-  background:rgba(12,14,22, calc(var(--wp-dim, .46) * 0.88)) !important;
+  background:linear-gradient(180deg, rgba(11,13,22, calc(0.28 + var(--wp-dim, .46) * 0.56)) 0%, rgba(10,12,20, calc(0.32 + var(--wp-dim, .46) * 0.56)) 100%) !important;
 }
-html[data-polarity="dark"] .results-head{background:rgba(16,18,26,.76) !important}
+html[data-polarity="dark"] .results-head{
+  background:rgba(16,19,30,.46) !important;
+  backdrop-filter:saturate(185%) blur(24px);
+  -webkit-backdrop-filter:saturate(185%) blur(24px);
+  border-radius:10px;
+}
 html[data-polarity="dark"] .modal{background:rgba(22,24,34,.94) !important}
 html[data-polarity="light"] .t-btn.play{background:#161822 !important;color:#FFFFFF !important}
 html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#12141E !important}
@@ -2801,6 +2823,8 @@ html.is-mini-player .np-dl-btn,
 html.is-mini-player #npKtvBtn,
 html.is-mini-player #shuffleBtn,
 html.is-mini-player #repeatBtn,
+html.is-mini-player #desktopLyricsBtn,
+html.is-mini-player #locatePlayingBtn,
 html.is-mini-player .vol,
 html.is-mini-player #dockSplitToggle,
 html.is-mini-player #queueToggle,
@@ -2877,7 +2901,7 @@ html.is-mini-player .np-mini-lyric{border-left:none;padding-left:0;max-width:100
 .t-btn.sub-ctrl .sf{width:14.5px;height:14.5px}
 .t-btn.sub-ctrl.active,.t-btn.sub-ctrl.on{color:var(--accent);opacity:1}
 .t-btn.sub-ctrl.active::after,.t-btn.sub-ctrl.on::after{content:'';position:absolute;bottom:1px;width:3.5px;height:3.5px;border-radius:50%;background:var(--accent)}
-/* Symmetrical Transport Desktop Lyrics Keycap (left of Shuffle) & Sleep Timer (right of Repeat) */
+/* Symmetrical Transport Desktop Lyrics Keycap (left of Shuffle) & Locate Playing (right of Repeat) */
 .desk-lrc-transport span{
   display:grid;place-items:center;width:19px;height:18px;border-radius:5px;
   border:1.35px solid currentColor;font-size:10.5px;font-weight:700;line-height:1;
@@ -2886,11 +2910,8 @@ html.is-mini-player .np-mini-lyric{border-left:none;padding-left:0;max-width:100
 .desk-lrc-transport.on span{
   background:var(--accent-soft);color:var(--accent);border-color:var(--accent);
 }
-.sleep-transport .sleep-mini-tag{
-  position:absolute;top:-4px;right:-7px;padding:0 3.5px;border-radius:4px;
-  background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-ring);
-  font-family:var(--font-m);font-size:8px;font-weight:700;line-height:1.35;white-space:nowrap;
-}
+.locate-transport .sf{width:15px;height:15px}
+.locate-transport:hover{color:var(--accent)}
 .repeat-one-tag{
   position:absolute;font-family:var(--font-m);font-size:8px;font-weight:800;
   color:var(--accent);background:var(--player-bg);padding:0 1.5px;border-radius:2px;
@@ -3021,7 +3042,7 @@ html[data-theme="lavender_frost"] .t-btn.play{background:#1D1D1F;color:#FFFFFF}
     grid-template-columns:1fr auto auto;padding:0 10px 0 8px;gap:8px;
   }
   .player .seek,.player #shuffleBtn,.player #repeatBtn,.player #prevBtn,.player .vol,
-  .player #desktopLyricsBtn,.player #commentsToggle,.player #queueToggle,.player #playerMoreBtn{display:none!important}
+  .player #desktopLyricsBtn,.player #locatePlayingBtn,.player #commentsToggle,.player #queueToggle,.player #playerMoreBtn{display:none!important}
   .player .np-right{gap:2px}
   .player .np-fav-btn{display:none!important}
   .discover-bento{overflow-y:auto;-webkit-overflow-scrolling:touch}

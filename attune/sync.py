@@ -1,5 +1,5 @@
 """
-Lyra Tri-Engine Cross-Device Cloud Sync (三引擎跨端云同步)
+Attune (知音) Tri-Engine Cross-Device Cloud Sync (三引擎跨端云同步)
 ========================================================
 Supports zero-server-cost & optional account sync across macOS, Windows, Linux, iOS & Android:
   1. GitHub Private Gist Sync (Personal Access Token with `gist` scope — zero server!)
@@ -29,7 +29,7 @@ class SyncManager:
             "provider": "gist",  # gist | webdav | supabase
             "gist_token": "",
             "gist_id": "",
-            "webdav_url": "https://dav.jianguoyun.com/dav/Lyra/lyra-sync.json",
+            "webdav_url": "https://dav.jianguoyun.com/dav/Attune/attune-sync.json",
             "webdav_user": "",
             "webdav_pass": "",
             "supabase_url": "",
@@ -146,12 +146,13 @@ class SyncManager:
             "X-GitHub-Api-Version": "2022-11-28",
         }
         if not gist_id:
-            # Auto-discover existing Lyra sync Gist
+            # Auto-discover existing Attune (or legacy Lyra) sync Gist
             r = requests.get("https://api.github.com/gists", headers=headers, params={"per_page": 30}, timeout=12)
             if r.status_code >= 400:
                 raise ValueError(f"GitHub 鉴权失败 ({r.status_code})，请检查 Token")
             for g in (r.json() or []):
-                if "lyra-cloud-sync.json" in (g.get("files") or {}):
+                gfiles = g.get("files") or {}
+                if "attune-cloud-sync.json" in gfiles or "lyra-cloud-sync.json" in gfiles:
                     gist_id = g["id"]
                     with self._lock:
                         self._cfg["gist_id"] = gist_id
@@ -164,7 +165,8 @@ class SyncManager:
             return {}
         if r.status_code >= 400:
             raise ValueError(f"读取 Gist 失败 ({r.status_code})")
-        file_obj = ((r.json() or {}).get("files") or {}).get("lyra-cloud-sync.json") or {}
+        gfiles = (r.json() or {}).get("files") or {}
+        file_obj = gfiles.get("attune-cloud-sync.json") or gfiles.get("lyra-cloud-sync.json") or {}
         raw = file_obj.get("content") or ""
         return json.loads(raw) if raw.strip() else {}
 
@@ -178,9 +180,9 @@ class SyncManager:
             "X-GitHub-Api-Version": "2022-11-28",
         }
         payload = {
-            "description": "Lyra (天琴) Cross-Device Music Sync Data",
+            "description": "Attune (知音) Cross-Device Music Sync Data",
             "public": False,
-            "files": {"lyra-cloud-sync.json": {"content": json.dumps(bundle, ensure_ascii=False, indent=2)}},
+            "files": {"attune-cloud-sync.json": {"content": json.dumps(bundle, ensure_ascii=False, indent=2)}},
         }
         if gist_id:
             r = requests.patch(f"https://api.github.com/gists/{gist_id}", headers=headers, json=payload, timeout=15)
@@ -239,9 +241,11 @@ class SyncManager:
         if not url or not key:
             raise ValueError("请先配置 Supabase URL 与 Anon Key")
         headers = {"apikey": key, "Authorization": f"Bearer {jwt or key}"}
-        r = requests.get(f"{url}/rest/v1/lyra_sync", headers=headers, params={"user_id": f"eq.{uid}", "select": "payload"}, timeout=12)
+        r = requests.get(f"{url}/rest/v1/attune_sync", headers=headers, params={"user_id": f"eq.{uid}", "select": "payload"}, timeout=12)
+        if r.status_code == 404:
+            r = requests.get(f"{url}/rest/v1/lyra_sync", headers=headers, params={"user_id": f"eq.{uid}", "select": "payload"}, timeout=12)
         if r.status_code >= 400:
-            raise ValueError(f"Supabase 读取失败 ({r.status_code})，请确认已建 lyra_sync 表")
+            raise ValueError(f"Supabase 读取失败 ({r.status_code})，请确认已建 attune_sync 表")
         rows = r.json() or []
         return rows[0].get("payload") or {} if rows else {}
 
@@ -258,11 +262,18 @@ class SyncManager:
             "Prefer": "resolution=merge-duplicates",
         }
         r = requests.post(
-            f"{url}/rest/v1/lyra_sync",
+            f"{url}/rest/v1/attune_sync",
             headers=headers,
             json={"user_id": uid, "payload": bundle, "updated_at": int(time.time())},
             timeout=15,
         )
+        if r.status_code == 404:
+            r = requests.post(
+                f"{url}/rest/v1/lyra_sync",
+                headers=headers,
+                json={"user_id": uid, "payload": bundle, "updated_at": int(time.time())},
+                timeout=15,
+            )
         if r.status_code >= 400:
             raise ValueError(f"Supabase 写入失败 ({r.status_code})")
 
@@ -291,7 +302,7 @@ class SyncManager:
             merged = merge_sync_bundles(local_bundle, remote)
 
         merged["synced_at"] = int(time.time())
-        merged["app"] = "Lyra"
+        merged["app"] = "Attune"
 
         if direction in ("merge", "push"):
             if provider == "gist":

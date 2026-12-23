@@ -1,4 +1,4 @@
-package io.github.fueryang0624.lyra;
+package io.github.fueryang0624.attune;
 
 import android.app.DownloadManager;
 import android.content.ContentResolver;
@@ -48,9 +48,9 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-@CapacitorPlugin(name = "LyraNative")
-public class LyraNativePlugin extends Plugin {
-    private static final String PREFS = "lyra_overlay_prefs";
+@CapacitorPlugin(name = "AttuneNative")
+public class AttuneNativePlugin extends Plugin {
+    private static final String PREFS = "attune_overlay_prefs";
     private static final String KEY_Y = "overlay_y";
     private static final ExecutorService IO_POOL = Executors.newCachedThreadPool();
 
@@ -74,14 +74,14 @@ public class LyraNativePlugin extends Plugin {
     @PluginMethod
     public void updatePlayback(PluginCall call) {
         Context ctx = getContext();
-        String title = call.getString("title", "Lyra · 天琴");
+        String title = call.getString("title", "Attune · 知音");
         String artist = call.getString("artist", "");
         boolean playing = Boolean.TRUE.equals(call.getBoolean("playing", false));
         try {
-            Intent svc = new Intent(ctx, LyraBackgroundService.class);
-            svc.putExtra(LyraBackgroundService.EXTRA_TITLE, title);
-            svc.putExtra(LyraBackgroundService.EXTRA_ARTIST, artist);
-            svc.putExtra(LyraBackgroundService.EXTRA_PLAYING, playing);
+            Intent svc = new Intent(ctx, AttuneBackgroundService.class);
+            svc.putExtra(AttuneBackgroundService.EXTRA_TITLE, title);
+            svc.putExtra(AttuneBackgroundService.EXTRA_ARTIST, artist);
+            svc.putExtra(AttuneBackgroundService.EXTRA_PLAYING, playing);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(svc);
             } else {
@@ -117,7 +117,7 @@ public class LyraNativePlugin extends Plugin {
     @PluginMethod
     public void setDesktopLyrics(PluginCall call) {
         final boolean visible = Boolean.TRUE.equals(call.getBoolean("visible", false));
-        final String l1 = call.getString("line1", "Lyra · 天琴");
+        final String l1 = call.getString("line1", "Attune · 知音");
         final String l2 = call.getString("line2", "");
         final boolean doubleLine = Boolean.TRUE.equals(call.getBoolean("doubleLine", true));
         final float fontSize = call.getFloat("fontSize", 19f);
@@ -165,7 +165,7 @@ public class LyraNativePlugin extends Plugin {
             float density = getContext().getResources().getDisplayMetrics().density;
             int gapPx = Math.round(Math.max(0f, Math.min(48f, lineSpacing)) * density);
 
-            line1View.setText(TextUtils.isEmpty(l1) ? "Lyra · 天琴" : l1);
+            line1View.setText(TextUtils.isEmpty(l1) ? "Attune · 知音" : l1);
             line1View.setTextSize(TypedValue.COMPLEX_UNIT_SP, clampedSize);
             line1View.setTextColor(mainColor);
 
@@ -320,7 +320,7 @@ public class LyraNativePlugin extends Plugin {
     @PluginMethod
     public void downloadTrack(PluginCall call) {
         final String initialUrl = call.getString("url", "");
-        final String rawFilename = call.getString("filename", "Lyra-Audio.mp3");
+        final String rawFilename = call.getString("filename", "Attune-Audio.mp3");
         final String title = call.getString("title", rawFilename);
         if (TextUtils.isEmpty(initialUrl)) {
             JSObject ret = new JSObject();
@@ -330,7 +330,7 @@ public class LyraNativePlugin extends Plugin {
             return;
         }
         String safeName = rawFilename.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        if (safeName.isEmpty()) safeName = "Lyra-Audio.mp3";
+        if (safeName.isEmpty()) safeName = "Attune-Audio.mp3";
         final String finalName = safeName;
         final String lowerName = finalName.toLowerCase();
         final String mime = lowerName.endsWith(".flac") ? "audio/flac"
@@ -375,13 +375,13 @@ public class LyraNativePlugin extends Plugin {
                 }
                 long totalBytes = conn.getContentLengthLong();
                 OutputStream out = null;
-                String savedPath = "Downloads/Lyra/" + finalName;
+                String savedPath = "Downloads/Attune/" + finalName;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentResolver resolver = ctx.getContentResolver();
                     ContentValues vals = new ContentValues();
                     vals.put(MediaStore.Downloads.DISPLAY_NAME, finalName);
                     vals.put(MediaStore.Downloads.MIME_TYPE, mime);
-                    vals.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Lyra");
+                    vals.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Attune");
                     vals.put(MediaStore.Downloads.IS_PENDING, 1);
                     mediaUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, vals);
                     if (mediaUri != null) {
@@ -389,11 +389,11 @@ public class LyraNativePlugin extends Plugin {
                     }
                 }
                 if (out == null) {
-                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Lyra");
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Attune");
                     if (!dir.exists() && !dir.mkdirs()) {
                         dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                         if (dir != null && !dir.exists()) dir.mkdirs();
-                        savedPath = "Android/data/Lyra/Download/" + finalName;
+                        savedPath = "Android/data/Attune/Download/" + finalName;
                     }
                     File dest = new File(dir, finalName);
                     out = new FileOutputStream(dest);
@@ -724,8 +724,8 @@ public class LyraNativePlugin extends Plugin {
             if (dlDir == null) dlDir = ctx.getCacheDir();
             if (!dlDir.exists()) dlDir.mkdirs();
 
-            File finalApk = new File(dlDir, "Lyra-Update-" + version + ".apk");
-            File tmpApk = new File(dlDir, "Lyra-Update-" + version + ".apk.part");
+            File finalApk = new File(dlDir, "Attune-Update-" + version + ".apk");
+            File tmpApk = new File(dlDir, "Attune-Update-" + version + ".apk.part");
 
             if (!isValidApkFile(finalApk)) {
                 boolean downloaded = false;
@@ -822,7 +822,7 @@ public class LyraNativePlugin extends Plugin {
                 emitApkProgress(100, finalApk.length() / 1048576.0, finalApk.length() / 1048576.0, 0, "ready");
             }
 
-            // On Android 8+, ensure "Install unknown apps" permission is granted for Lyra
+            // On Android 8+, ensure "Install unknown apps" permission is granted for Attune
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
                 try {
                     Intent permIntent = new Intent(

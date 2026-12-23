@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png">
-<link rel="stylesheet" href="/static/style.css?v=29">
+<link rel="stylesheet" href="/static/style.css?v=30">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -26,8 +26,12 @@
         <img id="brandIconImg" src="/static/assets/icons/attune_zen_ink.png" alt="Attune">
       </div>
       <div class="brand-text">
-        <h1>Attune</h1>
-        <p>知音 · 高山流水</p>
+        <h1 class="brand-lockup">
+          <span class="brand-en">Attune</span>
+          <span class="brand-sep" aria-hidden="true"></span>
+          <span class="brand-zh">知音</span>
+        </h1>
+        <p class="brand-motto">高 山 流 水</p>
       </div>
     </div>
 
@@ -128,7 +132,7 @@
       <span id="updateBannerText">发现新版本 Attune · 知音</span>
       <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
         <button type="button" class="btn-accent btn-xs" id="updateAutoInstallBtn" hidden>一键自动更新</button>
-        <a class="btn-subtle btn-xs" id="updateDownloadLink" href="https://github.com/FuerYang0624/Lyra/releases/latest" target="_blank" rel="noopener">手动下载</a>
+        <a class="btn-subtle btn-xs" id="updateDownloadLink" href="https://github.com/FuerYang0624/Attune/releases/latest" target="_blank" rel="noopener">手动下载</a>
         <button type="button" class="link-btn" id="updateDismissBtn">稍后</button>
       </div>
     </div>
@@ -600,7 +604,7 @@
       <div class="plaza-grid-wrap" id="plazaGridWrap">
         <div class="plaza-curated-sec" id="plazaCuratedSec">
           <div class="plaza-section-head">
-            <h3>Lyra 策展 · 时变主题歌单</h3>
+            <h3>Attune 策展 · 时变主题歌单</h3>
             <span id="plazaCuratedPeriod">每 4 小时随清晨 / 午后 / 深夜自动轮换曲目</span>
           </div>
           <div class="plaza-curated-grid" id="plazaCuratedGrid"></div>
@@ -1497,7 +1501,7 @@
         <div class="sync-box" id="syncPaneWebdav" hidden>
           <div class="cookie-field">
             <label>WebDAV 文件地址（支持坚果云 / Nextcloud / Alist）</label>
-            <input type="text" id="syncWebdavUrl" class="mac-input" placeholder="https://dav.jianguoyun.com/dav/Lyra/lyra-sync.json">
+            <input type="text" id="syncWebdavUrl" class="mac-input" placeholder="https://dav.jianguoyun.com/dav/Attune/attune-sync.json">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <div class="cookie-field">
@@ -1599,7 +1603,7 @@
         <div class="pref-row">
           <div>
             <strong>本地下载与热评归档目录</strong>
-            <small>在 macOS 访达中打开 <code>~/.lyra/downloads</code>（含已下载的无损音频与导出的热评）</small>
+            <small>在 macOS 访达中打开 <code>~/.attune/downloads</code>（含已下载的无损音频与导出的热评）</small>
           </div>
           <button type="button" class="btn-subtle" id="prefsOpenFinderBtn">在访达中打开</button>
         </div>
@@ -1608,7 +1612,7 @@
 
       <!-- Tab 5: Cookies -->
       <div class="prefs-pane" id="ppCookies">
-        <p class="modal-sub" style="margin-bottom:6px">可选配置：为 QQ音乐 / 网易云 / 汽水等平台填入登录 Cookie 可解锁更多 VIP 曲库，仅保存在本机 <code>~/.lyra</code>。</p>
+        <p class="modal-sub" style="margin-bottom:6px">可选配置：为 QQ音乐 / 网易云 / 汽水等平台填入登录 Cookie 可解锁更多 VIP 曲库，仅保存在本机 <code>~/.attune</code>。</p>
         <div class="cookie-list" id="cookieFields"></div>
         <div style="display:flex;justify-content:flex-end;margin-top:8px">
           <button type="button" class="btn-accent" id="cookieSaveBtn">保存 Cookie</button>
@@ -1641,18 +1645,18 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v2.7.0</strong>
+            <strong>Attune · 知音 v3.0.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
             <button type="button" class="btn-accent btn-xs" id="aboutAutoUpdateBtn" hidden>立即自动更新</button>
             <button type="button" class="btn-subtle btn-xs" id="checkUpdateBtn">检查更新</button>
-            <a class="link-btn" href="https://github.com/FuerYang0624/Lyra" target="_blank" rel="noopener">GitHub 开源主页</a>
+            <a class="link-btn" href="https://github.com/FuerYang0624/Attune" target="_blank" rel="noopener">GitHub 开源主页</a>
             <button type="button" class="link-btn subtle-sponsor-link" id="toggleSponsorBtn">请作者喝杯咖啡</button>
           </div>
         </div>
         <div class="sponsor-panel" id="sponsorPanel" hidden>
-          <p class="sponsor-note">Lyra 完全免费且开源无广告。如果它曾陪伴你的深夜与旅途，感谢随心支持：</p>
+          <p class="sponsor-note">Attune · 知音完全免费且开源无广告。如果它曾陪伴你的深夜与旅途，感谢随心支持：</p>
           <div class="sponsor-qrs">
             <figure class="qr-card">
               <img src="/static/assets/sponsor/wechat_card.png" alt="微信赞赏" loading="lazy">
@@ -1839,7 +1843,7 @@
   </div>
 </div>
 
-<!-- About Lyra & Buy Author a Coffee Modal -->
+<!-- About Attune & Buy Author a Coffee Modal -->
 <div class="modal-backdrop" id="coffeeModal" hidden>
   <div class="modal modal-md">
     <div class="modal-head">
@@ -1860,12 +1864,12 @@
       </p>
       <div class="coffee-links-bar">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <a class="btn-subtle" href="https://github.com/FuerYang0624/Lyra" target="_blank" rel="noopener">
+          <a class="btn-subtle" href="https://github.com/FuerYang0624/Attune" target="_blank" rel="noopener">
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v2.7.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.0.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
@@ -1886,7 +1890,7 @@
 <!-- Floating Liquid Glass Capsule Player Bar (QQ Music & NetEase Cloud Flagship 3-Column Symmetry) -->
 <footer class="player" id="player" data-empty="true">
   <div class="np-meta">
-    <button class="np-cover" id="npCover" title="双击进入全屏沉浸播放 (F)">
+    <button class="np-cover" id="npCover" title="点击进入全屏沉浸播放 (F)">
       <div class="np-cover-fallback">
         <svg class="sf" viewBox="0 0 24 24" width="22" height="22"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       </div>
@@ -1932,9 +1936,8 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
         <span class="repeat-one-tag" id="repeatOneTag" hidden>1</span>
       </button>
-      <button id="sleepQuickBtn" class="t-btn sub-ctrl sleep-transport" title="睡眠定时关闭">
-        <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.4 1.6M9.5 2.5h5"/></svg>
-        <span class="sleep-mini-tag" id="sleepMiniTag" hidden></span>
+      <button type="button" id="locatePlayingBtn" class="t-btn sub-ctrl locate-transport" title="定位到主面板正在播放的歌单与歌曲">
+        <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
       </button>
     </div>
     <div class="seek">
@@ -1949,9 +1952,6 @@
   </div>
 
   <div class="np-right">
-    <button type="button" class="player-icon-btn locate-btn" id="locatePlayingBtn" title="定位到主面板正在播放的歌单与歌曲">
-      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
-    </button>
     <button type="button" class="play-qual-pill" id="npPlayQualBtn" title="切换在线播放音质">极高</button>
     <div class="dock-triggers">
       <button class="player-icon-btn mini-only-btn" id="miniExpandBtn" title="恢复主窗口 (⌘⇧M)">
@@ -1992,7 +1992,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=6"></script>
-<script src="/static/app.js?v=29"></script>
+<script src="/static/fx.js?v=7"></script>
+<script src="/static/app.js?v=30"></script>
 </body>
 </html>

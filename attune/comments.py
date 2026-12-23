@@ -1,5 +1,5 @@
 """
-Lyra Song Comments Engine (歌曲热评引擎)
+Attune (知音) Song Comments Engine (歌曲热评引擎)
 =======================================
 Fetches public Hot Comments & Recent Comments from NetEase Cloud Music
 for any playing track (even when audio streams from Migu/Kuwo/Soda/QQ),
@@ -208,7 +208,7 @@ def format_comments_export(data: dict, fmt: str = "md") -> str:
     if fmt == "txt":
         lines = [
             f"《{song}》 — {singers}",
-            f"来源：网易云音乐评论区（共 {total:,} 条评论） | 导出时间：{exported_at} | via Lyra",
+            f"来源：网易云音乐评论区（共 {total:,} 条评论） | 导出时间：{exported_at} | via Attune · 知音",
             "=" * 64,
             "",
             f"【精彩热评 ({len(hot)} 条)】",
@@ -234,7 +234,7 @@ def format_comments_export(data: dict, fmt: str = "md") -> str:
     lines = [
         f"# 《{song}》— {singers} · 评论精选",
         "",
-        f"> 来源：**网易云音乐**（总评论数：{total:,}） · 导出时间：{exported_at} · 由 **Lyra (天琴)** 归档",
+        f"> 来源：**网易云音乐**（总评论数：{total:,}） · 导出时间：{exported_at} · 由 **Attune (知音)** 归档",
         "",
         f"## 精彩热评（{len(hot)} 条）",
         "",

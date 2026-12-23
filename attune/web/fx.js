@@ -43,7 +43,7 @@
 
   let canvas = null;
   let ctx = null;
-  const savedMode = localStorage.getItem('lyra_fx_mode') || 'off';
+  const savedMode = localStorage.getItem('attune_fx_mode') || localStorage.getItem('lyra_fx_mode') || 'off';
   const MIGRATE = {
     cosmic_ripple: 'radial_halo',
     cosmos_mist: 'radial_halo',
@@ -53,7 +53,7 @@
     liquid_aurora: 'aurora_curtain',
   };
   let mode = FX_MODES.some(m => m.id === savedMode) ? savedMode : (MIGRATE[savedMode] || 'off');
-  let intensity = localStorage.getItem('lyra_fx_intensity') || 'medium';
+  let intensity = localStorage.getItem('attune_fx_intensity') || localStorage.getItem('lyra_fx_intensity') || 'medium';
   let rafId = 0;
   let w = 0, h = 0, dpr = 1;
   let t = 0;
@@ -185,7 +185,7 @@
   }
 
   function sampleAudio() {
-    const an = global.__lyraAnalyser;
+    const an = global.__attuneAnalyser || global.__lyraAnalyser;
     const audioEl = document.getElementById('audio');
     const playing = audioEl && !audioEl.paused && !audioEl.ended;
     if (an && playing) {
@@ -870,19 +870,21 @@
     if (!rafId) rafId = requestAnimationFrame(frame);
   }
 
-  global.LyraFX = {
+  const api = {
     MODES: FX_MODES,
     init: start,
     getMode: () => mode,
     getIntensity: () => intensity,
     setMode: (next) => {
       mode = FX_MODES.some(m => m.id === next) ? next : 'off';
-      localStorage.setItem('lyra_fx_mode', mode);
+      localStorage.setItem('attune_fx_mode', mode);
       start();
     },
     setIntensity: (next) => {
       intensity = ['soft', 'medium', 'vivid'].includes(next) ? next : 'medium';
-      localStorage.setItem('lyra_fx_intensity', intensity);
+      localStorage.setItem('attune_fx_intensity', intensity);
     },
   };
+  global.AttuneFX = api;
+  global.LyraFX = api;
 })(window);

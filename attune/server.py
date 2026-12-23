@@ -1,6 +1,6 @@
 """
-Lyra (天琴) — Backend Audio, Discovery, Comments & Cloud Sync Server
-====================================================================
+Attune (知音) — Backend Audio, Discovery, Comments & Cloud Sync Server
+======================================================================
 An independent, modular music workspace server built by Fuer Yang,
 powered upstream by `musicdl` (Apache-2.0) for multi-platform search & extraction.
 """
@@ -18,7 +18,7 @@ import hashlib
 import inspect
 import threading
 import subprocess
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 from urllib.parse import urlparse, quote
 import requests
 from tinytag import TinyTag
@@ -28,9 +28,9 @@ from musicdl import musicdl
 from musicdl.modules import MusicClientBuilder
 from musicdl.modules.sources.base import BaseMusicClient
 
-from lyra import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
-from lyra.quotes import get_hourly_quote, get_quiz_batch
-from lyra.discovery import (
+from attune import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
+from attune.quotes import get_hourly_quote, get_quiz_batch
+from attune.discovery import (
     ChartAggregator,
     TasteStore,
     RadioCoverCache,
@@ -47,19 +47,26 @@ from lyra.discovery import (
     get_category_charts,
     browse_plaza_playlists,
 )
-from lyra.comments import CommentsService, format_comments_export
-from lyra.sync import SyncManager, detect_lan_ip
+from attune.comments import CommentsService, format_comments_export
+from attune.sync import SyncManager, detect_lan_ip
 
 
 # ---------------------------------------------------------------------------
-# configuration & persistent user data directory (~/.lyra)
+# configuration & persistent user data directory (~/.attune, auto-migrated from ~/.lyra)
 # ---------------------------------------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 _FROZEN_BASE = getattr(sys, '_MEIPASS', None)
 REPO_ROOT = _FROZEN_BASE if _FROZEN_BASE else os.path.abspath(os.path.join(HERE, '..'))
-STATIC_DIR = os.path.join(_FROZEN_BASE, 'lyra', 'web') if _FROZEN_BASE else os.path.join(HERE, 'web')
-DATA_DIR = os.path.expanduser(os.environ.get('LYRA_DATA_DIR', '~/.lyra'))
-DOWNLOAD_DIR = os.path.expanduser(os.environ.get('LYRA_DOWNLOAD_DIR', os.path.join(DATA_DIR, 'downloads')))
+STATIC_DIR = os.path.join(_FROZEN_BASE, 'attune', 'web') if _FROZEN_BASE else os.path.join(HERE, 'web')
+_DEFAULT_DATA_DIR = os.path.expanduser('~/.attune')
+DATA_DIR = os.path.expanduser(os.environ.get('ATTUNE_DATA_DIR') or os.environ.get('LYRA_DATA_DIR') or '~/.attune')
+_LEGACY_DATA_DIR = os.path.expanduser('~/.lyra')
+if DATA_DIR == _DEFAULT_DATA_DIR and not os.path.exists(DATA_DIR) and os.path.isdir(_LEGACY_DATA_DIR):
+    try:
+        shutil.copytree(_LEGACY_DATA_DIR, DATA_DIR)
+    except Exception:
+        pass
+DOWNLOAD_DIR = os.path.expanduser(os.environ.get('ATTUNE_DOWNLOAD_DIR') or os.environ.get('LYRA_DOWNLOAD_DIR') or os.path.join(DATA_DIR, 'downloads'))
 PLAYLISTS_FILE = os.path.join(DATA_DIR, 'playlists.json')
 SETTINGS_FILE = os.path.join(DATA_DIR, 'settings.json')
 CHARTS_CACHE_FILE = os.path.join(DATA_DIR, 'charts_cache.json')
@@ -421,8 +428,23 @@ RADIO_COVERS = RadioCoverCache(RADIO_COVERS_FILE)
 # ---------------------------------------------------------------------------
 # track registry: holds resolved playable tracks in memory with TTL lookup
 # ---------------------------------------------------------------------------
+def _unescape_meta(s):
+    if not s:
+        return ''
+    if '\\u' in s or '&amp;' in s:
+        s = (
+            s.replace('\\u0026', '&')
+             .replace('\\u0027', "'")
+             .replace('\\u003d', '=')
+             .replace('\\u003c', '<')
+             .replace('\\u003e', '>')
+             .replace('&amp;', '&')
+        )
+    return s
+
+
 def _safe_str(v):
-    return '' if v is None else str(v)
+    return '' if v is None else _unescape_meta(str(v))
 
 
 def _normalize_headers(h):
@@ -1987,7 +2009,7 @@ def _parse_ver_tuple(v):
 def api_check_update():
     cur = __version__
     plat = sys.platform
-    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+    fname = 'Attune-macOS-arm64.dmg' if plat == 'darwin' else ('Attune-Windows-x64.zip' if plat.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
     plat_key = 'macos_urls' if plat == 'darwin' else ('windows_urls' if plat.startswith('win') else 'linux_urls')
     # Query multiple real-time sources in parallel and ALWAYS pick the highest SemVer so stale CDNs never shadow new releases!
     candidates = []  # list of (ver_tuple, latest, notes, release_url, dl_url)
@@ -1995,7 +2017,7 @@ def api_check_update():
     def _from_gh_redirect():
         try:
             r = requests.get(
-                'https://github.com/FuerYang0624/Lyra/releases/latest',
+                'https://github.com/FuerYang0624/Attune/releases/latest',
                 headers={'User-Agent': 'Mozilla/5.0'},
                 allow_redirects=False,
                 timeout=4.5,
@@ -2004,21 +2026,21 @@ def api_check_update():
             m = re.search(r'/tag/v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)', loc)
             if m:
                 v = m.group(1)
-                return (_parse_ver_tuple(v), v, '', f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', f'https://github.com/FuerYang0624/Lyra/releases/download/v{v}/{fname}')
+                return (_parse_ver_tuple(v), v, '', f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', f'https://github.com/FuerYang0624/Attune/releases/download/v{v}/{fname}')
         except Exception:
             pass
         return None
 
     def _from_manifest(url):
         try:
-            r = requests.get(url, headers={'User-Agent': 'Attune-App/2.7', 'Cache-Control': 'no-cache'}, timeout=4.5)
+            r = requests.get(url, headers={'User-Agent': f'Attune-App/{cur}', 'Cache-Control': 'no-cache'}, timeout=4.5)
             if r.status_code == 200:
                 vj = r.json()
                 v = str(vj.get('version') or '').lstrip('vV').strip()
                 if v:
                     c_urls = vj.get(plat_key) or []
                     dl = str(c_urls[0]) if (isinstance(c_urls, list) and c_urls) else ''
-                    return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420], vj.get('release_url') or f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', dl)
+                    return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420], vj.get('release_url') or f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', dl)
         except Exception:
             pass
         return None
@@ -2026,8 +2048,8 @@ def api_check_update():
     def _from_gh_api():
         try:
             r = requests.get(
-                'https://api.github.com/repos/FuerYang0624/Lyra/releases/latest',
-                headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'Attune-App/2.7'},
+                'https://api.github.com/repos/FuerYang0624/Attune/releases/latest',
+                headers={'Accept': 'application/vnd.github+json', 'User-Agent': f'Attune-App/{cur}'},
                 timeout=4.5,
             )
             if r.status_code == 200:
@@ -2040,7 +2062,7 @@ def api_check_update():
                         if str(a.get('name') or '').endswith(want) and a.get('browser_download_url'):
                             dl = a['browser_download_url']
                             break
-                    return (_parse_ver_tuple(v), v, str(d.get('body') or '')[:420], d.get('html_url') or f'https://github.com/FuerYang0624/Lyra/releases/tag/v{v}', dl)
+                    return (_parse_ver_tuple(v), v, str(d.get('body') or '')[:420], d.get('html_url') or f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', dl)
         except Exception:
             pass
         return None
@@ -2048,10 +2070,10 @@ def api_check_update():
     ts = int(time.time())
     probes = [
         _from_gh_redirect,
-        lambda: _from_manifest(f'https://raw.githubusercontent.com/FuerYang0624/Lyra/main/version.json?t={ts}'),
+        lambda: _from_manifest(f'https://raw.githubusercontent.com/FuerYang0624/Attune/main/version.json?t={ts}'),
         _from_gh_api,
-        lambda: _from_manifest(f'https://gh-proxy.com/https://raw.githubusercontent.com/FuerYang0624/Lyra/main/version.json?t={ts}'),
-        lambda: _from_manifest(f'https://cdn.jsdelivr.net/gh/FuerYang0624/Lyra@main/version.json?t={ts}'),
+        lambda: _from_manifest(f'https://gh-proxy.com/https://raw.githubusercontent.com/FuerYang0624/Attune/main/version.json?t={ts}'),
+        lambda: _from_manifest(f'https://cdn.jsdelivr.net/gh/FuerYang0624/Attune@main/version.json?t={ts}'),
     ]
     with ThreadPoolExecutor(max_workers=len(probes)) as pool:
         futs = [pool.submit(fn) for fn in probes]
@@ -2083,7 +2105,7 @@ def api_check_update():
             if c[0] == best_t and c[2]:
                 notes = c[2]
                 break
-    direct_gh = f'https://github.com/FuerYang0624/Lyra/releases/download/v{latest}/{fname}'
+    direct_gh = f'https://github.com/FuerYang0624/Attune/releases/download/v{latest}/{fname}'
     dl_url = manifest_dl or direct_gh
     has_update = best_t > _parse_ver_tuple(cur)
     cand_urls = []
@@ -2226,7 +2248,8 @@ def _run_macos_self_update(urls, version):
         _set_update_job('restarting', 100, f'Attune v{version} 安装完成，正在自动重启…')
         # Relaunch updated Attune.app after allowing the UI poll to observe "restarting"
         relaunch_cmd = (
-            f'sleep 1.2; pkill -x Lyra 2>/dev/null || true; '
+            f'sleep 1.2; pkill -x Attune 2>/dev/null || true; '
+            f'pkill -x Lyra 2>/dev/null || true; '
             f'pkill -x attune-backend 2>/dev/null || true; sleep 0.7; '
             f'open -n {shlex.quote(target_app)}'
         )
@@ -2366,19 +2389,19 @@ def api_install_update():
     body = request.get_json(silent=True) or {}
     version = str(body.get('version') or '').lstrip('vV').strip()
     urls = body.get('urls') or []
-    fname = 'Lyra-macOS-arm64.dmg' if plat == 'darwin' else ('Lyra-Windows-x64.zip' if plat.startswith('win') else 'Lyra-Linux-x86_64.tar.gz')
+    fname = 'Attune-macOS-arm64.dmg' if plat == 'darwin' else ('Attune-Windows-x64.zip' if plat.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
     if not isinstance(urls, list) or not urls:
         if not version:
             return jsonify({'ok': False, 'message': '请先检查更新以获取最新版本号'})
-        direct = f'https://github.com/FuerYang0624/Lyra/releases/download/v{version}/{fname}'
+        direct = f'https://github.com/FuerYang0624/Attune/releases/download/v{version}/{fname}'
         urls = [f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}', direct]
     # Validate URLs strictly stay on trusted GitHub / proxy hosts
     safe_urls = [
         u for u in urls
         if isinstance(u, str) and (
-            u.startswith('https://github.com/FuerYang0624/Lyra/')
-            or u.startswith('https://gh-proxy.com/https://github.com/FuerYang0624/Lyra/')
-            or u.startswith('https://ghfast.top/https://github.com/FuerYang0624/Lyra/')
+            u.startswith('https://github.com/FuerYang0624/Attune/')
+            or u.startswith('https://gh-proxy.com/https://github.com/FuerYang0624/Attune/')
+            or u.startswith('https://ghfast.top/https://github.com/FuerYang0624/Attune/')
         )
     ]
     if not safe_urls:
@@ -3273,7 +3296,7 @@ _WM_RE = re.compile(r'\s*[\[\(【（]\s*(?:music\.migu\.cn|migu\.cn|migu\s*music
 
 
 def _strip_source_watermark(val):
-    return _WM_RE.sub('', str(val or '')).strip()
+    return _WM_RE.sub('', _unescape_meta(str(val or ''))).strip()
 
 
 def _dl_dedup_key(song_name, singers):
@@ -3795,7 +3818,7 @@ def api_comments_export():
     content = format_comments_export(data, fmt=fmt)
     safe_song = re.sub(r'[\\/:*?"<>|]+', '_', f'{song} - {artist}'.strip(' -'))[:80] or 'comments'
     fname = f'{safe_song} - 热评.{fmt}'
-    # Also save a local copy into ~/.lyra/downloads/comments/ so users can open in Finder!
+    # Also save a local copy into ~/.attune/downloads/comments/ so users can open in Finder!
     cdir = os.path.join(DOWNLOAD_DIR, 'comments')
     os.makedirs(cdir, exist_ok=True)
     try:
@@ -3874,7 +3897,7 @@ def api_sync_lan():
 
 @app.route('/api/sync/lan-merge', methods=['POST'])
 def api_sync_lan_merge():
-    '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Lyra.'''
+    '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Attune.'''
     data = request.get_json(force=True, silent=True) or {}
     remote_pls = data.get('playlists') or []
     remote_hist = data.get('history') or []
@@ -4464,11 +4487,11 @@ def api_cover_lookup():
 
 
 # ---------------------------------------------------------------------------
-# Lyra Original Curated Editorial Playlists (Diverse Audiences & Scenarios)
+# Attune Original Curated Editorial Playlists (Diverse Audiences & Scenarios)
 # ---------------------------------------------------------------------------
-LYRA_CURATED_PLAZA = [
+ATTUNE_CURATED_PLAZA = [
     {
-        'id': 'lyra_research_focus', 'name': '深度科研 · 论文写作心流', 'creator': 'Lyra 策展',
+        'id': 'attune_research_focus', 'name': '深度科研 · 论文写作心流', 'creator': 'Attune 策展',
         'tag': '科研 / 专注', 'hours': [8, 9, 10, 11, 14, 15, 16, 17],
         'desc': '零歌词扰动，精选古典钢琴、弦乐极简与电影原声，每 4 小时自动换新曲目',
         'cover': '/static/assets/radios/focus_study.jpg', 'play_count': '每4小时轮换',
@@ -4481,7 +4504,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_commute_citypop', 'name': '早高峰通勤 · 城市漫游', 'creator': 'Lyra 策展',
+        'id': 'attune_commute_citypop', 'name': '早高峰通勤 · 城市漫游', 'creator': 'Attune 策展',
         'tag': '通勤 / 轻节奏', 'hours': [6, 7, 8, 9, 17, 18, 19],
         'desc': '清爽 R&B、City Pop 与松弛节奏，随早晚通勤时段动态更新歌单',
         'cover': '/static/assets/radios/global_pop.jpg', 'play_count': '每4小时轮换',
@@ -4494,7 +4517,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_midnight_heal', 'name': '深夜独处 · 温柔晚安曲', 'creator': 'Lyra 策展',
+        'id': 'attune_midnight_heal', 'name': '深夜独处 · 温柔晚安曲', 'creator': 'Attune 策展',
         'tag': '深夜 / 治愈', 'hours': [21, 22, 23, 0, 1, 2, 3, 4],
         'desc': '戴上耳机放空思绪，民谣、抒情女声与安静旋律陪你入眠',
         'cover': '/static/assets/radios/night_chill.jpg', 'play_count': '每4小时轮换',
@@ -4507,7 +4530,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_golden_mandopop', 'name': '黄金华语 · 青春回忆殿堂', 'creator': 'Lyra 策展',
+        'id': 'attune_golden_mandopop', 'name': '黄金华语 · 青春回忆殿堂', 'creator': 'Attune 策展',
         'tag': '华语 / 经典', 'hours': [10, 11, 12, 13, 19, 20],
         'desc': '周杰伦、孙燕姿、陈奕迅、林俊杰、五月天，每日多时段轮换神曲',
         'cover': '/static/assets/radios/chinese_classic.jpg', 'play_count': '每4小时轮换',
@@ -4520,7 +4543,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_cantopop_harbour', 'name': '维港晚风 · 港乐黄金年代', 'creator': 'Lyra 策展',
+        'id': 'attune_cantopop_harbour', 'name': '维港晚风 · 港乐黄金年代', 'creator': 'Attune 策展',
         'tag': '粤语 / 怀旧', 'hours': [18, 19, 20, 21, 22],
         'desc': '从海阔天空到红豆浮夸，感受香港乐坛永不过时的黄金浪漫',
         'cover': '/static/assets/radios/cantonese.jpg', 'play_count': '每4小时轮换',
@@ -4533,7 +4556,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_workout_140', 'name': '高能夜跑 · 140BPM 燃脂节拍', 'creator': 'Lyra 策展',
+        'id': 'attune_workout_140', 'name': '高能夜跑 · 140BPM 燃脂节拍', 'creator': 'Attune 策展',
         'tag': '运动 / 燃脂', 'hours': [6, 7, 17, 18, 19, 20, 21],
         'desc': '强鼓点欧美流行、摇滚与电子舞曲，助你稳住配速突破瓶颈',
         'cover': '/static/assets/radios/workout.jpg', 'play_count': '每4小时轮换',
@@ -4546,7 +4569,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_coding_synth', 'name': '代码心流 · 日系 ACG 与电子', 'creator': 'Lyra 策展',
+        'id': 'attune_coding_synth', 'name': '代码心流 · 日系 ACG 与电子', 'creator': 'Attune 策展',
         'tag': '编程 / ACG', 'hours': [10, 11, 14, 15, 16, 22, 23, 0, 1],
         'desc': '低频律动、日系 ACG 节奏与微醺 Synthwave，写代码停不下来',
         'cover': '/static/assets/radios/coding_acg.jpg', 'play_count': '每4小时轮换',
@@ -4559,7 +4582,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_cafe_jazz', 'name': '午后咖啡馆 · 慵懒爵士与轻吟', 'creator': 'Lyra 策展',
+        'id': 'attune_cafe_jazz', 'name': '午后咖啡馆 · 慵懒爵士与轻吟', 'creator': 'Attune 策展',
         'tag': '爵士 / 午后', 'hours': [12, 13, 14, 15, 16],
         'desc': '温暖原声吉他、Bossa Nova 与微醺爵士，享受慢下来的下午茶时光',
         'cover': '/static/assets/radios/cafe_jazz.jpg', 'play_count': '每4小时轮换',
@@ -4572,7 +4595,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_sleep_lullaby', 'name': '云端助眠 · 温柔白噪与晚安曲', 'creator': 'Lyra 策展',
+        'id': 'attune_sleep_lullaby', 'name': '云端助眠 · 温柔白噪与晚安曲', 'creator': 'Attune 策展',
         'tag': '助眠 / 冥想', 'hours': [22, 23, 0, 1, 2, 3, 4],
         'desc': '极轻钢琴、雨声氛围与舒缓纯音，卸下一整天疲惫安然入梦',
         'cover': '/static/assets/radios/sleep_heal.jpg', 'play_count': '每4小时轮换',
@@ -4585,7 +4608,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_gufeng_ink', 'name': '烟雨古风 · 国潮戏腔精选', 'creator': 'Lyra 策展',
+        'id': 'attune_gufeng_ink', 'name': '烟雨古风 · 国潮戏腔精选', 'creator': 'Attune 策展',
         'tag': '古风 / 国潮', 'hours': [11, 12, 15, 16, 20, 21],
         'desc': '水墨江南、绝美戏腔与新国风经典，一眼万年的东方诗意',
         'cover': '/static/assets/radios/gufeng_ink.jpg', 'play_count': '每4小时轮换',
@@ -4598,7 +4621,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_ktv_anthems', 'name': 'KTV 必点 · 聚会大合唱神曲', 'creator': 'Lyra 策展',
+        'id': 'attune_ktv_anthems', 'name': 'KTV 必点 · 聚会大合唱神曲', 'creator': 'Attune 策展',
         'tag': 'KTV / 合唱', 'hours': [18, 19, 20, 21, 22, 23],
         'desc': '前奏一响全场接唱！麦霸珍藏与永不冷场的经典金曲',
         'cover': '/static/assets/radios/ktv_party.jpg', 'play_count': '每4小时轮换',
@@ -4611,7 +4634,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_urban_folk', 'name': '城市民谣 · 吉他与人间烟火', 'creator': 'Lyra 策展',
+        'id': 'attune_urban_folk', 'name': '城市民谣 · 吉他与人间烟火', 'creator': 'Attune 策展',
         'tag': '民谣 / 故事', 'hours': [14, 15, 16, 17, 20, 21, 22],
         'desc': '一把木吉他唱尽青春、远方与旧时光，字字句句都是共鸣',
         'cover': '/static/assets/radios/folk_guitar.jpg', 'play_count': '每4小时轮换',
@@ -4624,7 +4647,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_midnight_drive', 'name': '午夜飙车 · 高速公路兜风指南', 'creator': 'Lyra 策展',
+        'id': 'attune_midnight_drive', 'name': '午夜飙车 · 高速公路兜风指南', 'creator': 'Attune 策展',
         'tag': '驾车 / 兜风', 'hours': [17, 18, 19, 20, 21, 22, 23],
         'desc': '摇下车窗吹着晚风，重低音律动与绝佳公路氛围陪你驰骋',
         'cover': '/static/assets/radios/night_drive.jpg', 'play_count': '每4小时轮换',
@@ -4637,7 +4660,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_chinese_rock', 'name': '华语摇滚 · 乐队的黄金时代', 'creator': 'Lyra 策展',
+        'id': 'attune_chinese_rock', 'name': '华语摇滚 · 乐队的黄金时代', 'creator': 'Attune 策展',
         'tag': '摇滚 / 乐队', 'hours': [16, 17, 18, 19, 20, 21],
         'desc': 'Beyond、万能青年旅店、草东、痛仰与伍佰，永不熄灭的滚烫热血',
         'cover': '/static/assets/radios/rock_band.jpg', 'play_count': '每4小时轮换',
@@ -4650,7 +4673,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_jazz_lounge', 'name': '微醺蓝调 · 城市爵士夜酒廊', 'creator': 'Attune 策展',
+        'id': 'attune_jazz_lounge', 'name': '微醺蓝调 · 城市爵士夜酒廊', 'creator': 'Attune 策展',
         'tag': '爵士 / 蓝调', 'hours': [19, 20, 21, 22, 23, 0, 1],
         'desc': '萨克斯与低音贝斯在暖黄灯光下流淌，放松一整天的神经',
         'cover': '/static/assets/wallpapers/vinyl_warm.jpg', 'play_count': '每4小时轮换',
@@ -4663,7 +4686,7 @@ LYRA_CURATED_PLAZA = [
         ],
     },
     {
-        'id': 'lyra_classical_piano', 'name': '古典琴韵 · 肖邦德彪西与钢琴诗', 'creator': 'Attune 策展',
+        'id': 'attune_classical_piano', 'name': '古典琴韵 · 肖邦德彪西与钢琴诗', 'creator': 'Attune 策展',
         'tag': '古典 / 纯音', 'hours': [7, 8, 9, 10, 14, 15, 22, 23],
         'desc': '零人声打扰，精选夜曲、月光与印象派钢琴名作，深度思考伴侣',
         'cover': '/static/assets/wallpapers/minimal_arch.jpg', 'play_count': '每4小时轮换',
@@ -4786,8 +4809,8 @@ def api_plaza_curated():
     slot, hr, badge = _curated_time_slot()
     # Prioritize playlists suited for the current time of day while keeping all 8 accessible!
     ranked = sorted(
-        LYRA_CURATED_PLAZA,
-        key=lambda p: (0 if hr in (p.get('hours') or []) else 1, LYRA_CURATED_PLAZA.index(p)),
+        ATTUNE_CURATED_PLAZA,
+        key=lambda p: (0 if hr in (p.get('hours') or []) else 1, ATTUNE_CURATED_PLAZA.index(p)),
     )
     return jsonify({
         'ok': True,
@@ -4803,7 +4826,8 @@ def api_plaza_curated():
 
 @app.route('/api/plaza/curated/<cid>')
 def api_plaza_curated_detail(cid):
-    pl = next((p for p in LYRA_CURATED_PLAZA if p['id'] == cid), None)
+    norm_cid = ('attune_' + cid[5:]) if cid.startswith('lyra_') else cid
+    pl = next((p for p in ATTUNE_CURATED_PLAZA if p['id'] == norm_cid), None)
     if not pl:
         return jsonify({'ok': False, 'error': '未找到该策展歌单'}), 404
     slot, _, badge = _curated_time_slot()
@@ -5211,7 +5235,7 @@ def _fetch_lrclib_synced_lyrics(song_name, singers, duration_sec=0):
         r = requests.get(
             'https://lrclib.net/api/search',
             params=params,
-            headers={'User-Agent': f'Lyra/{__version__} (https://github.com/FuerYang0624/Lyra)'},
+            headers={'User-Agent': f'Attune/{__version__} (https://github.com/FuerYang0624/Attune)'},
             timeout=3.8, verify=False,
         )
         if r.status_code != 200:
@@ -5391,6 +5415,9 @@ def _extract_lyric_queries(song_name, singers):
     return eff_title, eff_artist
 
 
+_LYRIC_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix='attune-lrc')
+
+
 def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False, source_id='', identifier=''):
     clean_song, clean_artist = _extract_lyric_queries(song_name, singers)
     dur_bucket = int(round((duration_sec or 0) / 3.0) * 3) if (duration_sec and duration_sec > 20) else 0
@@ -5410,7 +5437,7 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
         if raw_bonus > 0:
             candidates.append((135 + raw_bonus - _trad_penalty(cleaned_raw), _to_simplified_zh(cleaned_raw), '原曲时间轴'))
 
-    def _run_race(q_title, q_artist, include_id=False, timeout_s=4.2):
+    def _run_race(q_title, q_artist, include_id=False, timeout_s=3.4):
         tasks = []
         if include_id:
             if source_id == 'NeteaseMusicClient' and identifier:
@@ -5423,31 +5450,41 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
         if q_artist:
             tasks.append(lambda: _fetch_lrclib_synced_lyrics(q_title, q_artist, duration_sec))
         got = []
-        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-            futs = [pool.submit(fn) for fn in tasks]
-            try:
-                for fut in as_completed(futs, timeout=timeout_s):
-                    try:
-                        for sc, lrc, src_label in (fut.result() or []):
-                            got.append((sc - _trad_penalty(lrc), _to_simplified_zh(lrc), src_label))
-                    except Exception:
-                        continue
-            except Exception:
-                for fut in futs:
-                    if fut.done():
-                        try:
-                            for sc, lrc, src_label in (fut.result() or []):
-                                got.append((sc - _trad_penalty(lrc), _to_simplified_zh(lrc), src_label))
-                        except Exception:
-                            pass
+        pending = {_LYRIC_POOL.submit(fn) for fn in tasks}
+        deadline = time.monotonic() + timeout_s
+        best_score = -999
+        early_hit = False
+        while pending:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            done, pending = wait(pending, timeout=rem, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for fut in done:
+                try:
+                    for sc, lrc, src_label in (fut.result() or []):
+                        adj = sc - _trad_penalty(lrc)
+                        simp = _to_simplified_zh(lrc)
+                        got.append((adj, simp, src_label))
+                        if adj > best_score:
+                            best_score = adj
+                        # Early-exit turbo: once a high-confidence synced lyric lands,
+                        # allow just 0.25s grace for sibling alternatives instead of waiting 3-4s on slow LRCLIB!
+                        if not early_hit and adj >= 82 and _lrc_stats(simp)[0] >= 6:
+                            early_hit = True
+                            grace = 0.18 if adj >= 115 else 0.28
+                            deadline = min(deadline, time.monotonic() + grace)
+                except Exception:
+                    continue
         return got
 
-    # Pass 1: Concurrent 6-way race with smart-cleaned title & extracted original artist
+    # Pass 1: Turbo concurrent race with early-exit on first high-confidence Simplified synced match
     if clean_song:
-        candidates.extend(_run_race(clean_song, clean_artist, include_id=True, timeout_s=4.2))
+        candidates.extend(_run_race(clean_song, clean_artist, include_id=True, timeout_s=3.4))
         # Pass 2: Resilient title-only fallback if cover artist mismatched (e.g. "小海" covering "安和桥")!
         if (not candidates or max(c[0] for c in candidates) < 35) and clean_artist:
-            candidates.extend(_run_race(clean_song, '', include_id=False, timeout_s=2.8))
+            candidates.extend(_run_race(clean_song, '', include_id=False, timeout_s=2.4))
 
     if candidates:
         candidates.sort(key=lambda x: -x[0])

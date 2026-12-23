@@ -12,8 +12,8 @@ MAC_DIR="$REPO_ROOT/desktop/macos"
 DIST_DIR="$REPO_ROOT/dist"
 APP_NAME="Attune.app"
 BUILD_APP="$DIST_DIR/$APP_NAME"
-INSTALL_APP="${LYRA_INSTALL_APP:-$HOME/Applications/$APP_NAME}"
-DMG_PATH="$DIST_DIR/Lyra-macOS-$(uname -m).dmg"
+INSTALL_APP="${ATTUNE_INSTALL_APP:-${LYRA_INSTALL_APP:-$HOME/Applications/$APP_NAME}}"
+DMG_PATH="$DIST_DIR/Attune-macOS-$(uname -m).dmg"
 
 # Pick project venv Python if present, otherwise system python3 (used on CI runners)
 if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
@@ -29,8 +29,8 @@ mkdir -p "$BUILD_APP/Contents/MacOS" "$BUILD_APP/Contents/Resources/icons" "$BUI
 echo "[1/6] Preparing Attune (知音) minimalist mountain-stream icons & AppIcon.icns..."
 if [ ! -f "$MAC_DIR/AppIcon.icns" ] || [ ! -f "$MAC_DIR/icons/attune_zen_ink.png" ]; then
   swift "$MAC_DIR/generate_icons.swift" "$REPO_ROOT"
-  iconutil -c icns "$MAC_DIR/Lyra.iconset" -o "$MAC_DIR/AppIcon.icns"
-  rm -rf "$MAC_DIR/Lyra.iconset"
+  iconutil -c icns "$MAC_DIR/Attune.iconset" -o "$MAC_DIR/AppIcon.icns"
+  rm -rf "$MAC_DIR/Attune.iconset"
 else
   echo "Using curated Attune minimalist icons & AppIcon.icns"
 fi
@@ -43,15 +43,15 @@ echo "[2/6] Building standalone embedded backend engine (attune-backend) via PyI
     --distpath "$DIST_DIR" \
     --workpath "$REPO_ROOT/build/pyi_macos" \
     --specpath "$REPO_ROOT/build/pyi_macos" \
-    --add-data "$REPO_ROOT/lyra/web:lyra/web" \
+    --add-data "$REPO_ROOT/attune/web:attune/web" \
     --collect-all "musicdl" \
     --collect-all "curl_cffi" \
     --collect-data "certifi" \
     --collect-data "fake_useragent" \
     --collect-data "puremagic" \
-    --collect-submodules "lyra" \
+    --collect-submodules "attune" \
     --hidden-import "tinytag" \
-    --exclude-module "lyra.vocal_ai" \
+    --exclude-module "attune.vocal_ai" \
     --exclude-module "onnxruntime" \
     --exclude-module "scipy" \
     --exclude-module "numpy" \
@@ -65,7 +65,7 @@ echo "[2/6] Building standalone embedded backend engine (attune-backend) via PyI
 
 echo "[3/6] Compiling native Swift 6 binary (+ Cocoa, WebKit, MediaPlayer)..."
 swiftc -O -framework Cocoa -framework WebKit -framework MediaPlayer \
-  "$MAC_DIR/Lyra.swift" -o "$BUILD_APP/Contents/MacOS/Lyra"
+  "$MAC_DIR/Attune.swift" -o "$BUILD_APP/Contents/MacOS/Attune"
 
 echo "[4/6] Assembling self-contained app bundle (embedded backend + 9 minimalist Dock icons)..."
 cp "$MAC_DIR/Info.plist" "$BUILD_APP/Contents/Info.plist"
@@ -79,7 +79,7 @@ find "$BUILD_APP/Contents/Resources/backend" -type f \( -name "*.dylib" -o -name
 codesign --force --deep --sign - "$BUILD_APP"
 codesign --verify --deep --strict "$BUILD_APP"
 
-if [ "${LYRA_SKIP_INSTALL:-0}" != "1" ]; then
+if [ "${ATTUNE_SKIP_INSTALL:-${LYRA_SKIP_INSTALL:-0}}" != "1" ]; then
   mkdir -p "$(dirname "$INSTALL_APP")"
   rm -rf "$INSTALL_APP" "$HOME/Applications/Lyra.app"
   cp -R "$BUILD_APP" "$INSTALL_APP"
@@ -95,5 +95,5 @@ rm -f "$DMG_PATH"
 hdiutil create -volname "Attune" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
 rm -rf "$DMG_STAGE"
 
-ls -lh "$BUILD_APP/Contents/MacOS/Lyra" "$BUILD_APP/Contents/Resources/backend/attune-backend" "$DMG_PATH"
+ls -lh "$BUILD_APP/Contents/MacOS/Attune" "$BUILD_APP/Contents/Resources/backend/attune-backend" "$DMG_PATH"
 echo "MACOS_BUILD_SUCCESS"

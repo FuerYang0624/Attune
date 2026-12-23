@@ -1,20 +1,38 @@
 'use strict';
 
 /* ==========================================================================
-   Lyra Mobile Standalone Controller v1.7.0 (Android & iOS Native App)
+   Attune · 知音 Mobile Standalone Controller v3.0.0 (Android & iOS Native App)
    - Flagship Apple-Music / Liquid-Glass Redesign + Retina Scene Radios
-   - 8 Lyra Curated Editorial Playlists + Prominent Coffee & Support Modal
+   - 14 Attune Curated Editorial Playlists + Prominent Coffee & Support Modal
    - Migu Direct Studio Audio + Voice-Trap-Free Kuwo + NetEase Unified Engine
    - Subtle Progressive Karaoke Lyric Sweep + Native Horizontal Floating Lyrics
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV + GitHub Gist + JSON)
    ========================================================================== */
 
-const APP_VERSION = '2.7.0';
+// Seamless one-time storage migration (lyra_mob_* -> attune_mob_*)
+try {
+  if (!localStorage.getItem('attune_mob_ls_v30')) {
+    const oldKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('lyra_mob_')) oldKeys.push(k);
+    }
+    oldKeys.forEach(k => {
+      const nk = 'attune_mob_' + k.slice(9);
+      if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+    });
+    localStorage.setItem('attune_mob_ls_v30', '1');
+  }
+} catch {}
+
+const APP_VERSION = '3.0.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const E = window.LyraEngine;
-const Native = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LyraNative) || null;
+const esc = (s) => String(s || '')
+  .replace(/\\u0026/gi, '&').replace(/\\u0027/gi, "'").replace(/&amp;/gi, '&')
+  .replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const E = window.AttuneEngine || window.LyraEngine;
+const Native = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.AttuneNative || window.Capacitor.Plugins.LyraNative)) || null;
 
 const audioDirect = $('#audioDirect');
 const activeAudio = audioDirect;
@@ -44,7 +62,7 @@ const GRADS = [
   'linear-gradient(135deg,#4F46E5,#9333EA)',
 ];
 function gradFor(seed) {
-  let h = 0; const s = String(seed || 'Lyra');
+  let h = 0; const s = String(seed || 'Attune');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return GRADS[h % GRADS.length];
 }
@@ -57,7 +75,7 @@ function saveJSON(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-let store = loadJSON('lyra_mob_store_v1', {
+let store = loadJSON('attune_mob_store_v1', {
   playlists: [{ id: 'favorites', name: '我喜欢的音乐', system: true, tracks: [] }],
   history: [],
   downloads: [],
@@ -70,7 +88,7 @@ if (!Array.isArray(store.downloads)) store.downloads = [];
 if (!Array.isArray(store.history)) store.history = [];
 if (!Array.isArray(store.searchHist)) store.searchHist = [];
 
-function saveStore() { saveJSON('lyra_mob_store_v1', store); }
+function saveStore() { saveJSON('attune_mob_store_v1', store); }
 function favPlaylist() { return store.playlists.find(p => p.id === 'favorites'); }
 function trackKey(t) { return `${t.song_name || ''}::${t.singers || ''}`; }
 function isFav(t) { return Boolean(t && favPlaylist().tracks.some(x => trackKey(x) === trackKey(t))); }
@@ -78,7 +96,7 @@ function isDownloaded(t) { return Boolean(t && store.downloads.some(x => trackKe
 
 // ---------------- App State ----------------
 let activeTab = 'search';
-let mobPlayQual = localStorage.getItem('lyra_mob_play_qual') || 'high';
+let mobPlayQual = localStorage.getItem('attune_mob_play_qual') || 'high';
 if (!['standard', 'high', 'lossless', 'hires'].includes(mobPlayQual)) mobPlayQual = 'high';
 let mobPlazaPlatform = 'all';
 let mobPlazaCat = '全部精选';
@@ -97,11 +115,11 @@ let qIdx = -1;
 let playReq = 0;
 let shuffleOn = false;
 let repeatMode = 'all';
-let vinylMode = localStorage.getItem('lyra_mob_vinyl') === '1';
+let vinylMode = localStorage.getItem('attune_mob_vinyl') === '1';
 let lrcLines = [];
 let lrcActive = -1;
 let lrcOffset = 0;
-let lrcSize = Number(localStorage.getItem('lyra_mob_lrc_size') || 19);
+let lrcSize = Number(localStorage.getItem('attune_mob_lrc_size') || 19);
 let lastCmtKey = '';
 let lastPlayingState = null;
 
@@ -116,11 +134,11 @@ function toast(msg) {
 }
 
 // ---------------- Theme & Local Photo Wallpaper ----------------
-let curTheme = localStorage.getItem('lyra_mob_theme') || 'dark';
+let curTheme = localStorage.getItem('attune_mob_theme') || 'dark';
 function applyTheme(t) {
   curTheme = t;
   document.documentElement.setAttribute('data-theme', t);
-  localStorage.setItem('lyra_mob_theme', t);
+  localStorage.setItem('attune_mob_theme', t);
   const mc = $('#metaThemeColor');
   if (mc) mc.setAttribute('content', THEME_META_COLOR[t] || '#1C1C1E');
   $$('.th-btn').forEach(b => b.classList.toggle('active', b.dataset.th === t));
@@ -130,9 +148,9 @@ $$('.th-btn').forEach(b => {
 });
 applyTheme(curTheme);
 
-let wpData = localStorage.getItem('lyra_mob_wp') || '';
-let wpBlur = Number(localStorage.getItem('lyra_mob_wp_blur') ?? 10);
-let wpDim = Number(localStorage.getItem('lyra_mob_wp_dim') ?? 50);
+let wpData = localStorage.getItem('attune_mob_wp') || '';
+let wpBlur = Number(localStorage.getItem('attune_mob_wp_blur') ?? 10);
+let wpDim = Number(localStorage.getItem('attune_mob_wp_dim') ?? 50);
 function syncWallpaper() {
   document.documentElement.style.setProperty('--wp-blur', `${wpBlur}px`);
   document.documentElement.style.setProperty('--wp-dim', String((wpDim / 100).toFixed(2)));
@@ -168,7 +186,7 @@ function renderMobWallpapers() {
     btn.style.outline = (btn.dataset.mwp === wpData) ? '2px solid var(--accent)' : 'none';
     btn.onclick = () => {
       wpData = btn.dataset.mwp;
-      try { localStorage.setItem('lyra_mob_wp', wpData); } catch {}
+      try { localStorage.setItem('attune_mob_wp', wpData); } catch {}
       syncWallpaper();
       toast(`已切换壁纸：${btn.textContent.trim()}`);
     };
@@ -262,7 +280,7 @@ $('#wpFileInput').addEventListener('change', (e) => {
       c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       wpData = c.toDataURL('image/jpeg', 0.80);
-      try { localStorage.setItem('lyra_mob_wp', wpData); } catch {}
+      try { localStorage.setItem('attune_mob_wp', wpData); } catch {}
       syncWallpaper();
       toast('已应用手机相册壁纸');
     };
@@ -270,18 +288,18 @@ $('#wpFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
-$('#wpClearBtn').onclick = () => { wpData = ''; localStorage.removeItem('lyra_mob_wp'); syncWallpaper(); toast('已清除自定义壁纸'); };
-$('#wpBlurRange').oninput = () => { wpBlur = Number($('#wpBlurRange').value); localStorage.setItem('lyra_mob_wp_blur', String(wpBlur)); syncWallpaper(); };
-$('#wpDimRange').oninput = () => { wpDim = Number($('#wpDimRange').value); localStorage.setItem('lyra_mob_wp_dim', String(wpDim)); syncWallpaper(); };
+$('#wpClearBtn').onclick = () => { wpData = ''; localStorage.removeItem('attune_mob_wp'); syncWallpaper(); toast('已清除自定义壁纸'); };
+$('#wpBlurRange').oninput = () => { wpBlur = Number($('#wpBlurRange').value); localStorage.setItem('attune_mob_wp_blur', String(wpBlur)); syncWallpaper(); };
+$('#wpDimRange').oninput = () => { wpDim = Number($('#wpDimRange').value); localStorage.setItem('attune_mob_wp_dim', String(wpDim)); syncWallpaper(); };
 
 // ---------------- Horizontal Mobile Desktop Lyrics ----------------
-let deskLrc = loadJSON('lyra_mob_desklrc_v1', {
+let deskLrc = loadJSON('attune_mob_desklrc_v1', {
   enabled: false, doubleLine: true, locked: false, fontSize: 19, subScale: 82, lineSpacing: 5, color: '#66D9E8',
 });
 let deskLine1 = 'Attune · 知音';
 let deskLine2 = '';
 
-function saveDeskLrc() { saveJSON('lyra_mob_desklrc_v1', deskLrc); }
+function saveDeskLrc() { saveJSON('attune_mob_desklrc_v1', deskLrc); }
 function renderDeskLrcControls() {
   $('#mobDeskLrcToggle').textContent = deskLrc.enabled ? '关闭' : '开启';
   $('#mobDeskLrcState').textContent = deskLrc.enabled
@@ -316,7 +334,7 @@ async function pushDeskLrcState() {
       });
       if (deskLrc.enabled && res && res.needPermission) {
         deskLrc.enabled = false; saveDeskLrc(); renderDeskLrcControls();
-        toast('请在系统设置中允许 Lyra「显示在其他应用上层」后返回');
+        toast('请在系统设置中允许 Attune「显示在其他应用上层」后返回');
         Native.requestOverlayPermission().catch(() => {});
       }
     } catch {}
@@ -377,7 +395,7 @@ function switchTab(tab) {
 $$('#tabbar .tb-item').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
 
 let lastBackPressAt = 0;
-window.__lyraHandleBack = function () {
+window.__attuneHandleBack = window.__lyraHandleBack = function () {
   if (carCockpitOpen) { setLayoutMode('auto', false); toast('已退出车载模式'); return true; }
   if ($('#mobPlayQualModal') && !$('#mobPlayQualModal').hidden) { $('#mobPlayQualModal').hidden = true; return true; }
   if ($('#mobDlQualModal') && !$('#mobDlQualModal').hidden) { $('#mobDlQualModal').hidden = true; return true; }
@@ -406,8 +424,8 @@ window.__lyraHandleBack = function () {
 };
 
 // ---------------- High-Speed Direct Native Download + Single-Track Quality Picker ----------------
-let mobDlQuality = localStorage.getItem('lyra_mob_dl_qual') || 'high';
-let mobDlAskQuality = localStorage.getItem('lyra_mob_dl_ask') !== 'false';
+let mobDlQuality = localStorage.getItem('attune_mob_dl_qual') || 'high';
+let mobDlAskQuality = localStorage.getItem('attune_mob_dl_ask') !== 'false';
 let pendingMobDl = null; // { track, btnEl }
 const MOB_QUAL_LBL = { standard: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
 
@@ -418,7 +436,7 @@ syncMobDlQualUI();
 $$('#mobDlQualSeg button').forEach(b => {
   b.onclick = () => {
     mobDlQuality = b.dataset.mdlq;
-    localStorage.setItem('lyra_mob_dl_qual', mobDlQuality);
+    localStorage.setItem('attune_mob_dl_qual', mobDlQuality);
     syncMobDlQualUI();
     toast(`默认下载音质：${MOB_QUAL_LBL[mobDlQuality]}`);
   };
@@ -459,8 +477,8 @@ $$('[data-pick-dlq]').forEach(btn => {
     const q = btn.dataset.pickDlq || mobDlQuality;
     if ($('#mobDlRememberChk') && $('#mobDlRememberChk').checked) {
       mobDlQuality = q; mobDlAskQuality = false;
-      localStorage.setItem('lyra_mob_dl_qual', mobDlQuality);
-      localStorage.setItem('lyra_mob_dl_ask', 'false');
+      localStorage.setItem('attune_mob_dl_qual', mobDlQuality);
+      localStorage.setItem('attune_mob_dl_ask', 'false');
       syncMobDlQualUI();
     }
     const target = pendingMobDl;
@@ -479,7 +497,7 @@ async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality) {
     const ext = stream.ext || 'mp3';
     const safeTitle = `${t.song_name} - ${t.singers}`.replace(/[\\/:*?"<>|]/g, '_').trim();
     const filename = `${safeTitle}.${ext}`;
-    let savedPath = `Downloads/Lyra/${filename}`;
+    let savedPath = `Downloads/Attune/${filename}`;
     if (Native && typeof Native.downloadTrack === 'function') {
       const res = await Native.downloadTrack({ url: stream.url, filename, title: t.song_name });
       if (!res || !res.ok) throw new Error((res && res.error) || '直连下载失败');
@@ -661,7 +679,7 @@ function renderCuratedCards(container, list) {
   container.innerHTML = list.map(p => `
     <button type="button" class="pl-plaza-card" data-pid="${esc(p.id)}">
       <img src="${esc(p.cover)}" alt="" loading="lazy">
-      <span class="pl-plaza-tag">${esc(p.tag || 'Lyra 策展')}</span>
+      <span class="pl-plaza-tag">${esc(p.tag || 'Attune 策展')}</span>
       <strong>${esc(p.title)}</strong>
       <small>${esc(p.sub)}</small>
     </button>`).join('');
@@ -1125,7 +1143,7 @@ function renderLibrary() {
 
   $('#libActiveTitle').textContent = title;
   $('#libActiveMeta').textContent = activeLibTab === 'downloads'
-    ? `共 ${tracks.length} 首 · 保存于手机「下载/Lyra」`
+    ? `共 ${tracks.length} 首 · 保存于手机「下载/Attune」`
     : `${tracks.length} 首曲目`;
   $('#libPlayAllBtn').onclick = () => { if (tracks.length) startQueue(tracks, 0); else toast('歌单还是空的'); };
 
@@ -1237,11 +1255,11 @@ $('#addToPlBg').onclick = () => { pendingAddTrack = null; $('#addToPlModal').hid
 $('#addToPlNewBtn').onclick = () => { $('#addToPlModal').hidden = true; openNewPlModal(); };
 
 // ---------------- Hi-Fi Direct Audio Playback & Speed Control ----------------
-let playSpeed = Number(localStorage.getItem('lyra_mob_spd') || 1) || 1;
+let playSpeed = Number(localStorage.getItem('attune_mob_spd') || 1) || 1;
 
 function applySpeed(s) {
   playSpeed = s; audioDirect.playbackRate = s;
-  localStorage.setItem('lyra_mob_spd', String(s));
+  localStorage.setItem('attune_mob_spd', String(s));
   $$('#speedBtns button').forEach(b => {
     const active = Number(b.dataset.spd) === s;
     b.style.background = active ? 'var(--accent)' : ''; b.style.color = active ? '#fff' : '';
@@ -1260,7 +1278,7 @@ function syncMobPlayQualUI() {
 async function setMobPlayQual(tier, reloadNow = true) {
   if (!['standard', 'high', 'lossless', 'hires'].includes(tier)) return;
   mobPlayQual = tier;
-  localStorage.setItem('lyra_mob_play_qual', tier);
+  localStorage.setItem('attune_mob_play_qual', tier);
   syncMobPlayQualUI();
   if ($('#mobPlayQualModal')) $('#mobPlayQualModal').hidden = true;
   const cur = curTrack();
@@ -1394,7 +1412,7 @@ function updateMediaSession(t) {
   if (!('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.song_name, artist: t.singers, album: t.album || 'Lyra',
+      title: t.song_name, artist: t.singers, album: t.album || 'Attune',
       artwork: t.cover_url ? [{ src: t.cover_url, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => activeAudio.play());
@@ -1449,7 +1467,7 @@ async function syncCarDeck(deck) {
       tracks = carDriveCache;
     } else {
       ul.innerHTML = `<li class="empty-box"><span class="spin"></span>正在准备驾车兜风歌单…</li>`;
-      const driveMeta = (E.POPULAR_PLAYLISTS || []).find(p => p.id === 'lyra_midnight_drive') || (E.POPULAR_PLAYLISTS || [])[0];
+      const driveMeta = (E.POPULAR_PLAYLISTS || []).find(p => p.id === 'attune_midnight_drive') || (E.POPULAR_PLAYLISTS || [])[0];
       try {
         tracks = driveMeta ? await E.resolveCuratedPlaylist(driveMeta) : [];
         carDriveCache = tracks;
@@ -1559,7 +1577,7 @@ $('#npCloseBtn').onclick = closeSheet;
 $$('#npSeg button').forEach(b => { b.onclick = () => switchNpTab(b.dataset.nptab); });
 $('#npLiveLrc').onclick = () => switchNpTab('lyrics');
 $('#npArtBox').classList.toggle('vinyl', vinylMode);
-$('#npArtBox').onclick = () => { vinylMode = !vinylMode; localStorage.setItem('lyra_mob_vinyl', vinylMode ? '1' : '0'); $('#npArtBox').classList.toggle('vinyl', vinylMode); toast(vinylMode ? '黑胶唱片样式' : '大专辑封面样式'); };
+$('#npArtBox').onclick = () => { vinylMode = !vinylMode; localStorage.setItem('attune_mob_vinyl', vinylMode ? '1' : '0'); $('#npArtBox').classList.toggle('vinyl', vinylMode); toast(vinylMode ? '黑胶唱片样式' : '大专辑封面样式'); };
 
 // Swipe Left / Right on Now-Playing Disc + Arrow Keys to Switch Prev / Next Track!
 let npTouchX = 0, npTouchY = 0;
@@ -1582,7 +1600,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowLeft') { e.preventDefault(); playPrev(); }
 });
 
-function applyLrcSize() { lrcSize = Math.min(28, Math.max(14, lrcSize)); document.documentElement.style.setProperty('--lrc-size', `${lrcSize}px`); localStorage.setItem('lyra_mob_lrc_size', String(lrcSize)); }
+function applyLrcSize() { lrcSize = Math.min(28, Math.max(14, lrcSize)); document.documentElement.style.setProperty('--lrc-size', `${lrcSize}px`); localStorage.setItem('attune_mob_lrc_size', String(lrcSize)); }
 applyLrcSize();
 $('#lrcSizeDown').onclick = () => { lrcSize -= 2; applyLrcSize(); };
 $('#lrcSizeUp').onclick = () => { lrcSize += 2; applyLrcSize(); };
@@ -1721,12 +1739,12 @@ $$('#syncModeTabs .seg-item').forEach(btn => {
   };
 });
 
-$('#lanUrlInp').value = localStorage.getItem('lyra_mob_lan_url') || '';
-$('#davUrlInp').value = localStorage.getItem('lyra_mob_dav_url') || '';
-$('#davUserInp').value = localStorage.getItem('lyra_mob_dav_user') || '';
-$('#davPassInp').value = localStorage.getItem('lyra_mob_dav_pass') || '';
-$('#gistTokenInp').value = localStorage.getItem('lyra_mob_gist_token') || '';
-$('#gistIdInp').value = localStorage.getItem('lyra_mob_gist_id') || '';
+$('#lanUrlInp').value = localStorage.getItem('attune_mob_lan_url') || '';
+$('#davUrlInp').value = localStorage.getItem('attune_mob_dav_url') || '';
+$('#davUserInp').value = localStorage.getItem('attune_mob_dav_user') || '';
+$('#davPassInp').value = localStorage.getItem('attune_mob_dav_pass') || '';
+$('#gistTokenInp').value = localStorage.getItem('attune_mob_gist_token') || '';
+$('#gistIdInp').value = localStorage.getItem('attune_mob_gist_id') || '';
 
 function applyMergedSync(merged, label) {
   store.playlists = merged.playlists;
@@ -1740,9 +1758,9 @@ $('#syncLanForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const lanUrl = $('#lanUrlInp').value.trim();
   if (!lanUrl) { toast('请先填入电脑端显示的局域网地址'); return; }
-  localStorage.setItem('lyra_mob_lan_url', lanUrl);
+  localStorage.setItem('attune_mob_lan_url', lanUrl);
   $('#syncLanBtn').disabled = true;
-  $('#syncNote').textContent = '正在连接同一 Wi-Fi 下的电脑端 Lyra…';
+  $('#syncNote').textContent = '正在连接同一 Wi-Fi 下的电脑端 Attune…';
   try {
     const res = await E.syncWithLan({ lanUrl, localPayload: store });
     applyMergedSync(res.merged, '局域网同步');
@@ -1758,9 +1776,9 @@ $('#syncDavForm').addEventListener('submit', async (e) => {
   const username = $('#davUserInp').value.trim();
   const password = $('#davPassInp').value.trim();
   if (!url || !username || !password) { toast('请填完整 WebDAV 地址、账号和应用密码'); return; }
-  localStorage.setItem('lyra_mob_dav_url', url);
-  localStorage.setItem('lyra_mob_dav_user', username);
-  localStorage.setItem('lyra_mob_dav_pass', password);
+  localStorage.setItem('attune_mob_dav_url', url);
+  localStorage.setItem('attune_mob_dav_user', username);
+  localStorage.setItem('attune_mob_dav_pass', password);
   $('#syncDavBtn').disabled = true;
   $('#syncNote').textContent = '正在通过 WebDAV 双向同步…';
   try {
@@ -1776,11 +1794,11 @@ $('#syncForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const token = $('#gistTokenInp').value.trim(), gistId = $('#gistIdInp').value.trim();
   if (!token) { toast('请先填入 GitHub Token (gist 权限)'); return; }
-  localStorage.setItem('lyra_mob_gist_token', token);
+  localStorage.setItem('attune_mob_gist_token', token);
   $('#syncNowBtn').disabled = true; $('#syncNote').textContent = '正在双向合并同步…';
   try {
     const res = await E.syncWithGist({ token, gistId, localPayload: store });
-    if (res.gistId) { $('#gistIdInp').value = res.gistId; localStorage.setItem('lyra_mob_gist_id', res.gistId); }
+    if (res.gistId) { $('#gistIdInp').value = res.gistId; localStorage.setItem('attune_mob_gist_id', res.gistId); }
     applyMergedSync(res.merged, 'GitHub 云同步');
   } catch {
     $('#syncNote').textContent = '同步失败，请检查 Token 是否勾选 gist 权限。';
@@ -1793,9 +1811,9 @@ $('#mobExportJsonBtn').onclick = () => {
   const payload = JSON.stringify({ updated_at: Date.now(), playlists: store.playlists, history: store.history }, null, 2);
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = 'lyra-backup.json';
+  a.href = URL.createObjectURL(blob); a.download = 'attune-backup.json';
   document.body.appendChild(a); a.click(); a.remove();
-  toast('已导出歌单备份文件 lyra-backup.json');
+  toast('已导出歌单备份文件 attune-backup.json');
 };
 $('#mobImportJsonBtn').onclick = () => $('#mobImportJsonInp').click();
 $('#mobImportJsonInp').addEventListener('change', (e) => {
@@ -1911,7 +1929,7 @@ async function checkMobileUpdates(manual = false) {
       latestUpdateUrls = Array.isArray(info.downloadUrls) && info.downloadUrls.length ? info.downloadUrls : [latestUpdateUrl];
       $('#mobUpdateStatus').textContent = `发现新版本 v${info.latestVersion}（当前 v${APP_VERSION}）`;
       if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').hidden = false; $('#mobInstallUpdateBtn').textContent = `安装 v${info.latestVersion}`; }
-      const snooze = loadJSON('lyra_mob_upd_snooze', {});
+      const snooze = loadJSON('attune_mob_upd_snooze', {});
       const snoozed = !manual && snooze.ver === info.latestVersion && (Date.now() - (snooze.ts || 0) < 6 * 3600 * 1000);
       if (!snoozed) {
         $('#mobUpdateTitle').textContent = `Attune · 知音 v${info.latestVersion} 已发布`;
@@ -1930,7 +1948,7 @@ async function checkMobileUpdates(manual = false) {
 $('#mobCheckUpdateBtn').onclick = () => checkMobileUpdates(true);
 $('#mobUpdateGoBtn').onclick = () => startAndroidInAppUpdate();
 if ($('#mobInstallUpdateBtn')) $('#mobInstallUpdateBtn').onclick = () => startAndroidInAppUpdate();
-$('#mobUpdateDismissBtn').onclick = () => { $('#mobUpdateBanner').hidden = true; saveJSON('lyra_mob_upd_snooze', { ver: latestUpdateVer, ts: Date.now() }); };
+$('#mobUpdateDismissBtn').onclick = () => { $('#mobUpdateBanner').hidden = true; saveJSON('attune_mob_upd_snooze', { ver: latestUpdateVer, ts: Date.now() }); };
 
 // ---------------- Boot Immediately (Default Home: Search + Adaptive Layout!) ----------------
 applyLayoutMode(false);

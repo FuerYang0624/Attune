@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Lyra (天琴) — Cross-Platform Desktop Client Launcher (Windows / Linux / macOS fallback)
-======================================================================================
-Starts the embedded local Lyra Flask backend on 127.0.0.1:5050 and opens a sleek
+Attune (知音) — Cross-Platform Desktop Client Launcher (Windows / Linux / macOS fallback)
+=========================================================================================
+Starts the embedded local Attune Flask backend on 127.0.0.1:5050 and opens a sleek
 native desktop window using `pywebview` (Edge WebView2 on Windows, GTK/WebKit on Linux),
 gracefully falling back to the system browser if pywebview is unavailable.
 """
@@ -68,7 +68,7 @@ def _wait_for_health(port: int, timeout_sec: float = 25.0) -> bool:
 def main():
     multiprocessing.freeze_support()
     _configure_frozen_env()
-    from lyra.server import run_server
+    from attune.server import run_server
 
     port = DEFAULT_PORT
     if not _wait_for_health(port, timeout_sec=0.5):

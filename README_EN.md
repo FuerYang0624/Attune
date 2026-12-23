@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="lyra/web/assets/icons/attune_zen_ink.png" width="104" height="104" alt="Attune">
+  <img src="attune/web/assets/icons/attune_zen_ink.png" width="104" height="104" alt="Attune">
   <h1>Attune · 知音</h1>
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>Inspired by the ancient tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Lyra/releases/latest">Download Latest (v2.7.0)</a> ·
+    <a href="https://github.com/FuerYang0624/Attune/releases/latest">Download Latest (v3.0.0)</a> ·
     <a href="./README.md">中文说明</a>
   </p>
 </div>
@@ -15,32 +15,32 @@
 
 In classical Chinese lore, when master musician Yu Boya played of towering mountains and flowing waters, his confidant Zhong Ziqi heard every nuance — that timeless bond is called **知音 (Zhiyin)**.
 
-**Attune** is a cross-platform music player for macOS, Windows, Linux, and Android (Phone, Tablet Split-Screen & Car Infotainment Cockpit in one universal APK) crafted around serene single-line minimalist aesthetics and native-grade fluidity, powered by open-source `musicdl`.
+**Attune** is a cross-platform music player for macOS, Windows, Linux, and Android (Phone, Tablet Split-Screen & Car Infotainment Cockpit in one universal APK) crafted around serene single-line minimalist aesthetics and native macOS Liquid Glass fluidity, powered by open-source `musicdl`.
 
 ## Highlights
 
 - **Attune Inspiration Hub**: Hourly bilingual quotes with exact attribution, **Sonic Blind Box**, **Instant Trending 6**, **Music Time Machine** (6 golden eras), an **8-Channel Web Audio Ambient Mixer** with 1-click presets, **Lyric Trivia**, and **Hot Comment Spotlight**.
 - **Phone · Tablet · Car 3-in-1 Universal APK**: One single Android package adapts smoothly between Phone view, **Tablet split-screen sidebar + dual-pane Now Playing**, and a **Car Driving Cockpit** with oversized touch-safe buttons, high-contrast Simplified-Chinese-first live lyrics, and swipe-to-skip.
-- **Top-5 Default Sources & 6-Way Synced Lyrics**: Defaults to QQ Music, NetEase, Qishui/Soda, Kuwo, and Kugou (with 57 sources selectable), live 4-tier quality switching (Standard / High / Lossless / Hi-Res), parallel multi-source auto-aligned Simplified-Chinese-first lyrics, resizable side lyrics (`A-/A+`), and full-screen quick lyric re-match & live 18-FX switcher.
+- **Top-5 Default Sources & Turbo 6-Way Synced Lyrics**: Defaults to QQ Music, NetEase, Qishui/Soda, Kuwo, and Kugou (with 57 sources selectable), live 4-tier quality switching (Standard / High / Lossless / Hi-Res), early-exit parallel Simplified-Chinese-first lyric matching + next-track silent prefetch, resizable side lyrics (`A-/A+`), and full-screen quick lyric re-match & live 18-FX switcher.
 - **Open-Web Playlist Plaza (25 Categories & 16 Curated Sets)**: Curated & public playlists across NetEase HighQuality, QQ, Migu, Kugou, Kuwo, Qishui/Douyin, and global Deezer / Audius with infinite pagination and 1-click link import.
-- **Harmonized Minimalist Craft & Auto-Updates**: 9 unified single-line *"High Mountains & Flowing Stream"* icon colorways, **30 curated HD wallpapers** harmonized with theme accents, balanced Light/Dark polarity, **18 audio-reactive visual effects**, and built-in 1-click auto-updater on macOS and Android.
+- **macOS Liquid Glass Craft & Cross-Platform Auto-Updates**: 9 unified single-line *"High Mountains & Flowing Stream"* icon colorways, **30 curated HD wallpapers** harmonized with Light & Dark Liquid Glass, **18 audio-reactive visual effects**, and built-in auto-updaters across macOS, Windows, Linux, and Android.
 
 ## Installation
 
-Download packages from [GitHub Releases](https://github.com/FuerYang0624/Lyra/releases/latest):
+Download packages from [GitHub Releases](https://github.com/FuerYang0624/Attune/releases/latest):
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `Lyra-macOS-arm64.dmg` | Drag `Attune.app` to Applications; includes 1-click in-app self-updater & auto-relaunch |
-| **Windows** | `Lyra-Windows-x64.zip` | Unzip and launch the executable |
-| **Linux** | `Lyra-Linux-x86_64.tar.gz` | Extract and run |
-| **Android (Phone / Tablet / Car)** | `Lyra-Android.apk` | Universal 3-in-1 APK with adaptive Phone, Tablet split-screen, Car Cockpit & in-app updater |
+| **macOS** | `Attune-macOS-arm64.dmg` | Drag `Attune.app` to Applications; includes 1-click in-app self-updater & auto-relaunch |
+| **Windows** | `Attune-Windows-x64.zip` | Unzip and launch `Attune.exe` with in-app self-updater |
+| **Linux** | `Attune-Linux-x86_64.tar.gz` | Extract and run `Attune` |
+| **Android (Phone / Tablet / Car)** | `Attune-Android.apk` | Universal 3-in-1 APK with adaptive Phone, Tablet split-screen, Car Cockpit & in-app updater |
 
 ### Run from Source
 
 ```bash
-git clone https://github.com/FuerYang0624/Lyra.git
-cd Lyra
+git clone https://github.com/FuerYang0624/Attune.git
+cd Attune
 pip install -r requirements.txt
 python run.py
 ```

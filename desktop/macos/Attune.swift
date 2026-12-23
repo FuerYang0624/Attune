@@ -4,8 +4,8 @@ import MediaPlayer
 import Darwin
 
 // ============================================================================
-// Lyra (天琴) — Native macOS Desktop Music Client
-// Author: Fuer Yang (https://github.com/FuerYang0624/Lyra)
+// Attune (知音) — Native macOS Desktop Music Client
+// Author: Fuer Yang (https://github.com/FuerYang0624/Attune)
 // License: MIT
 //
 // Highlights:
@@ -22,37 +22,73 @@ import Darwin
 //       * Tiny 26x26 pure circular lock icon on hover when locked (zero text!)
 // ============================================================================
 
-private let kDefaultRepoRoot = NSString(string: "~/Code/Lyra").expandingTildeInPath
-private let kUserDataDir     = NSString(string: "~/.lyra").expandingTildeInPath
+private let kDefaultRepoRoot = NSString(string: "~/Code/Attune").expandingTildeInPath
+private let kUserDataDir     = NSString(string: "~/.attune").expandingTildeInPath
 private let kDefaultPort     = 5050
 private let kSidebarWidth: CGFloat = 212
 private let kPlayerHeight: CGFloat = 72
 
 private enum PrefKey {
-    static let lyricsVisible  = "LyraDesktopLyricsVisible"
-    static let lyricsLocked   = "LyraDesktopLyricsLocked"
-    static let lyricsOriginX  = "LyraDesktopLyricsOriginX"
-    static let lyricsOriginY  = "LyraDesktopLyricsOriginY"
-    static let lyricsHasPos   = "LyraDesktopLyricsHasCustomOrigin"
-    static let lyricsPosV2    = "LyraDesktopLyricsPosRaisedV2"
-    static let lyricsLayout   = "LyraDesktopLyricsLayout"      // h_double | h_single | v_single | v_double
-    static let lyricsSpacing  = "LyraDesktopLyricsLineSpacing" // 2..28 pt
-    static let lyricsSubScale = "LyraDesktopLyricsSubScale"    // 0.50..1.00
-    static let lyricsFontFam  = "LyraDesktopLyricsFontFamily"  // system | serif | rounded | kaiti
-    static let lyricsWeight   = "LyraDesktopLyricsFontWeight"  // regular | medium | bold
-    static let lyricsAlign    = "LyraDesktopLyricsAlign"       // center | left | right
-    static let lyricsStroke   = "LyraDesktopLyricsStroke"      // soft | medium | strong
-    static let lyricsColor    = "LyraDesktopLyricsColor"
-    static let lyricsKaraoke  = "LyraDesktopLyricsKaraoke"
-    static let lyricsFontSize = "LyraDesktopLyricsFontSize"
-    static let lyricsOpacity  = "LyraDesktopLyricsOpacity"
-    static let lyricsAutoFade = "LyraDesktopLyricsAutoFade"
-    static let appIconId      = "LyraAppIconId"
-    static let windowFrame    = "LyraMainWindowFrame"
-    static let miniOriginX    = "LyraMiniOriginX"
-    static let miniOriginY    = "LyraMiniOriginY"
-    static let miniHasPos     = "LyraMiniHasCustomOrigin"
-    static let lastTheme      = "LyraLastTheme"
+    static let lyricsVisible  = "AttuneDesktopLyricsVisible"
+    static let lyricsLocked   = "AttuneDesktopLyricsLocked"
+    static let lyricsOriginX  = "AttuneDesktopLyricsOriginX"
+    static let lyricsOriginY  = "AttuneDesktopLyricsOriginY"
+    static let lyricsHasPos   = "AttuneDesktopLyricsHasCustomOrigin"
+    static let lyricsPosV2    = "AttuneDesktopLyricsPosRaisedV2"
+    static let lyricsLayout   = "AttuneDesktopLyricsLayout"      // h_double | h_single | v_single | v_double
+    static let lyricsSpacing  = "AttuneDesktopLyricsLineSpacing" // 2..28 pt
+    static let lyricsSubScale = "AttuneDesktopLyricsSubScale"    // 0.50..1.00
+    static let lyricsFontFam  = "AttuneDesktopLyricsFontFamily"  // system | serif | rounded | kaiti
+    static let lyricsWeight   = "AttuneDesktopLyricsFontWeight"  // regular | medium | bold
+    static let lyricsAlign    = "AttuneDesktopLyricsAlign"       // center | left | right
+    static let lyricsStroke   = "AttuneDesktopLyricsStroke"      // soft | medium | strong
+    static let lyricsColor    = "AttuneDesktopLyricsColor"
+    static let lyricsKaraoke  = "AttuneDesktopLyricsKaraoke"
+    static let lyricsFontSize = "AttuneDesktopLyricsFontSize"
+    static let lyricsOpacity  = "AttuneDesktopLyricsOpacity"
+    static let lyricsAutoFade = "AttuneDesktopLyricsAutoFade"
+    static let appIconId      = "AttuneAppIconId"
+    static let windowFrame    = "AttuneMainWindowFrame"
+    static let miniOriginX    = "AttuneMiniOriginX"
+    static let miniOriginY    = "AttuneMiniOriginY"
+    static let miniHasPos     = "AttuneMiniHasCustomOrigin"
+    static let lastTheme      = "AttuneLastTheme"
+
+    static func migrateLegacyDefaultsIfNeeded() {
+        let ud = UserDefaults.standard
+        guard !ud.bool(forKey: "AttunePrefsMigratedV30") else { return }
+        ud.set(true, forKey: "AttunePrefsMigratedV30")
+        let pairs: [(String, String)] = [
+            ("LyraDesktopLyricsVisible", lyricsVisible),
+            ("LyraDesktopLyricsLocked", lyricsLocked),
+            ("LyraDesktopLyricsOriginX", lyricsOriginX),
+            ("LyraDesktopLyricsOriginY", lyricsOriginY),
+            ("LyraDesktopLyricsHasCustomOrigin", lyricsHasPos),
+            ("LyraDesktopLyricsPosRaisedV2", lyricsPosV2),
+            ("LyraDesktopLyricsLayout", lyricsLayout),
+            ("LyraDesktopLyricsLineSpacing", lyricsSpacing),
+            ("LyraDesktopLyricsSubScale", lyricsSubScale),
+            ("LyraDesktopLyricsFontFamily", lyricsFontFam),
+            ("LyraDesktopLyricsFontWeight", lyricsWeight),
+            ("LyraDesktopLyricsAlign", lyricsAlign),
+            ("LyraDesktopLyricsStroke", lyricsStroke),
+            ("LyraDesktopLyricsColor", lyricsColor),
+            ("LyraDesktopLyricsKaraoke", lyricsKaraoke),
+            ("LyraDesktopLyricsFontSize", lyricsFontSize),
+            ("LyraDesktopLyricsOpacity", lyricsOpacity),
+            ("LyraDesktopLyricsAutoFade", lyricsAutoFade),
+            ("LyraAppIconId", appIconId),
+            ("LyraMiniOriginX", miniOriginX),
+            ("LyraMiniOriginY", miniOriginY),
+            ("LyraMiniHasCustomOrigin", miniHasPos),
+            ("LyraLastTheme", lastTheme),
+        ]
+        for (oldKey, newKey) in pairs {
+            if ud.object(forKey: newKey) == nil, let val = ud.object(forKey: oldKey) {
+                ud.set(val, forKey: newKey)
+            }
+        }
+    }
 }
 
 private func normalizeLyricLayout(_ raw: String) -> String {
@@ -901,7 +937,7 @@ final class DesktopLyricsPanel: NSPanel {
     }
 
     func updateLyric(main: String, sub: String, playing: Bool, lineStart: Double?, lineEnd: Double?, currentTime: Double?, rate: Double?) {
-        canvasView.mainText = main.isEmpty ? "Lyra · 天琴" : main
+        canvasView.mainText = main.isEmpty ? "Attune · 知音" : main
         canvasView.subText = sub
         isPlaying = playing
         if playing { hasEverPlayed = true }
@@ -1250,7 +1286,7 @@ private final class StatusBarCardController: NSViewController {
     var onAction: ((String) -> Void)?
 
     private let coverView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "Lyra · 天琴")
+    private let titleLabel = NSTextField(labelWithString: "Attune · 知音")
     private let subLabel = NSTextField(labelWithString: "未在播放")
     private let prevBtn = NSButton()
     private let playBtn = NSButton()
@@ -1471,7 +1507,7 @@ private final class StatusBarCardController: NSViewController {
 }
 
 @MainActor
-final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private var mainWindow: NSWindow!
     private var sidebarVibrancy: NSVisualEffectView!
     private var playerVibrancy: NSVisualEffectView!
@@ -1511,6 +1547,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PrefKey.migrateLegacyDefaultsIfNeeded()
         if !UserDefaults.standard.bool(forKey: "AttuneZenLineIconMigratedV25") {
             UserDefaults.standard.set(true, forKey: "AttuneZenLineIconMigratedV25")
             UserDefaults.standard.set("attune_zen_ink", forKey: PrefKey.appIconId)
@@ -1582,7 +1619,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let candidates = [
             Bundle.main.resourceURL?.appendingPathComponent("icons/\(safe).png").path,
             "\(kDefaultRepoRoot)/desktop/macos/icons/\(safe).png",
-            "\(kDefaultRepoRoot)/lyra/web/assets/icons/\(safe).png",
+            "\(kDefaultRepoRoot)/attune/web/assets/icons/\(safe).png",
         ].compactMap { $0 }
 
         for p in candidates {
@@ -1638,7 +1675,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.userContentController.add(self, name: "lyra")
+        config.userContentController.add(self, name: "attune")
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 
         webView = WKWebView(frame: container.bounds, configuration: config)
@@ -1755,7 +1792,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
         menuMiniModeItem.state = isMiniMode ? .on : .off
         let flag = isMiniMode ? "true" : "false"
-        evalJS("window.__lyraNativeAction && window.__lyraNativeAction('miniMode', {active:\(flag)})")
+        evalJS("window.__attuneNativeAction && window.__attuneNativeAction('miniMode', {active:\(flag)})")
     }
 
     // MARK: - macOS Hardware Media Keys & Control Center Now Playing
@@ -1792,7 +1829,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             if let posEv = event as? MPChangePlaybackPositionCommandEvent {
                 let sec = posEv.positionTime
                 Task { @MainActor in
-                    self?.evalJS("window.__lyraNativeAction && window.__lyraNativeAction('seekTo', {time:\(sec)})")
+                    self?.evalJS("window.__attuneNativeAction && window.__attuneNativeAction('seekTo', {time:\(sec)})")
                 }
                 return .success
             }
@@ -2042,14 +2079,14 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         <h1>Attune · 知音 后端启动遇到问题</h1>
         <p>\(escReason)</p>
         \(escLog.isEmpty ? "" : "<pre>\(escLog)</pre>")
-        <button onclick="window.webkit && window.webkit.messageHandlers.lyra.postMessage({type:'retryBoot'})">重试启动</button>
+        <button onclick="window.webkit && window.webkit.messageHandlers.attune.postMessage({type:'retryBoot'})">重试启动</button>
         </div></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
     }
 
     private func readBackendLogTail() -> String {
-        let logPath = "\(kUserDataDir)/lyra_native.log"
+        let logPath = "\(kUserDataDir)/attune_native.log"
         guard let txt = try? String(contentsOfFile: logPath, encoding: .utf8) else { return "" }
         let lines = txt.split(separator: "\n", omittingEmptySubsequences: true)
         return lines.suffix(10).joined(separator: "\n")
@@ -2090,7 +2127,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return false }
             let txt = String(data: data, encoding: .utf8) ?? ""
-            return txt.contains("\"Attune\"") || txt.contains("\"Lyra\"") || txt.contains("\"ok\":true")
+            return txt.contains("\"Attune\"") || txt.contains("\"ok\":true")
         } catch {
             return false
         }
@@ -2100,7 +2137,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func spawnBackendProcess() -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: kUserDataDir, withIntermediateDirectories: true)
-        let logPath = "\(kUserDataDir)/lyra_native.log"
+        let logPath = "\(kUserDataDir)/attune_native.log"
         if !fm.fileExists(atPath: logPath) { fm.createFile(atPath: logPath, contents: nil) }
         let logHandle = FileHandle(forWritingAtPath: logPath)
         logHandle?.seekToEndOfFile()
@@ -2115,7 +2152,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             proc.currentDirectoryURL = URL(fileURLWithPath: kUserDataDir)
         } else {
             // Local developer source checkout fallback
-            let repoRoot = ProcessInfo.processInfo.environment["LYRA_HOME"] ?? kDefaultRepoRoot
+            let repoRoot = ProcessInfo.processInfo.environment["ATTUNE_HOME"] ?? kDefaultRepoRoot
             let pythonBin = "\(repoRoot)/.venv/bin/python"
             let runScript = "\(repoRoot)/run.py"
             guard fm.fileExists(atPath: runScript) else {
@@ -2132,7 +2169,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         env.removeValue(forKey: "PYTHONHOME")
         let basePath = env["PATH"] ?? "/usr/bin:/bin"
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(basePath)"
-        env["HOST"] = env["LYRA_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"
+        env["HOST"] = env["ATTUNE_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"
         env["PORT"] = String(activePort)
         env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
@@ -2266,12 +2303,12 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let payload = """
         {visible:\(lyricsPanel.isVisible),locked:\(lyricsPanel.isLocked),layout:'\(lyricsPanel.layoutMode)',lineSpacing:\(Int(round(lyricsPanel.lineSpacing))),subScale:\(Int(round(lyricsPanel.subScale * 100))),fontFamily:'\(lyricsPanel.fontFamily)',fontWeight:'\(lyricsPanel.fontWeight)',alignment:'\(lyricsPanel.textAlign)',strokeLevel:'\(lyricsPanel.strokeLevel)',color:'\(lyricsPanel.colorId)',karaoke:\(lyricsPanel.karaokeEnabled),autoFade:\(lyricsPanel.autoFadeOnPause),fontSize:\(Int(lyricsPanel.lyricFontSize)),opacity:\(Int(round(lyricsPanel.lyricOpacity * 100))),appIcon:'\(currentIconId)'}
         """
-        evalJS("window.__lyraNativeAction && window.__lyraNativeAction('desktopLyricsState', \(payload))")
+        evalJS("window.__attuneNativeAction && window.__attuneNativeAction('desktopLyricsState', \(payload))")
     }
 
     private func sendNativeActionToJS(_ action: String) {
         let safe = action.replacingOccurrences(of: "'", with: "")
-        evalJS("window.__lyraNativeAction && window.__lyraNativeAction('\(safe)')")
+        evalJS("window.__attuneNativeAction && window.__attuneNativeAction('\(safe)')")
     }
 
     private func showMainWindow() {
@@ -2305,7 +2342,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     // MARK: - WKScriptMessageHandler (JS -> Native Swift)
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "lyra", let body = message.body as? [String: Any],
+        guard message.name == "attune", let body = message.body as? [String: Any],
               let type = body["type"] as? String else { return }
 
         switch type {
@@ -2427,7 +2464,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedFilename.isEmpty ? "lyra-export.md" : suggestedFilename
+        panel.nameFieldStringValue = suggestedFilename.isEmpty ? "attune-export.md" : suggestedFilename
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.beginSheetModal(for: mainWindow) { [weak self] resp in
             if resp == .OK, let dest = panel.url {
@@ -2490,7 +2527,7 @@ final class LyraAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
-    let delegate = LyraAppDelegate()
+    let delegate = AttuneAppDelegate()
     app.delegate = delegate
     withExtendedLifetime(delegate) {
         app.run()

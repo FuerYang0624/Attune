@@ -3,8 +3,8 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lyra-music"
-version = "2.7.0"
+name = "attune-music"
+version = "3.0.0"
 description = "Attune (知音) — Attune: music that understands you. Cross-platform poetic Hi-Fi music player with minimalist mountain-stream craft, multi-source lossless streaming, borderless Karaoke desktop lyrics, and cross-device sync."
 readme = "README.md"
 license = { text = "MIT" }
@@ -18,8 +18,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/FuerYang0624/Lyra"
-Repository = "https://github.com/FuerYang0624/Lyra"
+Homepage = "https://github.com/FuerYang0624/Attune"
+Repository = "https://github.com/FuerYang0624/Attune"
 
 [project.scripts]
-lyra = "run:main"
+attune = "run:main"

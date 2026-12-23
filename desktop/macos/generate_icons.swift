@@ -312,8 +312,8 @@ func resized(_ img: CGImage, to px: Int) -> CGImage {
 let args = CommandLine.arguments
 let repoRoot = args.count > 1 ? args[1] : FileManager.default.currentDirectoryPath
 let macIconsDir = "\(repoRoot)/desktop/macos/icons"
-let webIconsDir = "\(repoRoot)/lyra/web/assets/icons"
-let iconsetDir  = "\(repoRoot)/desktop/macos/Lyra.iconset"
+let webIconsDir = "\(repoRoot)/attune/web/assets/icons"
+let iconsetDir  = "\(repoRoot)/desktop/macos/Attune.iconset"
 let mobIconPath = "\(repoRoot)/mobile/www/icon.png"
 
 let fm = FileManager.default

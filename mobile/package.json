@@ -1,7 +1,7 @@
 {
-  "name": "lyra-mobile",
-  "version": "2.7.0",
-  "description": "Lyra (天琴) Android APK & iOS Xcode wrapper via Capacitor",
+  "name": "attune-mobile",
+  "version": "3.0.0",
+  "description": "Attune (知音) Android APK & iOS Xcode wrapper via Capacitor",
   "private": true,
   "scripts": {
     "sync": "cap sync",

@@ -1,11 +1,11 @@
 'use strict';
 
 /* ==========================================================================
-   Lyra Mobile Standalone Engine v1.7.0 (Zero-Server Native Android & iOS)
+   Attune · 知音 Mobile Standalone Engine v3.0.0 (Zero-Server Native Android & iOS)
    - Migu Direct Studio Audio (Full MP3/FLAC incl. Jay Chou, zero VPN!)
    - Kuwo Voice-Trap Shield (blocks rid=399760698 / 48kbps / 98KB expired voice)
    - Simplified-Chinese First Search (Migu + NetEase + Kuwo Direct)
-   - 8 Lyra Curated Editorial Playlists + 6 Scene Radios + All-Platform Import
+   - 14 Attune Curated Editorial Playlists + 6 Scene Radios + All-Platform Import
    - Multi-Source Synced Lyrics (NetEase + LRCLIB) & Hot Comments
    - 3-Way Cross-Device Sync (LAN Direct Mac + WebDAV Jianguoyun/NAS + GitHub Gist)
    ========================================================================== */
@@ -176,7 +176,7 @@
   // ---------------- Source 0: Migu Direct (Full-Length Studio Audio, China CDN!) ----------------
   const MIGU_KEY_STR = 'Jk8qzuePiJ1qE3mDYhLQ3T73DtDoAhLP';
   async function miguFetchJson(url, isListen = false) {
-    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    const native = global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative);
     if (native && typeof native.fetchMiguJson === 'function') {
       const res = await native.fetchMiguJson({ url, isListen });
       if (res && res.ok && res.text) return JSON.parse(res.text);
@@ -268,7 +268,7 @@
   }
 
   async function probeRealAudio(url) {
-    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    const native = global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative);
     if (native && typeof native.probeAudioUrl === 'function') {
       try {
         const r = await native.probeAudioUrl({ url });
@@ -653,33 +653,33 @@
   ];
 
   const POPULAR_PLAYLISTS = [
-    { id: 'lyra_research_focus', tag: '科研 / 专注', hours: [8,9,10,11,14,15,16,17], title: '深度科研 · 论文写作心流', sub: '古典钢琴与电影原声 · 每4小时轮换', cover: './radios/focus_study.jpg',
+    { id: 'attune_research_focus', tag: '科研 / 专注', hours: [8,9,10,11,14,15,16,17], title: '深度科研 · 论文写作心流', sub: '古典钢琴与电影原声 · 每4小时轮换', cover: './radios/focus_study.jpg',
       queries: ['River Flows in You Yiruma', 'Time Hans Zimmer', 'Summer 久石让', 'Merry Christmas Mr Lawrence 坂本龙一', 'Kiss the Rain Yiruma', '千与千寻 久石让', 'Experience Ludovico Einaudi', '菊次郎的夏天 久石让', 'Cornfield Chase Hans Zimmer', '天空之城 久石让', 'Flower Dance DJ Okawari', 'Clair de Lune Debussy', '风居住的街道 矶村由纪子', 'Luv Letter DJ Okawari'] },
-    { id: 'lyra_golden_mandopop', tag: '华语 / 经典', hours: [10,11,12,13,19,20], title: '黄金华语 · 青春回忆殿堂', sub: '周杰伦、孙燕姿、陈奕迅 · 每4小时轮换', cover: './radios/chinese_classic.jpg',
+    { id: 'attune_golden_mandopop', tag: '华语 / 经典', hours: [10,11,12,13,19,20], title: '黄金华语 · 青春回忆殿堂', sub: '周杰伦、孙燕姿、陈奕迅 · 每4小时轮换', cover: './radios/chinese_classic.jpg',
       queries: ['晴天 周杰伦', '青花瓷 周杰伦', '遇见 孙燕姿', '十年 陈奕迅', '江南 林俊杰', '倔强 五月天', '演员 薛之谦', '我怀念的 孙燕姿', '夜曲 周杰伦', '稻香 周杰伦', '修炼爱情 林俊杰', '突然好想你 五月天', '天黑黑 孙燕姿', '淘汰 陈奕迅'] },
-    { id: 'lyra_commute_citypop', tag: '通勤 / 轻节奏', hours: [6,7,8,9,17,18,19], title: '早高峰通勤 · 城市漫游', sub: '清爽 R&B 与 City Pop · 每4小时轮换', cover: './radios/global_pop.jpg',
+    { id: 'attune_commute_citypop', tag: '通勤 / 轻节奏', hours: [6,7,8,9,17,18,19], title: '早高峰通勤 · 城市漫游', sub: '清爽 R&B 与 City Pop · 每4小时轮换', cover: './radios/global_pop.jpg',
       queries: ['爱爱爱 方大同', '普通朋友 陶喆', '告五人 披星戴月的想你', 'Mojito 周杰伦', 'Plastic Love 竹内玛莉亚', 'Sunday Morning Maroon 5', 'Levitating Dua Lipa', '特别的人 方大同', '流沙 陶喆', '唯一 告五人', 'As It Was Harry Styles', '小镇姑娘 陶喆', '红豆 方大同', '夏天的风 温岚'] },
-    { id: 'lyra_midnight_heal', tag: '深夜 / 治愈', hours: [21,22,23,0,1,2,3,4], title: '深夜独处 · 温柔晚安曲', sub: '民谣与安静旋律 · 每4小时轮换', cover: './radios/night_chill.jpg',
+    { id: 'attune_midnight_heal', tag: '深夜 / 治愈', hours: [21,22,23,0,1,2,3,4], title: '深夜独处 · 温柔晚安曲', sub: '民谣与安静旋律 · 每4小时轮换', cover: './radios/night_chill.jpg',
       queries: ['消愁 毛不易', '斑马斑马 宋冬野', '大鱼 周深', '夜空中最亮的星 逃跑计划', '成都 赵雷', '克卜勒 孙燕姿', '小幸运 田馥甄', '起风了 买辣椒也用券', '像我这样的人 毛不易', '理想三旬 陈鸿宇', '南山南 马頔', '我记得 赵雷', '平凡的一天 毛不易', '追光者 岑宁儿'] },
-    { id: 'lyra_cantopop_harbour', tag: '粤语 / 怀旧', hours: [18,19,20,21,22], title: '维港晚风 · 港乐黄金年代', sub: '海阔天空、浮夸、千千阙歌 · 每4小时轮换', cover: './radios/cantonese.jpg',
+    { id: 'attune_cantopop_harbour', tag: '粤语 / 怀旧', hours: [18,19,20,21,22], title: '维港晚风 · 港乐黄金年代', sub: '海阔天空、浮夸、千千阙歌 · 每4小时轮换', cover: './radios/cantonese.jpg',
       queries: ['海阔天空 Beyond', '光辉岁月 Beyond', '红日 李克勤', '浮夸 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜欢你 Beyond', '月半小夜曲 李克勤', '最佳损友 陈奕迅', '喜帖街 谢安琪', '少女的祈祷 杨千嬅', '处处吻 杨千嬅', '沉默是金 张国荣', '偏偏喜欢你 陈百强'] },
-    { id: 'lyra_workout_140', tag: '运动 / 燃脂', hours: [6,7,17,18,19,20,21], title: '高能夜跑 · 140BPM 燃脂', sub: '强鼓点摇滚与电子舞曲 · 每4小时轮换', cover: './radios/workout.jpg',
+    { id: 'attune_workout_140', tag: '运动 / 燃脂', hours: [6,7,17,18,19,20,21], title: '高能夜跑 · 140BPM 燃脂', sub: '强鼓点摇滚与电子舞曲 · 每4小时轮换', cover: './radios/workout.jpg',
       queries: ['Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', 'Uptown Funk Bruno Mars', 'Natural Imagine Dragons', '孤勇者 陈奕迅', '本草纲目 周杰伦', 'Counting Stars OneRepublic', 'Thunder Imagine Dragons', 'Numb Linkin Park', 'Titanium David Guetta', 'Viva La Vida Coldplay', 'Wake Me Up Avicii', 'Closer The Chainsmokers'] },
-    { id: 'lyra_coding_synth', tag: '编程 / ACG', hours: [10,11,14,15,16,22,23,0,1], title: '代码心流 · 日系与电子', sub: 'YOASOBI、米津玄师 · 每4小时轮换', cover: './radios/coding_acg.jpg',
+    { id: 'attune_coding_synth', tag: '编程 / ACG', hours: [10,11,14,15,16,22,23,0,1], title: '代码心流 · 日系与电子', sub: 'YOASOBI、米津玄师 · 每4小时轮换', cover: './radios/coding_acg.jpg',
       queries: ['夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师', 'Starboy The Weeknd', 'Get Lucky Daft Punk', 'Unravel TK', '光るなら Goose house', 'アイドル YOASOBI', '怪物 YOASOBI', '红莲华 LiSA', 'Sparkle RADWIMPS', '前前前世 RADWIMPS', '青鸟 生物股长'] },
-    { id: 'lyra_cafe_jazz', tag: '爵士 / 午后', hours: [12,13,14,15,16], title: '午后咖啡馆 · 慵懒轻吟', sub: '温暖吉他与微醺爵士 · 每4小时轮换', cover: './radios/cafe_jazz.jpg',
+    { id: 'attune_cafe_jazz', tag: '爵士 / 午后', hours: [12,13,14,15,16], title: '午后咖啡馆 · 慵懒轻吟', sub: '温暖吉他与微醺爵士 · 每4小时轮换', cover: './radios/cafe_jazz.jpg',
       queries: ['Fly Me to the Moon Frank Sinatra', '慢慢喜欢你 莫文蔚', '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒', 'City of Stars', 'La Vie En Rose', '盛夏的果实 莫文蔚', '阴天 莫文蔚', '走马 陈粒', '私奔到月球 五月天', '告白气球 周杰伦', '给我一首歌的时间 周杰伦'] },
-    { id: 'lyra_sleep_lullaby', tag: '助眠 / 冥想', hours: [22,23,0,1,2,3,4], title: '云端助眠 · 温柔晚安曲', sub: '极轻钢琴与雨声伴眠 · 每4小时轮换', cover: './radios/sleep_heal.jpg',
+    { id: 'attune_sleep_lullaby', tag: '助眠 / 冥想', hours: [22,23,0,1,2,3,4], title: '云端助眠 · 温柔晚安曲', sub: '极轻钢琴与雨声伴眠 · 每4小时轮换', cover: './radios/sleep_heal.jpg',
       queries: ['夜的钢琴曲五 石进', 'Clair de Lune Debussy', 'Gymnopedie No 1 Erik Satie', '雨的印记 Yiruma', '雪之梦 班得瑞', '初雪 班得瑞', '安妮的仙境 班得瑞', '星空 理查德克莱德曼', '秋日私语 理查德克莱德曼', '千与千寻 钢琴版'] },
-    { id: 'lyra_gufeng_ink', tag: '古风 / 国潮', hours: [11,12,15,16,20,21], title: '烟雨古风 · 国潮戏腔精选', sub: '水墨江南与新国风经典 · 每4小时轮换', cover: './radios/gufeng_ink.jpg',
+    { id: 'attune_gufeng_ink', tag: '古风 / 国潮', hours: [11,12,15,16,20,21], title: '烟雨古风 · 国潮戏腔精选', sub: '水墨江南与新国风经典 · 每4小时轮换', cover: './radios/gufeng_ink.jpg',
       queries: ['赤伶 HITA', '青花瓷 周杰伦', '兰亭序 周杰伦', '清明雨上 许嵩', '庐州月 许嵩', '半城烟沙 许嵩', '牵丝戏 银临', '锦鲤抄 银临', '大鱼 周深', '凉凉 张碧晨'] },
-    { id: 'lyra_ktv_anthems', tag: 'KTV / 合唱', hours: [18,19,20,21,22,23], title: 'KTV 必点 · 聚会大合唱', sub: '前奏一响全场接唱 · 每4小时轮换', cover: './radios/ktv_party.jpg',
+    { id: 'attune_ktv_anthems', tag: 'KTV / 合唱', hours: [18,19,20,21,22,23], title: 'KTV 必点 · 聚会大合唱', sub: '前奏一响全场接唱 · 每4小时轮换', cover: './radios/ktv_party.jpg',
       queries: ['K歌之王 陈奕迅', '泡沫 邓紫棋', '光年之外 邓紫棋', '体面 于文文', '后来 刘若英', '小酒窝 林俊杰', '屋顶 周杰伦', '演员 薛之谦', '挪威的森林 伍佰', '知足 五月天'] },
-    { id: 'lyra_urban_folk', tag: '民谣 / 故事', hours: [14,15,16,17,20,21,22], title: '城市民谣 · 人间烟火', sub: '一把木吉他唱尽远方 · 每4小时轮换', cover: './radios/folk_guitar.jpg',
+    { id: 'attune_urban_folk', tag: '民谣 / 故事', hours: [14,15,16,17,20,21,22], title: '城市民谣 · 人间烟火', sub: '一把木吉他唱尽远方 · 每4小时轮换', cover: './radios/folk_guitar.jpg',
       queries: ['成都 赵雷', '南方姑娘 赵雷', '鼓楼 赵雷', '安和桥 宋冬野', '南山南 马頔', '理想三旬 陈鸿宇', '平凡之路 朴树', '贝加尔湖畔 李健', '借我 谢春花', '奇妙能力歌 陈粒'] },
-    { id: 'lyra_midnight_drive', tag: '驾车 / 兜风', hours: [17,18,19,20,21,22,23], title: '午夜飙车 · 公路兜风', sub: '重低音与晚风节奏 · 每4小时轮换', cover: './radios/night_drive.jpg',
+    { id: 'attune_midnight_drive', tag: '驾车 / 兜风', hours: [17,18,19,20,21,22,23], title: '午夜飙车 · 公路兜风', sub: '重低音与晚风节奏 · 每4小时轮换', cover: './radios/night_drive.jpg',
       queries: ['一路向北 周杰伦', '漂移 周杰伦', 'Blinding Lights The Weeknd', 'Hotel California Eagles', 'Nevada Vicetone', '夜空中最亮的星 逃跑计划', '蓝莲花 许巍', '曾经的你 许巍', '漠河舞厅 柳爽', '你要跳舞吗 新裤子'] },
-    { id: 'lyra_chinese_rock', tag: '摇滚 / 乐队', hours: [16,17,18,19,20,21], title: '华语摇滚 · 乐队黄金时代', sub: 'Beyond、万青、草东与伍佰 · 每4小时轮换', cover: './radios/rock_band.jpg',
+    { id: 'attune_chinese_rock', tag: '摇滚 / 乐队', hours: [16,17,18,19,20,21], title: '华语摇滚 · 乐队黄金时代', sub: 'Beyond、万青、草东与伍佰 · 每4小时轮换', cover: './radios/rock_band.jpg',
       queries: ['光辉岁月 Beyond', '海阔天空 Beyond', '杀死那个石家庄人 万能青年旅店', '山海 草东没有派对', '西湖 痛仰乐队', '公路之歌 痛仰乐队', 'Last Dance 伍佰', '浪人情歌 伍佰', '蓝莲花 许巍', '没有理想的人不伤心 新裤子'] },
   ];
 
@@ -1353,14 +1353,14 @@
       body: JSON.stringify({ playlists: localPayload.playlists || [], history: localPayload.history || [] }),
       timeout: 10000,
     });
-    if (!res || !res.ok) throw new Error('无法连接电脑端 Lyra，请确认两台设备在同一个 Wi-Fi 下且电脑端已打开');
+    if (!res || !res.ok) throw new Error('无法连接电脑端 Attune，请确认两台设备在同一个 Wi-Fi 下且电脑端已打开');
     return { merged: mergeSyncData(localPayload, res) };
   }
 
   async function syncWithWebDav({ url, username, password, localPayload }) {
     let base = String(url || '').trim().replace(/\/+$/, '');
     if (!base) throw new Error('请输入 WebDAV 地址');
-    const fileUrl = base.endsWith('.json') ? base : `${base}/lyra-sync.json`;
+    const fileUrl = base.endsWith('.json') ? base : `${base}/attune-sync.json`;
     const auth = 'Basic ' + btoa(unescape(encodeURIComponent(`${username}:${password}`)));
     const headers = { Authorization: auth, 'Content-Type': 'application/json; charset=utf-8' };
 
@@ -1394,22 +1394,23 @@
     let targetId = (gistId || '').trim();
     if (!targetId) {
       const list = await httpJson('https://api.github.com/gists?per_page=30', { headers, timeout: 10000 }).catch(() => []);
-      const found = Array.isArray(list) && list.find(g => g.files && g.files['lyra-sync.json']);
+      const found = Array.isArray(list) && list.find(g => g.files && (g.files['attune-cloud-sync.json'] || g.files['attune-sync.json'] || g.files['lyra-sync.json']));
       if (found) targetId = found.id;
     }
     let remote = null;
     if (targetId) {
       try {
         const g = await httpJson(`https://api.github.com/gists/${encodeURIComponent(targetId)}`, { headers, timeout: 10000 });
-        const raw = g && g.files && g.files['lyra-sync.json'] && g.files['lyra-sync.json'].content;
+        const gf = g && g.files;
+        const raw = gf && ((gf['attune-cloud-sync.json'] && gf['attune-cloud-sync.json'].content) || (gf['attune-sync.json'] && gf['attune-sync.json'].content) || (gf['lyra-sync.json'] && gf['lyra-sync.json'].content));
         if (raw) remote = JSON.parse(raw);
       } catch {}
     }
     const merged = mergeSyncData(localPayload, remote);
     const body = JSON.stringify({
-      description: 'Lyra (天琴) Cross-Device Sync Snapshot',
+      description: 'Attune (知音) Cross-Device Sync Snapshot',
       public: false,
-      files: { 'lyra-sync.json': { content: JSON.stringify(merged, null, 2) } },
+      files: { 'attune-cloud-sync.json': { content: JSON.stringify(merged, null, 2) } },
     });
     if (targetId) {
       await httpRequest(`https://api.github.com/gists/${encodeURIComponent(targetId)}`, { method: 'PATCH', headers, body, timeout: 12000 });
@@ -1518,7 +1519,7 @@
 
   // ---------------- CORS-free Native Audio Blob Fetch ----------------
   async function fetchAudioBlobUrl(url) {
-    const native = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LyraNative;
+    const native = global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative);
     if (native && typeof native.fetchAudioBase64 === 'function') {
       const res = await native.fetchAudioBase64({ url });
       if (res && res.ok && res.base64) return base64ToBlobUrl(res.base64, res.mime || 'audio/mpeg');
@@ -1560,8 +1561,8 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '2.7.0') {
-    const repo = 'FuerYang0624/Lyra';
+  async function checkAppUpdate(currentVersion = '3.0.0') {
+    const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
     const releaseBase = `https://github.com/${repo}/releases`;
@@ -1611,7 +1612,7 @@
         }
         consider(r.tag_name, r.tag_name, r.html_url, r.body, list);
       } else if (r.text) {
-        const m = String(r.text).match(/\/FuerYang0624\/Lyra\/releases\/tag\/(v[\d.]+)/);
+        const m = String(r.text).match(/\/FuerYang0624\/Attune\/releases\/tag\/(v[\d.]+)/);
         if (m && m[1]) consider(m[1], m[1], `${releaseBase}/tag/${m[1]}`, '', []);
       }
     }
@@ -1620,7 +1621,7 @@
       return { ok: false, hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl, downloadUrl: releaseUrl, downloadUrls: [] };
     }
     if (!downloadUrls.length) {
-      const fname = isAndroid ? 'Lyra-Android.apk' : (isIOS ? 'Lyra-iOS-Unsigned.ipa' : '');
+      const fname = isAndroid ? 'Attune-Android.apk' : (isIOS ? 'Attune-iOS-Unsigned.ipa' : '');
       if (fname) {
         const direct = `${releaseBase}/download/${latestTag || ('v' + latestVersion)}/${fname}`;
         downloadUrls = [`https://gh-proxy.com/${direct}`, `https://ghfast.top/${direct}`, direct];
@@ -1682,7 +1683,7 @@
     return main;
   }
 
-  global.LyraEngine = {
+  const exportedEngine = {
     NETEASE_CHARTS,
     SCENE_RADIOS,
     POPULAR_PLAYLISTS,
@@ -1715,4 +1716,6 @@
     syncWithGist,
     checkAppUpdate,
   };
+  global.AttuneEngine = exportedEngine;
+  global.LyraEngine = exportedEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

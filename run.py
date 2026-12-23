@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lyra (天琴) — Unified CLI & Server Entry Point.
+Attune (知音) — Unified CLI & Server Entry Point.
 
 Usage:
     python run.py              # Start on 127.0.0.1:5050
@@ -40,7 +40,7 @@ def main():
     os.environ["HOST"] = host
     os.environ["PORT"] = str(args.port)
 
-    from lyra.server import run_server
+    from attune.server import run_server
     run_server(host=host, port=args.port)
 
 
