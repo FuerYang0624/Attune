@@ -962,6 +962,7 @@ final class DesktopLyricsPanel: NSPanel {
         if playing {
             pauseFadeTimer?.invalidate()
             pauseFadeTimer = nil
+            ignoresMouseEvents = isLocked
             if isVisible && alphaValue < lyricOpacity - 0.02 {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.28
@@ -981,10 +982,17 @@ final class DesktopLyricsPanel: NSPanel {
         pauseFadeTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let s = self, s.isVisible, s.autoFadeOnPause, !s.isPlaying, !s.isHovered else { return }
-                NSAnimationContext.runAnimationGroup { ctx in
+                NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = 0.55
                     s.animator().alphaValue = 0.0
-                }
+                }, completionHandler: { [weak s] in
+                    Task { @MainActor in
+                        // Never let an invisible faded-out panel swallow clicks on the main player bar beneath it!
+                        if let panel = s, panel.alphaValue < 0.05 {
+                            panel.ignoresMouseEvents = true
+                        }
+                    }
+                })
             }
         }
     }
@@ -1141,10 +1149,12 @@ final class DesktopLyricsPanel: NSPanel {
     func setVisibleState(_ visible: Bool) {
         if visible {
             alphaValue = lyricOpacity
+            ignoresMouseEvents = isLocked
             orderFrontRegardless()
             schedulePauseFadeIfNeeded()
         } else {
             pauseFadeTimer?.invalidate()
+            ignoresMouseEvents = true
             orderOut(nil)
             unlockChip.hideSmoothly()
         }

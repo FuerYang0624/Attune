@@ -121,6 +121,7 @@ let lrcOffset = 0;
 let lrcSize = Number(localStorage.getItem('attune_mob_lrc_size') || 19);
 let lastCmtKey = '';
 let lastPlayingState = null;
+let mobTrackStartedAt = 0;
 
 // ---------------- Toast ----------------
 let toastTid = null;
@@ -1578,6 +1579,7 @@ function startQueue(list, idx) { queue = list.map(t => ({ ...t })); playAt(idx);
 async function playAt(idx) {
   if (idx < 0 || idx >= queue.length) return;
   qIdx = idx; lrcOffset = 0;
+  mobTrackStartedAt = Date.now();
   const reqId = ++playReq;
   const t = queue[idx];
   audioDirect.pause();
@@ -1844,7 +1846,11 @@ function switchNpTab(mode) {
   const map = { disc: '#npPaneDisc', lyrics: '#npPaneLyrics', comments: '#npPaneComments' };
   if (map[mode]) $(map[mode]).classList.add('active');
   if (mode === 'lyrics') scrollActiveLyric(true);
-  if (mode === 'comments' && curTrack()) loadComments(curTrack());
+  if (mode === 'comments') {
+    if (mobCmtPlat === 'mine' && curTrack()) mobCmtPlat = 'all';
+    if (curTrack()) loadComments(curTrack());
+    else renderMobComments(null);
+  }
 }
 $('#mpCov').onclick = () => openSheet('disc');
 $('#mpOpenArea').onclick = () => openSheet('disc');
@@ -1979,18 +1985,121 @@ let mobCmtData = null;
 let mobCmtPlat = 'all';
 let mobCmtLikes = new Set(loadJSON('attune_mob_cmt_likes', []));
 let mobUserCmts = loadJSON('attune_mob_user_cmts', {});
+let mobMyJournal = loadJSON('attune_mob_my_journal_v1', null);
+if (!Array.isArray(mobMyJournal)) {
+  mobMyJournal = [];
+  for (const [k, list] of Object.entries(mobUserCmts || {})) {
+    const [sn, sg] = String(k).split('::');
+    for (const c of (Array.isArray(list) ? list : [])) {
+      mobMyJournal.push({
+        id: c.id || `mine:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+        song_name: c.song_name || sn || '未知歌曲',
+        singers: c.singers || sg || '',
+        cover_url: c.cover_url || '',
+        content: c.content || '',
+        timeStr: c.timeStr || '',
+        listenSummary: c.listenSummary || (c.timeStr ? `${c.timeStr} 听歌时写下` : '本地听歌记录'),
+        ts: c.ts || Date.now(),
+        trackSnapshot: c.trackSnapshot || { song_name: c.song_name || sn || '', singers: c.singers || sg || '' },
+      });
+    }
+  }
+  saveJSON('attune_mob_my_journal_v1', mobMyJournal);
+}
 
 function saveMobCmtLikes() { saveJSON('attune_mob_cmt_likes', [...mobCmtLikes]); }
-function saveMobUserCmts() { saveJSON('attune_mob_user_cmts', mobUserCmts); }
+function saveMobMyJournal() {
+  saveJSON('attune_mob_my_journal_v1', mobMyJournal);
+  if ($('#mobCmtTabMine')) {
+    $('#mobCmtTabMine').textContent = mobMyJournal.length > 0 ? `我的评论 ${mobMyJournal.length}` : '我的评论';
+  }
+}
+saveMobMyJournal();
+
+function mobPeriodLabel(d) {
+  const h = d.getHours();
+  if (h < 5) return '深夜';
+  if (h < 9) return '清晨';
+  if (h < 12) return '上午';
+  if (h < 17) return '午后';
+  if (h < 20) return '傍晚';
+  return '夜晚';
+}
+function mobFmtDateTime(d, withSec = false) {
+  const p = (n) => String(n).padStart(2, '0');
+  const base = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return withSec ? `${base}:${p(d.getSeconds())}` : base;
+}
 
 function renderMobComments(track) {
   const box = $('#npCmtList');
-  if (!box || !track) return;
-  const key = trackKey(track);
-  const mine = mobUserCmts[key] || [];
-  const data = mobCmtData || { total: 0, hot: [], latest: [], by_platform: {} };
+  if (!box) return;
   $$('#npCmtPlats [data-mcplat]').forEach(b => b.classList.toggle('active', b.dataset.mcplat === mobCmtPlat));
+  if ($('#mobCmtTabMine')) {
+    $('#mobCmtTabMine').textContent = mobMyJournal.length > 0 ? `我的评论 ${mobMyJournal.length}` : '我的评论';
+  }
 
+  // Independent "My Comments" Journal (click any card to jump & play that song!)
+  if (mobCmtPlat === 'mine') {
+    $('#npCmtMeta').textContent = `我的评论手札 · 共 ${mobMyJournal.length} 条（点击即刻跳转播放）`;
+    if (!mobMyJournal.length) {
+      box.innerHTML = `<div class="empty-box">还没有写下过个人听歌评论。<br>听歌时在下方写下感悟，会自动记录评论时间与听歌时刻，点此随时跳回那首歌。</div>`;
+      return;
+    }
+    const curK = curTrack() ? trackKey(curTrack()) : '';
+    box.innerHTML = mobMyJournal.map((c, idx) => {
+      const ck = `${c.song_name || ''}::${c.singers || ''}`;
+      const isNow = Boolean(curK && curK === ck);
+      return `
+        <article class="m-cmt is-mine" data-mjournal="${idx}">
+          <div class="m-mine-song">
+            <img src="${esc(c.cover_url || './icon.png')}" alt="" loading="lazy" onerror="this.src='./icon.png'">
+            <div class="m-mine-song-txt">
+              <strong>《${esc(c.song_name)}》</strong>
+              <small>${esc(c.singers || '未知艺人')}</small>
+            </div>
+            <span class="m-mine-jump">${isNow ? '正在播放' : '播放此曲'}</span>
+            <button type="button" class="m-cmt-del" data-mdel="${esc(c.id)}">删</button>
+          </div>
+          <div class="m-cmt-body">${esc(c.content)}</div>
+          <div class="m-mine-foot">
+            <div>评论时间：${esc(c.timeStr || '')}</div>
+            <div>听歌时刻：${esc(c.listenSummary || '')}</div>
+          </div>
+        </article>`;
+    }).join('');
+    box.querySelectorAll('[data-mjournal]').forEach(card => {
+      card.onclick = (e) => {
+        if (e.target.closest('[data-mdel]')) return;
+        const item = mobMyJournal[Number(card.dataset.mjournal)];
+        if (!item) return;
+        const snap = item.trackSnapshot || { id: `mine:${item.id}`, song_name: item.song_name, singers: item.singers, cover_url: item.cover_url || '' };
+        const qHit = queue.findIndex(x => trackKey(x) === trackKey(snap));
+        if (qHit >= 0) playAt(qHit);
+        else startQueue([snap], 0);
+        toast(`已跳转播放《${item.song_name}》`);
+      };
+    });
+    box.querySelectorAll('[data-mdel]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const cid = btn.dataset.mdel;
+        mobMyJournal = mobMyJournal.filter(x => x.id !== cid);
+        saveMobMyJournal();
+        renderMobComments(track);
+        toast('已删除该条我的评论');
+      };
+    });
+    return;
+  }
+
+  if (!track) {
+    box.innerHTML = `<div class="empty-box">播放任意歌曲即可查看全网网友热评，或点击「我的评论」回看你的听歌记录</div>`;
+    return;
+  }
+
+  // Strict Daily Separation: online tabs ('all' / 'netease' / 'qq') ONLY display online netizens' comments!
+  const data = mobCmtData || { total: 0, hot: [], latest: [], by_platform: {} };
   let hot = [], latest = [];
   if (mobCmtPlat === 'all') {
     hot = data.hot || [];
@@ -2005,18 +2114,16 @@ function renderMobComments(track) {
 
   const render = (c, showPlat) => {
     const cid = String(c.id || `${c.user}:${(c.content || '').slice(0, 12)}`);
-    const isMine = Boolean(c.is_mine);
     const liked = mobCmtLikes.has(cid);
     const cnt = Number(c.liked || 0) + (liked ? 1 : 0);
     const cntTxt = cnt >= 10000 ? `${(cnt / 10000).toFixed(1)}万` : String(cnt);
     return `
-      <article class="m-cmt${isMine ? ' is-mine' : ''}">
+      <article class="m-cmt">
         <div class="m-cmt-top">
-          ${c.avatar ? `<img src="${esc(c.avatar)}" loading="lazy">` : `<div class="m-cmt-av-txt">${isMine ? '我' : esc((c.user || '听').slice(0, 1))}</div>`}
+          ${c.avatar ? `<img src="${esc(c.avatar)}" loading="lazy">` : `<div class="m-cmt-av-txt">${esc((c.user || '听').slice(0, 1))}</div>`}
           <span class="m-cmt-user">${esc(c.user)}</span>
-          ${(showPlat || isMine) ? `<span class="m-cmt-plat">${esc(c.platform_label || (isMine ? '我的留念' : '热评'))}</span>` : ''}
+          ${showPlat ? `<span class="m-cmt-plat">${esc(c.platform_label || '热评')}</span>` : ''}
           <button type="button" class="m-cmt-like-btn${liked ? ' liked' : ''}" data-mlike="${esc(cid)}" data-mbase="${Number(c.liked || 0)}">♥ <span>${cntTxt}</span></button>
-          ${isMine ? `<button type="button" class="m-cmt-del" data-mdel="${esc(cid)}">删</button>` : ''}
         </div>
         <div class="m-cmt-body">${esc(c.content)}</div>
         ${c.replied ? `<div class="m-cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
@@ -2024,10 +2131,9 @@ function renderMobComments(track) {
   };
 
   let html = '';
-  if (mine.length) html += `<div class="top-sub" style="padding:2px 4px;color:var(--accent);font-weight:600">我的听歌留念 (${mine.length})</div>` + mine.map(c => render(c, true)).join('');
   if (hot.length) html += `<div class="top-sub" style="padding:4px 4px 2px;color:var(--accent);font-weight:600">精选高赞热评 (${hot.length})</div>` + hot.map(c => render(c, mobCmtPlat === 'all')).join('');
   if (latest.length) html += `<div class="top-sub" style="padding:8px 4px 2px;color:var(--accent);font-weight:600">最新评论 (${latest.length})</div>` + latest.map(c => render(c, mobCmtPlat === 'all')).join('');
-  if (!html) html = `<div class="empty-box">暂未匹配到评论，可以在下方写下你的听歌留念</div>`;
+  if (!html) html = `<div class="empty-box">暂未匹配到网友评论，可在下方写下感悟归入「我的评论」</div>`;
   box.innerHTML = html;
 
   box.querySelectorAll('[data-mlike]').forEach(btn => {
@@ -2043,21 +2149,12 @@ function renderMobComments(track) {
       if (sp) sp.textContent = nv >= 10000 ? `${(nv / 10000).toFixed(1)}万` : String(nv);
     };
   });
-  box.querySelectorAll('[data-mdel]').forEach(btn => {
-    btn.onclick = () => {
-      const cid = btn.dataset.mdel;
-      mobUserCmts[key] = (mobUserCmts[key] || []).filter(x => x.id !== cid);
-      saveMobUserCmts();
-      renderMobComments(track);
-      toast('已删除该条听歌留念');
-    };
-  });
 }
 
 $$('#npCmtPlats [data-mcplat]').forEach(btn => {
   btn.onclick = () => {
     mobCmtPlat = btn.dataset.mcplat || 'all';
-    if (curTrack()) renderMobComments(curTrack());
+    renderMobComments(curTrack());
   };
 });
 
@@ -2067,31 +2164,47 @@ if ($('#npCmtComposerForm')) {
     const inp = $('#npCmtComposerInput');
     const txt = (inp && inp.value || '').trim();
     const t = curTrack();
-    if (!t) { toast('请先播放歌曲再写留念'); return; }
+    if (!t) { toast('请先播放歌曲再写评论'); return; }
     if (!txt) return;
     inp.value = '';
-    const key = trackKey(t);
+    const nowD = new Date();
+    const startD = mobTrackStartedAt > 0 ? new Date(mobTrackStartedAt) : nowD;
+    const posSec = isFinite(audioDirect.currentTime) ? Math.floor(audioDirect.currentTime) : 0;
+    const posTxt = posSec > 0 ? `（听到 ${E.fmtSec(posSec)} 时写下）` : '';
+    const listenSummary = `${mobFmtDateTime(startD, false).slice(0, 10)} ${mobPeriodLabel(startD)} ${mobFmtDateTime(startD, false).slice(11)}${posTxt}`;
     const item = {
       id: `mine:${Date.now()}`,
-      user: '我', avatar: '', content: txt, liked: 1,
-      timeStr: new Date().toLocaleDateString('zh-CN'),
-      platform_id: 'mine', platform_label: '我的留念', is_mine: true,
+      song_name: t.song_name,
+      singers: t.singers || '',
+      cover_url: t.cover_url || '',
+      content: txt,
+      timeStr: mobFmtDateTime(nowD, true),
+      listenSummary,
+      ts: Date.now(),
+      trackSnapshot: { ...t, _alts: undefined },
     };
-    mobUserCmts[key] = [item, ...(mobUserCmts[key] || [])].slice(0, 60);
-    saveMobUserCmts();
-    renderMobComments(t);
-    toast('已保存为我的听歌留念');
+    mobMyJournal = [item, ...mobMyJournal].slice(0, 300);
+    saveMobMyJournal();
+    if (mobCmtPlat === 'mine') renderMobComments(t);
+    toast('已记入「我的评论」（评论时间与听歌时刻已保存）');
   });
 }
 
 async function loadComments(track, force = false) {
   if (!track) return;
   const key = trackKey(track);
-  if (!force && key === lastCmtKey && mobCmtData && $('#npCmtList').children.length > 0) return;
+  const stayMine = mobCmtPlat === 'mine';
+  if (stayMine) renderMobComments(track);
+  if (!force && key === lastCmtKey && mobCmtData && $('#npCmtList').children.length > 0) {
+    if (!stayMine) renderMobComments(track);
+    return;
+  }
   lastCmtKey = key;
-  mobCmtPlat = 'all';
-  $('#npCmtMeta').textContent = `全网热评 · ${track.song_name}`;
-  $('#npCmtList').innerHTML = `<div class="empty-box"><span class="spin"></span>正在聚合网易云与 QQ 音乐热评…</div>`;
+  if (!stayMine) {
+    mobCmtPlat = 'all';
+    $('#npCmtMeta').textContent = `全网热评 · ${track.song_name}`;
+    $('#npCmtList').innerHTML = `<div class="empty-box"><span class="spin"></span>正在聚合网易云与 QQ 音乐热评…</div>`;
+  }
   const res = typeof E.fetchAllComments === 'function'
     ? await E.fetchAllComments(track)
     : await E.fetchNetEaseComments(track);
@@ -2099,7 +2212,10 @@ async function loadComments(track, force = false) {
   mobCmtData = res;
   renderMobComments(track);
 }
-$('#npCmtReload').onclick = () => curTrack() && loadComments(curTrack(), true);
+$('#npCmtReload').onclick = () => {
+  if (mobCmtPlat === 'mine') { renderMobComments(curTrack()); toast('已刷新我的评论'); return; }
+  if (curTrack()) loadComments(curTrack(), true);
+};
 
 // ---------------- Human-Friendly 3-Way Cross-Device Sync (LAN / WebDAV / Gist / JSON) ----------------
 $$('#syncModeTabs .seg-item').forEach(btn => {

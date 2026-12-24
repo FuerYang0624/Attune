@@ -3843,6 +3843,7 @@ def api_bootstrap():
             'playlists_count': len(pls),
             'history_count': len(hist),
             'local_count': len(local_items),
+            'my_comments_count': USER_COMMENTS.total_count(),
             'sources_count': len(SUPPORTED_SOURCES),
             'top_artists': top_artists,
         },
@@ -3889,6 +3890,7 @@ def api_stats():
         'playlists_count': len(pls),
         'history_count': len(hist),
         'local_count': local_count,
+        'my_comments_count': USER_COMMENTS.total_count(),
         'sources_count': len(SUPPORTED_SOURCES),
         'top_artists': top_artists,
     })
@@ -4684,6 +4686,16 @@ def _find_existing_download(song_name, singers):
     return None
 
 
+_GARBAGE_ID3_TITLE_RE = re.compile(
+    r'^(?:track|audio\s*track|audiotrack|unknown(?:\s*title|\s*track)?|untitled|noname|no\s*title|music|song|未知(?:曲目|歌曲|标题)?|无标题|曲目|音轨)[\s_\-\.#]*\d*$|^\d{1,3}$',
+    re.IGNORECASE,
+)
+_GARBAGE_ID3_ARTIST_RE = re.compile(
+    r'^(?:unknown(?:\s*artist)?|various(?:\s*artists)?|va|track\s*\d*|artist|未知(?:歌手|艺人|艺术家)?|群星)$',
+    re.IGNORECASE,
+)
+
+
 def _scan_local_downloads():
     AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape'}
     root_real = os.path.realpath(DOWNLOAD_DIR)
@@ -4706,25 +4718,33 @@ def _scan_local_downloads():
                 continue
             stem = os.path.splitext(fn)[0]
             parts = stem.split(' - ', 1)
-            song_name = parts[0].strip() if len(parts) == 2 else stem
-            singers = parts[1].strip() if len(parts) == 2 else '本地音乐'
+            fn_song = parts[0].strip() if len(parts) == 2 else stem
+            fn_singers = parts[1].strip().replace(' _ ', ' / ') if len(parts) == 2 else ''
+            song_name = fn_song
+            singers = fn_singers or '本地音乐'
             album = ''
             dur_str = ''
+            dur_sec = 0
             try:
                 tag = TinyTag.get(full)
-                if tag.title:
-                    song_name = str(tag.title).strip()
-                if tag.artist:
-                    singers = str(tag.artist).strip()
+                t_title = str(tag.title or '').strip()
+                if t_title and not _GARBAGE_ID3_TITLE_RE.match(t_title):
+                    song_name = t_title
+                t_artist = str(tag.artist or '').strip()
+                if t_artist and (not _GARBAGE_ID3_ARTIST_RE.match(t_artist) or not fn_singers):
+                    singers = t_artist
                 if tag.album:
-                    album = str(tag.album).strip()
+                    t_alb = str(tag.album).strip()
+                    if t_alb and not _GARBAGE_ID3_TITLE_RE.match(t_alb):
+                        album = t_alb
                 if tag.duration:
+                    dur_sec = int(round(tag.duration))
                     m, s = divmod(int(tag.duration), 60)
                     dur_str = f'{m:02d}:{s:02d}'
             except Exception:
                 pass
-            song_name = _strip_source_watermark(song_name) or stem
-            singers = _strip_source_watermark(singers) or '本地音乐'
+            song_name = _strip_source_watermark(song_name) or fn_song or stem
+            singers = _strip_source_watermark(singers) or fn_singers or '本地音乐'
             album = _strip_source_watermark(album)
             folder = rel.split('/')[0] if '/' in rel else '本地'
             clean_ext = ext.lstrip('.')
@@ -4738,6 +4758,7 @@ def _scan_local_downloads():
                 'singers': singers,
                 'album': album,
                 'duration': dur_str,
+                'duration_sec': dur_sec,
                 'file_size': size_mb,
                 'size_bytes': size_bytes,
                 'ext': clean_ext,
@@ -5158,6 +5179,30 @@ def api_radios():
 # ---------------------------------------------------------------------------
 # song comments (Multi-Platform NetEase/QQ/Kugou + Personal Saved Notes & Likes)
 # ---------------------------------------------------------------------------
+def _cn_hour_period(hour: int) -> str:
+    if 0 <= hour < 5:
+        return '深夜'
+    if 5 <= hour < 9:
+        return '清晨'
+    if 9 <= hour < 12:
+        return '上午'
+    if 12 <= hour < 17:
+        return '午后'
+    if 17 <= hour < 20:
+        return '傍晚'
+    return '夜晚'
+
+
+def _fmt_pos_mmss(sec) -> str:
+    try:
+        s = max(0, int(round(float(sec or 0))))
+    except Exception:
+        return ''
+    if s <= 0:
+        return ''
+    return f'{s // 60:02d}:{s % 60:02d}'
+
+
 class UserCommentsStore:
     def __init__(self, comments_path, likes_path):
         self._cpath = comments_path
@@ -5188,31 +5233,73 @@ class UserCommentsStore:
     def _key(song_name, singers):
         return make_norm_key(_unescape_meta(song_name), _unescape_meta(singers))
 
+    def total_count(self) -> int:
+        with self._lock:
+            return sum(len(v) for v in self._comments.values() if isinstance(v, list))
+
     def get_for_song(self, song_name, singers):
         k = self._key(song_name, singers)
         with self._lock:
             return [dict(c) for c in (self._comments.get(k) or [])]
 
-    def add_comment(self, song_name, singers, content, user_name='我'):
+    def list_all(self):
+        with self._lock:
+            out = []
+            for bucket in self._comments.values():
+                if isinstance(bucket, list):
+                    for c in bucket:
+                        if isinstance(c, dict):
+                            out.append(dict(c))
+        out.sort(key=lambda x: int(x.get('ts') or 0), reverse=True)
+        return out
+
+    def add_comment(self, song_name, singers, content, user_name='我', meta=None):
         text = str(content or '').strip()
         if not text:
             return None
+        meta = meta if isinstance(meta, dict) else {}
         k = self._key(song_name, singers)
-        now_ms = int(time.time() * 1000)
+        now_sec = time.time()
+        now_ms = int(now_sec * 1000)
+        lt = time.localtime(now_sec)
+        period = _cn_hour_period(lt.tm_hour)
+        try:
+            started_ts = float(meta.get('listen_started_ts') or 0)
+        except Exception:
+            started_ts = 0.0
+        if started_ts <= 1_000_000_000 or started_ts > now_sec + 60:
+            started_ts = now_sec
+        slt = time.localtime(started_ts)
+        listen_started_str = f"{time.strftime('%Y-%m-%d', slt)} {_cn_hour_period(slt.tm_hour)} {time.strftime('%H:%M', slt)}"
+        listen_pos_str = _fmt_pos_mmss(meta.get('listen_pos_sec'))
+
         item = {
             'id': f'mine:{uuid.uuid4().hex[:12]}',
             'song_name': _unescape_meta(song_name),
             'singers': _unescape_meta(singers),
+            'album': _clean_album_name(meta.get('album') or ''),
+            'cover_url': str(meta.get('cover_url') or ''),
+            'source_id': str(meta.get('source_id') or ''),
+            'identifier': str(meta.get('identifier') or ''),
+            'track_id': str(meta.get('track_id') or ''),
+            'local_path': str(meta.get('local_path') or ''),
+            'is_local': bool(meta.get('is_local')),
+            'duration': str(meta.get('duration') or ''),
+            'duration_sec': float(meta.get('duration_sec') or 0),
             'user': (str(user_name or '我').strip() or '我')[:24],
             'avatar': '',
             'content': text[:600],
             'liked_count': 1,
-            'time_str': time.strftime('%Y-%m-%d %H:%M'),
+            'time_str': time.strftime('%Y-%m-%d %H:%M:%S', lt),
+            'period_label': period,
+            'listen_started_ts': int(started_ts),
+            'listen_started_str': listen_started_str,
+            'listen_pos_str': listen_pos_str,
             'ts': now_ms,
-            'location': '本地留念',
+            'location': f'{period}听歌记录',
             'replied': None,
             'platform_id': 'mine',
-            'platform_label': '我的留念',
+            'platform_label': '我的评论',
             'is_mine': True,
         }
         with self._lock:
@@ -5262,6 +5349,97 @@ class UserCommentsStore:
 USER_COMMENTS = UserCommentsStore(USER_COMMENTS_FILE, COMMENT_LIKES_FILE)
 
 
+def _enrich_user_comments(items):
+    if not items:
+        return []
+    hist_by_key = {}
+    for h in HISTORY.list():
+        hk = make_norm_key(h.get('song_name', ''), h.get('singers', ''))
+        if hk and hk not in hist_by_key:
+            hist_by_key[hk] = h
+    local_by_key = {}
+    for loc in _scan_local_downloads():
+        lk = make_norm_key(loc.get('song_name', ''), loc.get('singers', ''))
+        if lk and lk not in local_by_key:
+            local_by_key[lk] = loc
+    play_counts = {}
+    try:
+        for ev in (TASTE.snapshot().get('play_events') or []):
+            ek = make_norm_key(ev.get('song_name', ''), ev.get('singers', ''))
+            if ek:
+                play_counts[ek] = play_counts.get(ek, 0) + 1
+    except Exception:
+        pass
+
+    enriched = []
+    for raw in items:
+        c = dict(raw)
+        sname = _unescape_meta(c.get('song_name') or '')
+        sart = _unescape_meta(c.get('singers') or '')
+        nk = make_norm_key(sname, sart)
+        h_rec = hist_by_key.get(nk)
+        loc_rec = local_by_key.get(nk)
+
+        # Build listening timestamp & frequency context
+        listen_started = str(c.get('listen_started_str') or '').strip()
+        if not listen_started:
+            ts_val = int(c.get('ts') or 0)
+            if ts_val > 0:
+                lt = time.localtime(ts_val / 1000.0)
+                listen_started = f"{time.strftime('%Y-%m-%d', lt)} {_cn_hour_period(lt.tm_hour)} {time.strftime('%H:%M', lt)}"
+            else:
+                listen_started = str(c.get('time_str') or '')
+        pos_str = str(c.get('listen_pos_str') or '').strip()
+        cnt = play_counts.get(nk, 0)
+        if h_rec and cnt == 0:
+            cnt = 1
+        last_played_str = ''
+        last_played_ts = 0.0
+        if h_rec and h_rec.get('played_at'):
+            try:
+                last_played_ts = float(h_rec['played_at'])
+                plt = time.localtime(last_played_ts)
+                last_played_str = f"{time.strftime('%Y-%m-%d', plt)} {_cn_hour_period(plt.tm_hour)} {time.strftime('%H:%M', plt)}"
+            except Exception:
+                pass
+
+        ref_ts = float(c.get('listen_started_ts') or (int(c.get('ts') or 0) / 1000.0) or 0)
+        parts = [f'{listen_started} 听歌时记录']
+        if pos_str:
+            parts[0] = f'{listen_started}（听到 {pos_str} 时写下）'
+        if cnt > 1:
+            parts.append(f'累计收听 {cnt} 次')
+        if last_played_str and last_played_str[:16] != listen_started[:16]:
+            verb = '最近重温' if (ref_ts > 0 and last_played_ts > ref_ts + 90) else '上次收听'
+            parts.append(f'{verb} {last_played_str}')
+        c['listen_summary'] = ' · '.join(parts)
+
+        # Build ready-to-play track object for 1-click jump & play!
+        if loc_rec:
+            playable = dict(loc_rec)
+        elif h_rec:
+            playable = dict(h_rec)
+        else:
+            cov = str(c.get('cover_url') or '') or f'/api/cover/lookup?song={quote(sname)}&artist={quote(sart)}'
+            playable = {
+                'track_id': str(c.get('track_id') or f"{c.get('source_id') or 'mycmt'}:{c.get('identifier') or c.get('id')}"),
+                'song_name': sname,
+                'singers': sart,
+                'album': str(c.get('album') or ''),
+                'cover_url': cov,
+                'source_id': str(c.get('source_id') or ''),
+                'identifier': str(c.get('identifier') or ''),
+                'duration': str(c.get('duration') or ''),
+                'duration_sec': float(c.get('duration_sec') or 0),
+                'is_local': False,
+            }
+        if not c.get('cover_url'):
+            c['cover_url'] = playable.get('cover_url') or f'/api/cover/lookup?song={quote(sname)}&artist={quote(sart)}'
+        c['playable_track'] = playable
+        enriched.append(c)
+    return enriched
+
+
 @app.route('/api/comments')
 def api_comments():
     song = (request.args.get('song') or '').strip()
@@ -5271,12 +5449,16 @@ def api_comments():
     if not song:
         return jsonify({'ok': False, 'message': '缺少歌曲名称'}), 400
     base = dict(COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier))
-    base['user_comments'] = USER_COMMENTS.get_for_song(song, artist)
+    base['user_comments'] = _enrich_user_comments(USER_COMMENTS.get_for_song(song, artist))
+    base['total_mine_count'] = USER_COMMENTS.total_count()
     base['liked_ids'] = USER_COMMENTS.get_liked_ids()
-    if base['user_comments'] and not base.get('ok'):
-        base['ok'] = True
-        base['message'] = ''
     return jsonify(base)
+
+
+@app.route('/api/comments/user/all')
+def api_comments_user_all():
+    items = _enrich_user_comments(USER_COMMENTS.list_all())
+    return jsonify({'ok': True, 'count': len(items), 'items': items})
 
 
 @app.route('/api/comments/user', methods=['POST'])
@@ -5288,14 +5470,20 @@ def api_comments_user_add():
     user_name = (data.get('user') or '我').strip()
     if not song or not content:
         return jsonify({'ok': False, 'error': '评论内容不能为空'}), 400
-    item = USER_COMMENTS.add_comment(song, artist, content, user_name=user_name)
-    return jsonify({'ok': True, 'comment': item, 'user_comments': USER_COMMENTS.get_for_song(song, artist)})
+    item = USER_COMMENTS.add_comment(song, artist, content, user_name=user_name, meta=data)
+    enriched_one = (_enrich_user_comments([item]) or [item])[0]
+    return jsonify({
+        'ok': True,
+        'comment': enriched_one,
+        'total_mine_count': USER_COMMENTS.total_count(),
+        'user_comments': _enrich_user_comments(USER_COMMENTS.get_for_song(song, artist)),
+    })
 
 
 @app.route('/api/comments/user/<cid>', methods=['DELETE'])
 def api_comments_user_delete(cid):
     removed = USER_COMMENTS.delete_comment(cid)
-    return jsonify({'ok': removed})
+    return jsonify({'ok': removed, 'total_mine_count': USER_COMMENTS.total_count()})
 
 
 @app.route('/api/comments/like', methods=['POST'])
@@ -7107,11 +7295,24 @@ def api_lyric_lookup():
     artist = (request.args.get('artist') or '').strip()
     source_id = (request.args.get('source_id') or '').strip()
     identifier = (request.args.get('identifier') or '').strip()
+    local_rel = (request.args.get('local_path') or '').strip()
     try:
         dur = float(request.args.get('duration') or 0)
     except Exception:
         dur = 0.0
     force = request.args.get('refresh') == '1'
+    if not force and local_rel:
+        try:
+            root_real = os.path.realpath(DOWNLOAD_DIR)
+            audio_full = os.path.realpath(os.path.join(root_real, local_rel))
+            lrc_side = os.path.splitext(audio_full)[0] + '.lrc'
+            if lrc_side.startswith(root_real + os.sep) and os.path.isfile(lrc_side):
+                with open(lrc_side, 'r', encoding='utf-8', errors='ignore') as fp:
+                    txt = fp.read().strip()
+                if txt and len(txt) > 30:
+                    return jsonify({'ok': True, 'lyric': txt, 'timed': '[' in txt, 'source': '本地离线歌词', 'matched_by': '本地 .lrc'})
+        except Exception:
+            pass
     if not song:
         return jsonify({'lyric': '', 'timed': False, 'source': ''})
     return jsonify(_resolve_best_lyric(song, artist, dur, '', force_online=force, source_id=source_id, identifier=identifier))

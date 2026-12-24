@@ -8,9 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="Attune">
 <title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=32">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=32">
-<link rel="stylesheet" href="/static/style.css?v=32">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=34">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=34">
+<link rel="stylesheet" href="/static/style.css?v=34">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -70,6 +70,11 @@
         <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v7m0 0l-3-3m3 3l3-3"/></svg>
         <span class="nav-title">已下载</span>
         <span class="nav-count" id="navLocalCount">0</span>
+      </button>
+      <button class="nav-item" type="button" id="navMyComments" title="查看我的全部听歌评论与听歌时刻手札（点击记录跳转播放）">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
+        <span class="nav-title">我的评论</span>
+        <span class="nav-count" id="navMyCommentsCount">0</span>
       </button>
     </nav>
 
@@ -838,8 +843,9 @@
         <div class="cmt-plat-tabs" id="cmtPlatTabs">
           <button type="button" class="cmt-plat-tab active" data-cplat="all">全网热评</button>
           <button type="button" class="cmt-plat-tab" data-cplat="netease">网易云</button>
-          <button type="button" class="cmt-plat-tab" data-cplat="qq">QQ音乐</button>
+          <button type="button" class="cmt-plat-tab" data-cplat="qq">QQ</button>
           <button type="button" class="cmt-plat-tab" data-cplat="kugou">酷狗</button>
+          <button type="button" class="cmt-plat-tab cmt-tab-mine" data-cplat="mine" id="cmtTabMine" title="独立查看我的全部听歌评论与听歌时间记录">我的评论</button>
         </div>
         <div class="comments-scroll" id="commentsList">
           <div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>
@@ -847,7 +853,7 @@
         <form class="cmt-composer" id="cmtComposerForm" autocomplete="off">
           <div class="cmt-input-wrap">
             <svg class="sf cmt-pen-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，永久留给日后的自己…">
+            <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，自动归入「我的评论」并记录听歌时间…">
           </div>
           <button type="submit" class="cmt-send-btn" id="cmtComposerSend" aria-label="发送听歌留念" title="发送并保存个人听歌留念">
             <svg class="sf" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -2058,7 +2064,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=8"></script>
-<script src="/static/app.js?v=32"></script>
+<script src="/static/fx.js?v=34"></script>
+<script src="/static/app.js?v=34"></script>
 </body>
 </html>

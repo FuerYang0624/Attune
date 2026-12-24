@@ -1590,16 +1590,19 @@ function openTrackMenu(track, x, y, opts = {}) {
     items.push(
       { icon: isFav ? SVG.heartFill : SVG.heart, label: isFav ? '取消喜欢' : '喜欢', action: () => toggleFavorite(track) },
       { icon: SVG.plus, label: '添加到歌单…', action: () => openAddToPlaylistModal([track], `收藏《${track.song_name}》`) },
-      { icon: SVG.comment, label: '查看 / 下载网易云热评', action: () => { setDock(true, 'comments'); loadCommentsForTrack(track); } },
-      { icon: SVG.swap, label: '切换音源 / 无损版本', action: () => openAlternativesModal(track) },
     );
   }
+  items.push(
+    { icon: SVG.comment, label: '查看 / 下载全网热评', action: () => { setDock(true, 'comments'); loadCommentsForTrack(track); } },
+    { icon: SVG.swap, label: '切换音源 / 无损版本', action: () => openAlternativesModal(track) },
+  );
   if (primaryArtist && primaryArtist !== '未知艺人' && primaryArtist !== '本地音乐') {
     items.push({ icon: SVG.search, label: `搜索艺人「${primaryArtist}」`, action: () => quickSearchKeyword(primaryArtist) });
   }
   items.push({ sep: true });
   if (track.is_local) {
     items.push(
+      { icon: SVG.download, label: '重新下载 / 替换音质版本…', action: () => requestSingleDownload(track, null, { x, y }) },
       { icon: SVG.finder, label: '在访达中显示', action: () => revealInFinder(track.local_path) },
       { icon: SVG.trash, label: '删除本地文件', danger: true, action: () => deleteLocalTrack(track, opts.rowEl) },
     );
@@ -1632,11 +1635,13 @@ function openPlayerMoreMenu(anchorEl) {
   const cur = currentTrack();
   const sleepHint = sleepMode === 'track' ? '播完本首' : (sleepMode === 'time' ? `${Math.max(1, Math.ceil((sleepEndAt - Date.now()) / 60000))}m` : '关闭');
   const items = [];
-  if (cur && !cur.is_local) {
+  if (cur) {
+    items.push({ icon: SVG.swap, label: '切换音源 / 无损版本', action: () => openAlternativesModal(cur) });
+    if (!cur.is_local) {
+      items.push({ icon: SVG.plus, label: '添加到歌单…', action: () => openAddToPlaylistModal([cur], `收藏《${cur.song_name}》`) });
+    }
     items.push(
-      { icon: SVG.swap,     label: '切换音源 / 无损版本', action: () => openAlternativesModal(cur) },
-      { icon: SVG.plus,     label: '添加到歌单…',        action: () => openAddToPlaylistModal([cur], `收藏《${cur.song_name}》`) },
-      { icon: SVG.download, label: '下载当前歌曲（可选音质）', action: () => requestSingleDownload(cur, $('#npDlBtn')) },
+      { icon: SVG.download, label: cur.is_local ? '重新下载 / 替换本地音质…' : '下载当前歌曲（可选音质）', action: () => requestSingleDownload(cur, $('#npDlBtn')) },
       { sep: true },
     );
   }
@@ -1690,6 +1695,9 @@ window.addEventListener('resize', closeAllMenus);
 function renderStatsData(st) {
   if (!st) return;
   $('#navLocalCount').textContent = String(st.local_count || 0);
+  if (typeof st.my_comments_count === 'number') {
+    syncMyCommentsCountUI(st.my_comments_count);
+  }
   const wrap = $('#tastePills');
   wrap.innerHTML = '';
   const topArtists = (st.top_artists || []).slice(0, 3);
@@ -3702,6 +3710,27 @@ function coverSrcFor(t) {
   return '';
 }
 
+function cleanPlatformShort(t) {
+  if (!t) return '';
+  if (t.is_local) return '本地';
+  const byId = {
+    QQMusicClient: 'QQ音乐',
+    NeteaseMusicClient: '网易云',
+    KugouMusicClient: '酷狗',
+    KuwoMusicClient: '酷我',
+    SodaMusicClient: '汽水',
+    BodianMusicClient: '波点',
+    MiguMusicClient: '咪咕',
+    QianqianMusicClient: '千千',
+    DeezerMusicClient: 'Deezer',
+    AudiusMusicClient: 'Audius',
+  }[t.source_id];
+  if (byId && (!String(t.track_id || '').startsWith('chart:') || t.token)) return byId;
+  const raw = String(t.source || t.source_label || '').replace(/MusicClient$/i, '').trim();
+  if (!raw || /平台热榜|#\d+|今日漫游/.test(raw)) return t.token ? (byId || '多源优选') : '智能优选';
+  return raw.split('·')[0].trim();
+}
+
 function createTrackRow(t, opts = {}) {
   const mode = opts.mode || 'default';
   const li = document.createElement('li');
@@ -3764,27 +3793,6 @@ function createTrackRow(t, opts = {}) {
            <button class="row-icon-btn a-dl ${isDlAlready ? 'done' : ''}" title="${dlTitle}">${dlIcon}</button>
            <button class="row-icon-btn a-more" title="更多操作（右键也可打开）">${SVG.more}</button>
          </div>`);
-
-function cleanPlatformShort(t) {
-  if (!t) return '';
-  if (t.is_local) return '本地';
-  const byId = {
-    QQMusicClient: 'QQ音乐',
-    NeteaseMusicClient: '网易云',
-    KugouMusicClient: '酷狗',
-    KuwoMusicClient: '酷我',
-    SodaMusicClient: '汽水',
-    BodianMusicClient: '波点',
-    MiguMusicClient: '咪咕',
-    QianqianMusicClient: '千千',
-    DeezerMusicClient: 'Deezer',
-    AudiusMusicClient: 'Audius',
-  }[t.source_id];
-  if (byId && (!String(t.track_id || '').startsWith('chart:') || t.token)) return byId;
-  const raw = String(t.source || t.source_label || '').replace(/MusicClient$/i, '').trim();
-  if (!raw || /平台热榜|#\d+|今日漫游/.test(raw)) return t.token ? (byId || '多源优选') : '智能优选';
-  return raw.split('·')[0].trim();
-}
 
   if (mode === 'chart') {
     const rankCls = t.rank === 1 ? 'top1' : (t.rank === 2 ? 'top2' : (t.rank === 3 ? 'top3' : ''));
@@ -3855,6 +3863,16 @@ function cleanPlatformShort(t) {
     const idx = [...batchCtx.listEl.children].indexOf(li);
     toggleBatchRowIdx(idx, e.shiftKey);
   });
+  const nameEl = li.querySelector('.r-title .name');
+  if (nameEl) {
+    nameEl.title = '单击立即播放';
+    nameEl.onclick = (e) => {
+      if (batchCtx && li.parentElement === batchCtx.listEl) return;
+      e.stopPropagation();
+      if (e.detail >= 2) return;
+      opts.onPlay && opts.onPlay();
+    };
+  }
   li.querySelector('.artist-link').onclick = (e) => {
     e.stopPropagation();
     if (primaryArtist && primaryArtist !== '未知艺人' && primaryArtist !== '本地音乐') quickSearchKeyword(primaryArtist);
@@ -3878,7 +3896,12 @@ function cleanPlatformShort(t) {
     e.preventDefault();
     openTrackMenu(t, e.clientX, e.clientY, menuOpts);
   });
-  li.ondblclick = () => { opts.onPlay && opts.onPlay(); };
+  li.ondblclick = () => {
+    if (batchCtx && li.parentElement === batchCtx.listEl) return;
+    const cur = currentTrack();
+    if (cur && cur.track_id === t.track_id && (Date.now() - playTrackStartedAt < 750)) return;
+    opts.onPlay && opts.onPlay();
+  };
   return li;
 }
 
@@ -3917,7 +3940,10 @@ function syncDockColumnsUI() {
     setTimeout(() => syncLyricScroll(true), 60);
     if (!audio.paused) startKaraokeSweepLoop();
   }
-  if (openCols.comments && currentTrack()) loadCommentsForTrack(currentTrack());
+  if (openCols.comments) {
+    if (activeCommentPlatform === 'mine') loadAllMyCommentsJournal();
+    else if (currentTrack()) loadCommentsForTrack(currentTrack());
+  }
 }
 
 /* ---------- Draggable Left Sidebar & Right Lyrics/Comments Resizers ---------- */
@@ -4100,13 +4126,34 @@ if ($('#lyricsColClose')) $('#lyricsColClose').onclick = () => setDock(false, 'l
 if ($('#commentsColClose')) $('#commentsColClose').onclick = () => setDock(false, 'comments');
 if ($('#dockCloseBtn')) $('#dockCloseBtn').onclick = () => setDock(false, 'utility');
 $('#dockSplitToggle').onclick = () => toggleDockCol('lyrics');
-if ($('#commentsToggle')) $('#commentsToggle').onclick = () => toggleDockCol('comments');
+if ($('#commentsToggle')) {
+  $('#commentsToggle').onclick = () => {
+    // Daily default: opening Hot Comments from bottom bar always shows online netizens' comments!
+    if (!openCols.comments) activeCommentPlatform = 'all';
+    toggleDockCol('comments');
+  };
+}
+if ($('#navMyComments')) {
+  $('#navMyComments').onclick = () => {
+    openMyCommentsJournal();
+  };
+}
 $('#queueToggle').onclick = () => toggleDockCol('queue');
 
 let activeCommentsTrack = null;
 let activeCommentsData = null;
 let activeCommentPlatform = 'all';
 let likedCommentIds = new Set();
+let myCommentsJournalItems = [];
+let myCommentsTotalCount = 0;
+
+function syncMyCommentsCountUI(cnt) {
+  myCommentsTotalCount = Math.max(0, Number(cnt) || 0);
+  if ($('#navMyCommentsCount')) $('#navMyCommentsCount').textContent = String(myCommentsTotalCount);
+  if ($('#cmtTabMine')) {
+    $('#cmtTabMine').textContent = myCommentsTotalCount > 0 ? `我的评论 ${myCommentsTotalCount}` : '我的评论';
+  }
+}
 
 function fmtLikeNum(n) {
   const num = Number(n || 0);
@@ -4121,23 +4168,166 @@ function updateCommentPlatformTabs() {
     btn.classList.toggle('active', pid === activeCommentPlatform);
     if (pid === 'all') {
       btn.textContent = '全网热评';
+    } else if (pid === 'mine') {
+      btn.textContent = myCommentsTotalCount > 0 ? `我的评论 ${myCommentsTotalCount}` : '我的评论';
     } else if (byId[pid]) {
       const cnt = Number(byId[pid].hot_count || 0);
-      btn.textContent = cnt > 0 ? `${byId[pid].label} ${cnt}` : byId[pid].label;
+      btn.textContent = cnt > 0 ? `${byId[pid].label.replace(/音乐$/, '')} ${cnt}` : byId[pid].label.replace(/音乐$/, '');
     }
   });
+  if ($('#navMyComments')) {
+    $('#navMyComments').classList.toggle('active', Boolean(openCols.comments && activeCommentPlatform === 'mine'));
+  }
+}
+
+function jumpAndPlayMyCommentSong(item) {
+  if (!item || !item.song_name) return;
+  const targetKey = trackDlKey({ song_name: item.song_name, singers: item.singers });
+  // 1. If already in current playQueue, jump straight to that index!
+  const qHit = playQueue.findIndex(t => (targetKey && trackDlKey(t) === targetKey) || (item.track_id && t.track_id === item.track_id));
+  if (qHit >= 0) {
+    consecutiveErrors = 0;
+    playAtIndex(qHit);
+    toast(`正在重温《${stripSiteWm(item.song_name)}》`);
+    return;
+  }
+  // 2. Use enriched playable_track snapshot from backend (auto-prefers offline local file or exact platform ID!)
+  const rawTr = item.playable_track || {
+    track_id: item.track_id || `mycmt:${item.id}`,
+    song_name: item.song_name,
+    singers: item.singers || '',
+    album: item.album || '',
+    cover_url: item.cover_url || '',
+    source_id: item.source_id || '',
+    identifier: item.identifier || '',
+    local_path: item.local_path || '',
+    is_local: Boolean(item.is_local && item.local_path),
+    duration: item.duration || '',
+    duration_sec: Number(item.duration_sec || 0),
+  };
+  isRoamMode = false;
+  startQueueFromList([normalizeTrackMeta(rawTr)], 0, 'my_comments');
+  toast(`已跳转播放《${stripSiteWm(item.song_name)}》`);
+}
+
+function renderMyCommentsJournal() {
+  const box = $('#commentsList');
+  if (!box) return;
+  updateCommentPlatformTabs();
+  $('#commentsMeta').textContent = `我的评论手札 · 共 ${myCommentsJournalItems.length} 条（点击卡片即刻跳转播放）`;
+  if (!myCommentsJournalItems.length) {
+    box.innerHTML = `<div class="dl-empty">还没有写下过个人听歌评论。<br>听歌时在下方输入框写下感悟，将自动记录评论时间与听歌时刻，点击即可随时回到那首歌。</div>`;
+    return;
+  }
+  const cur = currentTrack();
+  const curKey = cur ? trackDlKey(cur) : '';
+
+  box.innerHTML = myCommentsJournalItems.map((c, idx) => {
+    const cid = String(c.id || '');
+    const cKey = trackDlKey({ song_name: c.song_name, singers: c.singers });
+    const isNowPlaying = Boolean(curKey && cKey && curKey === cKey);
+    const cov = coverSrcFor(c.playable_track || c) || '/static/assets/icons/attune_zen_ink.png';
+    const commentTime = c.time_str || '';
+    const listenSummary = c.listen_summary || (c.listen_started_str ? `${c.listen_started_str} 听歌时记录` : commentTime);
+    return `
+      <article class="comment-card is-mine mine-journal-card" data-mine-idx="${idx}" data-cid="${esc(cid)}" title="点击跳转到《${esc(c.song_name)}》并立即播放">
+        <div class="mine-song-bar">
+          <img class="mine-song-cov" src="${esc(cov)}" alt="" loading="lazy" onerror="this.src='/static/assets/icons/attune_zen_ink.png'">
+          <div class="mine-song-txt">
+            <div class="mine-song-title">《${esc(stripSiteWm(c.song_name))}》</div>
+            <div class="mine-song-artist">${esc(stripSiteWm(c.singers || '未知艺人'))}${c.album && c.album !== '单曲' ? ' · ' + esc(c.album) : ''}</div>
+          </div>
+          <span class="mine-jump-pill${isNowPlaying ? ' is-playing' : ''}">
+            ${isNowPlaying ? '正在播放' : '播放此曲'}
+          </span>
+          <button type="button" class="cmt-del-btn" data-del-cid="${esc(cid)}" title="删除这条我的评论">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="cmt-body">${esc(c.content)}</div>
+        <div class="mine-time-foot">
+          <div class="mine-time-row">
+            <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
+            <span>评论时间：${esc(commentTime)}</span>
+          </div>
+          <div class="mine-time-row">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>听歌时刻：${esc(listenSummary)}</span>
+          </div>
+        </div>
+      </article>`;
+  }).join('');
+
+  box.querySelectorAll('.mine-journal-card').forEach(card => {
+    card.onclick = (e) => {
+      if (e.target.closest('[data-del-cid]')) return;
+      const item = myCommentsJournalItems[Number(card.dataset.mineIdx)];
+      if (item) jumpAndPlayMyCommentSong(item);
+    };
+  });
+  box.querySelectorAll('[data-del-cid]').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const cid = btn.dataset.delCid;
+      try {
+        const res = await fetch(`/api/comments/user/${encodeURIComponent(cid)}`, { method: 'DELETE' }).then(r => r.json());
+        if (res.ok) {
+          myCommentsJournalItems = myCommentsJournalItems.filter(x => x.id !== cid);
+          if (activeCommentsData) {
+            activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(x => x.id !== cid);
+          }
+          syncMyCommentsCountUI(typeof res.total_mine_count === 'number' ? res.total_mine_count : myCommentsJournalItems.length);
+          renderMyCommentsJournal();
+          toast('已删除该条我的评论');
+        }
+      } catch {}
+    };
+  });
+}
+
+async function loadAllMyCommentsJournal() {
+  const box = $('#commentsList');
+  activeCommentPlatform = 'mine';
+  updateCommentPlatformTabs();
+  if (box && !myCommentsJournalItems.length) {
+    box.innerHTML = `<div class="loading-row"><span class="spin"></span> 正在读取我的评论与听歌时刻记录…</div>`;
+  }
+  try {
+    const d = await fetch('/api/comments/user/all').then(r => r.json());
+    if (d && d.ok) {
+      myCommentsJournalItems = Array.isArray(d.items) ? d.items : [];
+      syncMyCommentsCountUI(myCommentsJournalItems.length);
+    }
+  } catch {}
+  if (activeCommentPlatform === 'mine') {
+    renderMyCommentsJournal();
+  }
+}
+
+function openMyCommentsJournal() {
+  activeCommentPlatform = 'mine';
+  if (!openCols.comments) {
+    openCols.comments = true;
+    syncDockColumnsUI();
+  } else {
+    loadAllMyCommentsJournal();
+  }
 }
 
 function renderActiveComments() {
   const box = $('#commentsList');
   if (!box) return;
-  const data = activeCommentsData;
-  if (!data) {
-    box.innerHTML = `<div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>`;
+  if (activeCommentPlatform === 'mine') {
+    renderMyCommentsJournal();
     return;
   }
+  const data = activeCommentsData;
   updateCommentPlatformTabs();
-  const mine = data.user_comments || [];
+  if (!data) {
+    box.innerHTML = `<div class="dl-empty">播放任意歌曲即可查看全网网友热评，或点击右上「我的评论」回看你的听歌记录</div>`;
+    return;
+  }
+  // Strict Daily Separation: online tabs ('all' / 'netease' / 'qq' / 'kugou') ONLY display online netizens' comments!
   let hot = [];
   let latest = [];
   if (activeCommentPlatform === 'all') {
@@ -4154,18 +4344,17 @@ function renderActiveComments() {
 
   const renderCard = (c, showPlatformBadge) => {
     const cid = String(c.id || '');
-    const isMine = Boolean(c.is_mine || c.platform_id === 'mine');
     const isLiked = likedCommentIds.has(cid);
     const displayLikes = Number(c.liked_count || 0) + (isLiked ? 1 : 0);
     const platId = c.platform_id || 'netease';
-    const platLabel = c.platform_label || (isMine ? '我的留念' : '热评');
-    const badgeHtml = (showPlatformBadge || isMine)
+    const platLabel = c.platform_label || '热评';
+    const badgeHtml = showPlatformBadge
       ? `<span class="cmt-plat-badge plat-${esc(platId)}">${esc(platLabel)}</span>`
       : '';
     return `
-      <article class="comment-card${isMine ? ' is-mine' : ''}" data-cid="${esc(cid)}">
+      <article class="comment-card" data-cid="${esc(cid)}">
         <div class="cmt-head">
-          ${c.avatar ? `<img class="cmt-avatar" src="/api/cover-url?u=${encodeURIComponent(c.avatar)}" loading="lazy">` : `<div class="cmt-avatar">${isMine ? '我' : esc((c.user || '听').slice(0, 1))}</div>`}
+          ${c.avatar ? `<img class="cmt-avatar" src="/api/cover-url?u=${encodeURIComponent(c.avatar)}" loading="lazy">` : `<div class="cmt-avatar">${esc((c.user || '听').slice(0, 1))}</div>`}
           <div class="cmt-user-meta">
             <div class="cmt-user-row">
               <div class="cmt-user">${esc(c.user)}</div>
@@ -4176,7 +4365,6 @@ function renderActiveComments() {
           <button type="button" class="cmt-like-btn${isLiked ? ' liked' : ''}" data-like-cid="${esc(cid)}" data-base-likes="${Number(c.liked_count || 0)}" title="${isLiked ? '取消赞' : '赞这条评论'}">
             ${SVG.heart}<span>${fmtLikeNum(displayLikes)}</span>
           </button>
-          ${isMine ? `<button type="button" class="cmt-del-btn" data-del-cid="${esc(cid)}" title="删除我的留念"><svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>` : ''}
         </div>
         <div class="cmt-body">${esc(c.content)}</div>
         ${c.replied ? `<div class="cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
@@ -4184,22 +4372,18 @@ function renderActiveComments() {
   };
 
   let html = '';
-  if (mine.length) {
-    html += `<div class="cmt-section-label"><span>我的听歌留念 (${mine.length})</span></div>` + mine.map(c => renderCard(c, true)).join('');
-  }
   if (hot.length) {
     const title = activeCommentPlatform === 'all' ? `全网高赞热评 (${hot.length})` : `平台精选热评 (${hot.length})`;
-    html += `<div class="cmt-section-label"${mine.length ? ' style="margin-top:4px"' : ''}><span>${title}</span></div>` + hot.map(c => renderCard(c, activeCommentPlatform === 'all')).join('');
+    html += `<div class="cmt-section-label"><span>${title}</span></div>` + hot.map(c => renderCard(c, activeCommentPlatform === 'all')).join('');
   }
   if (latest.length) {
     html += `<div class="cmt-section-label" style="margin-top:6px"><span>最新评论 (${latest.length})</span></div>` + latest.map(c => renderCard(c, activeCommentPlatform === 'all')).join('');
   }
   if (!html) {
-    html = `<div class="dl-empty">${esc(activeCommentPlatform === 'all' ? (data.message || '暂未匹配到该曲目热评，可以在下方写下你的第一条留念') : '该平台暂未匹配到评论，可切换「全网热评」查看其他平台')}</div>`;
+    html = `<div class="dl-empty">${esc(activeCommentPlatform === 'all' ? (data.message || '暂未匹配到该曲目网友热评') : '该平台暂未匹配到评论，可切换「全网热评」查看其他平台')}</div>`;
   }
   box.innerHTML = html;
 
-  // Bind simulated like buttons & personal note delete buttons
   box.querySelectorAll('[data-like-cid]').forEach(btn => {
     btn.onclick = async () => {
       const cid = btn.dataset.likeCid;
@@ -4218,56 +4402,74 @@ function renderActiveComments() {
       } catch {}
     };
   });
-  box.querySelectorAll('[data-del-cid]').forEach(btn => {
-    btn.onclick = async () => {
-      const cid = btn.dataset.delCid;
-      try {
-        const res = await fetch(`/api/comments/user/${encodeURIComponent(cid)}`, { method: 'DELETE' }).then(r => r.json());
-        if (res.ok && activeCommentsData) {
-          activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(x => x.id !== cid);
-          renderActiveComments();
-          toast('已删除该条听歌留念');
-        }
-      } catch {}
-    };
-  });
 }
 
 $$('#cmtPlatTabs [data-cplat]').forEach(btn => {
   btn.onclick = () => {
-    activeCommentPlatform = btn.dataset.cplat || 'all';
-    renderActiveComments();
+    const targetPlat = btn.dataset.cplat || 'all';
+    activeCommentPlatform = targetPlat;
+    if (targetPlat === 'mine') {
+      loadAllMyCommentsJournal();
+    } else {
+      if ($('#navMyComments')) $('#navMyComments').classList.remove('active');
+      if (!activeCommentsData && currentTrack()) loadCommentsForTrack(currentTrack(), true);
+      else renderActiveComments();
+    }
   };
 });
+
+async function submitPersonalListeningComment(t, txt) {
+  const startedSec = playTrackStartedAt > 0 ? Math.floor(playTrackStartedAt / 1000) : Math.floor(Date.now() / 1000);
+  const posSec = (currentTrack() && currentTrack().song_name === t.song_name && isFinite(audio.currentTime)) ? Math.floor(audio.currentTime) : 0;
+  const res = await fetch('/api/comments/user', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      song_name: t.song_name,
+      singers: t.singers || '',
+      album: t.album || '',
+      cover_url: t.cover_url || '',
+      source_id: t.source_id || '',
+      identifier: t.identifier || '',
+      track_id: t.track_id || '',
+      local_path: t.local_path || '',
+      is_local: Boolean(t.is_local),
+      duration: t.duration || '',
+      duration_sec: Number(t.duration_sec || 0),
+      listen_pos_sec: posSec,
+      listen_started_ts: startedSec,
+      content: txt,
+    }),
+  }).then(r => r.json());
+  if (res && res.ok && res.comment) {
+    myCommentsJournalItems = [res.comment, ...myCommentsJournalItems.filter(x => x.id !== res.comment.id)];
+    if (typeof res.total_mine_count === 'number') syncMyCommentsCountUI(res.total_mine_count);
+    else syncMyCommentsCountUI(myCommentsJournalItems.length);
+    if (activeCommentsData && activeCommentsTrack && activeCommentsTrack.song_name === t.song_name) {
+      activeCommentsData.user_comments = res.user_comments || activeCommentsData.user_comments;
+    }
+    if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
+    else updateCommentPlatformTabs();
+  }
+  return res;
+}
 
 if ($('#cmtComposerForm')) {
   $('#cmtComposerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const inp = $('#cmtComposerInput');
     const txt = (inp && inp.value || '').trim();
-    const t = activeCommentsTrack || currentTrack();
-    if (!t || !t.song_name) { toast('请先播放一首歌曲再写留念'); return; }
+    const t = currentTrack() || activeCommentsTrack;
+    if (!t || !t.song_name) { toast('请先播放一首歌曲再写评论'); return; }
     if (!txt) return;
     inp.value = '';
     try {
-      const res = await fetch('/api/comments/user', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ song_name: t.song_name, singers: t.singers || '', content: txt }),
-      }).then(r => r.json());
-      if (res.ok && res.comment) {
-        if (!activeCommentsData) {
-          activeCommentsData = { ok: true, platform: '全网热评', total: 0, platforms: [], by_platform: {}, hot_comments: [], latest_comments: [], user_comments: [] };
-        }
-        activeCommentsData.user_comments = res.user_comments || [res.comment, ...(activeCommentsData.user_comments || [])];
-        renderActiveComments();
-        if (typeof pushOneImmBubble === 'function' && !$('#immersiveOverlay').hidden) {
-          immBubblePool.unshift(res.comment);
-          pushOneImmBubble(res.comment, true);
-        }
-        toast('听歌留念已永久保存，日后随时回看');
+      const res = await submitPersonalListeningComment(t, txt);
+      if (res && res.ok) {
+        toast('已记入「我的评论」（评论时间与听歌时刻已归档，点击「我的评论」可随时回听）');
       }
     } catch {
-      toast('保存留念失败，请重试');
+      toast('保存评论失败，请重试');
     }
   });
 }
@@ -4276,11 +4478,18 @@ async function loadCommentsForTrack(track, force = false) {
   if (!track || !track.song_name) return;
   activeCommentsTrack = track;
   const key = `${track.song_name}::${track.singers}`;
-  if (!force && key === lastCommentsTrackKey && activeCommentsData && $('#commentsList').children.length > 0) return;
+  const stayOnMine = activeCommentPlatform === 'mine';
+  if (stayOnMine) renderMyCommentsJournal();
+  if (!force && key === lastCommentsTrackKey && activeCommentsData && ($('#commentsList').children.length > 0)) {
+    if (!stayOnMine) renderActiveComments();
+    return;
+  }
   lastCommentsTrackKey = key;
-  activeCommentPlatform = 'all';
-  $('#commentsMeta').textContent = `全网热评 · ${track.song_name}`;
-  $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在并发聚合网易云 / QQ音乐 / 酷狗热评…</div>`;
+  if (!stayOnMine) {
+    activeCommentPlatform = 'all';
+    $('#commentsMeta').textContent = `全网热评 · ${track.song_name}`;
+    $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在并发聚合网易云 / QQ音乐 / 酷狗热评…</div>`;
+  }
   try {
     const qs = new URLSearchParams({
       song: track.song_name || '',
@@ -4291,10 +4500,12 @@ async function loadCommentsForTrack(track, force = false) {
     const data = await fetch(`/api/comments?${qs.toString()}`).then(r => r.json());
     if (key !== lastCommentsTrackKey) return;
     activeCommentsData = data;
+    if (typeof data.total_mine_count === 'number') syncMyCommentsCountUI(data.total_mine_count);
     likedCommentIds = new Set(data.liked_ids || []);
-    renderActiveComments();
+    if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
+    else renderActiveComments();
   } catch {
-    $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
+    if (!stayOnMine) $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
   }
 }
 
@@ -4342,6 +4553,11 @@ function openCommentsExportMenu(anchorEl) {
 if ($('#commentsExportMenuBtn')) $('#commentsExportMenuBtn').onclick = (e) => { e.stopPropagation(); openCommentsExportMenu(e.currentTarget); };
 if ($('#commentsReloadBtn')) {
   $('#commentsReloadBtn').onclick = () => {
+    if (activeCommentPlatform === 'mine') {
+      toast('正在刷新我的评论与听歌时刻记录…');
+      loadAllMyCommentsJournal();
+      return;
+    }
     const t = activeCommentsTrack || currentTrack();
     if (!t) { toast('请先播放一首歌曲'); return; }
     toast('正在重新聚合全网高赞热评…');
@@ -4724,28 +4940,15 @@ if ($('#immQuickCmtForm')) {
     const inp = $('#immQuickCmtInput');
     const txt = (inp && inp.value || '').trim();
     if (!txt) return;
-    inp.value = '';
     const cur = currentTrack();
-    const key = cur ? (trackDlKey(cur) || `${cur.song_name}::${cur.singers}`) : 'global';
-    const c = { user: '此刻 · 我', content: txt, liked_count: 1, avatar: '', is_mine: true, platform_id: 'mine', platform_label: '我的留念' };
-    userLocalBubbles[key] = [c, ...(userLocalBubbles[key] || [])].slice(0, 10);
-    try { localStorage.setItem('attune_user_bubbles', JSON.stringify(userLocalBubbles)); } catch {}
-    immBubblePool.unshift(c);
-    pushOneImmBubble(c, true);
-    scheduleNextImmBubble(computeBubbleDwellMs(c));
-    if (cur && cur.song_name) {
-      try {
-        const res = await fetch('/api/comments/user', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ song_name: cur.song_name, singers: cur.singers || '', content: txt }),
-        }).then(r => r.json());
-        if (res.ok && activeCommentsData && activeCommentsTrack && activeCommentsTrack.song_name === cur.song_name) {
-          activeCommentsData.user_comments = res.user_comments || activeCommentsData.user_comments;
-          renderActiveComments();
-        }
-      } catch {}
+    if (!cur || !cur.song_name) { toast('请先播放一首歌曲再写评论'); return; }
+    inp.value = '';
+    try {
+      await submitPersonalListeningComment(cur, txt);
+      toast('已归入「我的评论」手札（评论时间与听歌时刻已记录）');
+    } catch {
+      toast('保存评论失败，请重试');
     }
-    toast('你的心情气泡已浮现并永久留念');
   });
   $('#immQuickCmtForm').addEventListener('click', (e) => e.stopPropagation());
 }
@@ -4783,16 +4986,15 @@ async function refreshImmBubblesForTrack(track) {
     }
   }
   if (immBubbleTrackKey !== key) return;
-  const mine = userLocalBubbles[key] || [];
-  immBubblePool = [...mine, ...(hot || [])];
+  // Strict Daily Separation: Immersive floating bubbles show ONLY online netizens' hot comments!
+  immBubblePool = [...(hot || [])];
   immBubbleCursor = 0;
   if (!immBubblePool.length) {
     ov.setAttribute('data-bubbles-empty', 'true');
     return;
   }
   ov.setAttribute('data-bubbles-empty', 'false');
-  // Unhurried, silky cadence: first appears smoothly, second joins after 4.2s, then dynamic 7.5–16s reading pace!
-  const first = pushOneImmBubble(null, mine.length > 0);
+  const first = pushOneImmBubble(null, false);
   if (immBubblePool.length > 1) {
     scheduleNextImmBubble(Math.min(5200, Math.round(computeBubbleDwellMs(first) * 0.55)));
   }
@@ -5154,11 +5356,13 @@ async function openAlternativesModal(targetTrack = null) {
           const cur = currentTrack();
           const resumeAt = audio.currentTime || 0;
           const keepTid = cur.track_id;
-          Object.assign(cur, alt, { track_id: keepTid });
+          Object.assign(cur, alt, { track_id: keepTid, is_local: false, local_path: '' });
           updateNowPlayingUI(cur);
           renderQueue();
-          ensureAudioGraph();
-          if (audioCtx.state === 'suspended') audioCtx.resume();
+          try {
+            ensureAudioGraph();
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+          } catch {}
           audio.src = `/api/stream/${cur.token}`;
           audio.playbackRate = playbackSpeed;
           loadLyrics(cur);
@@ -5443,6 +5647,7 @@ function playNext(isAuto = false) {
   }
   if (playQueue.length === 1) {
     if (isAuto && repeatMode === 'off') { toast('待播队列已播完'); return; }
+    if (!audio.getAttribute('src')) { playAtIndex(0); return; }
     audio.currentTime = 0;
     audio.play().catch(() => {});
     if (!isAuto) toast('当前队列仅 1 首曲目');
@@ -5466,6 +5671,7 @@ function playNext(isAuto = false) {
 
 function playPrev() {
   if (!playQueue.length) return;
+  if (playQueue.length === 1 && !audio.getAttribute('src')) { playAtIndex(0); return; }
   if (audio.currentTime > 4 && playQueue.length === 1) { audio.currentTime = 0; return; }
   if (shuffleOn && shuffleHistory.length) {
     const prevIdx = shuffleHistory.pop();
@@ -5505,6 +5711,7 @@ function schedulePrefetchNext() {
               artist: nextTrack.singers || '',
               source_id: nextTrack.source_id || '',
               identifier: nextTrack.identifier || '',
+              local_path: nextTrack.local_path || '',
               duration: String(Math.round(durVal)),
               refresh: '0',
             }).toString()}`;
@@ -5688,8 +5895,10 @@ async function playAtIndex(idx) {
     return;
   }
 
-  ensureAudioGraph();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  try {
+    ensureAudioGraph();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  } catch {}
 
   audio.src = track.is_local
     ? `/api/downloads/stream/${encodeURIComponent(track.local_path)}`
@@ -5906,7 +6115,6 @@ if ($('#npDlBtn')) {
     e.stopPropagation();
     const cur = currentTrack();
     if (!cur) return;
-    if (cur.is_local) { toast('该歌曲已在本地曲库中'); return; }
     requestSingleDownload(cur, $('#npDlBtn'));
   };
 }
@@ -6209,6 +6417,7 @@ async function loadLyrics(trackOrToken, forceRefresh = false, exactDurOverride =
       artist: track.singers || '',
       source_id: track.source_id || '',
       identifier: track.identifier || '',
+      local_path: track.local_path || '',
       duration: String(Math.round(durVal)),
       refresh: refreshQ,
     });
@@ -6611,14 +6820,25 @@ function confirmSingleDownloadSelection() {
 }
 
 function requestSingleDownload(track, anchorBtn = null, pt = null) {
-  if (!track || track.is_local) return;
-  const already = isTrackDownloaded(track);
+  if (!track) return;
+  const already = Boolean(track.is_local || isTrackDownloaded(track));
+  const dlTargetTrack = track.is_local
+    ? {
+        song_name: track.song_name,
+        singers: track.singers,
+        album: track.album || '',
+        duration: track.duration || '',
+        duration_sec: track.duration_sec || 0,
+        track_id: `redl:${trackDlKey(track) || Date.now()}`,
+        is_local: false,
+      }
+    : track;
   if (!dlAskSingleQuality && !already) {
-    startDownload(track, anchorBtn, false, defaultDlQuality);
+    startDownload(dlTargetTrack, anchorBtn, false, defaultDlQuality);
     return;
   }
   closeAllMenus();
-  pendingSingleDl = { track, btn: anchorBtn, replaceExisting: already };
+  pendingSingleDl = { track: dlTargetTrack, btn: anchorBtn, replaceExisting: already };
   dlSelectedTier = defaultDlQuality;
   dlLoadedAlts = [];
   dlAvailableTiers = [];
