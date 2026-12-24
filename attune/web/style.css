@@ -3523,3 +3523,136 @@ html[data-theme="lavender_frost"] .t-btn.play{background:#1D1D1F;color:#FFFFFF}
   .charts-spotlight-strip{grid-template-columns:1fr}
   .lan-pair-hero{flex-direction:column;align-items:flex-start}
 }
+
+/* ========================================================================= */
+/* v3.4.0 Refinements: Live Download Capsule, Locked DL Modal, Distinct Foot */
+/* ========================================================================= */
+
+/* 1. Distinct 4-Style Bottom Sidebar Utility Icons (Settings / Sync / Coffee / Theme) */
+.sidebar-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:7px;
+  padding:8px 11px 3px;
+}
+.foot-style-prefs{
+  border-radius:9px!important;
+  color:#6366F1!important;
+  background:rgba(99,102,241,.11)!important;
+  border-color:rgba(99,102,241,.24)!important;
+}
+.foot-style-prefs:hover{background:rgba(99,102,241,.20)!important;transform:translateY(-1px)}
+.foot-style-sync{
+  border-radius:10px!important;
+  color:#0EA5E9!important;
+  background:rgba(14,165,233,.11)!important;
+  border-color:rgba(14,165,233,.25)!important;
+}
+.foot-style-sync:hover,.foot-style-sync.active{
+  background:rgba(14,165,233,.22)!important;border-color:#0EA5E9!important;transform:translateY(-1px);
+}
+.foot-style-coffee{
+  border-radius:11px!important;
+  color:#D97706!important;
+  background:rgba(245,158,11,.12)!important;
+  border-color:rgba(245,158,11,.26)!important;
+}
+html[data-theme="dark"] .foot-style-coffee,html[data-polarity="dark"] .foot-style-coffee,html.has-wallpaper .foot-style-coffee{
+  color:#FBBF24!important;
+}
+.foot-style-coffee:hover{background:rgba(245,158,11,.22)!important;transform:translateY(-1px)}
+.foot-style-theme{
+  border-radius:999px!important;
+  color:#EC4899!important;
+  background:linear-gradient(135deg, rgba(251,191,36,.15), rgba(139,92,246,.16))!important;
+  border-color:rgba(168,85,247,.26)!important;
+}
+html[data-theme="dark"] .foot-style-theme,html[data-polarity="dark"] .foot-style-theme{
+  color:#FDE047!important;
+}
+html[data-theme="light"] .foot-style-theme,html[data-polarity="light"] .foot-style-theme{
+  color:#6D28D9!important;
+}
+
+/* 2. Centered, Viewport-Bounded Download Modal (Never Cut Off, Never Accidental Exit) */
+.dlq-backdrop{
+  position:fixed;inset:0;z-index:62;display:grid;place-items:center;padding:20px;
+  background:rgba(8,10,18,.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+}
+.dlq-backdrop[hidden]{display:none!important}
+.dlq-backdrop .dl-quality-pop{
+  position:relative!important;left:auto!important;top:auto!important;
+  width:min(416px, calc(100vw - 32px));
+  max-height:min(520px, calc(100vh - 44px));
+  overflow:hidden;display:flex;flex-direction:column;gap:8px;
+}
+.dlq-backdrop .dlq-head,.dlq-backdrop .dlq-sec-label,.dlq-backdrop .dlq-grid,
+.dlq-backdrop .dlq-sel-summary,.dlq-backdrop .dlq-foot{flex-shrink:0}
+.dlq-backdrop .dlq-sources-list{
+  flex:1 1 auto;min-height:84px;max-height:208px;overflow-y:auto;padding-right:3px;
+}
+.dl-quality-pop.shake-lock{animation:dlqShake .28s ease}
+@keyframes dlqShake{
+  0%,100%{transform:translateX(0)}
+  25%{transform:translateX(-5px)}
+  75%{transform:translateX(5px)}
+}
+
+/* 3. Floating Live Visual Download Progress Capsule */
+.live-dl-capsule{
+  position:fixed;right:20px;bottom:calc(var(--player-h) + 22px);z-index:45;
+  width:min(336px, calc(100vw - 32px));padding:10px 12px;border-radius:16px;
+  display:flex;align-items:center;gap:10px;
+  background:var(--menu-bg);backdrop-filter:saturate(200%) blur(28px);-webkit-backdrop-filter:saturate(200%) blur(28px);
+  border:1px solid color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow:0 12px 34px rgba(0,0,0,.26);
+  transition:opacity .22s, transform .22s;
+}
+.live-dl-capsule[hidden]{display:none!important}
+.live-dl-capsule.is-done{border-color:rgba(16,185,129,.45)}
+.ldc-ring-wrap{position:relative;width:38px;height:38px;flex-shrink:0;display:grid;place-items:center}
+.ldc-ring{width:38px;height:38px;transform:rotate(-90deg)}
+.ldc-ring-bg{fill:none;stroke:var(--line-2);stroke-width:3}
+.ldc-ring-fg{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;transition:stroke-dashoffset .22s ease, stroke .2s}
+.live-dl-capsule.is-done .ldc-ring-fg{stroke:#10B981}
+.ldc-pct{position:absolute;font-family:var(--font-m);font-size:9.5px;font-weight:700;color:var(--text)}
+.ldc-body{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.ldc-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ldc-top strong{font-size:12px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ldc-queue-tag{
+  font-size:10px;font-weight:600;padding:1px 6px;border-radius:999px;flex-shrink:0;
+  color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-ring);
+}
+.ldc-bar{height:4px;border-radius:999px;background:var(--line);overflow:hidden}
+.ldc-bar i{display:block;height:100%;width:0%;border-radius:999px;background:var(--accent);transition:width .22s ease, background .2s}
+.live-dl-capsule.is-done .ldc-bar i{background:#10B981}
+.ldc-meta{font-family:var(--font-m);font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ldc-acts{display:flex;align-items:center;gap:2px;flex-shrink:0}
+
+/* 4. NAS Migration Live Progress Bar */
+.storage-mig-prog{
+  padding:9px 11px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-ring);
+  display:flex;flex-direction:column;gap:6px;
+}
+.smp-top{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--text)}
+.smp-top b{font-family:var(--font-m);color:var(--accent)}
+
+/* 5. Search Home Inspiration Carousel + Pin Button & Ambient Preset Bar + Plaza Clear */
+.inspo-hub-bar{display:flex;align-items:center;gap:6px}
+.inspo-hub-bar .inspo-hub-tabs{flex:1}
+.inspo-pin-btn{
+  display:inline-flex;align-items:center;gap:3.5px;height:30px;padding:0 9px;border-radius:8px;
+  font-size:11px;font-weight:600;color:var(--muted);background:var(--surface-soft);border:1px solid var(--line);
+  cursor:pointer;flex-shrink:0;transition:all .14s;
+}
+.inspo-pin-btn .sf{width:12px;height:12px}
+.inspo-pin-btn:hover{color:var(--text);background:var(--surface-hover)}
+.inspo-pin-btn.pinned{
+  color:var(--accent);background:var(--accent-soft);border-color:var(--accent-ring);
+}
+.amb-preset-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.plaza-search-form{position:relative}
+.plaza-clear-btn{margin-right:4px}
+.fx-scifi-tag{
+  display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;
+  font-size:9.5px;font-weight:650;color:#0EA5E9;background:rgba(14,165,233,.13);
+  vertical-align:middle;line-height:1.35;
+}

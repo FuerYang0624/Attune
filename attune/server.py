@@ -2986,8 +2986,54 @@ DL_LOCK = threading.Lock()
 
 
 def _safe_name(name):
-    name = re.sub(r'[\\/:*?"<>|]', '_', name or 'track').strip()
-    return name[:120] or 'track'
+    s = re.sub(r'\s*/\s*', '、', str(name or 'track'))
+    s = re.sub(r'[\\/:*?"<>|]+', ' ', s)
+    s = re.sub(r'\s+', ' ', s).strip().strip('.')
+    return s[:120] or 'track'
+
+
+def _clean_macos_appledouble_junk(root_dir: str):
+    """Remove macOS AppleDouble '._*' metadata stub files (magic 0x00051607) on external/NAS volumes."""
+    if not root_dir or not os.path.isdir(root_dir):
+        return
+    if sys.platform == 'darwin':
+        if os.path.isfile('/usr/bin/xattr'):
+            try:
+                subprocess.run(['/usr/bin/xattr', '-cr', root_dir], timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+        if os.path.isfile('/usr/sbin/dot_clean'):
+            try:
+                subprocess.run(['/usr/sbin/dot_clean', '-m', root_dir], timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+    def _try_remove_appledouble(fp: str):
+        try:
+            sz = os.path.getsize(fp)
+            if sz <= 65536:
+                with open(fp, 'rb') as f:
+                    hdr = f.read(4)
+                if hdr == b'\x00\x05\x16\x07' or sz == 4096:
+                    os.remove(fp)
+        except Exception:
+            pass
+
+    base_name = os.path.basename(root_dir.rstrip(os.sep))
+    parent_dir = os.path.dirname(root_dir.rstrip(os.sep))
+    if base_name and parent_dir and parent_dir.startswith('/Volumes/'):
+        sibling_stub = os.path.join(parent_dir, '._' + base_name)
+        if os.path.isfile(sibling_stub):
+            _try_remove_appledouble(sibling_stub)
+
+    try:
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = [d for d in dirnames if not d.startswith('.') and d not in {'@eaDir', '#recycle', '$RECYCLE.BIN', 'System Volume Information'}]
+            for fn in filenames:
+                if not fn.startswith('._'):
+                    continue
+                _try_remove_appledouble(os.path.join(dirpath, fn))
+    except Exception:
+        pass
 
 
 def _set_dl(download_id, **fields):
@@ -4751,12 +4797,21 @@ _GARBAGE_ID3_ARTIST_RE = re.compile(
 
 def _scan_local_downloads():
     AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape'}
+    SKIP_DIRS = {'@eadir', '#recycle', '$recycle.bin', 'system volume information', 'comments'}
     root_real = os.path.realpath(get_active_download_dir())
     items = []
     if not os.path.isdir(root_real):
         return items
-    for dirpath, _, filenames in os.walk(root_real):
+    if root_real.startswith('/Volumes/'):
+        _clean_macos_appledouble_junk(root_real)
+    for dirpath, dirnames, filenames in os.walk(root_real):
+        dirnames[:] = [
+            d for d in dirnames
+            if not d.startswith('.') and not d.startswith('._') and d.lower() not in SKIP_DIRS
+        ]
         for fn in filenames:
+            if fn.startswith('.') or fn.startswith('._'):
+                continue
             ext = os.path.splitext(fn)[1].lower()
             if ext not in AUDIO_EXTS:
                 continue
@@ -4765,6 +4820,8 @@ def _scan_local_downloads():
             try:
                 st = os.stat(full)
                 size_bytes = int(st.st_size)
+                if size_bytes < 16384:
+                    continue
                 size_mb = f'{size_bytes / 1048576:.2f} MB'
                 mtime = int(st.st_mtime)
             except Exception:
@@ -4772,7 +4829,7 @@ def _scan_local_downloads():
             stem = os.path.splitext(fn)[0]
             parts = stem.split(' - ', 1)
             fn_song = parts[0].strip() if len(parts) == 2 else stem
-            fn_singers = parts[1].strip().replace(' _ ', ' / ') if len(parts) == 2 else ''
+            fn_singers = parts[1].strip().replace(' _ ', ' / ').replace('、', ' / ') if len(parts) == 2 else ''
             song_name = fn_song
             singers = fn_singers or '本地音乐'
             album = ''
@@ -4897,8 +4954,26 @@ def _get_disk_usage_info(path_str: str) -> dict:
         return {'free_gb': 0.0, 'total_gb': 0.0}
 
 
+_MIGRATE_LOCK = threading.Lock()
+_MIGRATE_PROGRESS = {
+    'active': False,
+    'done': 0,
+    'total': 0,
+    'bytes': 0,
+    'current': '',
+}
+
+
+@app.route('/api/downloads/migrate-progress')
+def api_downloads_migrate_progress():
+    with _MIGRATE_LOCK:
+        snap = dict(_MIGRATE_PROGRESS)
+    pct = round(snap['done'] / snap['total'] * 100) if snap['total'] > 0 else 0
+    return jsonify({**snap, 'percent': min(100, pct), 'mb': round(snap['bytes'] / 1048576, 1)})
+
+
 def _migrate_download_library(src_dir: str, dst_dir: str, mode: str = 'move') -> dict:
-    """Byte-verified cross-volume / NAS migration of audio tracks, .lrc lyrics, and exported comments."""
+    """Byte-verified, xattr-free (zero AppleDouble '._*') cross-volume / NAS migration with live progress."""
     if mode not in ('move', 'copy'):
         return {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
     src_real = os.path.realpath(src_dir)
@@ -4907,60 +4982,81 @@ def _migrate_download_library(src_dir: str, dst_dir: str, mode: str = 'move') ->
         return {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
 
     ALLOWED_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape', '.lrc', '.md', '.txt'}
-    migrated = 0
-    skipped = 0
-    moved_bytes = 0
-    errors = []
-
-    for dirpath, _, filenames in os.walk(src_real):
-        # Prevent infinite recursion if dst is inside src
+    SKIP_DIRS = {'@eadir', '#recycle', '$recycle.bin', 'system volume information'}
+    file_jobs = []
+    for dirpath, dirnames, filenames in os.walk(src_real):
+        dirnames[:] = [d for d in dirnames if not d.startswith('.') and not d.startswith('._') and d.lower() not in SKIP_DIRS]
         dp_real = os.path.realpath(dirpath)
         if dp_real == dst_real or dp_real.startswith(dst_real + os.sep):
             continue
         for fn in filenames:
-            if fn.startswith('.'):
+            if fn.startswith('.') or fn.startswith('._'):
                 continue
             ext = os.path.splitext(fn)[1].lower()
             if ext not in ALLOWED_EXTS:
                 continue
             s_full = os.path.join(dirpath, fn)
             rel = os.path.relpath(s_full, src_real)
-            d_full = os.path.join(dst_real, rel)
+            file_jobs.append((s_full, os.path.join(dst_real, rel), fn))
+
+    with _MIGRATE_LOCK:
+        _MIGRATE_PROGRESS.update({'active': True, 'done': 0, 'total': len(file_jobs), 'bytes': 0, 'current': ''})
+
+    migrated = 0
+    skipped = 0
+    moved_bytes = 0
+    errors = []
+
+    try:
+        for idx, (s_full, d_full, fn) in enumerate(file_jobs, 1):
+            with _MIGRATE_LOCK:
+                _MIGRATE_PROGRESS['current'] = fn
             try:
                 os.makedirs(os.path.dirname(d_full), exist_ok=True)
                 s_size = os.path.getsize(s_full)
                 if os.path.isfile(d_full) and os.path.getsize(d_full) >= s_size:
-                    # Target already has equal or larger file; if move mode, safe to remove duplicate source
                     if mode == 'move':
                         try:
                             os.remove(s_full)
                         except Exception:
                             pass
                     skipped += 1
-                    continue
-                tmp_dst = d_full + '.migrating'
-                shutil.copy2(s_full, tmp_dst)
-                if os.path.getsize(tmp_dst) != s_size:
-                    try:
-                        os.remove(tmp_dst)
-                    except Exception:
-                        pass
-                    raise IOError(f'字节校验不一致：{fn}')
-                os.replace(tmp_dst, d_full)
-                if mode == 'move':
-                    os.remove(s_full)
-                migrated += 1
-                moved_bytes += s_size
+                else:
+                    tmp_dst = d_full + '.part'
+                    # Pure content copy without macOS xattr so SMB/exFAT NAS never spawns '._*' ghost files!
+                    shutil.copyfile(s_full, tmp_dst)
+                    if os.path.getsize(tmp_dst) != s_size:
+                        try:
+                            os.remove(tmp_dst)
+                        except Exception:
+                            pass
+                        raise IOError(f'字节校验不一致：{fn}')
+                    os.replace(tmp_dst, d_full)
+                    if mode == 'move':
+                        os.remove(s_full)
+                    migrated += 1
+                    moved_bytes += s_size
             except Exception as exc:
                 errors.append(f'{fn}: {exc}')
+            with _MIGRATE_LOCK:
+                _MIGRATE_PROGRESS['done'] = idx
+                _MIGRATE_PROGRESS['bytes'] = moved_bytes
+    finally:
+        with _MIGRATE_LOCK:
+            _MIGRATE_PROGRESS['active'] = False
+            _MIGRATE_PROGRESS['current'] = ''
+
+    if dst_real.startswith('/Volumes/'):
+        _clean_macos_appledouble_junk(dst_real)
 
     if mode == 'move':
         for dirpath, dirnames, filenames in os.walk(src_real, topdown=False):
             if os.path.realpath(dirpath) == src_real:
                 continue
             try:
-                if not os.listdir(dirpath):
-                    os.rmdir(dirpath)
+                rem = [x for x in os.listdir(dirpath) if x not in ('.DS_Store',) and not x.startswith('._')]
+                if not rem:
+                    shutil.rmtree(dirpath, ignore_errors=True)
             except Exception:
                 pass
 
@@ -6828,23 +6924,68 @@ def api_home_era():
 
 
 def _fast_quick_track(query):
-    """Ultra-fast single track metadata resolver for Era Time Machine & Blind Box."""
+    """Ultra-fast multi-platform single track metadata resolver (QQ Music Primary + NetEase POST + Kuwo Fallback)."""
+    # 1. Primary: QQ Music Desktop Search (fast, zero -460 rate-limit, clean studio originals & HD covers!)
     try:
-        r = requests.get(
-            'https://music.163.com/api/search/get/web',
-            params={'s': query, 'type': 1, 'offset': 0, 'limit': 2},
+        payload = {
+            'req_1': {
+                'module': 'music.search.SearchCgiService',
+                'method': 'DoSearchForQQMusicDesktop',
+                'param': {'query': query, 'page_num': 1, 'num_per_page': 3, 'search_type': 0},
+            }
+        }
+        r = requests.post(
+            'https://u.y.qq.com/cgi-bin/musicu.fcg',
+            json=payload,
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://y.qq.com/'},
+            timeout=2.8, verify=False,
+        )
+        songs = (((r.json().get('req_1') or {}).get('data') or {}).get('body') or {}).get('song', {}).get('list') or []
+        if songs:
+            s = songs[0]
+            mid = str(s.get('mid') or s.get('id') or '')
+            name = (s.get('title') or s.get('name') or query).strip()
+            artists = ' / '.join(a.get('name', '') for a in (s.get('singer') or []) if a.get('name')) or '未知艺人'
+            alb_obj = s.get('album') or {}
+            alb = alb_obj.get('title') or alb_obj.get('name') or '单曲'
+            alb_mid = alb_obj.get('mid') or ''
+            pic = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
+            dur = int(s.get('interval') or 0)
+            return {
+                'track_id': f'QQMusicClient:{mid}',
+                'source_id': 'QQMusicClient',
+                'source': 'QQMusicClient',
+                'source_label': 'QQ音乐',
+                'identifier': mid,
+                'song_name': name,
+                'singers': artists,
+                'album': alb,
+                'cover_url': pic,
+                'duration_sec': dur,
+                'duration': f'{dur // 60}:{dur % 60:02d}' if dur > 0 else '—',
+                'lossless': True,
+            }
+    except Exception:
+        pass
+
+    # 2. Secondary: NetEase CloudSearch POST API
+    try:
+        r = requests.post(
+            'https://music.163.com/api/cloudsearch/pc',
+            data={'s': query, 'type': 1, 'offset': 0, 'limit': 2},
             headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
-            timeout=3.5,
+            timeout=2.8, verify=False,
         )
         songs = ((r.json().get('result') or {}).get('songs') or []) if r.status_code == 200 else []
         if songs:
             s = songs[0]
             sid = str(s.get('id') or '')
-            name = s.get('name') or query
-            artists = ' / '.join(a.get('name', '') for a in (s.get('artists') or []) if a.get('name')) or '未知艺人'
-            alb = (s.get('album') or {}).get('name') or '单曲'
-            pic = (s.get('album') or {}).get('picUrl') or ''
-            dur = int((s.get('duration') or 0) / 1000)
+            name = (s.get('name') or query).strip()
+            artists = ' / '.join(a.get('name', '') for a in (s.get('ar') or s.get('artists') or []) if a.get('name')) or '未知艺人'
+            al = s.get('al') or s.get('album') or {}
+            alb = al.get('name') or '单曲'
+            pic = al.get('picUrl') or ''
+            dur = int((s.get('dt') or s.get('duration') or 0) / 1000)
             return {
                 'track_id': f'NeteaseMusicClient:{sid}',
                 'source_id': 'NeteaseMusicClient',

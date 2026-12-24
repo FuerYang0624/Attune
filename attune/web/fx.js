@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Attune (知音) — 24-Mode Full-Screen Music-Reactive Choreography & Poetic FX Engine (v3.3.0)
+ * Attune (知音) — 28-Mode Sci-Fi Rhythmic & Full-Screen Music-Reactive FX Engine (v3.4.0)
  * 60fps GPU-friendly canvas synced live to Web Audio 512-FFT + Time-Domain Waveform + Adaptive Onset Beat Physics:
  *   Featured Full-Screen Concert & Poetic Choreography Modes (stage: true):
  *     1. symphony_stage  : 万象声场 — Panoramic Mirrored Dual-Wing 72-Band Ribbons, Oscilloscope & Bass Shockwaves
@@ -13,31 +13,35 @@
  */
 (function (global) {
   const FX_MODES = [
-    { id: 'off',             name: '关闭动效',   desc: '极简静谧，专注纯净阅读', stage: false },
-    { id: 'symphony_stage',  name: '万象声场',   desc: '全屏震撼 · 双翼全息音浪与鼓点震波', stage: true },
-    { id: 'dancing_aurora',  name: '极光舞绸',   desc: '全屏舞动 · 漫天流光绸带随旋律摇曳', stage: true },
-    { id: 'shanshui_wave',   name: '千里音卷',   desc: '全屏山水 · 七弦古琴共振与千里江山', stage: true },
-    { id: 'vortex_galaxy',   name: '星漩音洞',   desc: '全屏星河 · 3D 螺旋星系随重低音爆发', stage: true },
-    { id: 'cyber_equalizer', name: '全息舞台',   desc: '全屏演出 · 舞台追光灯束与镜像声浪', stage: true },
-    { id: 'bloom_mandala',   name: '声波曼陀罗', desc: '全屏绽放 · 几何声波花瓣随和弦旋转', stage: true },
-    { id: 'fluid_silk',      name: '丝绸流体',   desc: '旗舰光缎 · 苹果级柔和流体光波', stage: false },
-    { id: 'starlight_orbit', name: '星轨光环',   desc: '3D 奢华星盘 · 鎏金星轨随鼓轻震', stage: false },
-    { id: 'sound_lotus',     name: '水墨声莲',   desc: '东方意境 · 涟漪青莲随旋律绽放', stage: false },
-    { id: 'ink_ripples',     name: '高山流水',   desc: '知音专属 · 水墨远山与声波涟漪', stage: false },
-    { id: 'prism_ribbons',   name: '棱镜音波',   desc: '叠层流光丝带 · 随人声呼吸律动', stage: false },
-    { id: 'mesh_lava',       name: '流体极光',   desc: '液态渐变光球 · 丝滑氛围流动', stage: false },
-    { id: 'constellation',   name: '知音星图',   desc: '几何星轨粒子 · 鼠标互动与鼓点连线', stage: false },
-    { id: 'lantern_embers',  name: '孔明暖灯',   desc: '夜空暖光灯火 · 随旋律缓缓升腾', stage: false },
-    { id: 'piano_keys',      name: '琴键声浪',   desc: '悬浮立体琴键 · 随音跃动', stage: false },
-    { id: 'silk_wave',       name: '全息丝带',   desc: '多层频谱光波 · 柔滑流动', stage: false },
-    { id: 'radial_halo',     name: '脉冲声环',   desc: '黑胶光环频谱 · 鼓点扩散', stage: false },
-    { id: 'nebula_warp',     name: '星海跃迁',   desc: '3D 宇宙星尘 · 节拍加速', stage: false },
-    { id: 'cyber_grid',      name: '霓虹星穹',   desc: '氛围霓虹光雾 · 柔和地平频谱', stage: false },
-    { id: 'aurora_curtain',  name: '极光光幕',   desc: '北欧流光幕布 · 旋律摇曳', stage: false },
-    { id: 'fireflies',       name: '仲夏萤火',   desc: '星尘萤火粒子 · 星座连线', stage: false },
-    { id: 'winter_snow',     name: '节气飘雪',   desc: '冬至细雪晶体 · 微风轻落', stage: false },
-    { id: 'sakura_petals',   name: '暮春落樱',   desc: '立体花瓣轻舞 · 柔光漫飘', stage: false },
-    { id: 'rain_ripples',    name: '细雨涟漪',   desc: '斜风细雨丝 · 水面轻涟', stage: false },
+    { id: 'off',             name: '关闭动效',   desc: '极简静谧，专注纯净阅读', stage: false, scifi: false },
+    { id: 'quantum_pulse',   name: '量子声纹',   desc: '科幻精密 · 双轨干涉声波与脉冲微星', stage: false, scifi: true },
+    { id: 'halo_hud',        name: '星舰声环',   desc: '科幻星盘 · 全息刻度声环随鼓律动', stage: false, scifi: true },
+    { id: 'edge_aurora',     name: '灵动边缘',   desc: '零遮挡阅读 · 屏幕四边流光呼吸框', stage: false, scifi: true },
+    { id: 'matrix_wave',     name: '深空矩阵',   desc: '科幻声场 · 3D 粒子点阵波浪地平线', stage: false, scifi: true },
+    { id: 'symphony_stage',  name: '万象声场',   desc: '全屏舞台 · 双翼全息音浪与鼓点震波', stage: true, scifi: false },
+    { id: 'dancing_aurora',  name: '极光舞绸',   desc: '全屏舞动 · 漫天流光绸带随旋律摇曳', stage: true, scifi: false },
+    { id: 'shanshui_wave',   name: '千里音卷',   desc: '全屏山水 · 七弦古琴共振与千里江山', stage: true, scifi: false },
+    { id: 'vortex_galaxy',   name: '星漩音洞',   desc: '全屏星河 · 3D 螺旋星系随重低音爆发', stage: true, scifi: false },
+    { id: 'cyber_equalizer', name: '全息舞台',   desc: '全屏演出 · 舞台追光灯束与镜像声浪', stage: true, scifi: false },
+    { id: 'bloom_mandala',   name: '声波曼陀罗', desc: '全屏绽放 · 几何声波花瓣随和弦旋转', stage: true, scifi: false },
+    { id: 'fluid_silk',      name: '丝绸流体',   desc: '旗舰光缎 · 苹果级柔和流体光波', stage: false, scifi: false },
+    { id: 'starlight_orbit', name: '星轨光环',   desc: '3D 奢华星盘 · 鎏金星轨随鼓轻震', stage: false, scifi: false },
+    { id: 'sound_lotus',     name: '水墨声莲',   desc: '东方意境 · 涟漪青莲随旋律绽放', stage: false, scifi: false },
+    { id: 'ink_ripples',     name: '高山流水',   desc: '知音专属 · 水墨远山与声波涟漪', stage: false, scifi: false },
+    { id: 'prism_ribbons',   name: '棱镜音波',   desc: '叠层流光丝带 · 随人声呼吸律动', stage: false, scifi: false },
+    { id: 'mesh_lava',       name: '流体极光',   desc: '液态渐变光球 · 丝滑氛围流动', stage: false, scifi: false },
+    { id: 'constellation',   name: '知音星图',   desc: '几何星轨粒子 · 鼠标互动与鼓点连线', stage: false, scifi: false },
+    { id: 'lantern_embers',  name: '孔明暖灯',   desc: '夜空暖光灯火 · 随旋律缓缓升腾', stage: false, scifi: false },
+    { id: 'piano_keys',      name: '琴键声浪',   desc: '悬浮立体琴键 · 随音跃动', stage: false, scifi: false },
+    { id: 'silk_wave',       name: '全息丝带',   desc: '多层频谱光波 · 柔滑流动', stage: false, scifi: false },
+    { id: 'radial_halo',     name: '脉冲声环',   desc: '黑胶光环频谱 · 鼓点扩散', stage: false, scifi: false },
+    { id: 'nebula_warp',     name: '星海跃迁',   desc: '3D 宇宙星尘 · 节拍加速', stage: false, scifi: false },
+    { id: 'cyber_grid',      name: '霓虹星穹',   desc: '氛围霓虹光雾 · 柔和地平频谱', stage: false, scifi: false },
+    { id: 'aurora_curtain',  name: '极光光幕',   desc: '北欧流光幕布 · 旋律摇曳', stage: false, scifi: false },
+    { id: 'fireflies',       name: '仲夏萤火',   desc: '星尘萤火粒子 · 星座连线', stage: false, scifi: false },
+    { id: 'winter_snow',     name: '节气飘雪',   desc: '冬至细雪晶体 · 微风轻落', stage: false, scifi: false },
+    { id: 'sakura_petals',   name: '暮春落樱',   desc: '立体花瓣轻舞 · 柔光漫飘', stage: false, scifi: false },
+    { id: 'rain_ripples',    name: '细雨涟漪',   desc: '斜风细雨丝 · 水面轻涟', stage: false, scifi: false },
   ];
 
   let canvas = null;
@@ -230,8 +234,9 @@
   }
 
   function gainFactor() {
-    const base = intensity === 'soft' ? 0.68 : (intensity === 'vivid' ? 1.48 : 1.08);
-    return isImmersiveStage() ? base * 1.34 : base;
+    const base = intensity === 'soft' ? 0.56 : (intensity === 'vivid' ? 1.24 : 0.86);
+    // Keep normal reading views calm & non-distracting; unleash richer clarity in full-screen immersive stage
+    return isImmersiveStage() ? base * 1.12 : base * 0.72;
   }
 
   function sampleAudio() {
@@ -1374,6 +1379,193 @@
     }
   }
 
+  /* ========================================================================= */
+  /* 4 PRECISION NON-DISTRACTING SCI-FI RHYTHMIC MODES                         */
+  /* ========================================================================= */
+
+  /* SCI-FI 1: 量子声纹 (Quantum Pulse) — Ultra-Crisp Fine-Line Sci-Fi Interference Waves & Quantum Nodes */
+  function drawQuantumPulse(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const baseY = imm ? h * 0.82 : h - 106;
+    const cols = [c1, c2, '56,189,248'];
+
+    // Subtle baseline telemetry ruler ticks (leaves center 80% completely clear for reading!)
+    const tickY = baseY + 18;
+    const tickCount = 64;
+    for (let i = 0; i <= tickCount; i++) {
+      const frac = i / tickCount;
+      const x = frac * w;
+      const mirror = Math.abs(frac - 0.5) * 2;
+      const bin = freqData ? Math.min(freqData.length - 1, Math.floor(mirror * freqData.length * 0.62)) : 0;
+      const spec = freqData ? (freqData[bin] / 255) : 0.12;
+      const th = (i % 4 === 0 ? 7 : 3.5) + spec * 18 * gain;
+      const ta = Math.min(0.55, (light ? 0.18 : 0.34) * (0.35 + spec) * gain);
+      ctx.strokeStyle = `rgba(${i % 2 === 0 ? c1 : c2},${ta})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x, tickY);
+      ctx.lineTo(x, tickY - th);
+      ctx.stroke();
+    }
+
+    // Three razor-sharp phase-locked quantum sine + live waveform strings
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 6) {
+        const nx = x / w;
+        const env = Math.pow(Math.sin(nx * Math.PI), 0.85);
+        const ws = waveSampleAt((nx + k * 0.13) % 1);
+        const carrier = Math.sin(nx * (10 + k * 4) - t * (2.6 - k * 0.65) + swayAngle * 1.3);
+        const amp = (16 + smoothBass * 44 + Math.max(0, beatSpring) * 24) * gain * env;
+        const y = baseY - (ws * amp * 1.15 + carrier * amp * 0.42);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      const la = Math.min(0.86, (light ? 0.38 : (imm ? 0.72 : 0.52)) * (1 - k * 0.2) * gain);
+      ctx.strokeStyle = `rgba(${cols[k]},${la})`;
+      ctx.lineWidth = k === 0 ? 1.8 : 1.15;
+      ctx.stroke();
+    }
+
+    // Subtle Vinyl-Centered Sci-Fi Quantum Ring in Full-Screen Immersive Mode (Strictly on left platter side!)
+    if (imm) {
+      const vx = w * 0.24, vy = h * 0.47;
+      const vr = Math.min(w, h) * 0.24 * (1 + smoothBass * 0.08 + Math.max(0, beatSpring) * 0.05);
+      ctx.strokeStyle = `rgba(${c2},${Math.min(0.45, 0.28 * gain)})`;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath();
+      ctx.arc(vx, vy, vr, t * 0.3, t * 0.3 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  /* SCI-FI 2: 星舰声环 (Halo HUD) — Jarvis-Inspired Concentric Precision Tech Rings & Micro-Needles */
+  function drawHaloHud(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    // Anchor around vinyl platter in immersive mode so lyrics on the right remain 100% unobstructed!
+    const cx = imm ? w * 0.245 : w * 0.54;
+    const cy = imm ? h * 0.47 : h * 0.50;
+    const baseR = Math.min(w, h) * (imm ? 0.235 : 0.22) * (1 + smoothBass * 0.06 + Math.max(0, beatSpring) * 0.045);
+
+    ctx.translate(cx, cy);
+    // Outer segmented telemetry arcs
+    const arcs = [
+      { r: baseR * 1.02, sp: 0.24, dash: [18, 10, 4, 10], col: c1, lw: 1.3 },
+      { r: baseR * 1.18, sp: -0.18, dash: [36, 18], col: c2, lw: 1.1 },
+      { r: baseR * 1.34, sp: 0.11, dash: [3, 9], col: '56,189,248', lw: 1.2 },
+    ];
+    for (const ac of arcs) {
+      ctx.save();
+      ctx.rotate(t * ac.sp + swayAngle * 0.14);
+      ctx.setLineDash(ac.dash);
+      ctx.strokeStyle = `rgba(${ac.col},${Math.min(0.56, (light ? 0.20 : (imm ? 0.44 : 0.28)) * gain)})`;
+      ctx.lineWidth = ac.lw;
+      ctx.beginPath();
+      ctx.arc(0, 0, ac.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.setLineDash([]);
+
+    // 72 Precision Radial Frequency Needles
+    const count = 72;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + t * 0.08;
+      const bin = freqData ? Math.min(freqData.length - 1, Math.floor(((i % 36) / 36) * freqData.length * 0.62)) : 0;
+      const val = freqData ? (freqData[bin] / 255) : (0.14 + 0.06 * Math.sin(t * 2 + i));
+      const len = (4 + val * 38 + Math.max(0, beatSpring) * 10) * gain;
+      const r0 = baseR * 1.05;
+      const col = i % 3 === 0 ? '56,189,248' : (i % 2 === 0 ? c1 : c2);
+      const na = Math.min(0.76, (light ? 0.26 : (imm ? 0.58 : 0.34)) * (0.3 + val) * gain);
+      ctx.strokeStyle = `rgba(${col},${na})`;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
+      ctx.lineTo(Math.cos(ang) * (r0 + len), Math.sin(ang) * (r0 + len));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* SCI-FI 3: 灵动边缘 (Edge Aurora) — VisionOS / Siri Perimeter Sonic Glow (0% Center Obstruction!) */
+  function drawEdgeAurora(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const depth = (26 + smoothBass * 54 + Math.max(0, beatSpring) * 28) * gain;
+    const baseA = Math.min(0.52, (light ? 0.18 : 0.36) * (0.65 + smoothBass * 0.85) * gain);
+    const sweep = (Math.sin(t * 0.9) * 0.5 + 0.5);
+    const colA = sweep > 0.5 ? c1 : c2;
+    const colB = sweep > 0.5 ? c2 : c1;
+
+    // Top edge glow
+    const gt = ctx.createLinearGradient(0, 0, 0, depth);
+    gt.addColorStop(0, `rgba(${colA},${baseA})`);
+    gt.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gt;
+    ctx.fillRect(0, 0, w, depth);
+
+    // Bottom edge glow + subtle fine frequency wave along bottom border
+    const gb = ctx.createLinearGradient(0, h, 0, h - depth * 1.25);
+    gb.addColorStop(0, `rgba(${colB},${baseA * 1.1})`);
+    gb.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gb;
+    ctx.fillRect(0, h - depth * 1.25, w, depth * 1.25);
+
+    // Left & Right edge glows
+    const gl = ctx.createLinearGradient(0, 0, depth * 0.9, 0);
+    gl.addColorStop(0, `rgba(${c1},${baseA * 0.85})`);
+    gl.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gl;
+    ctx.fillRect(0, 0, depth * 0.9, h);
+
+    const gr = ctx.createLinearGradient(w, 0, w - depth * 0.9, 0);
+    gr.addColorStop(0, `rgba(${c2},${baseA * 0.85})`);
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(w - depth * 0.9, 0, depth * 0.9, h);
+    ctx.restore();
+  }
+
+  /* SCI-FI 4: 深空矩阵 (Matrix Wave) — 3D Floating Quantum Dot-Matrix Wave Field on Lower Horizon */
+  function drawMatrixWave(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const cols = 38, rows = 11;
+    const horizonY = imm ? h * 0.68 : h * 0.73;
+
+    for (let r = 0; r < rows; r++) {
+      const rz = (r + 1) / rows; // 0 = far horizon, 1 = foreground
+      const persp = Math.pow(rz, 1.55);
+      const yBase = horizonY + persp * (h - horizonY - 24);
+      const rowSpread = w * (0.62 + persp * 0.54);
+      const xStart = (w - rowSpread) * 0.5 + swayAngle * 22 * persp;
+
+      for (let c = 0; c < cols; c++) {
+        const cf = c / (cols - 1);
+        const x = xStart + cf * rowSpread;
+        if (x < -10 || x > w + 10) continue;
+        const distCenter = Math.hypot(cf - 0.5, rz - 0.45);
+        const ripple = Math.sin(distCenter * 15 - t * 3.1) * (12 + smoothBass * 28 + Math.max(0, beatSpring) * 16) * gain * persp;
+        const y = yBase - ripple;
+        const dotR = (0.9 + persp * 1.8) * (1 + Math.max(0, beatSpring) * 0.35);
+        const col = (c + r) % 2 === 0 ? c1 : c2;
+        const da = Math.min(0.82, (light ? 0.28 : (imm ? 0.62 : 0.42)) * rz * gain);
+        ctx.fillStyle = `rgba(${col},${da})`;
+        ctx.beginPath();
+        ctx.arc(x, y, dotR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   function frame() {
     const active = effectiveMode();
     if (!ctx || active === 'off') { rafId = 0; return; }
@@ -1385,6 +1577,10 @@
     const light = isLightMode();
 
     switch (active) {
+      case 'quantum_pulse':   drawQuantumPulse(gain, c1, c2, light); break;
+      case 'halo_hud':        drawHaloHud(gain, c1, c2, light); break;
+      case 'edge_aurora':     drawEdgeAurora(gain, c1, c2, light); break;
+      case 'matrix_wave':     drawMatrixWave(gain, c1, c2, light); break;
       case 'symphony_stage':  drawSymphonyStage(gain, c1, c2, light); break;
       case 'dancing_aurora':  drawDancingAurora(gain, c1, c2, light); break;
       case 'shanshui_wave':   drawShanshuiWave(gain, c1, c2, light); break;
@@ -1464,7 +1660,7 @@
     setImmersiveAutoStage: (active) => {
       if (active) {
         if (mode === 'off' && localStorage.getItem('attune_imm_fx_manual_off') !== '1') {
-          tempOverrideMode = 'symphony_stage';
+          tempOverrideMode = 'quantum_pulse';
           start();
         } else {
           resize();

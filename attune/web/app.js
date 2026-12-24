@@ -700,7 +700,7 @@ const THEME_NAMES = {
 };
 const DARK_THEMES = new Set(['dark', 'cosmos', 'quantum', 'cyber_neon', 'starlight_gold', 'aurora', 'sunset', 'kyoto', 'vinyl_noir']);
 const LIGHT_THEMES = new Set(['light', 'paper', 'mist_blue', 'sakura_glass', 'mint_dew', 'lavender_frost']);
-const THEME_AUTO_FX = { cosmos: 'vortex_galaxy', quantum: 'cyber_equalizer', cyber_neon: 'symphony_stage', sakura_glass: 'sakura_petals' };
+const THEME_AUTO_FX = { cosmos: 'quantum_pulse', quantum: 'halo_hud', cyber_neon: 'matrix_wave', sakura_glass: 'sakura_petals' };
 
 let lastLightTheme = localStorage.getItem('attune_last_light_theme') || 'light';
 let lastDarkTheme = localStorage.getItem('attune_last_dark_theme') || 'dark';
@@ -898,10 +898,12 @@ if (window.AttuneFX) {
     window.AttuneFX.MODES.forEach(m => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'fx-chip' + (m.stage ? ' is-stage' : '');
+      b.className = 'fx-chip' + (m.stage ? ' is-stage' : '') + (m.scifi ? ' is-scifi' : '');
       b.dataset.fxMode = m.id;
-      const stageBadge = m.stage ? `<span class="fx-stage-tag">全屏震撼</span>` : '';
-      b.innerHTML = `<strong>${esc(m.name)}${stageBadge}</strong><small>${esc(m.desc || '')}</small>`;
+      const badge = m.scifi
+        ? `<span class="fx-scifi-tag">科幻律动</span>`
+        : (m.stage ? `<span class="fx-stage-tag">全屏舞台</span>` : '');
+      b.innerHTML = `<strong>${esc(m.name)}${badge}</strong><small>${esc(m.desc || '')}</small>`;
       prefFxGrid.appendChild(b);
     });
   }
@@ -1221,9 +1223,23 @@ function restoreTabEntry(entry) {
         if ($('#importSourceSelect')) $('#importSourceSelect').value = entry.source || 'auto';
         if ($('#importBackPlazaBtn')) $('#importBackPlazaBtn').hidden = false;
         runImportPlaylist(entry.url, entry.source || 'auto', true);
+      } else if (entry.kind === 'plaza_search') {
+        if ($('#importBackPlazaBtn')) $('#importBackPlazaBtn').hidden = true;
+        setImportSubTab('plaza', true);
+        plazaKeyword = entry.query || '';
+        if ($('#plazaSearchInput')) $('#plazaSearchInput').value = plazaKeyword;
+        syncPlazaSearchUI();
+        browsePlazaPlaylists(false, false);
       } else {
         if ($('#importBackPlazaBtn')) $('#importBackPlazaBtn').hidden = true;
+        const wasSearching = Boolean(plazaKeyword);
+        plazaKeyword = '';
+        if ($('#plazaSearchInput')) $('#plazaSearchInput').value = '';
+        syncPlazaSearchUI();
         setImportSubTab(entry.subTab || 'plaza', true);
+        if (wasSearching && (entry.subTab || 'plaza') === 'plaza') {
+          browsePlazaPlaylists(false, false);
+        }
       }
     } else if (entry.view === 'playlist' && entry.playlistId) {
       openPlaylist(entry.playlistId);
@@ -1681,7 +1697,6 @@ function closeAllMenus() {
   if ($('#immTuningPop')) $('#immTuningPop').hidden = true;
   if ($('#immLyricPop')) $('#immLyricPop').hidden = true;
   if ($('#immFxPop')) $('#immFxPop').hidden = true;
-  if ($('#dlQualityPop')) $('#dlQualityPop').hidden = true;
   if ($('#playQualPop')) $('#playQualPop').hidden = true;
   if ($('#lrcToolsPop')) $('#lrcToolsPop').hidden = true;
 }
@@ -2020,29 +2035,16 @@ async function openReportModal() {
   }
 }
 function syncSidebarQuickActives() {
-  if ($('#navReport')) $('#navReport').classList.toggle('active', Boolean($('#reportModal') && !$('#reportModal').hidden));
-  if ($('#navQuickSync')) {
-    const syncOpen = Boolean($('#prefsModal') && !$('#prefsModal').hidden && $('#ppSync') && $('#ppSync').classList.contains('active'));
-    $('#navQuickSync').classList.toggle('active', syncOpen);
-  }
+  const syncOpen = Boolean($('#prefsModal') && !$('#prefsModal').hidden && $('#ppSync') && $('#ppSync').classList.contains('active'));
+  if ($('#footSyncBtn')) $('#footSyncBtn').classList.toggle('active', syncOpen);
+  if ($('#navQuickSync')) $('#navQuickSync').classList.toggle('active', syncOpen);
 }
 
 $('#openReportBtn').onclick = () => { openReportModal(); syncSidebarQuickActives(); };
 $('#reportModalClose').onclick = () => { $('#reportModal').hidden = true; syncSidebarQuickActives(); };
 $('#reportModal').addEventListener('click', (e) => { if (e.target.id === 'reportModal') { $('#reportModal').hidden = true; syncSidebarQuickActives(); } });
-if ($('#navReport')) {
-  $('#navReport').onclick = () => {
-    if (!$('#reportModal').hidden) {
-      $('#reportModal').hidden = true;
-      syncSidebarQuickActives();
-      return;
-    }
-    openReportModal();
-    syncSidebarQuickActives();
-  };
-}
-if ($('#navQuickSync')) {
-  $('#navQuickSync').onclick = () => {
+if ($('#footSyncBtn')) {
+  $('#footSyncBtn').onclick = () => {
     const isSyncOpen = !$('#prefsModal').hidden && $('#ppSync') && $('#ppSync').classList.contains('active');
     if (isSyncOpen) {
       $('#prefsModal').hidden = true;
@@ -2056,6 +2058,9 @@ if ($('#navQuickSync')) {
 }
 if ($('#prefsModalClose')) {
   $('#prefsModalClose').addEventListener('click', () => setTimeout(syncSidebarQuickActives, 10));
+}
+if ($('#prefsModal')) {
+  $('#prefsModal').addEventListener('click', () => setTimeout(syncSidebarQuickActives, 10));
 }
 
 let activeRecMode = localStorage.getItem('attune_rec_mode') || 'balanced';
@@ -2081,14 +2086,14 @@ function renderDailyData(data, seed = 0) {
   dailyData = data;
   const tracks = data.tracks || [];
   const modeLabels = {
-    balanced: ['知音真味推荐 · 均衡', '45% 挚爱歌手深挖 + 35% 同频邻域歌手 + 20% 多榜高口碑精选'],
-    familiar: ['挚爱歌手深挖', '专注为你发掘常听与已下载喜爱歌手的经典原版与遗珠'],
-    explore:  ['同频新声探索', '顺着你的曲风亲和图谱，探索同流派高契合度相似歌手与新曲'],
+    balanced: ['知音均衡', '融合挚爱歌手与同频曲风推荐'],
+    familiar: ['挚爱深挖', '发掘常听与收藏歌手的经典与遗珠'],
+    explore:  ['同频探索', '顺着曲风亲和图谱探索相似新声'],
   };
   const [badgeTxt, subTxt] = modeLabels[activeRecMode] || modeLabels.balanced;
   $('#dailyBadge').textContent = badgeTxt;
   $('#dailySub').textContent = subTxt;
-  if ($('#dailyCountHint')) $('#dailyCountHint').textContent = `${tracks.length} 首 · 悬停点击 × 可减少不喜欢的风格`;
+  if ($('#dailyCountHint')) $('#dailyCountHint').textContent = `${tracks.length} 首`;
 
   // Render auto-learned Taste DNA strip
   const dnaBox = $('#tasteDnaStrip');
@@ -2798,13 +2803,58 @@ if ($('#searchLinkImportNowBtn')) {
     if ($('#importForm')) $('#importForm').requestSubmit();
   };
 }
+const INSPO_ORDER = ['comment', 'blindbox', 'quiz'];
+let activeInspoTab = 'comment';
+let inspoPinned = localStorage.getItem('attune_inspo_pinned') === '1';
+let inspoHovering = false;
+let inspoBlindboxAutoRolled = false;
+
+function switchInspoTab(target) {
+  if (!INSPO_ORDER.includes(target)) target = 'comment';
+  activeInspoTab = target;
+  $$('#homeInspoTabs [data-inspo]').forEach(b => b.classList.toggle('active', b.dataset.inspo === target));
+  $$('#homeInspoHub [data-inspo-pane]').forEach(p => { p.hidden = p.dataset.inspoPane !== target; });
+  if (target === 'blindbox' && !inspoBlindboxAutoRolled) {
+    inspoBlindboxAutoRolled = true;
+    setTimeout(() => {
+      if ($('#blindboxStage') && !$('#blindboxStage .bb-result')) rollBlindBox();
+    }, 60);
+  }
+}
+
+function syncInspoPinUI() {
+  const btn = $('#inspoPinBtn');
+  const txt = $('#inspoPinTxt');
+  if (!btn || !txt) return;
+  btn.classList.toggle('pinned', inspoPinned);
+  txt.textContent = inspoPinned ? '已固定' : '轮播';
+  btn.title = inspoPinned ? '已固定当前卡片，点击开启三栏自动轮播' : '三栏自动轮播中，点击可固定灵魂热评签或当前卡片';
+}
+
 $$('#homeInspoTabs [data-inspo]').forEach(tab => {
-  tab.onclick = () => {
-    const target = tab.dataset.inspo;
-    $$('#homeInspoTabs [data-inspo]').forEach(b => b.classList.toggle('active', b === tab));
-    $$('#homeInspoHub [data-inspo-pane]').forEach(p => { p.hidden = p.dataset.inspoPane !== target; });
-  };
+  tab.onclick = () => switchInspoTab(tab.dataset.inspo);
 });
+if ($('#homeInspoHub')) {
+  $('#homeInspoHub').addEventListener('mouseenter', () => { inspoHovering = true; });
+  $('#homeInspoHub').addEventListener('mouseleave', () => { inspoHovering = false; });
+}
+if ($('#inspoPinBtn')) {
+  $('#inspoPinBtn').onclick = () => {
+    inspoPinned = !inspoPinned;
+    localStorage.setItem('attune_inspo_pinned', inspoPinned ? '1' : '0');
+    syncInspoPinUI();
+    const tabNames = { comment: '灵魂热评签', blindbox: '知音盲盒', quiz: '听词猜歌' };
+    toast(inspoPinned ? `已固定「${tabNames[activeInspoTab] || '灵魂热评签'}」` : '已开启灵感卡片自动轮播');
+  };
+}
+syncInspoPinUI();
+setInterval(() => {
+  if (inspoPinned || inspoHovering || document.hidden) return;
+  if (activeView !== 'search' || !$('#placeholder') || $('#placeholder').hidden) return;
+  const idx = INSPO_ORDER.indexOf(activeInspoTab);
+  const next = INSPO_ORDER[(idx + 1) % INSPO_ORDER.length];
+  switchInspoTab(next);
+}, 9500);
 
 /* ------------------------------------------------------------------ */
 /* Metadata Sanitization, Deduplication & Ringtone/Preview Filter      */
@@ -3202,17 +3252,72 @@ function setImportSubTab(tab, fromNav = false) {
 $('#itabLink').onclick = () => setImportSubTab('link');
 $('#itabPlaza').onclick = () => setImportSubTab('plaza');
 
+function syncPlazaSearchUI() {
+  const inp = $('#plazaSearchInput');
+  const hasInput = Boolean((inp && inp.value.trim()) || plazaKeyword);
+  if ($('#plazaSearchClearBtn')) $('#plazaSearchClearBtn').hidden = !hasInput;
+  if ($('#plazaClearSearchBtn')) $('#plazaClearSearchBtn').hidden = !plazaKeyword;
+}
+
+function clearPlazaSearch(pushNav = false) {
+  const hadKw = Boolean(plazaKeyword);
+  plazaKeyword = '';
+  if ($('#plazaSearchInput')) $('#plazaSearchInput').value = '';
+  syncPlazaSearchUI();
+  if ($('#plazaCuratedSec')) $('#plazaCuratedSec').hidden = false;
+  if ($('#plazaToggleCuratedBtn')) $('#plazaToggleCuratedBtn').hidden = true;
+  if (pushNav && hadKw) {
+    pushTabEntry('import', { kind: 'plaza', subTab: 'plaza', label: '歌单广场' });
+  }
+  browsePlazaPlaylists(false, false);
+}
+
+if ($('#plazaSearchInput')) {
+  $('#plazaSearchInput').addEventListener('input', () => syncPlazaSearchUI());
+  $('#plazaSearchInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ($('#plazaSearchInput').value || plazaKeyword)) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearPlazaSearch(true);
+    }
+  });
+}
+if ($('#plazaSearchClearBtn')) {
+  $('#plazaSearchClearBtn').onclick = () => clearPlazaSearch(true);
+}
+if ($('#plazaClearSearchBtn')) {
+  $('#plazaClearSearchBtn').onclick = () => clearPlazaSearch(true);
+}
+if ($('#plazaRefreshBtn')) {
+  $('#plazaRefreshBtn').onclick = () => {
+    const hadKw = Boolean(plazaKeyword);
+    plazaKeyword = '';
+    if ($('#plazaSearchInput')) $('#plazaSearchInput').value = '';
+    syncPlazaSearchUI();
+    loadCuratedPlaza(true);
+    browsePlazaPlaylists(false, false);
+    toast(hadKw ? '已退出歌单搜索并刷新全部精选' : '已刷新歌单广场');
+  };
+}
+
 $('#plazaSearchForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  plazaKeyword = $('#plazaSearchInput').value.trim();
-  browsePlazaPlaylists(false, Boolean(plazaKeyword));
+  const kw = $('#plazaSearchInput').value.trim();
+  if (!kw) {
+    clearPlazaSearch(true);
+    return;
+  }
+  plazaKeyword = kw;
+  syncPlazaSearchUI();
+  pushTabEntry('import', { kind: 'plaza_search', subTab: 'plaza', query: plazaKeyword, label: `歌单搜索 · ${plazaKeyword}` });
+  browsePlazaPlaylists(false, true);
 });
 if ($('#plazaToggleCuratedBtn')) {
   $('#plazaToggleCuratedBtn').onclick = () => {
     const sec = $('#plazaCuratedSec');
     if (!sec) return;
     sec.hidden = !sec.hidden;
-    $('#plazaToggleCuratedBtn').textContent = sec.hidden ? '展开 Attune 策展推荐' : '收起 Attune 策展推荐';
+    $('#plazaToggleCuratedBtn').textContent = sec.hidden ? '展开策展歌单' : '收起策展歌单';
   };
 }
 $$('#plazaPlatformTabs [data-pplat]').forEach(btn => {
@@ -3227,6 +3332,7 @@ $$('#plazaTags .tag-pill').forEach(btn => {
     plazaCategory = btn.dataset.pq || '全部精选';
     plazaKeyword = '';
     if ($('#plazaSearchInput')) $('#plazaSearchInput').value = '';
+    syncPlazaSearchUI();
     if ($('#plazaCuratedSec')) $('#plazaCuratedSec').hidden = false;
     if ($('#plazaToggleCuratedBtn')) $('#plazaToggleCuratedBtn').hidden = true;
     $$('#plazaTags .tag-pill').forEach(b => b.classList.toggle('active', b === btn));
@@ -3289,11 +3395,12 @@ async function browsePlazaPlaylists(append = false, focusPublic = false) {
 
   // When user searches for public playlists, collapse Curated section & smoothly jump straight to Public Playlists!
   if (!append) {
+    syncPlazaSearchUI();
     const curSec = $('#plazaCuratedSec');
     const togBtn = $('#plazaToggleCuratedBtn');
     if (plazaKeyword) {
       if (curSec) curSec.hidden = true;
-      if (togBtn) { togBtn.hidden = false; togBtn.textContent = '展开 Attune 策展推荐'; }
+      if (togBtn) { togBtn.hidden = false; togBtn.textContent = '展开策展歌单'; }
     } else {
       if (curSec) curSec.hidden = false;
       if (togBtn) togBtn.hidden = true;
@@ -3306,21 +3413,21 @@ async function browsePlazaPlaylists(append = false, focusPublic = false) {
   }
 
   const platLabels = {
-    all: '全网多平台精选', hq: '全网口碑精品', netease: '网易云音乐',
+    all: '全网精选', hq: '口碑精品', netease: '网易云音乐',
     qq: 'QQ 音乐', migu: '咪咕音乐', kugou: '酷狗音乐', kuwo: '酷我音乐',
-    soda: '汽水 / 抖音', global: '海外全球精选',
+    soda: '汽水 / 抖音', global: '海外全球',
   };
   const scope = plazaKeyword ? `搜索「${plazaKeyword}」` : `${platLabels[plazaPlatform] || '全网精选'} · ${plazaCategory}`;
   const loadWrap = $('#plazaLoadMoreWrap');
   const loadBtn = $('#plazaLoadMoreBtn');
   if (append && loadBtn) { loadBtn.disabled = true; loadBtn.textContent = '正在加载更多歌单…'; }
   else {
-    setStatus('#importStatus', true, `正在聚合 ${scope} 歌单…`);
+    setStatus('#importStatus', true, `正在加载 ${scope}…`);
     $('#plazaGridWrap').hidden = false;
     $('#importResultsWrap').hidden = true;
     $('#importToolbar').hidden = true;
-    if ($('#plazaPublicHint')) $('#plazaPublicHint').textContent = `${scope} · 全网好歌单不限平台，点击即刻播放`;
-    $('#plazaGrid').innerHTML = `<div class="loading-row" style="grid-column:1/-1"><span class="spin"></span> 正在同步全网各大平台高质量公开歌单…</div>`;
+    if ($('#plazaPublicHint')) $('#plazaPublicHint').textContent = scope;
+    $('#plazaGrid').innerHTML = `<div class="loading-row" style="grid-column:1/-1"><span class="spin"></span> 正在同步公开歌单…</div>`;
     if (loadWrap) loadWrap.hidden = true;
   }
   try {
@@ -3534,14 +3641,15 @@ async function loadLocalLibrary() {
     const sizeMb = Number(data.total_size_mb || 0);
     const sizeStr = sizeMb >= 1024 ? `${(sizeMb / 1024).toFixed(2)} GB` : `${Math.round(sizeMb)} MB`;
     $('#navLocalCount').textContent = String(localTracks.length);
-    $('#localMeta').textContent = `${localTracks.length} 首离线音频（共 ${sizeStr}）· 无需联网秒播${dupCnt > 0 ? ` · 检测到 ${dupCnt} 首重复文件` : ''}`;
-    if ($('#localDirPathTxt')) {
-      $('#localDirPathTxt').textContent = data.nas_unmounted
-        ? `NAS 未挂载（${data.unmounted_volume || data.configured_dir}），当前临时使用默认目录：${data.dir}`
-        : `存储目录：${data.dir || '~/.attune/downloads'}${data.is_custom_dir ? '（自定义 / NAS）' : ''}`;
-    }
+    const rawDir = String(data.dir || '~/.attune/downloads');
+    const shortDir = data.nas_unmounted
+      ? `NAS 未挂载 (${data.unmounted_volume || '临时回退默认目录'})`
+      : (data.is_custom_dir ? rawDir.replace(/^\/Users\/[^/]+/, '~') : '本机默认目录');
+    const metaParts = [`${localTracks.length} 首`, sizeStr, shortDir];
+    if (dupCnt > 0) metaParts.push(`${dupCnt} 首重复`);
+    $('#localMeta').textContent = metaParts.join(' · ');
     if ($('#prefsCurrentDlDir')) {
-      $('#prefsCurrentDlDir').textContent = `当前目录：${data.dir || '~/.attune/downloads'}（共 ${localTracks.length} 首 · ${sizeStr}）`;
+      $('#prefsCurrentDlDir').textContent = `当前目录：${rawDir}（${localTracks.length} 首 · ${sizeStr}）`;
     }
     if ($('#localDedupBtn')) {
       $('#localDedupBtn').textContent = dupCnt > 0 ? `查重清理 (${dupCnt})` : '查重清理';
@@ -3572,6 +3680,7 @@ window.__attuneOnPickedFolder = (pickedPath) => {
 async function openStorageDirModal() {
   const modal = $('#storageDirModal');
   if (!modal) return;
+  if ($('#storageMigProgBox')) $('#storageMigProgBox').hidden = true;
   modal.hidden = false;
   try {
     const info = await fetch('/api/downloads/dir').then(r => r.json());
@@ -3659,9 +3768,31 @@ if ($('#storageApplyBtn')) {
     const checkedRadio = document.querySelector('input[name="storageMigMode"]:checked');
     const migrateMode = checkedRadio ? checkedRadio.value : 'move';
     const btn = $('#storageApplyBtn');
+    const progBox = $('#storageMigProgBox');
+    const progTxt = $('#storageMigProgTxt');
+    const progPct = $('#storageMigProgPct');
+    const progFill = $('#storageMigProgFill');
     btn.disabled = true;
     const origTxt = btn.textContent;
-    btn.textContent = migrateMode === 'none' ? '正在切换目录…' : '正在安全迁移曲库与校验字节…';
+    btn.textContent = migrateMode === 'none' ? '正在切换目录…' : '正在迁移并校验曲库…';
+    let migPoll = null;
+    if (migrateMode !== 'none' && progBox) {
+      progBox.hidden = false;
+      if (progTxt) progTxt.textContent = '正在扫描曲库并准备迁移…';
+      if (progPct) progPct.textContent = '0%';
+      if (progFill) progFill.style.width = '4%';
+      migPoll = setInterval(async () => {
+        try {
+          const p = await fetch('/api/downloads/migrate-progress').then(r => r.json());
+          if (p && p.total > 0) {
+            const pct = Math.max(4, Math.min(100, Number(p.percent || 0)));
+            if (progFill) progFill.style.width = `${pct}%`;
+            if (progPct) progPct.textContent = `${pct}%`;
+            if (progTxt) progTxt.textContent = `已搬移 ${p.done}/${p.total} 个文件（${p.mb || 0} MB）${p.current ? ' · ' + p.current : ''}`;
+          }
+        } catch {}
+      }, 240);
+    }
     try {
       const res = await fetch('/api/downloads/dir', {
         method: 'POST',
@@ -3672,16 +3803,20 @@ if ($('#storageApplyBtn')) {
         toast((res && res.error) || '切换存储目录失败');
         return;
       }
+      if (progFill) progFill.style.width = '100%';
+      if (progPct) progPct.textContent = '100%';
       $('#storageDirModal').hidden = true;
       await loadLocalLibrary();
       loadStats();
       const migTip = res.migrated_count > 0
         ? `已安全${migrateMode === 'copy' ? '复制' : '迁移'} ${res.migrated_count} 个文件（${res.migrated_mb} MB）`
-        : `当前共识别 ${res.track_count} 首离线曲目`;
-      toast(`存储目录已更新为 ${res.dir} · ${migTip}`);
+        : `共识别 ${res.track_count} 首离线曲目`;
+      toast(`存储位置已更新为 ${res.dir} · ${migTip}`);
     } catch {
       toast('存储目录迁移请求失败，请检查 NAS 连接或磁盘权限');
     } finally {
+      if (migPoll) clearInterval(migPoll);
+      if (progBox) progBox.hidden = true;
       btn.disabled = false;
       btn.textContent = origTxt;
     }
@@ -5304,10 +5439,10 @@ function buildImmFxGrid() {
   window.AttuneFX.MODES.forEach(m => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'imm-fx-item' + (m.stage ? ' is-stage' : '') + (m.id === curMode ? ' active' : '');
+    b.className = 'imm-fx-item' + (m.stage ? ' is-stage' : '') + (m.scifi ? ' is-scifi' : '') + (m.id === curMode ? ' active' : '');
     b.dataset.immFx = m.id;
-    const stageBadge = m.stage ? `<span class="fx-stage-tag">震撼</span>` : '';
-    b.innerHTML = `<strong>${esc(m.name)}${stageBadge}</strong><small>${esc(m.desc || '')}</small>`;
+    const badge = m.scifi ? `<span class="fx-scifi-tag">科幻</span>` : (m.stage ? `<span class="fx-stage-tag">舞台</span>` : '');
+    b.innerHTML = `<strong>${esc(m.name)}${badge}</strong><small>${esc(m.desc || '')}</small>`;
     b.onclick = () => {
       window.AttuneFX.setMode(m.id);
       syncFxUI();
@@ -7451,6 +7586,11 @@ async function loadDownloadSourcePicker(track, reqId) {
   }
 }
 
+function closeDlQualityModal() {
+  if ($('#dlQualityBackdrop')) $('#dlQualityBackdrop').hidden = true;
+  pendingSingleDl = null;
+}
+
 function confirmSingleDownloadSelection() {
   const target = pendingSingleDl;
   const remember = $('#dlqSkipNextChk') && $('#dlqSkipNextChk').checked;
@@ -7461,8 +7601,7 @@ function confirmSingleDownloadSelection() {
     localStorage.setItem('attune_dl_ask_single', 'false');
     syncDlQualityPrefsUI();
   }
-  $('#dlQualityPop').hidden = true;
-  pendingSingleDl = null;
+  closeDlQualityModal();
   if (!target || !target.track) return;
   if (dlSelectedAltIdx >= 0 && dlLoadedAlts[dlSelectedAltIdx]) {
     const chosenAlt = dlLoadedAlts[dlSelectedAltIdx];
@@ -7506,28 +7645,33 @@ function requestSingleDownload(track, anchorBtn = null, pt = null) {
   $('#dlqTrackTitle').textContent = already
     ? `替换本地版本 ·《${stripSiteWm(track.song_name)}》`
     : `下载《${stripSiteWm(track.song_name)}》`;
+  if ($('#dlqConfirmBtn')) $('#dlqConfirmBtn').textContent = already ? '确认替换' : '立即下载';
   if ($('#dlqSkipNextChk')) $('#dlqSkipNextChk').checked = false;
   syncDlPickerSelectionUI();
-  pop.hidden = false;
-  const pw = pop.offsetWidth || 384, ph = pop.offsetHeight || 390;
-  let left = window.innerWidth / 2 - pw / 2, top = window.innerHeight - ph - 110;
-  if (anchorBtn && anchorBtn.getBoundingClientRect) {
-    const r = anchorBtn.getBoundingClientRect();
-    left = r.left + r.width / 2 - pw / 2;
-    top = r.top - ph - 12;
-    if (top < 14) top = Math.min(window.innerHeight - ph - 14, r.bottom + 10);
-  } else if (pt && pt.x) {
-    left = pt.x - pw / 2;
-    top = pt.y - ph / 2;
+  if (pop) {
+    pop.style.left = '';
+    pop.style.top = '';
+    pop.hidden = false;
   }
-  pop.style.left = `${Math.max(12, Math.min(window.innerWidth - pw - 12, left))}px`;
-  pop.style.top = `${Math.max(12, Math.min(window.innerHeight - ph - 12, top))}px`;
+  if ($('#dlQualityBackdrop')) $('#dlQualityBackdrop').hidden = false;
   loadDownloadSourcePicker(track, ++dlPickerReqId);
 }
 
 if ($('#dlQualityPop')) $('#dlQualityPop').addEventListener('click', (e) => e.stopPropagation());
-if ($('#dlqCloseBtn')) $('#dlqCloseBtn').onclick = () => { $('#dlQualityPop').hidden = true; pendingSingleDl = null; };
-if ($('#dlqCancelBtn')) $('#dlqCancelBtn').onclick = () => { $('#dlQualityPop').hidden = true; pendingSingleDl = null; };
+if ($('#dlQualityBackdrop')) {
+  $('#dlQualityBackdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'dlQualityBackdrop') {
+      const pop = $('#dlQualityPop');
+      if (pop) {
+        pop.classList.remove('shake-lock');
+        void pop.offsetWidth;
+        pop.classList.add('shake-lock');
+      }
+    }
+  });
+}
+if ($('#dlqCloseBtn')) $('#dlqCloseBtn').onclick = closeDlQualityModal;
+if ($('#dlqCancelBtn')) $('#dlqCancelBtn').onclick = closeDlQualityModal;
 if ($('#dlqConfirmBtn')) $('#dlqConfirmBtn').onclick = () => confirmSingleDownloadSelection();
 $$('.dlq-opt').forEach(btn => {
   btn.onclick = () => {
@@ -7540,6 +7684,72 @@ $$('.dlq-opt').forEach(btn => {
     }
   };
 });
+
+/* Floating Live Visual Download Progress Capsule State */
+const activeLiveDls = new Map();
+let liveDlHideDismissed = false;
+let liveDlDoneTimer = null;
+
+function renderLiveDlCapsule(finishedTitle = '', isError = false, errMsg = '') {
+  const cap = $('#liveDlCapsule');
+  if (!cap) return;
+  const ring = $('#liveDlRingFg');
+  const pctEl = $('#liveDlPctTxt');
+  const titleEl = $('#liveDlTitleTxt');
+  const tagEl = $('#liveDlQueueTag');
+  const barEl = $('#liveDlBarFill');
+  const metaEl = $('#liveDlMetaTxt');
+  const CIRC = 94.25;
+
+  if (activeLiveDls.size > 0) {
+    clearTimeout(liveDlDoneTimer);
+    cap.classList.remove('is-done');
+    if (!liveDlHideDismissed) cap.hidden = false;
+    const entries = [...activeLiveDls.values()];
+    const cur = entries[entries.length - 1];
+    const pct = Math.max(2, Math.min(99, Math.round(cur.pct || 0)));
+    if (ring) ring.style.strokeDashoffset = (CIRC * (1 - pct / 100)).toFixed(2);
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (titleEl) titleEl.textContent = `正在下载《${cur.title}》`;
+    if (tagEl) {
+      tagEl.hidden = activeLiveDls.size <= 1;
+      if (activeLiveDls.size > 1) tagEl.textContent = `队列 ${activeLiveDls.size} 首`;
+    }
+    const sizePart = cur.total > 0 ? `${mb(cur.done)} / ${mb(cur.total)}` : (cur.done > 0 ? mb(cur.done) : '正在连接音源…');
+    const spdPart = cur.speed > 0 ? ` · ${mb(cur.speed)}/s` : '';
+    if (metaEl) metaEl.textContent = `${cur.meta ? cur.meta + ' · ' : ''}${sizePart}${spdPart}`;
+    return;
+  }
+
+  if (finishedTitle) {
+    cap.classList.toggle('is-done', !isError);
+    if (!liveDlHideDismissed) cap.hidden = false;
+    const pct = isError ? 0 : 100;
+    if (ring) ring.style.strokeDashoffset = (CIRC * (1 - pct / 100)).toFixed(2);
+    if (pctEl) pctEl.textContent = isError ? '!' : '100%';
+    if (barEl) barEl.style.width = isError ? '0%' : '100%';
+    if (tagEl) tagEl.hidden = true;
+    if (titleEl) titleEl.textContent = isError ? `下载失败：《${finishedTitle}》` : `下载完成：《${finishedTitle}》`;
+    if (metaEl) metaEl.textContent = isError ? (errMsg || '音源连接异常') : '已写入本地 / NAS 离线曲库';
+    clearTimeout(liveDlDoneTimer);
+    liveDlDoneTimer = setTimeout(() => {
+      if (activeLiveDls.size === 0) cap.hidden = true;
+    }, 3200);
+  } else {
+    cap.hidden = true;
+  }
+}
+
+if ($('#liveDlOpenListBtn')) {
+  $('#liveDlOpenListBtn').onclick = () => { setDock(true, 'downloads'); };
+}
+if ($('#liveDlHideBtn')) {
+  $('#liveDlHideBtn').onclick = () => {
+    liveDlHideDismissed = true;
+    if ($('#liveDlCapsule')) $('#liveDlCapsule').hidden = true;
+  };
+}
 
 async function startDownload(t, btn, silent = false, quality = defaultDlQuality, opts = {}) {
   if (!t || t.is_local) return;
@@ -7572,10 +7782,12 @@ async function startDownload(t, btn, silent = false, quality = defaultDlQuality,
       return;
     }
     if (res.error) { if (!silent) toast(res.error); if (btn) btn.classList.remove('busy'); return; }
-    const item = addDlItem(t, res.source || cleanPlatformShort(t), DL_QUALITY_LABELS[quality] || '极高');
-    const srcHint = (res.source || cleanPlatformShort(t)) ? `${res.source || cleanPlatformShort(t)} · ` : '';
-    if (!silent) toast(`开始下载《${stripSiteWm(t.song_name)}》（${srcHint}${DL_QUALITY_LABELS[quality] || '极高'}）`);
-    await new Promise((resolve) => trackDownload(res.download_id, item, btn, t, resolve));
+    if (activeLiveDls.size === 0) liveDlHideDismissed = false;
+    const srcLabel = res.source || cleanPlatformShort(t) || '';
+    const qualLabel = DL_QUALITY_LABELS[quality] || '极高';
+    const metaLabel = [srcLabel, qualLabel].filter(Boolean).join(' · ');
+    const item = addDlItem(t, srcLabel, qualLabel);
+    await new Promise((resolve) => trackDownload(res.download_id, item, btn, t, resolve, metaLabel));
   } catch {
     if (!silent) toast('下载启动失败'); if (btn) btn.classList.remove('busy');
   }
@@ -7599,8 +7811,11 @@ function addDlItem(t, srcName = '', qualLabel = '') {
   return li;
 }
 
-function trackDownload(id, item, btn, trackObj = null, onFinish = null) {
+function trackDownload(id, item, btn, trackObj = null, onFinish = null, metaLabel = '') {
   let settled = false;
+  const songTitle = stripSiteWm((trackObj && trackObj.song_name) || '音频');
+  activeLiveDls.set(id, { title: songTitle, meta: metaLabel, done: 0, total: 0, speed: 0, pct: 4 });
+  renderLiveDlCapsule();
   const doneCb = () => { if (!settled) { settled = true; onFinish && onFinish(); } };
   const es = new EventSource(`/api/download/${id}/progress`);
   es.addEventListener('progress', (ev) => {
@@ -7610,13 +7825,21 @@ function trackDownload(id, item, btn, trackObj = null, onFinish = null) {
     const s = item.querySelector('.s');
     if (d.status === 'error') {
       item.classList.add('error'); prog.textContent = '失败';
-      s.textContent = (d.message || '').slice(0, 28);
+      const msg = (d.message || '').slice(0, 28);
+      s.textContent = msg;
+      activeLiveDls.delete(id);
+      renderLiveDlCapsule(songTitle, true, msg);
       es.close(); if (btn) btn.classList.remove('busy'); doneCb(); return;
     }
     const total = d.total || 0, done = d.downloaded || 0;
-    bar.style.width = (total ? Math.min(100, done / total * 100) : 15) + '%';
+    const pct = total ? Math.min(100, done / total * 100) : 16;
+    bar.style.width = pct + '%';
     prog.textContent = mb(done) + (total ? ' / ' + mb(total) : '');
     if (d.status === 'downloading' && d.speed) s.textContent = mb(d.speed) + '/s';
+    if (activeLiveDls.has(id)) {
+      activeLiveDls.set(id, { title: songTitle, meta: metaLabel, done, total, speed: d.speed || 0, pct });
+      renderLiveDlCapsule();
+    }
     if (d.status === 'done') {
       item.classList.add('done'); bar.style.width = '100%';
       prog.textContent = mb(d.total || done); s.textContent = '完成';
@@ -7624,6 +7847,8 @@ function trackDownload(id, item, btn, trackObj = null, onFinish = null) {
       a.className = 'dl-save'; a.href = `/api/file/${id}`; a.textContent = '浏览器另存';
       a.setAttribute('download', '');
       item.appendChild(a);
+      activeLiveDls.delete(id);
+      renderLiveDlCapsule(songTitle, false);
       es.close(); if (btn) btn.classList.remove('busy'); doneCb();
       if (trackObj) {
         const dk = trackDlKey(trackObj);
@@ -7632,10 +7857,13 @@ function trackDownload(id, item, btn, trackObj = null, onFinish = null) {
       }
       loadStats();
       if (activeView === 'local') loadLocalLibrary();
-      toast(`已下载至本地曲库：${d.name || ''}`);
     }
   });
-  es.onerror = () => { es.close(); if (btn) btn.classList.remove('busy'); doneCb(); };
+  es.onerror = () => {
+    activeLiveDls.delete(id);
+    renderLiveDlCapsule();
+    es.close(); if (btn) btn.classList.remove('busy'); doneCb();
+  };
 }
 function mb(b) { return (b / 1048576).toFixed(1) + 'MB'; }
 
@@ -7696,9 +7924,10 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     closeAllMenus();
     hideSearchSuggest();
-    const modals = ['#coffeeModal', '#prefsModal', '#eqModal', '#altModal', '#sourcesModal', '#addToPlModal', '#sleepModal', '#reportModal', '#tasteModal'];
+    if ($('#dlQualityBackdrop') && !$('#dlQualityBackdrop').hidden) { closeDlQualityModal(); return; }
+    const modals = ['#storageDirModal', '#coffeeModal', '#prefsModal', '#eqModal', '#altModal', '#sourcesModal', '#addToPlModal', '#sleepModal', '#reportModal', '#tasteModal'];
     for (const sel of modals) {
-      if (!$(sel).hidden) { $(sel).hidden = true; return; }
+      if ($(sel) && !$(sel).hidden) { $(sel).hidden = true; syncSidebarQuickActives(); return; }
     }
     if (!$('#immersiveOverlay').hidden) { closeImmersive(); return; }
   }
@@ -7838,11 +8067,38 @@ async function rollBlindBox() {
 }
 if ($('#blindboxRollBtn')) $('#blindboxRollBtn').onclick = rollBlindBox;
 
-/* --- Card 2: Pure Web Audio Procedural 8-Soundscape Ambient Mixer (2 Columns + Presets) --- */
-const AMB_NAMES = {
-  rain: '细雨落窗', ocean: '深海潮汐', fire: '壁炉微火', wind: '山间清风',
-  birds: '林间鸟鸣', night: '夏夜虫鸣', cafe: '咖啡馆声', focus: '深潜专注',
+/* --- Card 2: Dynamic 12-Soundscape Web Audio Ambient Mixer (Time-Adaptive Rotating Pool + 6 Curated Scene Presets) --- */
+const AMB_CATALOG = [
+  { id: 'rain',        name: '细雨落窗', defVol: 44 },
+  { id: 'cafe',        name: '街角咖啡', defVol: 42 },
+  { id: 'fire',        name: '松木篝火', defVol: 40 },
+  { id: 'ocean',       name: '深海潮汐', defVol: 42 },
+  { id: 'wind',        name: '山间竹风', defVol: 38 },
+  { id: 'stream',      name: '清泉溪流', defVol: 40 },
+  { id: 'thunder',     name: '远山闷雷', defVol: 36 },
+  { id: 'night',       name: '夏夜虫鸣', defVol: 36 },
+  { id: 'birds',       name: '林间晨鸟', defVol: 38 },
+  { id: 'vinyl_noise', name: '黑胶暖噪', defVol: 34 },
+  { id: 'chime',       name: '古刹风铃', defVol: 34 },
+  { id: 'focus',       name: '深潜冥想', defVol: 36 },
+];
+const AMB_NAMES = Object.fromEntries(AMB_CATALOG.map(x => [x.id, x.name]));
+const AMB_PRESETS = {
+  rain_study: { label: '雨夜书房', spec: { rain: 48, thunder: 30, fire: 36 } },
+  cafe_noon:  { label: '午后咖啡馆', spec: { cafe: 46, rain: 30, vinyl_noise: 26 } },
+  cabin_fire: { label: '木屋篝火', spec: { fire: 50, wind: 32, night: 26 } },
+  bamboo_zen: { label: '竹林听泉', spec: { wind: 40, stream: 44, chime: 28 } },
+  deep_sea:   { label: '深海冥想', spec: { ocean: 48, focus: 36 } },
 };
+const ambSavedVols = Object.fromEntries(AMB_CATALOG.map(x => [x.id, x.defVol]));
+let ambPoolOffset = (() => {
+  const h = new Date().getHours();
+  if (h >= 6 && h < 11) return 4;   // Morning: bamboo wind, stream, birds...
+  if (h >= 11 && h < 18) return 1;  // Afternoon: cafe, stream, ocean...
+  return 0;                         // Evening/Night: rain, fire, thunder, night...
+})();
+let activeAmbPresetId = '';
+
 const AttuneAmbient = (() => {
   let actx = null;
   const active = {}; // key -> { gain, kind, stop() }
@@ -7876,19 +8132,38 @@ const AttuneAmbient = (() => {
           last = (last + 0.03 * w) / 1.03;
           const crackle = (Math.random() < 0.00055) ? ((Math.random() * 2 - 1) * 0.72) : 0;
           out[i] = Math.max(-1, Math.min(1, last * 4.2 + crackle));
+        } else if (kind === 'thunder') {
+          last = (last + 0.012 * w) / 1.012;
+          const swell = 0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * (0.25 * t + ch * 0.17)), 2.4);
+          out[i] = Math.max(-1, Math.min(1, last * 6.4 * swell));
+        } else if (kind === 'stream') {
+          b0 = 0.992 * b0 + w * 0.075;
+          b1 = 0.945 * b1 + w * 0.165;
+          const ripple = 0.58 + 0.42 * Math.sin(2 * Math.PI * (2.5 + ch * 0.4) * t) * Math.sin(2 * Math.PI * 5.25 * t);
+          const bubble = (Math.random() < 0.00042) ? (Math.sin(2 * Math.PI * (900 + Math.random() * 500) * t) * 0.28) : 0;
+          out[i] = Math.max(-1, Math.min(1, (b0 + b1) * 0.55 * ripple + bubble));
+        } else if (kind === 'vinyl_noise') {
+          last = (last + 0.055 * w) / 1.055;
+          const dust = (Math.random() < 0.00032) ? ((Math.random() * 2 - 1) * 0.42) : 0;
+          const wow = Math.sin(2 * Math.PI * 0.55 * t) * 0.03;
+          out[i] = Math.max(-1, Math.min(1, last * 2.8 + dust + wow));
+        } else if (kind === 'chime') {
+          b0 = 0.996 * b0 + w * 0.036;
+          const slot1 = (t + ch * 0.8) % 2.0;
+          const slot2 = (t + 1.0 + ch * 0.4) % 4.0;
+          const tone1 = slot1 < 0.95 ? Math.sin(2 * Math.PI * (ch === 0 ? 528 : 660) * slot1) * Math.exp(-slot1 * 4.4) * 0.20 : 0;
+          const tone2 = slot2 < 1.1 ? Math.sin(2 * Math.PI * (ch === 0 ? 792 : 990) * slot2) * Math.exp(-slot2 * 3.8) * 0.16 : 0;
+          out[i] = Math.max(-1, Math.min(1, b0 * 0.72 + tone1 + tone2));
         } else if (kind === 'focus') {
-          // Deep velvet brownian focus hum + ultra-soft binaural warmth
           last = (last + 0.016 * w) / 1.016;
           const hum = Math.sin(2 * Math.PI * (ch === 0 ? 136 : 140) * t) * 0.045;
           out[i] = Math.max(-1, Math.min(1, last * 5.2 + hum));
         } else if (kind === 'night') {
-          // Warm summer evening cricket chorus + soft night breeze
           const pulse = Math.pow(Math.max(0, Math.sin(2 * Math.PI * (ch === 0 ? 2.1 : 2.35) * t)), 6);
           const trill = Math.sin(2 * Math.PI * (ch === 0 ? 4150 : 4280) * t) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 26 * t));
           last = (last + 0.02 * w) / 1.02;
           out[i] = Math.max(-1, Math.min(1, trill * pulse * 0.24 + last * 1.6));
         } else if (kind === 'birds') {
-          // Soft forest breeze + periodic melodic morning birdsong chirps
           b0 = 0.996 * b0 + w * 0.04;
           const slot = (t + ch * 1.1) % 2.0;
           let chirp = 0;
@@ -7905,7 +8180,6 @@ const AttuneAmbient = (() => {
           }
           out[i] = Math.max(-1, Math.min(1, b0 * 0.85 + chirp));
         } else if (kind === 'cafe') {
-          // Warm muffled coffeehouse murmur + occasional porcelain cup clink
           b0 = 0.99886 * b0 + w * 0.0555179;
           b1 = 0.99332 * b1 + w * 0.0750759;
           b2 = 0.96900 * b2 + w * 0.1538520;
@@ -7914,7 +8188,6 @@ const AttuneAmbient = (() => {
           const clink = (clinkSlot < 0.09) ? Math.sin(2 * Math.PI * 3180 * clinkSlot) * Math.exp(-clinkSlot * 42) * 0.22 : 0;
           out[i] = Math.max(-1, Math.min(1, murmur + clink));
         } else {
-          // Rich normalized pink noise for rain & mountain wind
           b0 = 0.99886 * b0 + w * 0.0555179;
           b1 = 0.99332 * b1 + w * 0.0750759;
           b2 = 0.96900 * b2 + w * 0.1538520;
@@ -7939,7 +8212,8 @@ const AttuneAmbient = (() => {
   function gainScale(kind) {
     return {
       rain: 0.68, ocean: 0.78, fire: 0.85, wind: 0.65,
-      birds: 0.62, night: 0.52, cafe: 0.74, focus: 0.78,
+      birds: 0.60, night: 0.52, cafe: 0.74, focus: 0.78,
+      stream: 0.70, thunder: 0.86, vinyl_noise: 0.56, chime: 0.62,
     }[kind] || 0.72;
   }
 
@@ -7963,14 +8237,20 @@ const AttuneAmbient = (() => {
       const lfoGain = ctx.createGain();
       lfo.frequency.value = 0.12; lfoGain.gain.value = 280;
       lfo.connect(lfoGain); lfoGain.connect(filter.frequency); lfo.start();
+    } else if (kind === 'thunder') {
+      filter.type = 'lowpass'; filter.frequency.value = 145;
+    } else if (kind === 'stream') {
+      filter.type = 'bandpass'; filter.frequency.value = 1120; filter.Q.value = 0.72;
+    } else if (kind === 'vinyl_noise') {
+      filter.type = 'bandpass'; filter.frequency.value = 920; filter.Q.value = 0.55;
     } else if (kind === 'fire') {
       filter.type = 'lowpass'; filter.frequency.value = 780;
     } else if (kind === 'cafe') {
       filter.type = 'bandpass'; filter.frequency.value = 680; filter.Q.value = 0.7;
     } else if (kind === 'focus') {
       filter.type = 'lowpass'; filter.frequency.value = 360;
-    } else if (kind === 'birds' || kind === 'night') {
-      filter.type = 'highpass'; filter.frequency.value = 260;
+    } else if (kind === 'birds' || kind === 'night' || kind === 'chime') {
+      filter.type = 'highpass'; filter.frequency.value = 250;
     } else {
       filter.type = 'bandpass'; filter.frequency.value = 580; filter.Q.value = 1.25;
       lfo = ctx.createOscillator();
@@ -7998,6 +8278,7 @@ const AttuneAmbient = (() => {
     const anyOn = names.length > 0;
     if ($('#ambStopAllBtn')) $('#ambStopAllBtn').hidden = !anyOn;
     $$('[data-amb-btn]').forEach(b => b.classList.toggle('on', Boolean(active[b.dataset.ambBtn])));
+    $$('[data-amb-preset]').forEach(b => b.classList.toggle('active', anyOn && b.dataset.ambPreset === activeAmbPresetId));
     if ($('#sbAmbPill')) {
       $('#sbAmbPill').hidden = !anyOn;
       const sp = $('#sbAmbPill span');
@@ -8007,8 +8288,12 @@ const AttuneAmbient = (() => {
   }
 
   return {
+    isActive(kind) { return Boolean(active[kind]); },
+    activeKeys() { return Object.keys(active); },
+    syncUI,
     toggle(kind) {
       try {
+        activeAmbPresetId = '';
         if (active[kind]) {
           active[kind].stop();
           delete active[kind];
@@ -8016,7 +8301,8 @@ const AttuneAmbient = (() => {
           toast(`已关闭伴听声景：${AMB_NAMES[kind] || kind}`);
         } else {
           const sl = $(`[data-amb-vol="${kind}"]`);
-          const v = sl ? Math.max(15, Number(sl.value) || 42) : 42;
+          const v = sl ? Math.max(15, Number(sl.value) || 42) : (ambSavedVols[kind] || 42);
+          ambSavedVols[kind] = v;
           if (sl && Number(sl.value) < 15) sl.value = String(v);
           startSound(kind, v);
           syncUI();
@@ -8026,18 +8312,22 @@ const AttuneAmbient = (() => {
         toast(`伴听声景启动失败：${err?.message || '请重试'}`);
       }
     },
-    applyPreset(spec, label) {
+    applyPreset(presetId, spec, label) {
       this.stopAll();
+      activeAmbPresetId = presetId || '';
       Object.entries(spec).forEach(([k, v]) => {
+        ambSavedVols[k] = v;
         const sl = $(`[data-amb-vol="${k}"]`);
         if (sl) sl.value = String(v);
         startSound(k, v);
       });
+      renderAmbientPool(false);
       syncUI();
-      toast(`已开启组合声景：${label}`);
+      toast(`已开启声景组合：${label}`);
     },
     setVol(kind, pct) {
       try {
+        ambSavedVols[kind] = pct;
         if (pct <= 0) {
           if (active[kind]) { active[kind].stop(); delete active[kind]; syncUI(); }
           return;
@@ -8053,18 +8343,76 @@ const AttuneAmbient = (() => {
       } catch {}
     },
     stopAll() {
+      activeAmbPresetId = '';
       Object.keys(active).forEach(k => { active[k].stop(); delete active[k]; });
       syncUI();
     },
   };
 })();
 
-$$('[data-amb-btn]').forEach(b => { b.onclick = () => AttuneAmbient.toggle(b.dataset.ambBtn); });
-$$('[data-amb-vol]').forEach(sl => { sl.oninput = () => AttuneAmbient.setVol(sl.dataset.ambVol, Number(sl.value)); });
+function renderAmbientPool(rotate = false) {
+  const box = $('#ambientMixerList');
+  if (!box) return;
+  if (rotate) {
+    ambPoolOffset = (ambPoolOffset + 4) % AMB_CATALOG.length;
+  }
+  const chosen = [];
+  const seen = new Set();
+  // Always keep currently playing soundscapes visible so user can adjust or mute them immediately
+  AttuneAmbient.activeKeys().forEach(k => {
+    const item = AMB_CATALOG.find(x => x.id === k);
+    if (item && !seen.has(item.id) && chosen.length < 8) {
+      seen.add(item.id);
+      chosen.push(item);
+    }
+  });
+  for (let i = 0; i < AMB_CATALOG.length && chosen.length < 8; i++) {
+    const item = AMB_CATALOG[(ambPoolOffset + i) % AMB_CATALOG.length];
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      chosen.push(item);
+    }
+  }
+  box.innerHTML = chosen.map(it => {
+    const vol = ambSavedVols[it.id] ?? it.defVol;
+    const isOn = AttuneAmbient.isActive(it.id);
+    return `
+      <div class="amb-row" data-amb="${esc(it.id)}">
+        <button type="button" class="amb-toggle${isOn ? ' on' : ''}" data-amb-btn="${esc(it.id)}"><span class="amb-eq"><i></i><i></i><i></i></span><span>${esc(it.name)}</span></button>
+        <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="${esc(it.id)}" min="0" max="100" value="${vol}">
+      </div>`;
+  }).join('');
+  box.querySelectorAll('[data-amb-btn]').forEach(b => {
+    b.onclick = () => AttuneAmbient.toggle(b.dataset.ambBtn);
+  });
+  box.querySelectorAll('[data-amb-vol]').forEach(sl => {
+    sl.oninput = () => AttuneAmbient.setVol(sl.dataset.ambVol, Number(sl.value));
+  });
+}
+
+renderAmbientPool(false);
+$$('[data-amb-preset]').forEach(btn => {
+  btn.onclick = () => {
+    const pid = btn.dataset.ambPreset;
+    const p = AMB_PRESETS[pid];
+    if (!p) return;
+    if (activeAmbPresetId === pid && AttuneAmbient.activeKeys().length > 0) {
+      AttuneAmbient.stopAll();
+      toast('已关闭当前伴听声景');
+      return;
+    }
+    AttuneAmbient.applyPreset(pid, p.spec, p.label);
+  };
+});
+if ($('#ambRotateBtn')) {
+  $('#ambRotateBtn').onclick = () => {
+    renderAmbientPool(true);
+    AttuneAmbient.syncUI();
+    toast('已轮换一批自然伴听白噪音');
+  };
+}
 if ($('#ambStopAllBtn')) $('#ambStopAllBtn').onclick = () => { AttuneAmbient.stopAll(); toast('已关闭所有伴听声景'); };
 if ($('#sbAmbPill')) $('#sbAmbPill').onclick = () => { AttuneAmbient.stopAll(); toast('已静音伴听白噪音'); };
-if ($('#ambPresetRainBtn')) $('#ambPresetRainBtn').onclick = () => AttuneAmbient.applyPreset({ rain: 48, fire: 38, night: 26 }, '雨夜壁炉');
-if ($('#ambPresetCafeBtn')) $('#ambPresetCafeBtn').onclick = () => AttuneAmbient.applyPreset({ cafe: 46, rain: 34, focus: 24 }, '雨日咖啡馆');
 
 /* --- Card 3: Interactive Lyric Trivia Mini-Game --- */
 function renderHomeQuiz() {

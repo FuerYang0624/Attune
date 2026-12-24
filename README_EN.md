@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>Inspired by the classical Chinese tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>Download Latest Release (v3.3.0)</strong></a> ·
+    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>Download Latest Release (v3.4.0)</strong></a> ·
     <a href="#installation-guide">Installation</a> ·
     <a href="#legal--copyright-disclaimer">Legal Disclaimer</a> ·
     <a href="./README.md">中文文档</a>
@@ -25,12 +25,12 @@ In ancient Chinese lore, when master musician Yu Boya played melodies of towerin
 
 ---
 
-## Key Capabilities (v3.3.0)
+## Key Capabilities (v3.4.0)
 
-1. **Custom Local & NAS Library Storage with Byte-Verified Migration**
-   - Point your offline audio library to any local folder, external SSD, or mounted SMB/NFS **NAS volume** (`/Volumes/...`), with 1-click byte-verified file + `.lrc` migration, automatic garbage ID3 tag cleanup, lossless-first deduplication, and macOS unmounted-volume protection.
-2. **Full-Screen Choreographed Visual Stage (24 Audio-Reactive Modes)**
-   - Powered by a 512-FFT + live time-domain oscilloscope + spring-damped beat onset physics engine. Includes 6 new full-screen concert modes (*Symphony Stage*, *Dancing Aurora*, *Shan-Shui Guqin Resonance*, *Vortex Galaxy*, *Cyber Hologram Stage*, and *Sound Mandala*), plus adjustable Apple Liquid Glass sliders, 30 HD wallpapers, and 9 minimalist app icons.
+1. **Custom Local & NAS Library Storage with Live Visual Progress**
+   - Point your offline audio library to any local folder, external SSD, or mounted SMB/NFS **NAS volume** (`/Volumes/...`), featuring a live floating download progress capsule, byte-verified migration progress bar, automatic macOS `._*` AppleDouble cleanup on NAS drives, garbage ID3 tag cleanup, lossless-first deduplication, and unmounted-volume protection.
+2. **Non-Distracting Sci-Fi Rhythmic FX & Full-Screen Visual Stage (28 Modes)**
+   - Powered by a 512-FFT + live time-domain oscilloscope + spring-damped beat physics engine. Includes 4 non-intrusive precision sci-fi visualizers (*Quantum Pulse*, *Starship Halo HUD*, *VisionOS Edge Aurora*, *Deep-Space Matrix Wave*) alongside 6 full-screen concert modes, adjustable Apple Liquid Glass sliders, 30 HD wallpapers, and 9 minimalist app icons.
 3. **Multi-Signal True-Affinity Recommendations & Sticky Hot Charts**
    - Synthesizes favorites, local offline tracks, custom playlists, completion/skip signals, and personal listening notes across a 10-cluster Artist Affinity Graph (*Balanced / Familiar Deep-Cuts / Soulmate Explore*) with a *Rediscover Library Gems* shelf.
    - **Top 100 Charts** feature a 3-card *Chart Wind-Vane Spotlight*, **25-Second Chorus Climax Fast-Sampler**, *Unheard Only* filter, and *Multi-Platform Consensus* filter.

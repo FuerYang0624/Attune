@@ -24,7 +24,7 @@ try {
   }
 } catch {}
 
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.4.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
