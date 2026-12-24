@@ -41,8 +41,8 @@
       <div class="top-brand">
         <img src="./icon.png" alt="Attune">
         <div>
-          <h1 class="brand-lockup"><span class="brand-en">Attune</span><span class="brand-sep" aria-hidden="true"></span><span class="brand-zh">知音</span></h1>
-          <div class="top-sub" id="searchCountTag">高山流水 · music that understands you.</div>
+          <h1 class="brand-lockup"><span class="brand-en">Attune</span><span class="brand-dot" aria-hidden="true">·</span><span class="brand-zh">知音</span></h1>
+          <div class="top-sub" id="searchCountTag">高山流水 · 知音共鸣</div>
         </div>
       </div>
       <div class="top-head-acts">
@@ -63,10 +63,10 @@
       </button>
     </form>
 
-    <!-- Fixed 4-column source selector (NO horizontal scroll!) -->
+    <!-- Fixed 4-column source selector (QQ & NetEase Dominant!) -->
     <div class="seg-bar cols-4" id="searchSourceTabs">
       <button type="button" class="seg-item active" data-src="all">全网聚合</button>
-      <button type="button" class="seg-item" data-src="migu">咪咕直连</button>
+      <button type="button" class="seg-item" data-src="qq">QQ音乐</button>
       <button type="button" class="seg-item" data-src="netease">网易云</button>
       <button type="button" class="seg-item" data-src="kuwo">酷我无损</button>
     </div>
@@ -312,7 +312,7 @@
   <main class="tab-view" id="viewSettings">
     <header class="top-head">
       <h1>设置与同步</h1>
-      <span class="top-sub">Attune v2.7.0</span>
+      <span class="top-sub">Attune v3.1.0</span>
     </header>
 
     <div class="card">
@@ -349,7 +349,23 @@
         <button type="button" class="th-btn active" data-th="dark"><span class="th-dot" style="background:linear-gradient(135deg,#3A3A44,#1C1C1E)"></span>深空石墨</button>
         <button type="button" class="th-btn" data-th="light"><span class="th-dot" style="background:linear-gradient(135deg,#FFFFFF,#D1D5DB)"></span>云端瓷白</button>
       </div>
-      <div class="set-row" style="margin-top:8px">
+      <div class="set-row" style="margin-top:10px">
+        <div><strong>液态玻璃质感</strong><small>参考 Apple Liquid Glass，自由调节通透与磨砂深度</small></div>
+        <div class="seg-mini" id="mobGlassPresetSeg">
+          <button type="button" class="active" data-mgp="tahoe">液态玻璃</button>
+          <button type="button" data-mgp="crystal">通透</button>
+          <button type="button" data-mgp="frosted">柔雾</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div><strong>玻璃通透度（<span id="mobGlassAlphaVal">68</span>%）</strong></div>
+        <input type="range" id="mobGlassAlphaRange" min="30" max="92" step="2" value="68" style="width:130px;accent-color:var(--accent)">
+      </div>
+      <div class="set-row">
+        <div><strong>磨砂模糊度（<span id="mobGlassBlurVal">28</span>px）</strong></div>
+        <input type="range" id="mobGlassBlurRange" min="10" max="44" step="2" value="28" style="width:130px;accent-color:var(--accent)">
+      </div>
+      <div class="set-row" style="margin-top:4px">
         <div><strong>显示顶部咖啡打赏图标</strong><small>关闭后界面更纯净，随时可在此恢复</small></div>
         <label class="switch-label"><input type="checkbox" id="mobShowCoffeeChk" checked></label>
       </div>
@@ -530,7 +546,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v2.7.0</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v3.1.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -732,15 +748,24 @@
       </div>
     </div>
 
-    <!-- Mode 3: NetEase Hot Comments -->
+    <!-- Mode 3: Multi-Platform Hot Comments + Simulated Likes + Personal Saved Notes -->
     <div class="np-pane" id="npPaneComments">
       <div class="np-cmt-head">
-        <span id="npCmtMeta">网易云热门评论</span>
+        <span id="npCmtMeta">全网热评 · 网易云 / QQ音乐</span>
         <button type="button" class="btn-ghost btn-sm" id="npCmtReload" style="color:#fff;border-color:rgba(255,255,255,.18)">刷新</button>
       </div>
-      <div class="np-cmt-scroll" id="npCmtList">
-        <div class="empty-box">播放任意歌曲后自动匹配网易云热评</div>
+      <div class="np-cmt-plats" id="npCmtPlats">
+        <button type="button" class="active" data-mcplat="all">全网热评</button>
+        <button type="button" data-mcplat="netease">网易云</button>
+        <button type="button" data-mcplat="qq">QQ音乐</button>
       </div>
+      <div class="np-cmt-scroll" id="npCmtList">
+        <div class="empty-box">播放任意歌曲后自动聚合网易云与 QQ 音乐高赞热评</div>
+      </div>
+      <form class="np-cmt-composer" id="npCmtComposerForm" autocomplete="off">
+        <input type="text" id="npCmtComposerInput" maxlength="300" placeholder="写下此刻听歌感悟，永久留给日后的自己…">
+        <button type="submit">留念</button>
+      </form>
     </div>
 
     <div class="np-footer">
@@ -866,20 +891,25 @@
   </div>
 </div>
 
-<!-- FROSTED GLASS MODAL: SINGLE-TRACK DOWNLOAD QUALITY PICKER -->
+<!-- FROSTED GLASS MODAL: UNIFIED QUALITY + MULTI-SOURCE VERSION DOWNLOAD PICKER -->
 <div class="mob-modal" id="mobDlQualModal" hidden>
   <div class="mob-modal-bg" id="mobDlQualBg"></div>
   <div class="mob-modal-card">
-    <h3 id="mobDlQualTitle">选择下载音质</h3>
-    <p class="top-sub">直连高速多线程下载 · 默认推荐高品质 320k</p>
-    <div class="pick-pl-list">
-      <button type="button" class="pick-pl-item" data-pick-dlq="standard"><span>标准音质 · 128k MP3（省流）</span><small>~3 MB</small></button>
-      <button type="button" class="pick-pl-item" data-pick-dlq="high"><span>高品质 · 320k MP3（推荐）</span><small>~8 MB</small></button>
-      <button type="button" class="pick-pl-item" data-pick-dlq="lossless"><span>无损母带 · FLAC</span><small>~28 MB</small></button>
+    <h3 id="mobDlQualTitle">选择音质与音源版本</h3>
+    <p class="top-sub">优先 QQ音乐 / 网易云正式原版 · 支持下方自选具体平台版本</p>
+    <div class="seg-bar cols-4" style="margin-bottom:8px">
+      <button type="button" class="seg-item" data-pick-dlq="standard">标准</button>
+      <button type="button" class="seg-item active" data-pick-dlq="high">极高</button>
+      <button type="button" class="seg-item" data-pick-dlq="lossless">无损</button>
+      <button type="button" class="seg-item" data-pick-dlq="hires">Hi-Res</button>
+    </div>
+    <div class="top-sub" style="margin-bottom:6px;font-weight:600">自选平台音源与版本</div>
+    <div class="pick-pl-list" id="mobDlSourcesList" style="max-height:210px;overflow-y:auto">
+      <div class="top-sub" style="text-align:center;padding:10px">正在匹配 QQ / 网易云 / 酷我正式原版…</div>
     </div>
     <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)">
       <input type="checkbox" id="mobDlRememberChk">
-      <span>记住为默认音质，以后直接秒下</span>
+      <span>记住快捷音质，以后点击下载不再询问</span>
     </label>
     <div class="mob-modal-foot">
       <button type="button" class="btn-ghost btn-sm" id="mobDlQualCancelBtn">取消</button>
@@ -912,7 +942,7 @@
     <div class="coffee-head">
       <img src="./icon.png" alt="Attune">
       <div>
-        <h3>Attune · 知音 v3.0.0</h3>
+        <h3>Attune · 知音 v3.1.0</h3>
         <p class="top-sub">Attune: music that understands you.</p>
       </div>
     </div>

@@ -447,6 +447,7 @@ $('#resumeChipBtn').onclick = () => {
 async function init() {
   applyTheme(currentTheme, false);
   applyUiFont(currentUiFont, false);
+  applyGlassTuning(false);
   applyWallpaperTuning();
   applyVinylStyle();
   applyImmFont();
@@ -761,6 +762,78 @@ function applyPolarity(pol, notify = false) {
   }
 }
 $$('#polarityTabs [data-polarity]').forEach(b => { b.onclick = () => applyPolarity(b.dataset.polarity, true); });
+
+/* Apple macOS Tahoe Liquid Glass Studio (User-Adjustable Translucency, Blur & Specular Highlight) */
+const GLASS_PRESETS = {
+  tahoe:   { opacity: 58, blur: 32, sheen: 62, sat: 215, label: 'Apple 液态玻璃' },
+  crystal: { opacity: 38, blur: 24, sheen: 82, sat: 230, label: '通透晶玻' },
+  frosted: { opacity: 78, blur: 40, sheen: 32, sat: 175, label: '柔雾磨砂' },
+};
+let glassPreset = localStorage.getItem('attune_glass_preset') || 'tahoe';
+let glassOpacity = Number(localStorage.getItem('attune_glass_opacity') || 58);
+let glassBlur = Number(localStorage.getItem('attune_glass_blur') || 32);
+let glassSheen = Number(localStorage.getItem('attune_glass_sheen') || 62);
+
+function applyGlassTuning(notify = false) {
+  glassOpacity = Math.max(20, Math.min(88, Number(glassOpacity) || 58));
+  glassBlur = Math.max(10, Math.min(48, Number(glassBlur) || 32));
+  glassSheen = Math.max(0, Math.min(100, Number(glassSheen) || 62));
+  const sat = Math.round(165 + (glassSheen * 0.72));
+  const r = document.documentElement.style;
+  r.setProperty('--glass-alpha', (glassOpacity / 100).toFixed(2));
+  r.setProperty('--glass-blur', `${glassBlur}px`);
+  r.setProperty('--glass-sheen', (glassSheen / 100).toFixed(2));
+  r.setProperty('--glass-sat', `${sat}%`);
+  if ($('#glassOpacityRange')) { $('#glassOpacityRange').value = glassOpacity; $('#glassOpacityVal').textContent = `${glassOpacity}%`; }
+  if ($('#glassBlurRange')) { $('#glassBlurRange').value = glassBlur; $('#glassBlurVal').textContent = `${glassBlur}px`; }
+  if ($('#glassSheenRange')) { $('#glassSheenRange').value = glassSheen; $('#glassSheenVal').textContent = `${glassSheen}%`; }
+  $$('#glassPresetTabs [data-gpreset]').forEach(b => b.classList.toggle('active', b.dataset.gpreset === glassPreset));
+  if (notify && GLASS_PRESETS[glassPreset]) {
+    toast(`已切换玻璃质感：${GLASS_PRESETS[glassPreset].label}`);
+  }
+}
+$$('#glassPresetTabs [data-gpreset]').forEach(btn => {
+  btn.onclick = () => {
+    const p = GLASS_PRESETS[btn.dataset.gpreset];
+    if (!p) return;
+    glassPreset = btn.dataset.gpreset;
+    glassOpacity = p.opacity;
+    glassBlur = p.blur;
+    glassSheen = p.sheen;
+    localStorage.setItem('attune_glass_preset', glassPreset);
+    localStorage.setItem('attune_glass_opacity', String(glassOpacity));
+    localStorage.setItem('attune_glass_blur', String(glassBlur));
+    localStorage.setItem('attune_glass_sheen', String(glassSheen));
+    applyGlassTuning(true);
+  };
+});
+if ($('#glassOpacityRange')) {
+  $('#glassOpacityRange').oninput = () => {
+    glassPreset = 'custom';
+    glassOpacity = Number($('#glassOpacityRange').value);
+    localStorage.setItem('attune_glass_preset', glassPreset);
+    localStorage.setItem('attune_glass_opacity', String(glassOpacity));
+    applyGlassTuning(false);
+  };
+}
+if ($('#glassBlurRange')) {
+  $('#glassBlurRange').oninput = () => {
+    glassPreset = 'custom';
+    glassBlur = Number($('#glassBlurRange').value);
+    localStorage.setItem('attune_glass_preset', glassPreset);
+    localStorage.setItem('attune_glass_blur', String(glassBlur));
+    applyGlassTuning(false);
+  };
+}
+if ($('#glassSheenRange')) {
+  $('#glassSheenRange').oninput = () => {
+    glassPreset = 'custom';
+    glassSheen = Number($('#glassSheenRange').value);
+    localStorage.setItem('attune_glass_preset', glassPreset);
+    localStorage.setItem('attune_glass_sheen', String(glassSheen));
+    applyGlassTuning(false);
+  };
+}
 
 function applyBuiltinWallpaper(wpId, notify = false) {
   activeBuiltinWp = wpId || '';
@@ -3974,14 +4047,183 @@ if ($('#commentsToggle')) $('#commentsToggle').onclick = () => toggleDockCol('co
 $('#queueToggle').onclick = () => toggleDockCol('queue');
 
 let activeCommentsTrack = null;
-async function loadCommentsForTrack(track) {
+let activeCommentsData = null;
+let activeCommentPlatform = 'all';
+let likedCommentIds = new Set();
+
+function fmtLikeNum(n) {
+  const num = Number(n || 0);
+  return num >= 10000 ? `${(num / 10000).toFixed(1)}万` : String(num);
+}
+
+function updateCommentPlatformTabs() {
+  const plats = (activeCommentsData && activeCommentsData.platforms) || [];
+  const byId = Object.fromEntries(plats.map(p => [p.id, p]));
+  $$('#cmtPlatTabs [data-cplat]').forEach(btn => {
+    const pid = btn.dataset.cplat;
+    btn.classList.toggle('active', pid === activeCommentPlatform);
+    if (pid === 'all') {
+      btn.textContent = '全网热评';
+    } else if (byId[pid]) {
+      const cnt = Number(byId[pid].hot_count || 0);
+      btn.textContent = cnt > 0 ? `${byId[pid].label} ${cnt}` : byId[pid].label;
+    }
+  });
+}
+
+function renderActiveComments() {
+  const box = $('#commentsList');
+  if (!box) return;
+  const data = activeCommentsData;
+  if (!data) {
+    box.innerHTML = `<div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>`;
+    return;
+  }
+  updateCommentPlatformTabs();
+  const mine = data.user_comments || [];
+  let hot = [];
+  let latest = [];
+  if (activeCommentPlatform === 'all') {
+    hot = data.hot_comments || [];
+    latest = data.latest_comments || [];
+    $('#commentsMeta').textContent = `${data.platform || '全网热评'} · 共 ${(data.total || 0).toLocaleString()} 条`;
+  } else {
+    const bucket = (data.by_platform && data.by_platform[activeCommentPlatform]) || {};
+    hot = bucket.hot_comments || [];
+    latest = bucket.latest_comments || [];
+    const lbl = bucket.platform_label || activeCommentPlatform;
+    $('#commentsMeta').textContent = `${lbl} · 共 ${(bucket.total || 0).toLocaleString()} 条`;
+  }
+
+  const renderCard = (c, showPlatformBadge) => {
+    const cid = String(c.id || '');
+    const isMine = Boolean(c.is_mine || c.platform_id === 'mine');
+    const isLiked = likedCommentIds.has(cid);
+    const displayLikes = Number(c.liked_count || 0) + (isLiked ? 1 : 0);
+    const platId = c.platform_id || 'netease';
+    const platLabel = c.platform_label || (isMine ? '我的留念' : '热评');
+    const badgeHtml = (showPlatformBadge || isMine)
+      ? `<span class="cmt-plat-badge plat-${esc(platId)}">${esc(platLabel)}</span>`
+      : '';
+    return `
+      <article class="comment-card${isMine ? ' is-mine' : ''}" data-cid="${esc(cid)}">
+        <div class="cmt-head">
+          ${c.avatar ? `<img class="cmt-avatar" src="/api/cover-url?u=${encodeURIComponent(c.avatar)}" loading="lazy">` : `<div class="cmt-avatar">${isMine ? '我' : esc((c.user || '听').slice(0, 1))}</div>`}
+          <div class="cmt-user-meta">
+            <div class="cmt-user-row">
+              <div class="cmt-user">${esc(c.user)}</div>
+              ${badgeHtml}
+            </div>
+            <div class="cmt-time">${esc(c.time_str || '')}${c.location ? ' · ' + esc(c.location) : ''}</div>
+          </div>
+          <button type="button" class="cmt-like-btn${isLiked ? ' liked' : ''}" data-like-cid="${esc(cid)}" data-base-likes="${Number(c.liked_count || 0)}" title="${isLiked ? '取消赞' : '赞这条评论'}">
+            ${SVG.heart}<span>${fmtLikeNum(displayLikes)}</span>
+          </button>
+          ${isMine ? `<button type="button" class="cmt-del-btn" data-del-cid="${esc(cid)}" title="删除我的留念"><svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>` : ''}
+        </div>
+        <div class="cmt-body">${esc(c.content)}</div>
+        ${c.replied ? `<div class="cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
+      </article>`;
+  };
+
+  let html = '';
+  if (mine.length) {
+    html += `<div class="cmt-section-label"><span>我的听歌留念 (${mine.length})</span></div>` + mine.map(c => renderCard(c, true)).join('');
+  }
+  if (hot.length) {
+    const title = activeCommentPlatform === 'all' ? `全网高赞热评 (${hot.length})` : `平台精选热评 (${hot.length})`;
+    html += `<div class="cmt-section-label"${mine.length ? ' style="margin-top:4px"' : ''}><span>${title}</span></div>` + hot.map(c => renderCard(c, activeCommentPlatform === 'all')).join('');
+  }
+  if (latest.length) {
+    html += `<div class="cmt-section-label" style="margin-top:6px"><span>最新评论 (${latest.length})</span></div>` + latest.map(c => renderCard(c, activeCommentPlatform === 'all')).join('');
+  }
+  if (!html) {
+    html = `<div class="dl-empty">${esc(activeCommentPlatform === 'all' ? (data.message || '暂未匹配到该曲目热评，可以在下方写下你的第一条留念') : '该平台暂未匹配到评论，可切换「全网热评」查看其他平台')}</div>`;
+  }
+  box.innerHTML = html;
+
+  // Bind simulated like buttons & personal note delete buttons
+  box.querySelectorAll('[data-like-cid]').forEach(btn => {
+    btn.onclick = async () => {
+      const cid = btn.dataset.likeCid;
+      const base = Number(btn.dataset.baseLikes || 0);
+      const willLike = !likedCommentIds.has(cid);
+      if (willLike) likedCommentIds.add(cid);
+      else likedCommentIds.delete(cid);
+      btn.classList.toggle('liked', willLike);
+      const span = btn.querySelector('span');
+      if (span) span.textContent = fmtLikeNum(base + (willLike ? 1 : 0));
+      try {
+        await fetch('/api/comments/like', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ comment_id: cid }),
+        });
+      } catch {}
+    };
+  });
+  box.querySelectorAll('[data-del-cid]').forEach(btn => {
+    btn.onclick = async () => {
+      const cid = btn.dataset.delCid;
+      try {
+        const res = await fetch(`/api/comments/user/${encodeURIComponent(cid)}`, { method: 'DELETE' }).then(r => r.json());
+        if (res.ok && activeCommentsData) {
+          activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(x => x.id !== cid);
+          renderActiveComments();
+          toast('已删除该条听歌留念');
+        }
+      } catch {}
+    };
+  });
+}
+
+$$('#cmtPlatTabs [data-cplat]').forEach(btn => {
+  btn.onclick = () => {
+    activeCommentPlatform = btn.dataset.cplat || 'all';
+    renderActiveComments();
+  };
+});
+
+if ($('#cmtComposerForm')) {
+  $('#cmtComposerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = $('#cmtComposerInput');
+    const txt = (inp && inp.value || '').trim();
+    const t = activeCommentsTrack || currentTrack();
+    if (!t || !t.song_name) { toast('请先播放一首歌曲再写留念'); return; }
+    if (!txt) return;
+    inp.value = '';
+    try {
+      const res = await fetch('/api/comments/user', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ song_name: t.song_name, singers: t.singers || '', content: txt }),
+      }).then(r => r.json());
+      if (res.ok && res.comment) {
+        if (!activeCommentsData) {
+          activeCommentsData = { ok: true, platform: '全网热评', total: 0, platforms: [], by_platform: {}, hot_comments: [], latest_comments: [], user_comments: [] };
+        }
+        activeCommentsData.user_comments = res.user_comments || [res.comment, ...(activeCommentsData.user_comments || [])];
+        renderActiveComments();
+        if (typeof pushOneImmBubble === 'function' && !$('#immersiveOverlay').hidden) {
+          immBubblePool.unshift(res.comment);
+          pushOneImmBubble(res.comment, true);
+        }
+        toast('听歌留念已永久保存，日后随时回看');
+      }
+    } catch {
+      toast('保存留念失败，请重试');
+    }
+  });
+}
+
+async function loadCommentsForTrack(track, force = false) {
   if (!track || !track.song_name) return;
   activeCommentsTrack = track;
   const key = `${track.song_name}::${track.singers}`;
-  if (key === lastCommentsTrackKey && $('#commentsList').children.length > 1) return;
+  if (!force && key === lastCommentsTrackKey && activeCommentsData && $('#commentsList').children.length > 0) return;
   lastCommentsTrackKey = key;
-  $('#commentsMeta').textContent = `热评 · ${track.song_name}`;
-  $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在加载网易云精彩评论…</div>`;
+  activeCommentPlatform = 'all';
+  $('#commentsMeta').textContent = `全网热评 · ${track.song_name}`;
+  $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在并发聚合网易云 / QQ音乐 / 酷狗热评…</div>`;
   try {
     const qs = new URLSearchParams({
       song: track.song_name || '',
@@ -3990,33 +4232,10 @@ async function loadCommentsForTrack(track) {
       identifier: track.identifier || '',
     });
     const data = await fetch(`/api/comments?${qs.toString()}`).then(r => r.json());
-    const box = $('#commentsList');
-    if (!data.ok || (!(data.hot_comments || []).length && !(data.latest_comments || []).length)) {
-      box.innerHTML = `<div class="dl-empty">${esc(data.message || '暂未找到该曲目热评')}</div>`;
-      return;
-    }
-    $('#commentsMeta').textContent = `网易云 · 共 ${(data.total || 0).toLocaleString()} 条`;
-    const renderCard = (c) => `
-      <article class="comment-card">
-        <div class="cmt-head">
-          ${c.avatar ? `<img class="cmt-avatar" src="/api/cover-url?u=${encodeURIComponent(c.avatar)}" loading="lazy">` : `<div class="cmt-avatar"></div>`}
-          <div class="cmt-user-meta">
-            <div class="cmt-user">${esc(c.user)}</div>
-            <div class="cmt-time">${esc(c.time_str)}${c.location ? ' · ' + esc(c.location) : ''}</div>
-          </div>
-          <span class="cmt-like">${SVG.heart}${c.liked_count >= 10000 ? (c.liked_count / 10000).toFixed(1) + '万' : c.liked_count}</span>
-        </div>
-        <div class="cmt-body">${esc(c.content)}</div>
-        ${c.replied ? `<div class="cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
-      </article>`;
-    let html = '';
-    if ((data.hot_comments || []).length) {
-      html += `<div class="cmt-section-label">精彩热评 (${data.hot_comments.length})</div>` + data.hot_comments.map(renderCard).join('');
-    }
-    if ((data.latest_comments || []).length) {
-      html += `<div class="cmt-section-label" style="margin-top:6px">最新评论 (${data.latest_comments.length})</div>` + data.latest_comments.map(renderCard).join('');
-    }
-    box.innerHTML = html;
+    if (key !== lastCommentsTrackKey) return;
+    activeCommentsData = data;
+    likedCommentIds = new Set(data.liked_ids || []);
+    renderActiveComments();
   } catch {
     $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
   }
@@ -4435,7 +4654,7 @@ function scheduleNextImmBubble(delayMs) {
 }
 
 if ($('#immQuickCmtForm')) {
-  $('#immQuickCmtForm').addEventListener('submit', (e) => {
+  $('#immQuickCmtForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const inp = $('#immQuickCmtInput');
     const txt = (inp && inp.value || '').trim();
@@ -4443,13 +4662,25 @@ if ($('#immQuickCmtForm')) {
     inp.value = '';
     const cur = currentTrack();
     const key = cur ? (trackDlKey(cur) || `${cur.song_name}::${cur.singers}`) : 'global';
-    const c = { user: '此刻 · 我', content: txt, liked_count: 1, avatar: '' };
+    const c = { user: '此刻 · 我', content: txt, liked_count: 1, avatar: '', is_mine: true, platform_id: 'mine', platform_label: '我的留念' };
     userLocalBubbles[key] = [c, ...(userLocalBubbles[key] || [])].slice(0, 10);
     try { localStorage.setItem('attune_user_bubbles', JSON.stringify(userLocalBubbles)); } catch {}
     immBubblePool.unshift(c);
     pushOneImmBubble(c, true);
     scheduleNextImmBubble(computeBubbleDwellMs(c));
-    toast('你的心情气泡已浮现');
+    if (cur && cur.song_name) {
+      try {
+        const res = await fetch('/api/comments/user', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ song_name: cur.song_name, singers: cur.singers || '', content: txt }),
+        }).then(r => r.json());
+        if (res.ok && activeCommentsData && activeCommentsTrack && activeCommentsTrack.song_name === cur.song_name) {
+          activeCommentsData.user_comments = res.user_comments || activeCommentsData.user_comments;
+          renderActiveComments();
+        }
+      } catch {}
+    }
+    toast('你的心情气泡已浮现并永久留念');
   });
   $('#immQuickCmtForm').addEventListener('click', (e) => e.stopPropagation());
 }
@@ -4816,7 +5047,13 @@ async function openAlternativesModal(targetTrack = null) {
   try {
     const data = await fetch('/api/alternatives', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ song_name: target.song_name, singers: target.singers, track_id: target.track_id }),
+      body: JSON.stringify({
+        song_name: target.song_name,
+        singers: target.singers,
+        duration_sec: target.duration_sec || 0,
+        duration: target.duration || '',
+        track_id: target.track_id,
+      }),
     }).then(r => r.json());
     const alts = data.alternatives || [];
     const mergedPre = (target._merged_sources || []).filter(m => m && m.token && !alts.some(a => a.source_id === m.source_id && a.ext === m.ext));
@@ -4827,20 +5064,24 @@ async function openAlternativesModal(targetTrack = null) {
       wrap.innerHTML = '<div class="loading-row">暂未找到其他可用版本</div>';
       return;
     }
-    $('#altModalSub').textContent = `共找到 ${combinedAlts.length} 个可播版本，点选即可无缝播放`;
+    $('#altModalSub').textContent = `已按 QQ / 网易云正式原版优先排序，共 ${combinedAlts.length} 个可播版本`;
     combinedAlts.forEach(alt => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'alt-item';
+      const vtag = alt.version_tag && alt.version_tag !== '正式原版'
+        ? `<span class="alt-tag">${esc(alt.version_tag)}</span>`
+        : '';
       btn.innerHTML = `
         <div class="alt-main">
           <div class="alt-title">${esc(alt.song_name)} — ${esc(alt.singers)}</div>
           <div class="alt-meta">${esc(cleanAlbum(alt.album))} · ${esc(cleanDur(alt.duration, alt.duration_sec))}</div>
         </div>
         <div class="alt-badges">
+          ${vtag}
           <span class="alt-tag ${alt.lossless ? 'lossless' : ''}">${esc((alt.ext || 'mp3').toUpperCase())}${alt.lossless ? ' 无损' : ''}</span>
-          <span class="alt-tag">${esc(alt.file_size || '—')}</span>
-          <span class="alt-tag">${esc(alt.source)}</span>
+          ${alt.file_size ? `<span class="alt-tag">${esc(alt.file_size)}</span>` : ''}
+          <span class="alt-tag">${esc(alt.source_label || alt.source)}</span>
         </div>`;
       btn.onclick = () => {
         $('#altModal').hidden = true;
@@ -5996,11 +6237,12 @@ function syncLyricScroll(instant) {
 /* ------------------------------------------------------------------ */
 /* Downloads & Single-Track Quality Picker (Default: High 320k)        */
 /* ------------------------------------------------------------------ */
-const DL_QUALITY_LABELS = { standard: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
+const DL_QUALITY_LABELS = { standard: '标准 128k', high: '极高 320k', lossless: '无损 FLAC', hires: 'Hi-Res 母带' };
 let defaultDlQuality = localStorage.getItem('attune_dl_quality') || 'high';
 if (!DL_QUALITY_LABELS[defaultDlQuality]) defaultDlQuality = 'high';
 let dlAskSingleQuality = localStorage.getItem('attune_dl_ask_single') !== 'false';
-let pendingSingleDl = null; // { track, btn }
+let pendingSingleDl = null; // { track, btn, replaceExisting }
+let dlPickerReqId = 0;
 
 function syncDlQualityPrefsUI() {
   $$('#prefDlQualityTabs [data-pref-dlq]').forEach(b => b.classList.toggle('active', b.dataset.prefDlq === defaultDlQuality));
@@ -6023,24 +6265,87 @@ if ($('#prefDlAskSingleChk')) {
   };
 }
 
+async function loadDownloadSourcePicker(track, reqId) {
+  const listEl = $('#dlqSourcesList');
+  const cntEl = $('#dlqSrcCount');
+  if (!listEl) return;
+  listEl.innerHTML = `<div class="dlq-loading"><span class="spin"></span> 正在匹配 QQ / 网易云 / 酷狗 / 酷我正式版…</div>`;
+  if (cntEl) cntEl.textContent = '检索中…';
+  try {
+    const data = await fetch('/api/alternatives', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        song_name: track.song_name,
+        singers: track.singers,
+        duration_sec: track.duration_sec || 0,
+        duration: track.duration || '',
+        track_id: track.track_id,
+      }),
+    }).then(r => r.json());
+    if (reqId !== dlPickerReqId) return;
+    const alts = data.alternatives || [];
+    if (cntEl) cntEl.textContent = alts.length ? `${alts.length} 个可选版本` : '无额外版本';
+    if (!alts.length) {
+      listEl.innerHTML = `<div class="dlq-loading">暂未检索到更多版本，请点上方快捷音质下载</div>`;
+      return;
+    }
+    listEl.innerHTML = '';
+    alts.forEach(alt => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dlq-src-item';
+      const vtag = alt.version_tag && alt.version_tag !== '正式原版'
+        ? `<span class="dlq-pill">${esc(alt.version_tag)}</span>`
+        : '';
+      btn.innerHTML = `
+        <div class="dlq-src-main">
+          <div class="dlq-src-title">${esc(alt.song_name)} · ${esc(alt.singers)}</div>
+          <div class="dlq-src-sub">${esc(cleanAlbum(alt.album))} · ${esc(cleanDur(alt.duration, alt.duration_sec))}${alt.file_size ? ' · ' + esc(alt.file_size) : ''}</div>
+        </div>
+        <div class="dlq-src-badges">
+          ${vtag}
+          <span class="dlq-pill ${alt.lossless ? 'll' : ''}">${esc((alt.ext || 'mp3').toUpperCase())}</span>
+          <span class="dlq-pill plat">${esc(alt.source_label || alt.source)}</span>
+        </div>`;
+      btn.onclick = () => {
+        const target = pendingSingleDl;
+        $('#dlQualityPop').hidden = true;
+        pendingSingleDl = null;
+        startDownload(alt, target ? target.btn : null, false, alt.lossless ? 'lossless' : 'high', {
+          exactSource: true,
+          forceReplace: Boolean(target && target.replaceExisting),
+        });
+      };
+      listEl.appendChild(btn);
+    });
+  } catch {
+    if (reqId !== dlPickerReqId) return;
+    if (cntEl) cntEl.textContent = '检索超时';
+    listEl.innerHTML = `<div class="dlq-loading">检索超时，可直接点击上方快捷音质下载</div>`;
+  }
+}
+
 function requestSingleDownload(track, anchorBtn = null, pt = null) {
   if (!track || track.is_local) return;
-  if (isTrackDownloaded(track)) {
-    toast(`《${stripSiteWm(track.song_name)}》已在本地曲库，无需重复下载`);
+  const already = isTrackDownloaded(track);
+  if (!dlAskSingleQuality && !already && !$('#dlQualityPop')) {
+    startDownload(track, anchorBtn, false, defaultDlQuality);
     return;
   }
-  if (!dlAskSingleQuality || !$('#dlQualityPop')) {
+  if (!dlAskSingleQuality && !already) {
     startDownload(track, anchorBtn, false, defaultDlQuality);
     return;
   }
   closeAllMenus();
-  pendingSingleDl = { track, btn: anchorBtn };
+  pendingSingleDl = { track, btn: anchorBtn, replaceExisting: already };
   const pop = $('#dlQualityPop');
-  $('#dlqTrackTitle').textContent = `下载《${stripSiteWm(track.song_name)}》`;
+  $('#dlqTrackTitle').textContent = already
+    ? `替换本地版本 ·《${stripSiteWm(track.song_name)}》`
+    : `下载《${stripSiteWm(track.song_name)}》`;
   if ($('#dlqSkipNextChk')) $('#dlqSkipNextChk').checked = false;
   $$('.dlq-opt').forEach(b => b.classList.toggle('recommended', b.dataset.dlq === defaultDlQuality));
   pop.hidden = false;
-  const pw = pop.offsetWidth || 274, ph = pop.offsetHeight || 225;
+  const pw = pop.offsetWidth || 348, ph = pop.offsetHeight || 340;
   let left = window.innerWidth / 2 - pw / 2, top = window.innerHeight - ph - 110;
   if (anchorBtn && anchorBtn.getBoundingClientRect) {
     const r = anchorBtn.getBoundingClientRect();
@@ -6052,6 +6357,7 @@ function requestSingleDownload(track, anchorBtn = null, pt = null) {
   }
   pop.style.left = `${Math.max(12, Math.min(window.innerWidth - pw - 12, left))}px`;
   pop.style.top = `${Math.max(12, Math.min(window.innerHeight - ph - 12, top))}px`;
+  loadDownloadSourcePicker(track, ++dlPickerReqId);
 }
 
 if ($('#dlQualityPop')) $('#dlQualityPop').addEventListener('click', (e) => e.stopPropagation());
@@ -6070,34 +6376,46 @@ $$('.dlq-opt').forEach(btn => {
     const target = pendingSingleDl;
     $('#dlQualityPop').hidden = true;
     pendingSingleDl = null;
-    if (target && target.track) startDownload(target.track, target.btn, false, q);
+    if (target && target.track) {
+      startDownload(target.track, target.btn, false, q, { forceReplace: Boolean(target.replaceExisting) });
+    }
   };
 });
 
-async function startDownload(t, btn, silent = false, quality = defaultDlQuality) {
+async function startDownload(t, btn, silent = false, quality = defaultDlQuality, opts = {}) {
   if (!t || t.is_local) return;
+  const exactSource = Boolean(opts && opts.exactSource);
+  const forceReplace = Boolean(opts && opts.forceReplace);
   const dk = trackDlKey(t);
-  if (dk && downloadedTrackKeys.has(dk)) {
-    if (!silent) toast(`《${stripSiteWm(t.song_name)}》已在本地曲库，无需重复下载`);
+  if (!forceReplace && dk && downloadedTrackKeys.has(dk)) {
+    if (!silent) toast(`《${stripSiteWm(t.song_name)}》已在本地曲库，再次点击下载图标可换源/升级无损`);
     return;
   }
   if (btn) btn.classList.add('busy');
   try {
     const res = await fetch('/api/download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: t.token || null, track_id: t.track_id, track: t, quality }),
+      body: JSON.stringify({
+        token: t.token || null,
+        track_id: t.track_id,
+        track: t,
+        quality,
+        exact_source: exactSource,
+        force: forceReplace,
+      }),
     }).then(r => r.json());
     if (res.skipped || res.already_exists) {
       if (btn) btn.classList.remove('busy');
       const k = res.dl_key || dk;
       if (k) { downloadedTrackKeys.add(k); markRowDownloadedInDOM(k); }
       syncNowPlayingDlBtn();
-      if (!silent) toast(`《${stripSiteWm(t.song_name)}》已在本地曲库中，自动跳过重复下载`);
+      if (!silent) toast(res.message || `《${stripSiteWm(t.song_name)}》已在本地曲库中，自动跳过重复下载`);
       return;
     }
     if (res.error) { if (!silent) toast(res.error); if (btn) btn.classList.remove('busy'); return; }
     const item = addDlItem(t);
-    if (!silent) toast(`开始下载《${stripSiteWm(t.song_name)}》（${DL_QUALITY_LABELS[quality] || '高品质'}）`);
+    const srcHint = res.source ? `${res.source} · ` : '';
+    if (!silent) toast(`开始下载《${stripSiteWm(t.song_name)}》（${srcHint}${DL_QUALITY_LABELS[quality] || '极高'}）`);
     await new Promise((resolve) => trackDownload(res.download_id, item, btn, t, resolve));
   } catch {
     if (!silent) toast('下载启动失败'); if (btn) btn.classList.remove('busy');

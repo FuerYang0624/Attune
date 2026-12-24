@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png">
-<link rel="stylesheet" href="/static/style.css?v=30">
+<link rel="stylesheet" href="/static/style.css?v=31">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -28,10 +28,10 @@
       <div class="brand-text">
         <h1 class="brand-lockup">
           <span class="brand-en">Attune</span>
-          <span class="brand-sep" aria-hidden="true"></span>
+          <span class="brand-dot" aria-hidden="true">·</span>
           <span class="brand-zh">知音</span>
         </h1>
-        <p class="brand-motto">高 山 流 水</p>
+        <p class="brand-motto">高山流水</p>
       </div>
     </div>
 
@@ -84,20 +84,10 @@
     </div>
 
     <div class="sidebar-foot">
-      <button class="foot-pref-orb" id="prefsBtn" title="偏好设置 · 外观 / 壁纸 / 动效 / 图标 (⌘,)" aria-label="偏好设置">
-        <span class="pref-orb-glow" aria-hidden="true"></span>
-        <svg class="pref-orb-svg" viewBox="0 0 24 24" aria-hidden="true">
-          <defs>
-            <linearGradient id="attunePrefGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#38BDF8"/>
-              <stop offset="28%" stop-color="#818CF8"/>
-              <stop offset="56%" stop-color="#E879F9"/>
-              <stop offset="80%" stop-color="#FB7185"/>
-              <stop offset="100%" stop-color="#FBBF24"/>
-            </linearGradient>
-          </defs>
-          <path class="pref-gear-ring" d="M12 2.4l1.45 2.02a1.4 1.4 0 001.66.48l2.36-.84 1.56 1.56-.84 2.36a1.4 1.4 0 00.48 1.66L20.7 11.1v2.2l-2.02 1.45a1.4 1.4 0 00-.48 1.66l.84 2.36-1.56 1.56-2.36-.84a1.4 1.4 0 00-1.66.48L12 21.98l-1.45-2.02a1.4 1.4 0 00-1.66-.48l-2.36.84-1.56-1.56.84-2.36a1.4 1.4 0 00-.48-1.66L3.3 13.3v-2.2l2.02-1.45a1.4 1.4 0 00.48-1.66l-.84-2.36 1.56-1.56 2.36.84a1.4 1.4 0 001.66-.48L12 2.4z" fill="none" stroke="url(#attunePrefGrad)" stroke-width="1.85" stroke-linejoin="round"/>
-          <circle class="pref-gear-core" cx="12" cy="12.2" r="3.1" fill="url(#attunePrefGrad)"/>
+      <button class="foot-icon-btn foot-pref-btn" id="prefsBtn" title="偏好设置 · 外观 / 液态玻璃 / 壁纸 / 动效 (⌘,)" aria-label="偏好设置">
+        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
         </svg>
       </button>
       <button class="foot-icon-btn" id="coffeeBtn" title="关于 Attune 知音与请作者喝杯咖啡" aria-label="关于与打赏">
@@ -836,12 +826,22 @@
         </div>
       </div>
       <div class="dock-pane active" id="paneComments">
-        <div class="queue-bar">
-          <span id="commentsMeta">网易云热门评论</span>
+        <div class="queue-bar cmt-meta-bar">
+          <span id="commentsMeta">全网热评 · 网易云 / QQ / 酷狗</span>
+        </div>
+        <div class="cmt-plat-tabs" id="cmtPlatTabs">
+          <button type="button" class="cmt-plat-tab active" data-cplat="all">全网热评</button>
+          <button type="button" class="cmt-plat-tab" data-cplat="netease">网易云</button>
+          <button type="button" class="cmt-plat-tab" data-cplat="qq">QQ音乐</button>
+          <button type="button" class="cmt-plat-tab" data-cplat="kugou">酷狗</button>
         </div>
         <div class="comments-scroll" id="commentsList">
-          <div class="dl-empty">播放任意歌曲即可查看与保存热评</div>
+          <div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>
         </div>
+        <form class="cmt-composer" id="cmtComposerForm" autocomplete="off">
+          <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，永久留给日后的自己…">
+          <button type="submit" class="cmt-send-btn" id="cmtComposerSend" title="保存个人听歌留念">留念</button>
+        </form>
       </div>
     </aside>
 
@@ -908,31 +908,43 @@
   </div>
 </div>
 
-<!-- Single-Track Download Quality Picker Popover -->
+<!-- Unified Source + Version + Quality Download Picker Popover -->
 <div class="dl-quality-pop" id="dlQualityPop" hidden>
   <div class="dlq-head">
-    <strong id="dlqTrackTitle">选择下载音质</strong>
+    <strong id="dlqTrackTitle">选择音质与音源版本</strong>
     <button type="button" class="icon-mini" id="dlqCloseBtn" aria-label="关闭">
       <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
     </button>
   </div>
-  <div class="dlq-opts">
+  <div class="dlq-sec-label">快捷按音质下载（优先 QQ / 网易云正式原版）</div>
+  <div class="dlq-opts dlq-grid">
     <button type="button" class="dlq-opt" data-dlq="standard">
-      <div><strong>标准音质</strong><small>128k MP3 · 体积小省空间</small></div>
-      <span class="dlq-tag">~3 MB</span>
+      <strong>标准</strong>
+      <small>128k</small>
     </button>
     <button type="button" class="dlq-opt recommended" data-dlq="high">
-      <div><strong>高品质（默认）</strong><small>320k MP3 · 均衡高保真</small></div>
-      <span class="dlq-tag">~8 MB</span>
+      <strong>极高</strong>
+      <small>320k</small>
     </button>
     <button type="button" class="dlq-opt" data-dlq="lossless">
-      <div><strong>无损母带</strong><small>FLAC 极清 · 优先无损源</small></div>
-      <span class="dlq-tag">~28 MB</span>
+      <strong>无损</strong>
+      <small>FLAC</small>
     </button>
+    <button type="button" class="dlq-opt" data-dlq="hires">
+      <strong>Hi-Res</strong>
+      <small>母带</small>
+    </button>
+  </div>
+  <div class="dlq-sec-label" style="margin-top:4px">
+    <span>自选平台音源与版本</span>
+    <span id="dlqSrcCount" class="dlq-sec-hint">检索中…</span>
+  </div>
+  <div class="dlq-sources-list" id="dlqSourcesList">
+    <div class="dlq-loading"><span class="spin"></span> 正在匹配 QQ / 网易云 / 酷狗 / 酷我正式版…</div>
   </div>
   <label class="dlq-remember">
     <input type="checkbox" id="dlqSkipNextChk">
-    <span>记住为默认音质，以后直接下载不再询问</span>
+    <span>记住默认音质，下次点击快捷下载不再询问</span>
   </label>
 </div>
 
@@ -1148,6 +1160,32 @@
             <button type="button" class="seg-tab" data-polarity="light">亮色护眼</button>
             <button type="button" class="seg-tab" data-polarity="dark">暗色深邃</button>
           </div>
+        </div>
+
+        <div class="pref-row glass-studio-row">
+          <div>
+            <strong>Apple 液态玻璃质感调校（Liquid Glass）</strong>
+            <small>参考 macOS Tahoe 液态折射玻璃，自由调节界面玻璃通透度、磨砂模糊深度与边缘高光</small>
+          </div>
+          <div class="seg-tabs" id="glassPresetTabs">
+            <button type="button" class="seg-tab active" data-gpreset="tahoe">液态玻璃</button>
+            <button type="button" class="seg-tab" data-gpreset="crystal">通透晶玻</button>
+            <button type="button" class="seg-tab" data-gpreset="frosted">柔雾磨砂</button>
+          </div>
+        </div>
+        <div class="glass-tune-grid" id="glassTuneGrid">
+          <label class="glass-tune-item">
+            <span>玻璃通透度 <em id="glassOpacityVal">58%</em></span>
+            <input type="range" id="glassOpacityRange" class="mac-range mac-range-sm" min="20" max="88" step="2" value="58">
+          </label>
+          <label class="glass-tune-item">
+            <span>磨砂模糊度 <em id="glassBlurVal">32px</em></span>
+            <input type="range" id="glassBlurRange" class="mac-range mac-range-sm" min="10" max="48" step="2" value="32">
+          </label>
+          <label class="glass-tune-item">
+            <span>折射高光边缘 <em id="glassSheenVal">58%</em></span>
+            <input type="range" id="glassSheenRange" class="mac-range mac-range-sm" min="0" max="100" step="4" value="58">
+          </label>
         </div>
 
         <div class="pref-section-label">主题风格（每套均支持上方亮色 / 暗色阅读切换）</div>
@@ -1645,7 +1683,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.0.0</strong>
+            <strong>Attune · 知音 v3.1.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -1869,7 +1907,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.0.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.1.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
@@ -1960,7 +1998,7 @@
       <button class="player-icon-btn" id="dockSplitToggle" title="侧栏歌词 (L)">
         <svg class="sf-fill" viewBox="0 0 24 24" width="16" height="16"><path d="M6.2 17.5h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2H7.6c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4C6.9 5.3 5 7.9 5 11.4v4.1c0 1.1.5 2 1.2 2zm9.2 0h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2h-1.8c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4-2.6 1.1-4.5 3.7-4.5 7.2v4.1c0 1.1.5 2 1.2 2z"/></svg>
       </button>
-      <button class="player-icon-btn" id="commentsToggle" title="网易云热评与保存">
+      <button class="player-icon-btn" id="commentsToggle" title="全网热评 · 模拟点赞与个人留念">
         <svg class="sf" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/><path d="M12 14.3s-2.9-1.85-2.9-3.7a1.65 1.65 0 012.9-1.08A1.65 1.65 0 0114.9 10.6c0 1.85-2.9 3.7-2.9 3.7z" fill="currentColor" stroke="none"/></svg>
       </button>
       <button class="player-icon-btn queue-pill-btn" id="queueToggle" title="待播队列">
@@ -1993,6 +2031,6 @@
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
 <script src="/static/fx.js?v=7"></script>
-<script src="/static/app.js?v=30"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

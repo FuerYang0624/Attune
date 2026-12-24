@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Standalone Controller v3.0.0 (Android & iOS Native App)
+   Attune · 知音 Mobile Standalone Controller v3.1.0 (Android & iOS Native App)
    - Flagship Apple-Music / Liquid-Glass Redesign + Retina Scene Radios
    - 14 Attune Curated Editorial Playlists + Prominent Coffee & Support Modal
    - Migu Direct Studio Audio + Voice-Trap-Free Kuwo + NetEase Unified Engine
@@ -25,7 +25,7 @@ try {
   }
 } catch {}
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -147,6 +147,55 @@ $$('.th-btn').forEach(b => {
   b.onclick = () => { applyTheme(b.dataset.th); toast(`主题已切换：${b.textContent.trim()}`); };
 });
 applyTheme(curTheme);
+
+// Adjustable Apple Liquid Glass Controls (Mobile)
+const MOB_GLASS_PRESETS = {
+  tahoe:   { alpha: 68, blur: 28, label: '液态玻璃' },
+  crystal: { alpha: 44, blur: 20, label: '通透晶玻' },
+  frosted: { alpha: 84, blur: 36, label: '柔雾磨砂' },
+};
+let mobGlassPreset = localStorage.getItem('attune_mob_glass_preset') || 'tahoe';
+let mobGlassAlpha = Number(localStorage.getItem('attune_mob_glass_alpha') || 68);
+let mobGlassBlur = Number(localStorage.getItem('attune_mob_glass_blur') || 28);
+function applyMobGlass(notify = false) {
+  mobGlassAlpha = Math.max(30, Math.min(92, Number(mobGlassAlpha) || 68));
+  mobGlassBlur = Math.max(10, Math.min(44, Number(mobGlassBlur) || 28));
+  document.documentElement.style.setProperty('--m-glass-alpha', (mobGlassAlpha / 100).toFixed(2));
+  document.documentElement.style.setProperty('--m-glass-blur', `${mobGlassBlur}px`);
+  if ($('#mobGlassAlphaRange')) { $('#mobGlassAlphaRange').value = mobGlassAlpha; $('#mobGlassAlphaVal').textContent = String(mobGlassAlpha); }
+  if ($('#mobGlassBlurRange')) { $('#mobGlassBlurRange').value = mobGlassBlur; $('#mobGlassBlurVal').textContent = String(mobGlassBlur); }
+  $$('#mobGlassPresetSeg [data-mgp]').forEach(b => b.classList.toggle('active', b.dataset.mgp === mobGlassPreset));
+  if (notify && MOB_GLASS_PRESETS[mobGlassPreset]) toast(`玻璃质感已切换：${MOB_GLASS_PRESETS[mobGlassPreset].label}`);
+}
+$$('#mobGlassPresetSeg [data-mgp]').forEach(btn => {
+  btn.onclick = () => {
+    const p = MOB_GLASS_PRESETS[btn.dataset.mgp];
+    if (!p) return;
+    mobGlassPreset = btn.dataset.mgp;
+    mobGlassAlpha = p.alpha; mobGlassBlur = p.blur;
+    localStorage.setItem('attune_mob_glass_preset', mobGlassPreset);
+    localStorage.setItem('attune_mob_glass_alpha', String(mobGlassAlpha));
+    localStorage.setItem('attune_mob_glass_blur', String(mobGlassBlur));
+    applyMobGlass(true);
+  };
+});
+if ($('#mobGlassAlphaRange')) {
+  $('#mobGlassAlphaRange').oninput = () => {
+    mobGlassPreset = 'custom'; mobGlassAlpha = Number($('#mobGlassAlphaRange').value);
+    localStorage.setItem('attune_mob_glass_preset', 'custom');
+    localStorage.setItem('attune_mob_glass_alpha', String(mobGlassAlpha));
+    applyMobGlass(false);
+  };
+}
+if ($('#mobGlassBlurRange')) {
+  $('#mobGlassBlurRange').oninput = () => {
+    mobGlassPreset = 'custom'; mobGlassBlur = Number($('#mobGlassBlurRange').value);
+    localStorage.setItem('attune_mob_glass_preset', 'custom');
+    localStorage.setItem('attune_mob_glass_blur', String(mobGlassBlur));
+    applyMobGlass(false);
+  };
+}
+applyMobGlass(false);
 
 let wpData = localStorage.getItem('attune_mob_wp') || '';
 let wpBlur = Number(localStorage.getItem('attune_mob_wp_blur') ?? 10);
@@ -427,7 +476,7 @@ window.__attuneHandleBack = window.__lyraHandleBack = function () {
 let mobDlQuality = localStorage.getItem('attune_mob_dl_qual') || 'high';
 let mobDlAskQuality = localStorage.getItem('attune_mob_dl_ask') !== 'false';
 let pendingMobDl = null; // { track, btnEl }
-const MOB_QUAL_LBL = { standard: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
+const MOB_QUAL_LBL = { standard: '标准 128k', high: '极高 320k', lossless: '无损 FLAC', hires: 'Hi-Res 母带' };
 
 function syncMobDlQualUI() {
   $$('#mobDlQualSeg button').forEach(b => b.classList.toggle('active', b.dataset.mdlq === mobDlQuality));
@@ -454,20 +503,55 @@ if (Native && typeof Native.addListener === 'function') {
   });
 }
 
+let mobDlPickSeq = 0;
+async function loadMobDlSources(t, seq) {
+  const listEl = $('#mobDlSourcesList');
+  if (!listEl || typeof E.findTrackAlternatives !== 'function') return;
+  listEl.innerHTML = `<div class="top-sub" style="text-align:center;padding:10px">正在匹配 QQ / 网易云 / 酷我正式原版…</div>`;
+  try {
+    const alts = await E.findTrackAlternatives(t);
+    if (seq !== mobDlPickSeq) return;
+    if (!alts.length) {
+      listEl.innerHTML = `<div class="top-sub" style="text-align:center;padding:10px">暂未发现更多版本，请点上方音质直接下载</div>`;
+      return;
+    }
+    listEl.innerHTML = '';
+    alts.forEach(alt => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pick-pl-item';
+      const vtag = alt.versionTag && alt.versionTag !== '正式原版' ? ` · ${alt.versionTag}` : '';
+      btn.innerHTML = `<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(alt.song_name)} - ${esc(alt.singers)}${esc(vtag)}</span><small>${esc(alt.sourceLabel || alt.source)}${alt.duration && alt.duration !== '—' ? ' · ' + esc(alt.duration) : ''}</small>`;
+      btn.onclick = () => {
+        const target = pendingMobDl;
+        $('#mobDlQualModal').hidden = true;
+        pendingMobDl = null;
+        executeMobileDownload(alt, target ? target.btnEl : null, mobDlQuality, true);
+      };
+      listEl.appendChild(btn);
+    });
+  } catch {
+    if (seq === mobDlPickSeq) listEl.innerHTML = `<div class="top-sub" style="text-align:center;padding:10px">检索超时，请点击上方音质快捷下载</div>`;
+  }
+}
+
 function downloadMobileTrack(t, btnEl = null) {
   if (!t) return;
-  if (isDownloaded(t)) {
-    toast(`《${t.song_name}》已在「已下载」中，自动跳过重复下载`);
+  const already = isDownloaded(t);
+  if (!mobDlAskQuality && !already && !$('#mobDlQualModal')) {
+    executeMobileDownload(t, btnEl, mobDlQuality);
     return;
   }
-  if (!mobDlAskQuality || !$('#mobDlQualModal')) {
+  if (!mobDlAskQuality && !already) {
     executeMobileDownload(t, btnEl, mobDlQuality);
     return;
   }
   pendingMobDl = { track: t, btnEl };
-  $('#mobDlQualTitle').textContent = `下载《${t.song_name}》`;
+  $('#mobDlQualTitle').textContent = already ? `替换本地版本 ·《${t.song_name}》` : `下载《${t.song_name}》`;
   $('#mobDlRememberChk').checked = false;
+  $$('[data-pick-dlq]').forEach(b => b.classList.toggle('active', b.dataset.pickDlq === mobDlQuality));
   $('#mobDlQualModal').hidden = false;
+  loadMobDlSources(t, ++mobDlPickSeq);
 }
 
 if ($('#mobDlQualCancelBtn')) $('#mobDlQualCancelBtn').onclick = () => { $('#mobDlQualModal').hidden = true; pendingMobDl = null; };
@@ -484,16 +568,16 @@ $$('[data-pick-dlq]').forEach(btn => {
     const target = pendingMobDl;
     $('#mobDlQualModal').hidden = true;
     pendingMobDl = null;
-    if (target && target.track) executeMobileDownload(target.track, target.btnEl, q);
+    if (target && target.track) executeMobileDownload(target.track, target.btnEl, q, false);
   };
 });
 
-async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality) {
+async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality, exactSource = false) {
   if (!t) return;
   if (btnEl) btnEl.classList.add('loading');
-  toast(`正在极速下载《${t.song_name}》（${MOB_QUAL_LBL[quality] || '高品质'}）…`);
+  toast(`正在极速下载《${t.song_name}》（${MOB_QUAL_LBL[quality] || '极高'}）…`);
   try {
-    const stream = await E.resolvePlayable(t, { preferMp3: quality !== 'lossless', quality });
+    const stream = await E.resolvePlayable(t, { preferMp3: quality !== 'lossless' && quality !== 'hires', quality, exactSource });
     const ext = stream.ext || 'mp3';
     const safeTitle = `${t.song_name} - ${t.singers}`.replace(/[\\/:*?"<>|]/g, '_').trim();
     const filename = `${safeTitle}.${ext}`;
@@ -502,7 +586,7 @@ async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality) {
       const res = await Native.downloadTrack({ url: stream.url, filename, title: t.song_name });
       if (!res || !res.ok) throw new Error((res && res.error) || '直连下载失败');
       if (res.path) savedPath = res.path;
-      toast(`下载完成！《${t.song_name}》${res.sizeMb ? ` (${res.sizeMb} MB)` : ''}`);
+      toast(`下载完成！《${t.song_name}》${stream.sourceLabel ? ' · ' + stream.sourceLabel : ''}${res.sizeMb ? ` (${res.sizeMb} MB)` : ''}`);
     } else {
       const a = document.createElement('a');
       a.href = stream.url; a.download = filename; a.target = '_blank'; a.rel = 'noopener';
@@ -1700,31 +1784,129 @@ function scrollActiveLyric(instant) {
   updateMobKaraokeSweep(activeAudio.currentTime || 0);
 }
 
+let mobCmtData = null;
+let mobCmtPlat = 'all';
+let mobCmtLikes = new Set(loadJSON('attune_mob_cmt_likes', []));
+let mobUserCmts = loadJSON('attune_mob_user_cmts', {});
+
+function saveMobCmtLikes() { saveJSON('attune_mob_cmt_likes', [...mobCmtLikes]); }
+function saveMobUserCmts() { saveJSON('attune_mob_user_cmts', mobUserCmts); }
+
+function renderMobComments(track) {
+  const box = $('#npCmtList');
+  if (!box || !track) return;
+  const key = trackKey(track);
+  const mine = mobUserCmts[key] || [];
+  const data = mobCmtData || { total: 0, hot: [], latest: [], by_platform: {} };
+  $$('#npCmtPlats [data-mcplat]').forEach(b => b.classList.toggle('active', b.dataset.mcplat === mobCmtPlat));
+
+  let hot = [], latest = [];
+  if (mobCmtPlat === 'all') {
+    hot = data.hot || [];
+    latest = data.latest || [];
+    $('#npCmtMeta').textContent = `全网热评 · 共 ${(data.total || 0).toLocaleString()} 条`;
+  } else {
+    const bucket = (data.by_platform && data.by_platform[mobCmtPlat]) || {};
+    hot = bucket.hot || [];
+    latest = bucket.latest || [];
+    $('#npCmtMeta').textContent = `${bucket.platform_label || mobCmtPlat} · 共 ${(bucket.total || 0).toLocaleString()} 条`;
+  }
+
+  const render = (c, showPlat) => {
+    const cid = String(c.id || `${c.user}:${(c.content || '').slice(0, 12)}`);
+    const isMine = Boolean(c.is_mine);
+    const liked = mobCmtLikes.has(cid);
+    const cnt = Number(c.liked || 0) + (liked ? 1 : 0);
+    const cntTxt = cnt >= 10000 ? `${(cnt / 10000).toFixed(1)}万` : String(cnt);
+    return `
+      <article class="m-cmt${isMine ? ' is-mine' : ''}">
+        <div class="m-cmt-top">
+          ${c.avatar ? `<img src="${esc(c.avatar)}" loading="lazy">` : `<div class="m-cmt-av-txt">${isMine ? '我' : esc((c.user || '听').slice(0, 1))}</div>`}
+          <span class="m-cmt-user">${esc(c.user)}</span>
+          ${(showPlat || isMine) ? `<span class="m-cmt-plat">${esc(c.platform_label || (isMine ? '我的留念' : '热评'))}</span>` : ''}
+          <button type="button" class="m-cmt-like-btn${liked ? ' liked' : ''}" data-mlike="${esc(cid)}" data-mbase="${Number(c.liked || 0)}">♥ <span>${cntTxt}</span></button>
+          ${isMine ? `<button type="button" class="m-cmt-del" data-mdel="${esc(cid)}">删</button>` : ''}
+        </div>
+        <div class="m-cmt-body">${esc(c.content)}</div>
+        ${c.replied ? `<div class="m-cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
+      </article>`;
+  };
+
+  let html = '';
+  if (mine.length) html += `<div class="top-sub" style="padding:2px 4px;color:var(--accent);font-weight:600">我的听歌留念 (${mine.length})</div>` + mine.map(c => render(c, true)).join('');
+  if (hot.length) html += `<div class="top-sub" style="padding:4px 4px 2px;color:var(--accent);font-weight:600">精选高赞热评 (${hot.length})</div>` + hot.map(c => render(c, mobCmtPlat === 'all')).join('');
+  if (latest.length) html += `<div class="top-sub" style="padding:8px 4px 2px;color:var(--accent);font-weight:600">最新评论 (${latest.length})</div>` + latest.map(c => render(c, mobCmtPlat === 'all')).join('');
+  if (!html) html = `<div class="empty-box">暂未匹配到评论，可以在下方写下你的听歌留念</div>`;
+  box.innerHTML = html;
+
+  box.querySelectorAll('[data-mlike]').forEach(btn => {
+    btn.onclick = () => {
+      const cid = btn.dataset.mlike;
+      const base = Number(btn.dataset.mbase || 0);
+      const will = !mobCmtLikes.has(cid);
+      if (will) mobCmtLikes.add(cid); else mobCmtLikes.delete(cid);
+      saveMobCmtLikes();
+      btn.classList.toggle('liked', will);
+      const sp = btn.querySelector('span');
+      const nv = base + (will ? 1 : 0);
+      if (sp) sp.textContent = nv >= 10000 ? `${(nv / 10000).toFixed(1)}万` : String(nv);
+    };
+  });
+  box.querySelectorAll('[data-mdel]').forEach(btn => {
+    btn.onclick = () => {
+      const cid = btn.dataset.mdel;
+      mobUserCmts[key] = (mobUserCmts[key] || []).filter(x => x.id !== cid);
+      saveMobUserCmts();
+      renderMobComments(track);
+      toast('已删除该条听歌留念');
+    };
+  });
+}
+
+$$('#npCmtPlats [data-mcplat]').forEach(btn => {
+  btn.onclick = () => {
+    mobCmtPlat = btn.dataset.mcplat || 'all';
+    if (curTrack()) renderMobComments(curTrack());
+  };
+});
+
+if ($('#npCmtComposerForm')) {
+  $('#npCmtComposerForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('#npCmtComposerInput');
+    const txt = (inp && inp.value || '').trim();
+    const t = curTrack();
+    if (!t) { toast('请先播放歌曲再写留念'); return; }
+    if (!txt) return;
+    inp.value = '';
+    const key = trackKey(t);
+    const item = {
+      id: `mine:${Date.now()}`,
+      user: '我', avatar: '', content: txt, liked: 1,
+      timeStr: new Date().toLocaleDateString('zh-CN'),
+      platform_id: 'mine', platform_label: '我的留念', is_mine: true,
+    };
+    mobUserCmts[key] = [item, ...(mobUserCmts[key] || [])].slice(0, 60);
+    saveMobUserCmts();
+    renderMobComments(t);
+    toast('已保存为我的听歌留念');
+  });
+}
+
 async function loadComments(track, force = false) {
   if (!track) return;
   const key = trackKey(track);
-  if (!force && key === lastCmtKey && $('#npCmtList').children.length > 1) return;
+  if (!force && key === lastCmtKey && mobCmtData && $('#npCmtList').children.length > 0) return;
   lastCmtKey = key;
-  $('#npCmtMeta').textContent = `热评 · ${track.song_name}`;
-  $('#npCmtList').innerHTML = `<div class="empty-box"><span class="spin"></span>正在获取网易云热评…</div>`;
-  const res = await E.fetchNetEaseComments(track);
-  const box = $('#npCmtList');
-  if (!res.ok || (!res.hot.length && !res.latest.length)) { box.innerHTML = `<div class="empty-box">暂未匹配到该曲目热评</div>`; return; }
-  $('#npCmtMeta').textContent = `网易云 · 共 ${res.total.toLocaleString()} 条`;
-  const render = (c) => `
-    <article class="m-cmt">
-      <div class="m-cmt-top">
-        ${c.avatar ? `<img src="${esc(c.avatar)}" loading="lazy">` : ''}
-        <span class="m-cmt-user">${esc(c.user)}</span>
-        <span class="m-cmt-like">${c.liked >= 10000 ? (c.liked / 10000).toFixed(1) + '万' : c.liked} 赞</span>
-      </div>
-      <div class="m-cmt-body">${esc(c.content)}</div>
-      ${c.replied ? `<div class="m-cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
-    </article>`;
-  let html = '';
-  if (res.hot.length) html += `<div class="top-sub" style="padding:2px 4px;color:var(--accent);font-weight:600">精彩热评 (${res.hot.length})</div>` + res.hot.map(render).join('');
-  if (res.latest.length) html += `<div class="top-sub" style="padding:8px 4px 2px;color:var(--accent);font-weight:600">最新评论 (${res.latest.length})</div>` + res.latest.map(render).join('');
-  box.innerHTML = html;
+  mobCmtPlat = 'all';
+  $('#npCmtMeta').textContent = `全网热评 · ${track.song_name}`;
+  $('#npCmtList').innerHTML = `<div class="empty-box"><span class="spin"></span>正在聚合网易云与 QQ 音乐热评…</div>`;
+  const res = typeof E.fetchAllComments === 'function'
+    ? await E.fetchAllComments(track)
+    : await E.fetchNetEaseComments(track);
+  if (key !== lastCmtKey) return;
+  mobCmtData = res;
+  renderMobComments(track);
 }
 $('#npCmtReload').onclick = () => curTrack() && loadComments(curTrack(), true);
 

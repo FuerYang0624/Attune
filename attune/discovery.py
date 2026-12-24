@@ -897,6 +897,20 @@ _SODA_LUNA_HEADERS = {
 }
 
 
+def _clean_meta_text(val) -> str:
+    s = str(val or '')
+    if '\\u' in s or '&' in s:
+        s = (
+            s.replace('\\u0026', '&')
+             .replace('\\u0027', "'")
+             .replace('&amp;', '&')
+             .replace('&quot;', '"')
+             .replace('&#39;', "'")
+             .replace('&nbsp;', ' ')
+        )
+    return s.strip()
+
+
 def _resolve_redirect_url(url: str) -> str:
     try:
         r = requests.head(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=10, verify=False)
@@ -941,7 +955,7 @@ def _fast_soda_playlist(final_url: str):
     pl_cover = ''
     cursor = '0'
     page_size = 20  # Official Qishui LunaPC page size (cnt=50 gets rejected on some playlists!)
-    for _ in range(15):  # up to 300 songs fast
+    for _ in range(40):  # up to 800 songs fast
         d = None
         for host in ('https://api.qishui.com', 'https://beta-luna.douyin.com'):
             try:
@@ -961,7 +975,7 @@ def _fast_soda_playlist(final_url: str):
             break
         pl_info = d.get('playlist') or {}
         if not pl_name:
-            pl_name = pl_info.get('title') or f'汽水歌单 {pl_id}'
+            pl_name = _clean_meta_text(pl_info.get('title')) or f'汽水歌单 {pl_id}'
             cov = pl_info.get('url_cover') or {}
             urls = cov.get('urls') or []
             if urls and cov.get('uri'):
@@ -978,16 +992,17 @@ def _fast_soda_playlist(final_url: str):
             if not isinstance(t, dict):
                 continue
             tid = str(t.get('id') or item.get('id') or '')
-            name = (t.get('name') or '').strip()
+            name = _clean_meta_text(t.get('name'))
             if not name or (tid and tid in seen):
                 continue
             if tid:
                 seen.add(tid)
-            singers = ' / '.join(a.get('name', '') for a in (t.get('artists') or []) if isinstance(a, dict) and a.get('name')) or '未知艺人'
+            singers = ' / '.join(_clean_meta_text(a.get('name')) for a in (t.get('artists') or []) if isinstance(a, dict) and a.get('name')) or '未知艺人'
             alb = t.get('album') or {}
             acov = alb.get('url_cover') or {}
             aurls = acov.get('urls') or []
             cover = f"{aurls[0]}{acov['uri']}~c5_300x300.jpg" if (aurls and acov.get('uri')) else ''
+            dur_s = int(round(float(t.get('duration') or 0) / 1000.0))
             tracks.append({
                 'track_id': f'SodaMusicClient:{tid or make_norm_key(name, singers)}',
                 'identifier': tid,
@@ -996,8 +1011,9 @@ def _fast_soda_playlist(final_url: str):
                 'source_label': '汽水音乐',
                 'song_name': name,
                 'singers': singers,
-                'album': alb.get('name') or '',
-                'duration': fmt_duration_sec((t.get('duration') or 0) / 1000.0),
+                'album': _clean_meta_text(alb.get('name')),
+                'duration_sec': dur_s,
+                'duration': fmt_duration_sec(dur_s),
                 'cover_url': cover,
                 'ext': '',
                 'file_size': '',
@@ -1044,44 +1060,73 @@ def _fast_netease_playlist(final_url: str):
 
     r = requests.post(
         'https://music.163.com/api/v6/playlist/detail',
-        data={'id': pl_id, 'n': 200},
+        data={'id': pl_id, 'n': 1000},
         headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
         timeout=12, verify=False,
     )
     pl = (r.json().get('playlist') or {})
-    pl_name = pl.get('name') or f'网易云歌单 {pl_id}'
+    pl_name = _clean_meta_text(pl.get('name')) or f'网易云歌单 {pl_id}'
     pl_cover = pl.get('coverImgUrl') or ''
     raw_tracks = pl.get('tracks') or []
-    track_ids = [str(x.get('id')) for x in (pl.get('trackIds') or []) if x.get('id')]
+    track_ids = [str(x.get('id')) for x in (pl.get('trackIds') or []) if x.get('id')][:1000]
 
-    # If playlist has more tracks than returned in detail, batch-fetch up to 200
-    if len(track_ids) > len(raw_tracks):
-        have = {str(t.get('id')) for t in raw_tracks}
-        missing = [tid for tid in track_ids[:200] if tid not in have]
-        if missing:
+    by_id = {}
+    for t in raw_tracks:
+        tid = str(t.get('id') or '')
+        if tid:
+            by_id[tid] = t
+
+    # Batch-fetch ALL remaining tracks up to 1,000 concurrently in chunks of 100!
+    missing = [tid for tid in track_ids if tid not in by_id]
+    if missing:
+        chunks = [missing[i:i + 100] for i in range(0, len(missing), 100)]
+
+        def _fetch_chunk(chunk):
             try:
-                c_param = json.dumps([{'id': int(i)} for i in missing])
+                c_param = json.dumps([{'id': int(i)} for i in chunk])
                 r2 = requests.post(
                     'https://music.163.com/api/v3/song/detail',
                     data={'c': c_param},
                     headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
                     timeout=12, verify=False,
                 )
-                raw_tracks.extend(r2.json().get('songs') or [])
+                return r2.json().get('songs') or []
             except Exception:
-                pass
+                return []
+
+        with ThreadPoolExecutor(max_workers=min(5, len(chunks))) as ex:
+            for batch in ex.map(_fetch_chunk, chunks):
+                for s in batch:
+                    sid = str(s.get('id') or '')
+                    if sid:
+                        by_id[sid] = s
+
+    # Strictly preserve original playlist track ordering!
+    ordered_raw = []
+    used = set()
+    for tid in track_ids:
+        t = by_id.get(tid)
+        if t and tid not in used:
+            ordered_raw.append(t)
+            used.add(tid)
+    for t in raw_tracks:
+        tid = str(t.get('id') or '')
+        if tid and tid not in used:
+            ordered_raw.append(t)
+            used.add(tid)
 
     tracks = []
     seen = set()
-    for t in raw_tracks:
+    for t in ordered_raw:
         tid = str(t.get('id') or '')
-        name = (t.get('name') or '').strip()
+        name = _clean_meta_text(t.get('name'))
         if not name or (tid and tid in seen):
             continue
         if tid:
             seen.add(tid)
-        singers = ' / '.join(a.get('name', '') for a in (t.get('ar') or []) if a.get('name')) or '未知艺人'
+        singers = ' / '.join(_clean_meta_text(a.get('name')) for a in (t.get('ar') or []) if a.get('name')) or '未知艺人'
         al = t.get('al') or {}
+        dur_s = int(round(float(t.get('dt') or 0) / 1000.0))
         tracks.append({
             'track_id': f'NeteaseMusicClient:{tid or make_norm_key(name, singers)}',
             'identifier': tid,
@@ -1090,8 +1135,9 @@ def _fast_netease_playlist(final_url: str):
             'source_label': '网易云音乐',
             'song_name': name,
             'singers': singers,
-            'album': al.get('name') or '',
-            'duration': fmt_duration_sec((t.get('dt') or 0) / 1000.0),
+            'album': _clean_meta_text(al.get('name')),
+            'duration_sec': dur_s,
+            'duration': fmt_duration_sec(dur_s),
             'cover_url': al.get('picUrl') or '',
             'ext': '',
             'file_size': '',
@@ -1111,10 +1157,13 @@ def _fast_netease_playlist(final_url: str):
 
 def _fast_qq_playlist(final_url: str):
     q = parse_qs(urlparse(final_url).query)
-    pl_id = (q.get('id') or q.get('disstid') or [None])[0]
+    pl_id = (q.get('id') or q.get('disstid') or q.get('tid') or [None])[0]
     if not pl_id:
-        m = re.search(r'/playlist/(\d+)', final_url)
+        m = re.search(r'/(?:playlist|taoge|details)/(\d+)', final_url)
         pl_id = m.group(1) if m else None
+    if not pl_id:
+        frag_q = parse_qs(urlparse(urlparse(final_url).fragment).query)
+        pl_id = (frag_q.get('id') or frag_q.get('disstid') or [None])[0]
     if not pl_id or not str(pl_id).isdigit():
         return None
 
@@ -1123,70 +1172,98 @@ def _fast_qq_playlist(final_url: str):
     tracks = []
     seen = set()
 
-    # Primary: Official QQ musicu.fcg uniform_get_Dissinfo (never blocked by privacy check!)
-    try:
-        for begin in (0, 100):
-            payload = {
-                'req_0': {
-                    'module': 'music.srfDissInfo.aiDissInfo',
-                    'method': 'uniform_get_Dissinfo',
-                    'param': {
-                        'disstid': int(pl_id), 'userinfo': 1, 'tag': 1, 'orderlist': 1,
-                        'song_begin': begin, 'song_num': 100, 'onlysonglist': 0 if begin == 0 else 1, 'ctx': 1,
-                    },
-                }
+    def _qq_parse_song(t):
+        name = _clean_meta_text(t.get('title') or t.get('name') or t.get('songname'))
+        if not name:
+            return None
+        tid = str(t.get('mid') or t.get('songmid') or t.get('id') or t.get('songid') or '')
+        singers = ' / '.join(_clean_meta_text(s.get('name')) for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
+        alb = t.get('album') or {}
+        alb_mid = alb.get('mid') or t.get('albummid') or ''
+        alb_name = _clean_meta_text(alb.get('name') or alb.get('title') or t.get('albumname'))
+        cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
+        dur_s = int(t.get('interval') or 0)
+        return {
+            'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
+            'identifier': tid,
+            'source_id': 'QQMusicClient',
+            'source': 'QQ',
+            'source_label': 'QQ音乐',
+            'song_name': name,
+            'singers': singers,
+            'album': alb_name,
+            'duration_sec': dur_s,
+            'duration': fmt_duration_sec(dur_s),
+            'cover_url': cover,
+            'ext': '',
+            'file_size': '',
+            'lossless': False,
+            'has_lyric': True,
+            'needs_resolve': True,
+        }
+
+    # Primary: Official QQ musicu.fcg uniform_get_Dissinfo with FULL dynamic pagination!
+    # Note: QQ server caps each response to 30 songs even when song_num=100, so we
+    # measure `step = len(page0)` and fetch ALL remaining offsets up to 1,000 concurrently!
+    def _fetch_qq_page(begin, num=60, with_meta=False):
+        payload = {
+            'req_0': {
+                'module': 'music.srfDissInfo.aiDissInfo',
+                'method': 'uniform_get_Dissinfo',
+                'param': {
+                    'disstid': int(pl_id), 'userinfo': 1 if with_meta else 0,
+                    'tag': 1 if with_meta else 0, 'orderlist': 1,
+                    'song_begin': int(begin), 'song_num': int(num),
+                    'onlysonglist': 0 if with_meta else 1, 'ctx': 1,
+                },
             }
-            r = requests.post(
-                'https://u.y.qq.com/cgi-bin/musicu.fcg',
-                json=payload,
-                headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
-                timeout=10, verify=False,
-            )
-            data = ((r.json() or {}).get('req_0') or {}).get('data') or {}
-            if begin == 0:
-                di = data.get('dirinfo') or {}
-                pl_name = (di.get('title') or '').strip()
-                pl_cover = (di.get('picurl') or di.get('picurl2') or '').strip()
-            sl = data.get('songlist') or []
-            if not sl:
-                break
-            for t in sl:
-                name = (t.get('title') or t.get('name') or '').strip()
-                if not name:
-                    continue
-                tid = str(t.get('mid') or t.get('id') or '')
-                if tid and tid in seen:
-                    continue
-                if tid:
-                    seen.add(tid)
-                singers = ' / '.join(s.get('name', '') for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
-                alb = t.get('album') or {}
-                alb_mid = alb.get('mid') or ''
-                alb_name = alb.get('name') or alb.get('title') or ''
-                cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
-                tracks.append({
-                    'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
-                    'identifier': tid,
-                    'source_id': 'QQMusicClient',
-                    'source': 'QQ',
-                    'source_label': 'QQ音乐',
-                    'song_name': name,
-                    'singers': singers,
-                    'album': alb_name,
-                    'duration': fmt_duration_sec(t.get('interval')),
-                    'cover_url': cover,
-                    'ext': '',
-                    'file_size': '',
-                    'lossless': False,
-                    'has_lyric': True,
-                    'needs_resolve': True,
-                })
-            if len(sl) < 100:
-                break
+        }
+        r = requests.post(
+            'https://u.y.qq.com/cgi-bin/musicu.fcg',
+            json=payload,
+            headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
+            timeout=10, verify=False,
+        )
+        return ((r.json() or {}).get('req_0') or {}).get('data') or {}
+
+    try:
+        d0 = _fetch_qq_page(0, num=60, with_meta=True)
+        di = d0.get('dirinfo') or {}
+        pl_name = _clean_meta_text(di.get('title'))
+        pl_cover = str(di.get('picurl') or di.get('picurl2') or '').strip()
+        sl0 = d0.get('songlist') or []
+        total_songs = int(d0.get('total_song_num') or di.get('songnum') or len(sl0))
+        all_raw = list(sl0)
+
+        if sl0 and total_songs > len(sl0):
+            step = max(1, len(sl0))
+            cap = min(total_songs, 1000)
+            offsets = list(range(step, cap, step))
+            if offsets:
+                def _pull_off(off):
+                    try:
+                        return (_fetch_qq_page(off, num=step, with_meta=False).get('songlist') or [])
+                    except Exception:
+                        return []
+
+                with ThreadPoolExecutor(max_workers=min(6, len(offsets))) as ex:
+                    for page_sl in ex.map(_pull_off, offsets):
+                        if page_sl:
+                            all_raw.extend(page_sl)
+
+        for t in all_raw:
+            rec = _qq_parse_song(t)
+            if not rec:
+                continue
+            key = rec['identifier'] or make_norm_key(rec['song_name'], rec['singers'])
+            if key in seen:
+                continue
+            seen.add(key)
+            tracks.append(rec)
     except Exception:
         pass
 
-    # Secondary fallback: legacy qzone endpoint
+    # Secondary fallback: legacy qzone endpoint (returns full list up to 1,000 when available)
     if not tracks:
         try:
             r = requests.get(
@@ -1196,33 +1273,17 @@ def _fast_qq_playlist(final_url: str):
                 timeout=10, verify=False,
             )
             cd = (r.json().get('cdlist') or [{}])[0]
-            pl_name = pl_name or cd.get('dissname') or f'QQ歌单 {pl_id}'
+            pl_name = pl_name or _clean_meta_text(cd.get('dissname')) or f'QQ歌单 {pl_id}'
             pl_cover = pl_cover or cd.get('logo') or ''
-            for t in (cd.get('songlist') or [])[:200]:
-                name = (t.get('songname') or '').strip()
-                if not name:
+            for t in (cd.get('songlist') or [])[:1000]:
+                rec = _qq_parse_song(t)
+                if not rec:
                     continue
-                singers = ' / '.join(s.get('name', '') for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
-                alb_mid = t.get('albummid') or ''
-                cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
-                tid = str(t.get('songmid') or t.get('songid') or '')
-                tracks.append({
-                    'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
-                    'identifier': tid,
-                    'source_id': 'QQMusicClient',
-                    'source': 'QQ',
-                    'source_label': 'QQ音乐',
-                    'song_name': name,
-                    'singers': singers,
-                    'album': t.get('albumname') or '',
-                    'duration': fmt_duration_sec(t.get('interval')),
-                    'cover_url': cover,
-                    'ext': '',
-                    'file_size': '',
-                    'lossless': False,
-                    'has_lyric': True,
-                    'needs_resolve': True,
-                })
+                key = rec['identifier'] or make_norm_key(rec['song_name'], rec['singers'])
+                if key in seen:
+                    continue
+                seen.add(key)
+                tracks.append(rec)
         except Exception:
             pass
 
@@ -1247,51 +1308,61 @@ def _fast_kuwo_playlist(final_url: str):
     if not pl_id:
         return None
 
-    tracks = []
-    pl_name = ''
-    pl_cover = ''
-    for page in range(1, 4):
+    def _fetch_kw_page(page):
         r = requests.get(
             f'https://m.kuwo.cn/newh5app/wapi/api/www/playlist/playListInfo?pid={pl_id}&pn={page}&rn=100',
             headers={**DEFAULT_HEADERS, 'Referer': 'https://www.kuwo.cn/'},
             timeout=12, verify=False,
         )
-        data = r.json().get('data') or {}
-        if not pl_name:
-            pl_name = data.get('name') or f'酷我歌单 {pl_id}'
-            pl_cover = data.get('img') or ''
-        ml = data.get('musicList') or []
-        if not ml:
-            break
-        for t in ml:
-            name = (t.get('name') or '').strip()
-            if not name:
-                continue
-            tid = str(t.get('rid') or t.get('musicrid') or '')
-            tracks.append({
-                'track_id': f'KuwoMusicClient:{tid or make_norm_key(name, t.get("artist", ""))}',
-                'identifier': tid,
-                'source_id': 'KuwoMusicClient',
-                'source': '酷我',
-                'source_label': '酷我音乐',
-                'song_name': name,
-                'singers': (t.get('artist') or '').replace('&', ' / ') or '未知艺人',
-                'album': t.get('album') or '',
-                'duration': fmt_duration_sec(t.get('duration')),
-                'cover_url': t.get('pic') or t.get('albumpic') or '',
-                'ext': '',
-                'file_size': '',
-                'lossless': False,
-                'has_lyric': True,
-                'needs_resolve': True,
-            })
-        if len(tracks) >= int(data.get('total') or 0):
-            break
+        return r.json().get('data') or {}
+
+    d1 = _fetch_kw_page(1)
+    pl_name = _clean_meta_text(d1.get('name')) or f'酷我歌单 {pl_id}'
+    pl_cover = d1.get('img') or ''
+    all_raw = list(d1.get('musicList') or [])
+    total = int(d1.get('total') or len(all_raw))
+    if all_raw and total > len(all_raw):
+        pages = list(range(2, min(11, (total + 99) // 100 + 1)))
+        if pages:
+            with ThreadPoolExecutor(max_workers=min(5, len(pages))) as ex:
+                for dp in ex.map(lambda p: (_fetch_kw_page(p).get('musicList') or []), pages):
+                    all_raw.extend(dp)
+
+    tracks = []
+    seen = set()
+    for t in all_raw:
+        name = _clean_meta_text(t.get('name'))
+        if not name:
+            continue
+        tid = str(t.get('rid') or t.get('musicrid') or '').replace('MUSIC_', '')
+        key = tid or make_norm_key(name, t.get('artist', ''))
+        if key in seen:
+            continue
+        seen.add(key)
+        dur_s = int(float(t.get('duration') or 0))
+        tracks.append({
+            'track_id': f'KuwoMusicClient:{tid or make_norm_key(name, t.get("artist", ""))}',
+            'identifier': tid,
+            'source_id': 'KuwoMusicClient',
+            'source': '酷我',
+            'source_label': '酷我音乐',
+            'song_name': name,
+            'singers': _clean_meta_text(t.get('artist')).replace('&', ' / ') or '未知艺人',
+            'album': _clean_meta_text(t.get('album')),
+            'duration_sec': dur_s,
+            'duration': fmt_duration_sec(dur_s),
+            'cover_url': t.get('pic') or t.get('albumpic') or '',
+            'ext': '',
+            'file_size': '',
+            'lossless': False,
+            'has_lyric': True,
+            'needs_resolve': True,
+        })
     return {
         'fast': True,
         'source': 'KuwoMusicClient',
         'source_label': '酷我音乐',
-        'playlist_name': pl_name or f'酷我歌单 {pl_id}',
+        'playlist_name': pl_name,
         'cover_url': pl_cover,
         'tracks': tracks,
     }
@@ -1310,7 +1381,8 @@ def _fast_migu_playlist(final_url: str):
         return None
 
     tracks = []
-    for page in range(1, 5):
+    seen = set()
+    for page in range(1, 17):
         r = requests.get(
             f'https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo={page}&pageSize=50&playlistId={pl_id}',
             headers=DEFAULT_HEADERS, timeout=12, verify=False,
@@ -1320,16 +1392,21 @@ def _fast_migu_playlist(final_url: str):
         if not sl:
             break
         for t in sl:
-            name = (t.get('songName') or '').strip()
+            name = _clean_meta_text(t.get('songName'))
             if not name:
                 continue
-            singers = (t.get('singer') or '').strip()
+            singers = _clean_meta_text(t.get('singer'))
             if not singers and isinstance(t.get('singerList'), list):
-                singers = ' / '.join(s.get('name', '') for s in t['singerList'] if s.get('name'))
+                singers = ' / '.join(_clean_meta_text(s.get('name')) for s in t['singerList'] if s.get('name'))
             singers = singers or '未知艺人'
             imgs = t.get('albumImgs') or []
             cover = imgs[0].get('img', '') if imgs and isinstance(imgs[0], dict) else ''
             tid = str(t.get('copyrightId') or t.get('songId') or '')
+            key = tid or make_norm_key(name, singers)
+            if key in seen:
+                continue
+            seen.add(key)
+            dur_s = int(float(t.get('length') or 0))
             tracks.append({
                 'track_id': f'MiguMusicClient:{tid or make_norm_key(name, singers)}',
                 'identifier': tid,
@@ -1338,8 +1415,9 @@ def _fast_migu_playlist(final_url: str):
                 'source_label': '咪咕音乐',
                 'song_name': name,
                 'singers': singers,
-                'album': t.get('album') or '',
-                'duration': fmt_duration_sec(t.get('length') or 0),
+                'album': _clean_meta_text(t.get('album')),
+                'duration_sec': dur_s,
+                'duration': fmt_duration_sec(dur_s),
                 'cover_url': cover,
                 'ext': '',
                 'file_size': '',
@@ -1369,7 +1447,8 @@ def _fast_kugou_playlist(final_url: str):
         return None
 
     tracks = []
-    for page in range(1, 5):
+    seen = set()
+    for page in range(1, 17):
         r = requests.get(
             f'http://mobilecdn.kugou.com/api/v3/special/song?specialid={pl_id}&page={page}&pagesize=50&plat=2&version=9108',
             headers=DEFAULT_HEADERS, timeout=12, verify=False,
@@ -1379,10 +1458,15 @@ def _fast_kugou_playlist(final_url: str):
         if not sl:
             break
         for t in sl:
-            song_name, singers = _parse_kugou_filename(t.get('filename'))
+            song_name, singers = _parse_kugou_filename(_clean_meta_text(t.get('filename')))
             if not song_name:
                 continue
             tid = str(t.get('hash') or '')
+            key = tid or make_norm_key(song_name, singers)
+            if key in seen:
+                continue
+            seen.add(key)
+            dur_s = int(float(t.get('duration') or 0))
             tracks.append({
                 'track_id': f'KugouMusicClient:{tid or make_norm_key(song_name, singers)}',
                 'identifier': tid,
@@ -1391,8 +1475,9 @@ def _fast_kugou_playlist(final_url: str):
                 'source_label': '酷狗音乐',
                 'song_name': song_name,
                 'singers': singers,
-                'album': t.get('remark') or '',
-                'duration': fmt_duration_sec(t.get('duration')),
+                'album': _clean_meta_text(t.get('remark')),
+                'duration_sec': dur_s,
+                'duration': fmt_duration_sec(dur_s),
                 'cover_url': '',
                 'ext': '',
                 'file_size': '',
@@ -1561,11 +1646,22 @@ def fast_fetch_playlist(raw_input: str, source_hint: str = 'auto', detect_fn=Non
     if not source and detect_fn:
         source = detect_fn(final_url) or detect_fn(url)
     if not source:
-        if 'deezer.com' in final_url:
+        low_u = final_url.lower()
+        if 'qq.com' in low_u:
+            source = 'QQMusicClient'
+        elif '163.com' in low_u:
+            source = 'NeteaseMusicClient'
+        elif 'qishui.com' in low_u or 'douyin.com' in low_u:
+            source = 'SodaMusicClient'
+        elif 'kugou.com' in low_u:
+            source = 'KugouMusicClient'
+        elif 'kuwo.cn' in low_u:
+            source = 'KuwoMusicClient'
+        elif 'deezer.com' in low_u:
             source = 'DeezerMusicClient'
-        elif 'audius.co' in final_url:
+        elif 'audius.co' in low_u:
             source = 'AudiusMusicClient'
-        elif 'migu.cn' in final_url:
+        elif 'migu.cn' in low_u:
             source = 'MiguMusicClient'
     fetcher = FAST_PLAYLIST_FETCHERS.get(source)
     if not fetcher:
