@@ -1,6 +1,9 @@
 package io.github.fueryang0624.attune;
 
+import android.Manifest;
 import android.app.DownloadManager;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -25,6 +28,8 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
@@ -40,13 +45,31 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "AttuneNative")
 public class AttuneNativePlugin extends Plugin {
@@ -857,6 +880,321 @@ public class AttuneNativePlugin extends Plugin {
                 ret.put("error", "唤起系统安装器失败：" + e.getMessage());
                 call.resolve(ret);
             }
+        });
+    }
+
+    private static class LanIfInfo {
+        String ip = "";
+        int prefix = 24;
+        String broadcast = "255.255.255.255";
+    }
+
+    private List<LanIfInfo> detectActiveLanInterfaces() {
+        List<LanIfInfo> out = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> nets = NetworkInterface.getNetworkInterfaces();
+            if (nets == null) return out;
+            for (NetworkInterface nif : Collections.list(nets)) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                String name = nif.getName() != null ? nif.getName().toLowerCase() : "";
+                if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy")) {
+                    continue;
+                }
+                for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                    InetAddress addr = ia.getAddress();
+                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null || ip.startsWith("169.254.")) continue;
+                    LanIfInfo info = new LanIfInfo();
+                    info.ip = ip;
+                    int pfx = ia.getNetworkPrefixLength();
+                    info.prefix = (pfx > 0 && pfx <= 32) ? pfx : 24;
+                    if (ia.getBroadcast() != null && ia.getBroadcast().getHostAddress() != null) {
+                        info.broadcast = ia.getBroadcast().getHostAddress();
+                    }
+                    // Prioritize wlan / ap / eth interfaces first
+                    if (name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("eth") || name.startsWith("en")) {
+                        out.add(0, info);
+                    } else {
+                        out.add(info);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    @PluginMethod
+    public void getAppInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        try {
+            PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.5.0");
+            long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
+            ret.put("versionCode", vc);
+        } catch (Exception e) {
+            ret.put("versionName", "3.5.0");
+            ret.put("versionCode", 30500);
+        }
+        List<LanIfInfo> ifs = detectActiveLanInterfaces();
+        if (!ifs.isEmpty()) {
+            ret.put("localIp", ifs.get(0).ip);
+            ret.put("prefixLength", ifs.get(0).prefix);
+            ret.put("broadcastIp", ifs.get(0).broadcast);
+        } else {
+            ret.put("localIp", "");
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void ensureCameraPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        if (getActivity() == null) {
+            JSObject ret = new JSObject();
+            ret.put("granted", false);
+            call.resolve(ret);
+            return;
+        }
+        ActivityCompat.requestPermissions(getActivity(), new String[]{ Manifest.permission.CAMERA }, 9501);
+        IO_POOL.execute(() -> {
+            boolean granted = false;
+            for (int i = 0; i < 40; i++) {
+                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+                if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    granted = true;
+                    break;
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("granted", granted);
+            call.resolve(ret);
+        });
+    }
+
+    private String rawHttpString(String urlStr, String method, String body, int connectTimeoutMs, int readTimeoutMs) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(urlStr);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.5.0");
+            if ("POST".equalsIgnoreCase(method) && body != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bytes);
+                }
+            }
+            int code = conn.getResponseCode();
+            InputStream in = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+            if (in == null) return "";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            if (code < 200 || code >= 300) {
+                throw new Exception("HTTP " + code);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    @PluginMethod
+    public void lanHttpRequest(PluginCall call) {
+        final String url = call.getString("url", "");
+        final String method = call.getString("method", "GET");
+        final String body = call.getString("body", null);
+        final int timeoutMs = Math.max(800, Math.min(20000, call.getInt("timeout", 6000)));
+        if (TextUtils.isEmpty(url)) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("error", "missing url");
+            call.resolve(ret);
+            return;
+        }
+        IO_POOL.execute(() -> {
+            JSObject ret = new JSObject();
+            try {
+                String txt = rawHttpString(url, method, body, Math.min(3500, timeoutMs), timeoutMs);
+                ret.put("ok", true);
+                ret.put("status", 200);
+                ret.put("text", txt);
+            } catch (Exception e) {
+                ret.put("ok", false);
+                ret.put("status", 0);
+                ret.put("error", String.valueOf(e.getMessage()));
+            }
+            call.resolve(ret);
+        });
+    }
+
+    private JSObject verifyAttuneHostUrl(String baseUrl, int connectMs) {
+        try {
+            String clean = baseUrl.replaceAll("/+$", "");
+            String txt = rawHttpString(clean + "/api/sync/lan", "GET", null, connectMs, Math.max(700, connectMs + 250));
+            if (TextUtils.isEmpty(txt)) return null;
+            JSONObject obj = new JSONObject(txt);
+            if (!"Attune".equalsIgnoreCase(obj.optString("app", "")) && TextUtils.isEmpty(obj.optString("lan_url", ""))) {
+                return null;
+            }
+            JSObject host = new JSObject();
+            host.put("baseUrl", clean);
+            host.put("hostname", obj.optString("hostname", "Attune 电脑端"));
+            host.put("ip", obj.optString("lan_ip", ""));
+            host.put("shortCode", obj.optString("short_code", ""));
+            host.put("version", obj.optString("version", ""));
+            return host;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @PluginMethod
+    public void discoverLanHosts(PluginCall call) {
+        final String hint = call.getString("hint", "").trim();
+        final int targetPort = call.getInt("port", 5050);
+        IO_POOL.execute(() -> {
+            Map<String, JSObject> found = new LinkedHashMap<>();
+            List<LanIfInfo> ifs = detectActiveLanInterfaces();
+            String localIp = ifs.isEmpty() ? "" : ifs.get(0).ip;
+
+            // 1. Instant UDP Broadcast Beacon Discovery (Port 50505 — works across /16, /20, /22, /24 in <80ms!)
+            DatagramSocket ds = null;
+            try {
+                ds = new DatagramSocket();
+                ds.setBroadcast(true);
+                ds.setSoTimeout(160);
+                byte[] probeBytes = "ATTUNE_DISCOVER_V1".getBytes(StandardCharsets.UTF_8);
+                Set<String> bcasts = new LinkedHashSet<>();
+                bcasts.add("255.255.255.255");
+                for (LanIfInfo li : ifs) {
+                    if (!TextUtils.isEmpty(li.broadcast)) bcasts.add(li.broadcast);
+                    String[] p = li.ip.split("\\.");
+                    if (p.length == 4) bcasts.add(p[0] + "." + p[1] + "." + p[2] + ".255");
+                }
+                for (int round = 0; round < 2; round++) {
+                    for (String bc : bcasts) {
+                        try {
+                            DatagramPacket pkt = new DatagramPacket(probeBytes, probeBytes.length, InetAddress.getByName(bc), 50505);
+                            ds.send(pkt);
+                        } catch (Exception ignored) {}
+                    }
+                    long waitEnd = System.currentTimeMillis() + 210;
+                    byte[] rbuf = new byte[1024];
+                    while (System.currentTimeMillis() < waitEnd) {
+                        try {
+                            DatagramPacket rp = new DatagramPacket(rbuf, rbuf.length);
+                            ds.receive(rp);
+                            String s = new String(rp.getData(), 0, rp.getLength(), StandardCharsets.UTF_8);
+                            JSONObject jo = new JSONObject(s);
+                            String senderIp = rp.getAddress().getHostAddress();
+                            int p = jo.optInt("port", targetPort);
+                            String candidate = "http://" + senderIp + ":" + p;
+                            JSObject verified = verifyAttuneHostUrl(candidate, 650);
+                            if (verified != null) {
+                                if (!TextUtils.isEmpty(jo.optString("hostname"))) {
+                                    verified.put("hostname", jo.optString("hostname"));
+                                }
+                                found.put(candidate, verified);
+                            }
+                        } catch (Exception ignored) {
+                            break;
+                        }
+                    }
+                    if (!found.isEmpty()) break;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (ds != null) ds.close();
+            }
+
+            // 2. Probe saved hint if provided
+            if (!TextUtils.isEmpty(hint)) {
+                String hUrl = hint;
+                if (!hUrl.startsWith("http://") && !hUrl.startsWith("https://")) hUrl = "http://" + hUrl;
+                if (!hUrl.matches(".*:\\d{2,5}/?$")) hUrl = hUrl.replaceAll("/+$", "") + ":" + targetPort;
+                hUrl = hUrl.replaceAll("/+$", "");
+                if (!found.containsKey(hUrl)) {
+                    JSObject vh = verifyAttuneHostUrl(hUrl, 700);
+                    if (vh != null) found.put(hUrl, vh);
+                }
+            }
+
+            // 3. Fast 48-thread real Wi-Fi subnet scan (1..254 across phone's actual subnet, e.g. 10.24.224.x or 192.168.x.x!)
+            if (found.isEmpty() && !ifs.isEmpty()) {
+                Set<String> prefixes = new LinkedHashSet<>();
+                for (LanIfInfo li : ifs) {
+                    String[] oct = li.ip.split("\\.");
+                    if (oct.length == 4) {
+                        int third = Integer.parseInt(oct[2]);
+                        prefixes.add(oct[0] + "." + oct[1] + "." + third);
+                        // Also cover /22 or /23 campus/enterprise Wi-Fi blocks around the phone's /24!
+                        if (li.prefix >= 20 && li.prefix < 24) {
+                            int span = Math.min(8, 1 << (24 - li.prefix));
+                            int baseThird = (third / span) * span;
+                            for (int t = baseThird; t < baseThird + span; t++) {
+                                prefixes.add(oct[0] + "." + oct[1] + "." + t);
+                            }
+                        }
+                    }
+                }
+                ExecutorService scanPool = Executors.newFixedThreadPool(48);
+                try {
+                    for (String pref : prefixes) {
+                        List<Callable<JSObject>> tasks = new ArrayList<>(254);
+                        for (int h = 1; h <= 254; h++) {
+                            final String ip = pref + "." + h;
+                            if (ip.equals(localIp)) continue;
+                            tasks.add(() -> {
+                                // Fast TCP socket check first (360ms) before HTTP GET
+                                try (java.net.Socket s = new java.net.Socket()) {
+                                    s.connect(new InetSocketAddress(ip, targetPort), 360);
+                                } catch (Exception e) {
+                                    return null;
+                                }
+                                return verifyAttuneHostUrl("http://" + ip + ":" + targetPort, 600);
+                            });
+                        }
+                        List<Future<JSObject>> futures = scanPool.invokeAll(tasks, 2600, TimeUnit.MILLISECONDS);
+                        for (Future<JSObject> f : futures) {
+                            if (f.isDone() && !f.isCancelled()) {
+                                try {
+                                    JSObject hit = f.get();
+                                    if (hit != null) found.put(hit.getString("baseUrl"), hit);
+                                } catch (Exception ignored) {}
+                            }
+                        }
+                        if (!found.isEmpty()) break;
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    scanPool.shutdownNow();
+                }
+            }
+
+            JSArray arr = new JSArray();
+            for (JSObject item : found.values()) arr.put(item);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("localIp", localIp);
+            ret.put("hosts", arr);
+            call.resolve(ret);
         });
     }
 

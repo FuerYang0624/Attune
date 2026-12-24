@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>Inspired by the classical Chinese tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>Download Latest Release (v3.4.0)</strong></a> ·
+    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>Download Latest Release (v3.5.0)</strong></a> ·
     <a href="#installation-guide">Installation</a> ·
     <a href="#legal--copyright-disclaimer">Legal Disclaimer</a> ·
     <a href="./README.md">中文文档</a>
@@ -25,7 +25,7 @@ In ancient Chinese lore, when master musician Yu Boya played melodies of towerin
 
 ---
 
-## Key Capabilities (v3.4.0)
+## Key Capabilities (v3.5.0)
 
 1. **Custom Local & NAS Library Storage with Live Visual Progress**
    - Point your offline audio library to any local folder, external SSD, or mounted SMB/NFS **NAS volume** (`/Volumes/...`), featuring a live floating download progress capsule, byte-verified migration progress bar, automatic macOS `._*` AppleDouble cleanup on NAS drives, garbage ID3 tag cleanup, lossless-first deduplication, and unmounted-volume protection.

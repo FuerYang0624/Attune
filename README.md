@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>巍巍乎志在高山，洋洋乎志在流水 —— 伯牙鼓琴，所念皆有回响。</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>下载最新版安装包 (v3.4.0)</strong></a> ·
+    <a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>下载最新版安装包 (v3.5.0)</strong></a> ·
     <a href="#全平台安装与上手指南">安装指南</a> ·
     <a href="#版权合规与免责声明必读">免责声明</a> ·
     <a href="./README_EN.md">English Documentation</a>
@@ -25,7 +25,7 @@
 
 ---
 
-## 核心架构与功能特性（v3.4.0）
+## 核心架构与功能特性（v3.5.0）
 
 ### 1. 本地与 NAS 离线无损曲库管理
 - **自定义存储路径 & 一键可视化安全迁移 NAS**：支持将本地下载与离线曲库自由指定至任意本机目录、外接移动硬盘，或已挂载的群晖 / 极空间 / SMB / NFS **NAS 共享卷**（`/Volumes/...`），实时展示下载环形进度胶囊与迁移进度，并自动清除 macOS 外部卷 `._*` AppleDouble 隐藏残留文件。

@@ -847,7 +847,9 @@
     const pg = Math.max(1, Number(page) || 1);
     const offset = (pg - 1) * 18;
 
+    const isKnownCat = Object.prototype.hasOwnProperty.call(neCatMap, category);
     const pullNetEaseHQ = async () => {
+      if (!isKnownCat) return pullNetEaseSearch('', '网易歌单');
       try {
         const cat = neCatMap[category] || '全部';
         const url = pg === 1
@@ -1916,21 +1918,79 @@
     return { updated_at: Date.now(), playlists: [...plMap.values()], history, user_comments };
   }
 
+  function getNativeBridge() {
+    return (global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative)) || null;
+  }
+
+  async function lanJsonRequest(url, opts = {}) {
+    const nb = getNativeBridge();
+    const method = (opts.method || 'GET').toUpperCase();
+    const timeout = opts.timeout || 5000;
+    if (nb && typeof nb.lanHttpRequest === 'function') {
+      try {
+        const res = await nb.lanHttpRequest({
+          url,
+          method,
+          body: opts.body || null,
+          timeout,
+        });
+        if (res && res.ok && res.text) {
+          return JSON.parse(res.text);
+        }
+      } catch {}
+    }
+    return httpJson(url, opts);
+  }
+
   async function probeAttuneHost(baseUrl, timeoutMs = 950) {
     const clean = String(baseUrl || '').replace(/\/+$/, '');
-    const res = await httpJson(`${clean}/api/sync/lan`, { timeout: timeoutMs }).catch(() => null);
-    if (res && (res.app === 'Attune' || res.lan_url)) return { baseUrl: clean, info: res };
+    const res = await lanJsonRequest(`${clean}/api/sync/lan`, { timeout: timeoutMs }).catch(() => null);
+    if (res && (res.app === 'Attune' || res.lan_url)) {
+      return {
+        baseUrl: clean,
+        hostname: res.hostname || 'Attune 电脑端',
+        ip: res.lan_ip || '',
+        shortCode: res.short_code || '',
+        info: res,
+      };
+    }
     return null;
   }
 
+  function parseQrOrRawLanInput(rawInput) {
+    let raw = String(rawInput || '').trim();
+    if (!raw) return '';
+    // Extract http://ip:port from QR codes like "http://10.24.224.68:5050/?pair=1" or JSON payloads
+    try {
+      if (raw.startsWith('{')) {
+        const j = JSON.parse(raw);
+        raw = j.lan_url || j.baseUrl || j.url || raw;
+      }
+    } catch {}
+    const urlMatch = raw.match(/https?:\/\/[0-9a-zA-Z.\-]+(?::\d{2,5})?/i);
+    if (urlMatch) return urlMatch[0].replace(/\/+$/, '');
+    return raw.replace(/\/+$/, '');
+  }
+
   async function resolveLanBaseUrl(rawInput) {
-    const raw = String(rawInput || '').trim().replace(/\/+$/, '');
-    if (!raw) throw new Error('请输入电脑局域网地址或快连短码（如 1.8）');
-    // Support 2-part short pairing code like "1.8" or "31.105"
+    const raw = parseQrOrRawLanInput(rawInput);
+    if (!raw) throw new Error('请输入电脑局域网地址、快连短码，或直接扫一扫电脑二维码');
+    // Support 2-part short pairing code like "1.8" or "31.105" (also checks phone's own /16 prefix!)
     if (/^\d{1,3}\.\d{1,3}(:\d{2,5})?$/.test(raw)) {
       const [ab, customPort] = raw.split(':');
       const port = customPort || '5050';
       const candidates = [`http://192.168.${ab}:${port}`, `http://10.0.${ab}:${port}`, `http://172.16.${ab}:${port}`];
+      const nb = getNativeBridge();
+      if (nb && typeof nb.getAppInfo === 'function') {
+        try {
+          const info = await nb.getAppInfo();
+          const oct = String((info && info.localIp) || '').split('.');
+          if (oct.length === 4) {
+            const sameNet = `http://${oct[0]}.${oct[1]}.${ab}:${port}`;
+            if (!candidates.includes(sameNet)) candidates.unshift(sameNet);
+          }
+        } catch {}
+      }
       const checks = await Promise.all(candidates.map(u => probeAttuneHost(u, 1500)));
       const hit = checks.find(Boolean);
       if (hit) return hit.baseUrl;
@@ -1942,39 +2002,59 @@
     return base;
   }
 
-  async function discoverLanDesktop(savedHint = '') {
-    if (savedHint) {
+  async function discoverLanDesktops(savedHint = '') {
+    const cleanHint = parseQrOrRawLanInput(savedHint);
+    const nb = getNativeBridge();
+    // Primary: Native Android UDP Broadcast (50505) + 48-thread real Wi-Fi subnet scanner (supports 10.x, 172.x, 192.168.x!)
+    if (nb && typeof nb.discoverLanHosts === 'function') {
       try {
-        const resolved = await resolveLanBaseUrl(savedHint);
-        const ok = await probeAttuneHost(resolved, 1100);
-        if (ok) return ok;
+        const nativeRes = await nb.discoverLanHosts({ hint: cleanHint, port: 5050 });
+        if (nativeRes && Array.isArray(nativeRes.hosts) && nativeRes.hosts.length > 0) {
+          return {
+            localIp: nativeRes.localIp || '',
+            hosts: nativeRes.hosts,
+          };
+        }
       } catch {}
     }
-    const prefixes = ['192.168.1', '192.168.0', '192.168.31', '192.168.3', '192.168.2', '192.168.50', '10.0.0'];
-    const m = String(savedHint || '').match(/(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}/);
+
+    // Fallback (Browser / iOS): Probe savedHint + multi-subnet parallel wave scan
+    const found = [];
+    if (cleanHint) {
+      try {
+        const resolved = await resolveLanBaseUrl(cleanHint);
+        const ok = await probeAttuneHost(resolved, 1100);
+        if (ok) found.push(ok);
+      } catch {}
+    }
+    if (found.length) return { localIp: '', hosts: found };
+
+    const prefixes = ['192.168.1', '192.168.0', '192.168.31', '192.168.3', '192.168.2', '192.168.50', '192.168.124', '10.0.0', '172.20.10'];
+    const m = String(cleanHint || '').match(/(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}/);
     if (m && !prefixes.includes(m[1])) prefixes.unshift(m[1]);
 
-    // Scan common DHCP host numbers across home router subnets in fast parallel waves
-    const commonHosts = [];
-    for (let h = 2; h <= 45; h++) commonHosts.push(h);
-    for (let h = 100; h <= 145; h++) commonHosts.push(h);
-    for (let h = 46; h <= 99; h++) commonHosts.push(h);
-    for (let h = 146; h <= 210; h++) commonHosts.push(h);
+    const allHosts = [];
+    for (let h = 1; h <= 254; h++) allHosts.push(h);
 
-    for (const pref of prefixes.slice(0, 5)) {
-      for (let i = 0; i < commonHosts.length; i += 28) {
-        const batch = commonHosts.slice(i, i + 28).map(h => probeAttuneHost(`http://${pref}.${h}:5050`, 680));
+    for (const pref of prefixes.slice(0, 6)) {
+      for (let i = 0; i < allHosts.length; i += 32) {
+        const batch = allHosts.slice(i, i + 32).map(h => probeAttuneHost(`http://${pref}.${h}:5050`, 560));
         const resList = await Promise.all(batch);
-        const found = resList.find(Boolean);
-        if (found) return found;
+        const hits = resList.filter(Boolean);
+        if (hits.length) return { localIp: '', hosts: hits };
       }
     }
-    return null;
+    return { localIp: '', hosts: [] };
+  }
+
+  async function discoverLanDesktop(savedHint = '') {
+    const res = await discoverLanDesktops(savedHint);
+    return (res && res.hosts && res.hosts[0]) || null;
   }
 
   async function syncWithLan({ lanUrl, localPayload }) {
     const base = await resolveLanBaseUrl(lanUrl);
-    const res = await httpJson(`${base}/api/sync/lan-merge`, {
+    const res = await lanJsonRequest(`${base}/api/sync/lan-merge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1984,13 +2064,13 @@
       }),
       timeout: 10000,
     });
-    if (!res || !res.ok) throw new Error('无法连接电脑端 Attune，请确认两台设备在同一个 Wi-Fi 下且电脑端已打开');
+    if (!res || !res.ok) throw new Error('无法连接电脑端 Attune，请确认两台设备在同一 Wi-Fi 下且电脑端已打开');
     return { baseUrl: base, nowPlaying: res.now_playing || null, merged: mergeSyncData(localPayload, res) };
   }
 
   async function handoffPullFromDesktop(lanUrl) {
     const base = await resolveLanBaseUrl(lanUrl);
-    const res = await httpJson(`${base}/api/sync/handoff`, { timeout: 6000 });
+    const res = await lanJsonRequest(`${base}/api/sync/handoff`, { timeout: 6000 });
     if (!res || !res.ok || !res.desktop_now_playing || !res.desktop_now_playing.track) {
       throw new Error('电脑端当前没有正在播放的歌曲');
     }
@@ -1999,7 +2079,7 @@
 
   async function handoffPushToDesktop({ lanUrl, track, positionSec = 0 }) {
     const base = await resolveLanBaseUrl(lanUrl);
-    const res = await httpJson(`${base}/api/sync/handoff`, {
+    const res = await lanJsonRequest(`${base}/api/sync/handoff`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: 'mobile', track, position_sec: positionSec, playing: true }),
@@ -2320,7 +2400,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.2.0') {
+  async function checkAppUpdate(currentVersion = '3.5.0') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -2481,6 +2561,8 @@
     cleanAlbum,
     syncWithLan,
     discoverLanDesktop,
+    discoverLanDesktops,
+    parseQrOrRawLanInput,
     handoffPullFromDesktop,
     handoffPushToDesktop,
     syncWithWebDav,

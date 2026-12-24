@@ -521,11 +521,16 @@
               </div>
             </section>
 
-            <!-- Bottom-Right: Dynamic 12-Pool Ambient Soundscape Mixer with 6 Curated Scene Presets -->
+            <!-- Bottom-Right: Dynamic 12-Pool Ambient Soundscape Mixer with Master Volume & 6 Curated Scene Presets -->
             <section class="attune-tile" id="ambientMixerCard">
               <div class="at-head">
-                <div>
+                <div class="amb-title-vol">
                   <h3>伴听声景</h3>
+                  <label class="amb-master-vol" title="调节伴听白噪音总音量（默认轻柔不压人声）">
+                    <svg class="sf" viewBox="0 0 24 24"><polygon points="11,5 6,9 2,9 2,15 6,15 11,19" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>
+                    <input type="range" class="mac-range mac-range-sm" id="ambMasterVolRange" min="5" max="100" value="38">
+                    <span id="ambMasterVolVal">38%</span>
+                  </label>
                 </div>
                 <div class="amb-preset-bar">
                   <button type="button" class="btn-subtle btn-xs" data-amb-preset="rain_study">雨夜</button>
@@ -1787,7 +1792,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.4.0</strong>
+            <strong>Attune · 知音 v3.5.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -2015,7 +2020,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.4.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.5.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
@@ -2215,7 +2220,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=36"></script>
-<script src="/static/app.js?v=36"></script>
+<script src="/static/fx.js?v=37"></script>
+<script src="/static/app.js?v=37"></script>
 </body>
 </html>

@@ -8067,30 +8067,31 @@ async function rollBlindBox() {
 }
 if ($('#blindboxRollBtn')) $('#blindboxRollBtn').onclick = rollBlindBox;
 
-/* --- Card 2: Dynamic 12-Soundscape Web Audio Ambient Mixer (Time-Adaptive Rotating Pool + 6 Curated Scene Presets) --- */
+/* --- Card 2: Dynamic 12-Soundscape Web Audio Ambient Mixer (Gentle Default Gain + Master Volume + 6 Curated Scene Presets) --- */
 const AMB_CATALOG = [
-  { id: 'rain',        name: '细雨落窗', defVol: 44 },
-  { id: 'cafe',        name: '街角咖啡', defVol: 42 },
-  { id: 'fire',        name: '松木篝火', defVol: 40 },
-  { id: 'ocean',       name: '深海潮汐', defVol: 42 },
-  { id: 'wind',        name: '山间竹风', defVol: 38 },
-  { id: 'stream',      name: '清泉溪流', defVol: 40 },
-  { id: 'thunder',     name: '远山闷雷', defVol: 36 },
-  { id: 'night',       name: '夏夜虫鸣', defVol: 36 },
-  { id: 'birds',       name: '林间晨鸟', defVol: 38 },
-  { id: 'vinyl_noise', name: '黑胶暖噪', defVol: 34 },
-  { id: 'chime',       name: '古刹风铃', defVol: 34 },
-  { id: 'focus',       name: '深潜冥想', defVol: 36 },
+  { id: 'rain',        name: '细雨落窗', defVol: 32 },
+  { id: 'cafe',        name: '街角咖啡', defVol: 30 },
+  { id: 'fire',        name: '松木篝火', defVol: 28 },
+  { id: 'ocean',       name: '深海潮汐', defVol: 30 },
+  { id: 'wind',        name: '山间竹风', defVol: 28 },
+  { id: 'stream',      name: '清泉溪流', defVol: 30 },
+  { id: 'thunder',     name: '远山闷雷', defVol: 26 },
+  { id: 'night',       name: '夏夜虫鸣', defVol: 26 },
+  { id: 'birds',       name: '林间晨鸟', defVol: 28 },
+  { id: 'vinyl_noise', name: '黑胶暖噪', defVol: 25 },
+  { id: 'chime',       name: '古刹风铃', defVol: 25 },
+  { id: 'focus',       name: '深潜冥想', defVol: 26 },
 ];
 const AMB_NAMES = Object.fromEntries(AMB_CATALOG.map(x => [x.id, x.name]));
 const AMB_PRESETS = {
-  rain_study: { label: '雨夜书房', spec: { rain: 48, thunder: 30, fire: 36 } },
-  cafe_noon:  { label: '午后咖啡馆', spec: { cafe: 46, rain: 30, vinyl_noise: 26 } },
-  cabin_fire: { label: '木屋篝火', spec: { fire: 50, wind: 32, night: 26 } },
-  bamboo_zen: { label: '竹林听泉', spec: { wind: 40, stream: 44, chime: 28 } },
-  deep_sea:   { label: '深海冥想', spec: { ocean: 48, focus: 36 } },
+  rain_study: { label: '雨夜书房', spec: { rain: 34, thunder: 22, fire: 26 } },
+  cafe_noon:  { label: '午后咖啡馆', spec: { cafe: 32, rain: 22, vinyl_noise: 20 } },
+  cabin_fire: { label: '木屋篝火', spec: { fire: 34, wind: 24, night: 20 } },
+  bamboo_zen: { label: '竹林听泉', spec: { wind: 28, stream: 32, chime: 20 } },
+  deep_sea:   { label: '深海冥想', spec: { ocean: 34, focus: 26 } },
 };
 const ambSavedVols = Object.fromEntries(AMB_CATALOG.map(x => [x.id, x.defVol]));
+let ambMasterVol = Math.max(5, Math.min(100, Number(localStorage.getItem('attune_amb_master_vol') || 38)));
 let ambPoolOffset = (() => {
   const h = new Date().getHours();
   if (h >= 6 && h < 11) return 4;   // Morning: bamboo wind, stream, birds...
@@ -8211,13 +8212,19 @@ const AttuneAmbient = (() => {
 
   function gainScale(kind) {
     return {
-      rain: 0.68, ocean: 0.78, fire: 0.85, wind: 0.65,
-      birds: 0.60, night: 0.52, cafe: 0.74, focus: 0.78,
-      stream: 0.70, thunder: 0.86, vinyl_noise: 0.56, chime: 0.62,
-    }[kind] || 0.72;
+      rain: 0.28, ocean: 0.32, fire: 0.34, wind: 0.26,
+      birds: 0.24, night: 0.20, cafe: 0.30, focus: 0.30,
+      stream: 0.28, thunder: 0.34, vinyl_noise: 0.22, chime: 0.24,
+    }[kind] || 0.28;
   }
 
-  function startSound(kind, volPct = 42) {
+  function computeEffectiveGain(kind, volPct) {
+    const chCurve = Math.pow(Math.max(0, Math.min(100, Number(volPct) || 0)) / 100, 1.32);
+    const masterCurve = Math.pow(Math.max(5, Math.min(100, ambMasterVol)) / 100, 1.18);
+    return Math.max(0.002, chCurve * masterCurve * gainScale(kind));
+  }
+
+  function startSound(kind, volPct = 30) {
     const ctx = ensureCtx();
     const src = ctx.createBufferSource();
     src.buffer = makeSoundBuffer(ctx, kind);
@@ -8226,7 +8233,7 @@ const AttuneAmbient = (() => {
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
     let lfo = null;
-    const targetGain = Math.max(0.02, (volPct / 100) * gainScale(kind));
+    const targetGain = computeEffectiveGain(kind, volPct);
     gain.gain.value = targetGain;
 
     if (kind === 'rain') {
@@ -8263,7 +8270,7 @@ const AttuneAmbient = (() => {
     src.start(0);
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     active[kind] = {
-      gain, kind,
+      gain, kind, volPct,
       stop: () => {
         try {
           gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
@@ -8322,6 +8329,15 @@ const AttuneAmbient = (() => {
         startSound(k, v);
       });
       renderAmbientPool(false);
+if ($('#ambMasterVolRange')) {
+  $('#ambMasterVolRange').value = String(ambMasterVol);
+  if ($('#ambMasterVolVal')) $('#ambMasterVolVal').textContent = `${ambMasterVol}%`;
+  $('#ambMasterVolRange').oninput = () => {
+    const v = Number($('#ambMasterVolRange').value) || 38;
+    if ($('#ambMasterVolVal')) $('#ambMasterVolVal').textContent = `${v}%`;
+    AttuneAmbient.setMasterVol(v);
+  };
+}
       syncUI();
       toast(`已开启声景组合：${label}`);
     },
@@ -8337,10 +8353,23 @@ const AttuneAmbient = (() => {
           syncUI();
           return;
         }
+        active[kind].volPct = pct;
         if (!actx) return;
         if (actx.state === 'suspended') actx.resume().catch(() => {});
-        active[kind].gain.gain.setTargetAtTime((pct / 100) * gainScale(kind), actx.currentTime, 0.06);
+        active[kind].gain.gain.setTargetAtTime(computeEffectiveGain(kind, pct), actx.currentTime, 0.06);
       } catch {}
+    },
+    setMasterVol(masterPct) {
+      ambMasterVol = Math.max(5, Math.min(100, Number(masterPct) || 38));
+      localStorage.setItem('attune_amb_master_vol', String(ambMasterVol));
+      if (!actx) return;
+      if (actx.state === 'suspended') actx.resume().catch(() => {});
+      Object.values(active).forEach(node => {
+        try {
+          const vp = node.volPct ?? ambSavedVols[node.kind] ?? 30;
+          node.gain.gain.setTargetAtTime(computeEffectiveGain(node.kind, vp), actx.currentTime, 0.05);
+        } catch {}
+      });
     },
     stopAll() {
       activeAmbPresetId = '';
@@ -8391,6 +8420,15 @@ function renderAmbientPool(rotate = false) {
 }
 
 renderAmbientPool(false);
+if ($('#ambMasterVolRange')) {
+  $('#ambMasterVolRange').value = String(ambMasterVol);
+  if ($('#ambMasterVolVal')) $('#ambMasterVolVal').textContent = `${ambMasterVol}%`;
+  $('#ambMasterVolRange').oninput = () => {
+    const v = Number($('#ambMasterVolRange').value) || 38;
+    if ($('#ambMasterVolVal')) $('#ambMasterVolVal').textContent = `${v}%`;
+    AttuneAmbient.setMasterVol(v);
+  };
+}
 $$('[data-amb-preset]').forEach(btn => {
   btn.onclick = () => {
     const pid = btn.dataset.ambPreset;

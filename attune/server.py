@@ -14,6 +14,7 @@ import queue
 import random
 import shlex
 import shutil
+import socket
 import hashlib
 import inspect
 import threading
@@ -7963,10 +7964,67 @@ def _prewarm_fast_sources():
         pass
 
 
+def _start_lan_udp_beacon(http_port: int):
+    """Zero-config UDP LAN discovery responder (port 50505) so Android/iOS phones find this Mac/PC in <50ms across any Wi-Fi subnet."""
+    def _worker():
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            except Exception:
+                pass
+            sock.bind(('0.0.0.0', 50505))
+            host_label = socket.gethostname().split('.')[0] or 'Attune-Desktop'
+            while True:
+                try:
+                    data, addr = sock.recvfrom(1024)
+                    msg = data.decode('utf-8', errors='ignore').strip()
+                    if not msg.startswith('ATTUNE_DISCOVER'):
+                        continue
+                    local_ip = ''
+                    try:
+                        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                        probe.connect((addr[0], 9))
+                        local_ip = probe.getsockname()[0]
+                        probe.close()
+                    except Exception:
+                        pass
+                    if not local_ip or local_ip.startswith('127.'):
+                        try:
+                            local_ip = detect_lan_ip()
+                        except Exception:
+                            pass
+                    payload = json.dumps({
+                        'app': 'Attune',
+                        'version': __version__,
+                        'hostname': host_label,
+                        'ip': local_ip,
+                        'port': http_port,
+                        'lan_url': f'http://{local_ip}:{http_port}' if local_ip else '',
+                    }, ensure_ascii=False).encode('utf-8')
+                    sock.sendto(payload, addr)
+                except Exception:
+                    time.sleep(0.2)
+        except Exception:
+            pass
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def run_server(host=None, port=None):
     threading.Thread(target=_prewarm_fast_sources, daemon=True).start()
     h = host or os.environ.get('HOST', '127.0.0.1')
     p = int(port or os.environ.get('PORT', 5050))
+    if h != '127.0.0.1':
+        _start_lan_udp_beacon(p)
     print(f'\n  ✦  {APP_NAME} ({APP_ZH_NAME}) v{__version__} running at  http://{h}:{p}  ({len(SUPPORTED_SOURCES)} sources loaded)\n')
     app.run(host=h, port=p, threaded=True, debug=False)
 

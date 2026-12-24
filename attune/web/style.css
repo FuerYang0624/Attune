@@ -3649,6 +3649,14 @@ html[data-theme="light"] .foot-style-theme,html[data-polarity="light"] .foot-sty
   color:var(--accent);background:var(--accent-soft);border-color:var(--accent-ring);
 }
 .amb-preset-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.amb-title-vol{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.amb-master-vol{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;
+  background:var(--surface-soft);border:1px solid var(--line);font-size:10.5px;color:var(--muted);
+}
+.amb-master-vol .sf{width:12.5px;height:12.5px;color:var(--accent);flex-shrink:0}
+.amb-master-vol input[type="range"]{width:64px;margin:0}
+.amb-master-vol span{font-family:var(--font-m);min-width:26px;text-align:right;color:var(--text);font-weight:600}
 .plaza-search-form{position:relative}
 .plaza-clear-btn{margin-right:4px}
 .fx-scifi-tag{
