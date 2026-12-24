@@ -4,7 +4,7 @@
   <p><strong>Attune: music that understands you.</strong></p>
   <p><em>Inspired by the ancient tale of Boya &amp; Ziqi — High Mountains, Flowing Waters, and music that resonates with the soul.</em></p>
   <p>
-    <a href="https://github.com/FuerYang0624/Attune/releases/latest">Download Latest (v3.0.0)</a> ·
+    <a href="https://github.com/FuerYang0624/Attune/releases/latest">Download Latest (v3.1.0)</a> ·
     <a href="./README.md">中文说明</a>
   </p>
 </div>
@@ -21,9 +21,9 @@ In classical Chinese lore, when master musician Yu Boya played of towering mount
 
 - **Attune Inspiration Hub**: Hourly bilingual quotes with exact attribution, **Sonic Blind Box**, **Instant Trending 6**, **Music Time Machine** (6 golden eras), an **8-Channel Web Audio Ambient Mixer** with 1-click presets, **Lyric Trivia**, and **Hot Comment Spotlight**.
 - **Phone · Tablet · Car 3-in-1 Universal APK**: One single Android package adapts smoothly between Phone view, **Tablet split-screen sidebar + dual-pane Now Playing**, and a **Car Driving Cockpit** with oversized touch-safe buttons, high-contrast Simplified-Chinese-first live lyrics, and swipe-to-skip.
-- **Top-5 Default Sources & Turbo 6-Way Synced Lyrics**: Defaults to QQ Music, NetEase, Qishui/Soda, Kuwo, and Kugou (with 57 sources selectable), live 4-tier quality switching (Standard / High / Lossless / Hi-Res), early-exit parallel Simplified-Chinese-first lyric matching + next-track silent prefetch, resizable side lyrics (`A-/A+`), and full-screen quick lyric re-match & live 18-FX switcher.
-- **Open-Web Playlist Plaza (25 Categories & 16 Curated Sets)**: Curated & public playlists across NetEase HighQuality, QQ, Migu, Kugou, Kuwo, Qishui/Douyin, and global Deezer / Audius with infinite pagination and 1-click link import.
-- **macOS Liquid Glass Craft & Cross-Platform Auto-Updates**: 9 unified single-line *"High Mountains & Flowing Stream"* icon colorways, **30 curated HD wallpapers** harmonized with Light & Dark Liquid Glass, **18 audio-reactive visual effects**, and built-in auto-updaters across macOS, Windows, Linux, and Android.
+- **QQ Music & NetEase Studio-Original-First Engine & Source Picker Downloader**: Rebuilt audio resolution so official studio releases from QQ Music and NetEase lead (with Kugou / Qishui / Kuwo parallel fallback and Migu demoted to backup), pushing Live/DJ/Cover editions to the bottom. Supports 4-tier live quality switching (Standard / High / Lossless / Hi-Res) and an interactive multi-platform source & version downloader.
+- **Full 300–1,000 Track Playlist Import & Multi-Platform Comments**: Complete paginated playlist import across QQ Music, NetEase, Qishui, Kuwo, Kugou, and Migu preserving track durations; concurrent NetEase + QQ Music + Kugou hot comments aggregator ranked by likes with platform switching, simulated likes, and persistent personal notes.
+- **Adjustable Apple Liquid Glass & Flagship Mountain-Stream Icons**: Brand-new sculpted *"High Mountains & Flowing Soundwaves"* icon suite (9 colorways across macOS Dock, Desktop, and Mobile), real-time Liquid Glass tuning sliders (translucency, frost blur, specular sheen), 30 curated HD wallpapers, 18 audio-reactive visual effects, and cross-platform self-updaters.
 
 ## Installation
 
@@ -31,10 +31,11 @@ Download packages from [GitHub Releases](https://github.com/FuerYang0624/Attune/
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| **macOS** | `Attune-macOS-arm64.dmg` | Drag `Attune.app` to Applications; includes 1-click in-app self-updater & auto-relaunch |
-| **Windows** | `Attune-Windows-x64.zip` | Unzip and launch `Attune.exe` with in-app self-updater |
-| **Linux** | `Attune-Linux-x86_64.tar.gz` | Extract and run `Attune` |
-| **Android (Phone / Tablet / Car)** | `Attune-Android.apk` | Universal 3-in-1 APK with adaptive Phone, Tablet split-screen, Car Cockpit & in-app updater |
+| **macOS (Apple Silicon)** | [Attune-macOS-arm64.dmg](https://github.com/FuerYang0624/Attune/releases/download/v3.1.0/Attune-macOS-arm64.dmg) | Drag `Attune.app` to Applications; includes 1-click in-app self-updater & auto-relaunch |
+| **Windows (x64)** | [Attune-Windows-x64.zip](https://github.com/FuerYang0624/Attune/releases/download/v3.1.0/Attune-Windows-x64.zip) | Unzip and launch `Attune.exe` with in-app self-updater |
+| **Linux (x86_64)** | [Attune-Linux-x86_64.tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v3.1.0/Attune-Linux-x86_64.tar.gz) | Extract and run `Attune` |
+| **Android (Phone / Tablet / Car)** | [Attune-Android.apk](https://github.com/FuerYang0624/Attune/releases/download/v3.1.0/Attune-Android.apk) | Universal 3-in-1 APK with adaptive Phone, Tablet split-screen, Car Cockpit & in-app updater |
+| **iOS (iPhone / iPad)** | Capacitor / PWA | Build locally via `mobile/` in Xcode or add the Desktop LAN web view to Home Screen |
 
 ### Run from Source
 
