@@ -11,6 +11,7 @@ pip install -r requirements.txt pywebview pyinstaller
 
 pyinstaller --noconfirm --clean --windowed `
   --name "Attune" `
+  --icon "desktop/windows/icon.ico" `
   --add-data "attune/web;attune/web" `
   --collect-all "musicdl" `
   --collect-all "curl_cffi" `

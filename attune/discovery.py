@@ -271,8 +271,8 @@ def _fetch_apple_chart(limit: int = 50):
             'platform_id': 'apple',
             'platform_label': 'Apple',
             'soaring': False,
-            'source_id': 'MiguMusicClient',  # play via fast domestic source
-            'identifier': str(t.get('id') or ''),
+            'source_id': 'QQMusicClient',  # resolve via QQ / NetEase official studio engine
+            'identifier': '',
             'song_name': name,
             'singers': (t.get('artistName') or '').strip() or '未知艺人',
             'album': t.get('collectionName') or '',
@@ -395,7 +395,7 @@ class ChartAggregator:
                         'album': item.get('album') or '',
                         'duration': item.get('duration') or '',
                         'cover_url': item.get('cover_url') or '',
-                        'source_id': item.get('source_id') or 'MiguMusicClient',
+                        'source_id': item.get('source_id') or 'QQMusicClient',
                         'identifier': item.get('identifier') or '',
                         'score': 0.0,
                         'soaring': False,
@@ -411,10 +411,20 @@ class ChartAggregator:
                         rec['duration'] = item['duration']
                     if not rec['album'] and item.get('album'):
                         rec['album'] = item['album']
-                    # Prefer reliable fast playable source (Kuwo/Migu/Netease)
-                    if rec['source_id'] not in ('MiguMusicClient', 'KuwoMusicClient', 'NeteaseMusicClient') and item.get('source_id') in ('MiguMusicClient', 'KuwoMusicClient', 'NeteaseMusicClient'):
+                    # Strictly prefer QQ Music & NetEase official IDs over secondary/Migu IDs
+                    _src_prio = {
+                        'QQMusicClient': 6,
+                        'NeteaseMusicClient': 5,
+                        'KugouMusicClient': 4,
+                        'KuwoMusicClient': 3,
+                        'SodaMusicClient': 3,
+                        'MiguMusicClient': 1,
+                    }
+                    cur_p = _src_prio.get(rec['source_id'], 0) if rec.get('identifier') else -1
+                    new_p = _src_prio.get(item.get('source_id'), 0) if item.get('identifier') else -1
+                    if new_p > cur_p:
                         rec['source_id'] = item['source_id']
-                        rec['identifier'] = item.get('identifier') or rec['identifier']
+                        rec['identifier'] = item.get('identifier') or ''
 
                 rec['score'] += rank_pts
                 if item.get('soaring'):
@@ -1176,7 +1186,9 @@ def _fast_qq_playlist(final_url: str):
         name = _clean_meta_text(t.get('title') or t.get('name') or t.get('songname'))
         if not name:
             return None
-        tid = str(t.get('mid') or t.get('songmid') or t.get('id') or t.get('songid') or '')
+        mid = str(t.get('mid') or t.get('songmid') or '').strip()
+        sid = str(t.get('id') or t.get('songid') or '').strip()
+        tid = mid or sid
         singers = ' / '.join(_clean_meta_text(s.get('name')) for s in (t.get('singer') or []) if s.get('name')) or '未知艺人'
         alb = t.get('album') or {}
         alb_mid = alb.get('mid') or t.get('albummid') or ''
@@ -1186,6 +1198,7 @@ def _fast_qq_playlist(final_url: str):
         return {
             'track_id': f'QQMusicClient:{tid or make_norm_key(name, singers)}',
             'identifier': tid,
+            'qq_song_id': sid,
             'source_id': 'QQMusicClient',
             'source': 'QQ',
             'source_label': 'QQ音乐',

@@ -8,9 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="Attune">
 <title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png">
-<link rel="stylesheet" href="/static/style.css?v=31">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=32">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=32">
+<link rel="stylesheet" href="/static/style.css?v=32">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -23,7 +23,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-app-icon" aria-hidden="true">
-        <img id="brandIconImg" src="/static/assets/icons/attune_zen_ink.png" alt="Attune">
+        <img id="brandIconImg" src="/static/assets/icons/attune_zen_ink.png?v=32" alt="Attune">
       </div>
       <div class="brand-text">
         <h1 class="brand-lockup">
@@ -599,8 +599,11 @@
           </div>
           <div class="plaza-curated-grid" id="plazaCuratedGrid"></div>
         </div>
-        <div class="plaza-section-head" style="margin-top:18px">
-          <h3>全网公开歌单</h3>
+        <div class="plaza-section-head" id="plazaPublicHead" style="margin-top:18px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h3>全网公开歌单</h3>
+            <button type="button" class="link-btn" id="plazaToggleCuratedBtn" hidden>展开 Attune 策展推荐</button>
+          </div>
           <span id="plazaPublicHint">按主题检索全网高赞歌单</span>
         </div>
         <div class="plaza-grid" id="plazaGrid"></div>
@@ -817,8 +820,11 @@
       <div class="dock-col-head">
         <span class="dock-col-title">热评</span>
         <div class="dock-head-actions">
-          <button class="icon-mini" id="commentsExportMenuBtn" title="导出或复制歌曲热评">
-            <svg class="sf" viewBox="0 0 24 24"><path d="M12 3v12m0-12l-4 4m4-4l4 4M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg>
+          <button class="icon-mini" id="commentsReloadBtn" title="重新匹配当前歌曲热评">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+          </button>
+          <button class="icon-mini" id="commentsExportMenuBtn" title="导出或复制歌曲热评 (.md / .txt)">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-3.8-3.8M12 15l3.8-3.8M4 18v1a2 2 0 002 2h12a2 2 0 002-2v-1"/></svg>
           </button>
           <button class="icon-mini" id="commentsColClose" title="关闭热评栏">
             <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -839,8 +845,13 @@
           <div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>
         </div>
         <form class="cmt-composer" id="cmtComposerForm" autocomplete="off">
-          <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，永久留给日后的自己…">
-          <button type="submit" class="cmt-send-btn" id="cmtComposerSend" title="保存个人听歌留念">留念</button>
+          <div class="cmt-input-wrap">
+            <svg class="sf cmt-pen-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，永久留给日后的自己…">
+          </div>
+          <button type="submit" class="cmt-send-btn" id="cmtComposerSend" aria-label="发送听歌留念" title="发送并保存个人听歌留念">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
         </form>
       </div>
     </aside>
@@ -908,7 +919,7 @@
   </div>
 </div>
 
-<!-- Unified Source + Version + Quality Download Picker Popover -->
+<!-- Unified Two-Step Select-Then-Download Quality & Multi-Source Picker Popover -->
 <div class="dl-quality-pop" id="dlQualityPop" hidden>
   <div class="dlq-head">
     <strong id="dlqTrackTitle">选择音质与音源版本</strong>
@@ -916,36 +927,49 @@
       <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
     </button>
   </div>
-  <div class="dlq-sec-label">快捷按音质下载（优先 QQ / 网易云正式原版）</div>
+  <div class="dlq-sec-label">
+    <span>1. 选择音质档位（点选切换，下方同步匹配正式原版）</span>
+  </div>
   <div class="dlq-opts dlq-grid">
     <button type="button" class="dlq-opt" data-dlq="standard">
       <strong>标准</strong>
       <small>128k</small>
+      <em class="dlq-avail" data-dlq-avail="standard"></em>
     </button>
-    <button type="button" class="dlq-opt recommended" data-dlq="high">
+    <button type="button" class="dlq-opt active" data-dlq="high">
       <strong>极高</strong>
       <small>320k</small>
+      <em class="dlq-avail" data-dlq-avail="high"></em>
     </button>
     <button type="button" class="dlq-opt" data-dlq="lossless">
       <strong>无损</strong>
       <small>FLAC</small>
+      <em class="dlq-avail" data-dlq-avail="lossless"></em>
     </button>
     <button type="button" class="dlq-opt" data-dlq="hires">
       <strong>Hi-Res</strong>
       <small>母带</small>
+      <em class="dlq-avail" data-dlq-avail="hires"></em>
     </button>
   </div>
   <div class="dlq-sec-label" style="margin-top:4px">
-    <span>自选平台音源与版本</span>
+    <span>2. 选择具体平台与音源版本（双击条目可直接下载）</span>
     <span id="dlqSrcCount" class="dlq-sec-hint">检索中…</span>
   </div>
   <div class="dlq-sources-list" id="dlqSourcesList">
-    <div class="dlq-loading"><span class="spin"></span> 正在匹配 QQ / 网易云 / 酷狗 / 酷我正式版…</div>
+    <div class="dlq-loading"><span class="spin"></span> 正在并发探测 QQ / 网易云 / 酷狗 / 酷我 / 汽水正式原版…</div>
   </div>
-  <label class="dlq-remember">
-    <input type="checkbox" id="dlqSkipNextChk">
-    <span>记住默认音质，下次点击快捷下载不再询问</span>
-  </label>
+  <div class="dlq-sel-summary" id="dlqSelSummary">已选：正式原版 · 极高 320k</div>
+  <div class="dlq-foot">
+    <label class="dlq-remember">
+      <input type="checkbox" id="dlqSkipNextChk">
+      <span>记住此音质，下次一键直下</span>
+    </label>
+    <div class="dlq-foot-btns">
+      <button type="button" class="btn-subtle btn-xs" id="dlqCancelBtn">取消</button>
+      <button type="button" class="btn-accent btn-xs" id="dlqConfirmBtn">立即下载</button>
+    </div>
+  </div>
 </div>
 
 <!-- Pure Cinema Full-Screen Vinyl, Lyrics & Floating Hot-Comment Bubbles Overlay (Auto-Hiding HUD!) -->
@@ -1683,7 +1707,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.1.0</strong>
+            <strong>Attune · 知音 v3.2.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -1886,7 +1910,7 @@
   <div class="modal modal-md">
     <div class="modal-head">
       <div class="coffee-head-brand">
-        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_zen_ink.png" alt="Attune">
+        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_zen_ink.png?v=32" alt="Attune">
         <div>
           <h3>Attune · 知音</h3>
           <p class="modal-sub">Attune: music that understands you. · 高山流水，觅一知音</p>
@@ -1907,7 +1931,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.1.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.2.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
@@ -1990,6 +2014,10 @@
   </div>
 
   <div class="np-right">
+    <button type="button" class="play-src-pill" id="npSourceSwitchBtn" title="当前播放音源 · 点击一键切换平台版本（防止货不对版）">
+      <svg class="sf" viewBox="0 0 24 24"><path d="M7 10l-4-3 4-3"/><path d="M3 7h14a4 4 0 014 4"/><path d="M17 14l4 3-4 3"/><path d="M21 17H7a4 4 0 01-4-4"/></svg>
+      <span id="npSourceSwitchLbl">换源</span>
+    </button>
     <button type="button" class="play-qual-pill" id="npPlayQualBtn" title="切换在线播放音质">极高</button>
     <div class="dock-triggers">
       <button class="player-icon-btn mini-only-btn" id="miniExpandBtn" title="恢复主窗口 (⌘⇧M)">
@@ -2030,7 +2058,7 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=7"></script>
-<script src="/static/app.js?v=31"></script>
+<script src="/static/fx.js?v=8"></script>
+<script src="/static/app.js?v=32"></script>
 </body>
 </html>
