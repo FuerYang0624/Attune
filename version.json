@@ -1,24 +1,24 @@
 {
-  "version": "3.2.0",
-  "tag": "v3.2.0",
+  "version": "3.3.0",
+  "tag": "v3.3.0",
   "released_at": "2026-12-24",
-  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v3.2.0",
-  "notes": "v3.2.0 全端音源精准度、两步下载与独立「我的评论」手札重磅升级：1) 彻底修复 QQ 音乐歌单与跨平台检索「歌不对版 / 翻唱冒充」及本地脏 ID3 标签（如 track 01），接入 QQ 精确 songmid 直连、酷我/波点车载 Hi-Res 4 档无损、酷狗、网易云与汽水音乐五大主流正式原版引擎（咪咕仅作最后兜底）；2) 全新「先选音质与具体平台版本、再点立即下载」两步确认下载器；3) 独立「我的评论」时光手札（日常打开热评纯净展示全网网友热评，点开「我的评论」自动记录评论时间与听歌时刻，点击卡片即刻跳转播放对应歌曲）；4) 底部控制栏新增一键「换源」胶囊，支持深入歌单内部定位正在播放的曲目、歌单广场搜索直达公开歌单与全新无暗点高山流水旗舰图标！",
+  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v3.3.0",
+  "notes": "v3.3.0 旗舰升级：1) 新增自定义下载目录与 NAS / 外接硬盘离线曲库字节级校验一键迁移（内置 macOS /Volumes 未挂载保护）；2) 全新 24 款音频律动视觉引擎，新增「万象声场」「极光舞绸」「千里音卷」「星漩音洞」「全息舞台」「声波曼陀罗」6 款全屏震撼舞动舞台；3) 升级 10 大曲风亲和图谱「为你推荐」（融合收藏、本地下载、自建歌单与听歌随笔）与「岁月拾遗」，热榜 Top 100 新增 25 秒副歌高潮速听、只看未听与霸榜风向标；4) 侧边栏「我的评论 / 听歌足迹 / 多端同步」支持二次点击即关与一键摘词入评；5) 手机 ↔ 电脑局域网自动发现、快连短码、双向合并我的评论与实时播放进度接力（Handoff）！",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Android.apk",
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Android.apk"
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Android.apk",
+    "https://ghfast.top/https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Android.apk",
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.2.0/Attune-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.3.0/Attune-Linux-x86_64.tar.gz"
   ]
 }

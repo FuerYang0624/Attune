@@ -27,6 +27,7 @@ class SyncManager:
     def _default(self):
         return {
             "provider": "gist",  # gist | webdav | supabase
+            "auto_sync": False,
             "gist_token": "",
             "gist_id": "",
             "webdav_url": "https://dav.jianguoyun.com/dav/Attune/attune-sync.json",
@@ -68,6 +69,7 @@ class SyncManager:
             c = dict(self._cfg)
         return {
             "provider": c["provider"],
+            "auto_sync": bool(c.get("auto_sync")),
             "gist_configured": bool(c["gist_token"]),
             "gist_id": c["gist_id"],
             "webdav_url": c["webdav_url"],
@@ -85,6 +87,8 @@ class SyncManager:
         with self._lock:
             if payload.get("provider") in ("gist", "webdav", "supabase"):
                 self._cfg["provider"] = payload["provider"]
+            if "auto_sync" in payload and payload["auto_sync"] is not None:
+                self._cfg["auto_sync"] = bool(payload["auto_sync"])
             for k in (
                 "gist_token", "gist_id",
                 "webdav_url", "webdav_user", "webdav_pass",
@@ -325,54 +329,109 @@ class SyncManager:
             "synced_at": now,
             "playlists": len(merged.get("playlists") or []),
             "history": len(merged.get("history") or []),
+            "user_comments": len(merged.get("user_comments") or []),
             "status": status_msg,
         }
 
 
+def _norm_sync_track(t: dict) -> dict:
+    """Normalize track dict across Desktop and Mobile schemas without losing fields."""
+    if not isinstance(t, dict):
+        return {}
+    out = dict(t)
+    song = str(out.get("song_name") or out.get("title") or "").strip()
+    singers = str(out.get("singers") or out.get("artist") or "").strip()
+    if not song:
+        return {}
+    out["song_name"] = song
+    out["singers"] = singers or "未知艺人"
+    tid = str(out.get("track_id") or out.get("id") or "").strip()
+    if not tid:
+        import hashlib
+        tid = "sync:" + hashlib.md5(f"{song.lower()}::{singers.lower()}".encode("utf-8")).hexdigest()[:14]
+    out["track_id"] = tid
+    out.setdefault("id", tid)
+    if not out.get("cover_url") and out.get("cover"):
+        out["cover_url"] = out["cover"]
+    if not out.get("cover") and out.get("cover_url"):
+        out["cover"] = out["cover_url"]
+    return out
+
+
+def _sync_track_dedup_key(t: dict) -> str:
+    song = str(t.get("song_name") or t.get("title") or "").strip().lower()
+    singers = str(t.get("singers") or t.get("artist") or "").split("/")[0].split(",")[0].strip().lower()
+    if song:
+        return f"{song}::{singers}"
+    return str(t.get("track_id") or t.get("id") or "")
+
+
 def merge_sync_bundles(local: dict, remote: dict) -> dict:
-    """Non-destructive union merge of playlists, listening history, and taste profile."""
+    """Non-destructive union merge of playlists, favorites, history, taste profile, and My Comments journal."""
     if not remote or not isinstance(remote, dict):
         return dict(local or {})
     if not local or not isinstance(local, dict):
         return dict(remote or {})
 
-    # 1. Merge Playlists & Favorites cleanly by ID
+    # 1. Merge Playlists & Favorites cleanly by ID (unifying 'favorites' / system favorite playlist)
     pl_map = {}
     order = []
     for src in (local.get("playlists") or [], remote.get("playlists") or []):
         for pl in src:
             if not isinstance(pl, dict) or not pl.get("id"):
                 continue
-            pid = pl["id"]
+            raw_id = str(pl["id"])
+            is_fav = bool(pl.get("system")) or raw_id in ("favorites", "fav") or pl.get("name") == "我喜欢的音乐"
+            pid = "favorites" if is_fav else raw_id
             if pid not in pl_map:
                 pl_map[pid] = {
                     "id": pid,
-                    "name": pl.get("name") or "未命名歌单",
-                    "system": bool(pl.get("system")),
+                    "name": "我喜欢的音乐" if is_fav else (pl.get("name") or "未命名歌单"),
+                    "system": is_fav,
                     "created_at": int(pl.get("created_at") or time.time()),
                     "tracks": [],
+                    "_seen": set(),
                 }
                 order.append(pid)
             existing = pl_map[pid]
-            seen_tids = {t.get("track_id") for t in existing["tracks"] if isinstance(t, dict)}
-            for t in (pl.get("tracks") or []):
-                if isinstance(t, dict) and t.get("track_id") and t["track_id"] not in seen_tids:
-                    existing["tracks"].append(t)
-                    seen_tids.add(t["track_id"])
+            for raw_t in (pl.get("tracks") or []):
+                nt = _norm_sync_track(raw_t)
+                if not nt:
+                    continue
+                dk = _sync_track_dedup_key(nt)
+                if dk and dk not in existing["_seen"]:
+                    existing["tracks"].append(nt)
+                    existing["_seen"].add(dk)
 
-    # 2. Merge History sorted by played_at desc (deduped by track_id)
+    for pl in pl_map.values():
+        pl.pop("_seen", None)
+
+    # 2. Merge History sorted by played_at desc (deduped by song + primary artist)
     hist_map = {}
     for src in (local.get("history") or [], remote.get("history") or []):
-        for item in src:
-            if not isinstance(item, dict) or not item.get("track_id"):
+        for raw_item in src:
+            item = _norm_sync_track(raw_item)
+            if not item:
                 continue
-            tid = item["track_id"]
-            prev = hist_map.get(tid)
+            dk = _sync_track_dedup_key(item)
+            prev = hist_map.get(dk)
             if not prev or int(item.get("played_at") or 0) > int(prev.get("played_at") or 0):
-                hist_map[tid] = item
+                hist_map[dk] = item
     merged_history = sorted(hist_map.values(), key=lambda x: -int(x.get("played_at") or 0))[:200]
 
-    # 3. Merge Taste Profile
+    # 3. Merge Personal Listening Journal ("我的评论" user_comments)
+    cmt_map = {}
+    for src in (local.get("user_comments") or [], remote.get("user_comments") or []):
+        for c in src:
+            if not isinstance(c, dict) or not str(c.get("content") or "").strip():
+                continue
+            cid = str(c.get("id") or "").strip()
+            sig = cid or f"{c.get('song_name','')}::{c.get('ts',0)}::{str(c.get('content',''))[:40]}"
+            if sig not in cmt_map:
+                cmt_map[sig] = dict(c)
+    merged_comments = sorted(cmt_map.values(), key=lambda x: -int(x.get("ts") or 0))[:500]
+
+    # 4. Merge Taste Profile
     lt = local.get("taste") or {}
     rt = remote.get("taste") or {}
     aw = dict(lt.get("artist_weights") or {})
@@ -406,6 +465,7 @@ def merge_sync_bundles(local: dict, remote: dict) -> dict:
     return {
         "playlists": [pl_map[pid] for pid in order],
         "history": merged_history,
+        "user_comments": merged_comments,
         "taste": merged_taste,
     }
 

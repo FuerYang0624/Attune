@@ -603,8 +603,348 @@ class TasteStore:
 
 
 # ---------------------------------------------------------------------------
-# smart daily 20 recommendations (70% familiar / 30% explore, anti-consecutive)
+# Multi-Signal Artist Affinity Graph & True-Taste Recommendation Engine (v3.3)
 # ---------------------------------------------------------------------------
+ARTIST_AFFINITY_CLUSTERS = [
+    {
+        'id': 'mandopop_golden',
+        'label': '华语黄金时代',
+        'artists': ['周杰伦', '林俊杰', '孙燕姿', '蔡依林', '王力宏', '陶喆', '潘玮柏', '张韶涵', '梁静茹', '五月天', '苏打绿', '吴青峰', '飞儿乐团', '萧亚轩', '周传雄', '光良', '阿杜'],
+    },
+    {
+        'id': 'cantopop_classic',
+        'label': '粤语经典情怀',
+        'artists': ['陈奕迅', '张学友', '张国荣', 'Beyond', '黄家驹', '卢冠廷', '王菲', '林忆莲', '李克勤', '杨千嬅', '古巨基', '谭咏麟', '梅艳芳', '陈慧娴', '周慧敏', '容祖儿', '张敬轩', '卫兰', '侧田', '陈百强', '林子祥'],
+    },
+    {
+        'id': 'folk_story',
+        'label': '叙事民谣与诗人',
+        'artists': ['赵雷', '宋冬野', '好妹妹', '好妹妹乐队', '毛不易', '李健', '朴树', '许巍', '陈粒', '房东的猫', '老狼', '马頔', '尧十三', '万晓利', '陈鸿宇', '程璧', '鹿先森乐队', '海来阿木', '刀郎'],
+    },
+    {
+        'id': 'deep_ballad',
+        'label': '深情金曲与KTV必点',
+        'artists': ['李圣杰', '胡彦斌', '薛之谦', '李荣浩', '张芸京', '张信哲', '那英', '张惠妹', '林宥嘉', '蔡健雅', '刘若英', '莫文蔚', '张宇', '杨宗纬', '萧敬腾', 'A-Lin', '田馥甄', '动力火车', '信乐团', '沙宝亮', '青鸟飞鱼'],
+    },
+    {
+        'id': 'rock_band',
+        'label': '华语摇滚与独立乐队',
+        'artists': ['伍佰', '万能青年旅店', '草东没有派对', '痛仰', '新裤子', '逃跑计划', '汪峰', '郑钧', '崔健', '黑豹乐队', '唐朝乐队', '二手玫瑰', '告五人', '棱镜', '落日飞车', '橘子海'],
+    },
+    {
+        'id': 'nostalgia_era',
+        'label': '岁月留声与时代记忆',
+        'artists': ['小虎队', '李宗盛', '罗大佑', '邓丽君', '齐秦', '周华健', '王杰', '蔡琴', '费玉清', '童安格', '张雨生', '郑智化', '姜育恒', '孟庭苇', '许美静'],
+    },
+    {
+        'id': 'rnb_groove',
+        'label': 'R&B 与都市律动',
+        'artists': ['方大同', '陶喆', '袁娅维', '单依纯', '丁世光', '周笔畅', '黄宣', '李玖哲', '曹格', '顺子'],
+    },
+    {
+        'id': 'vocal_ost',
+        'label': '实力天籁与影视原声',
+        'artists': ['周深', '邓紫棋', 'G.E.M.邓紫棋', '张碧晨', '郁可唯', '黄霄雲', '张靓颖', '华晨宇', '萨顶顶', '凤凰传奇'],
+    },
+    {
+        'id': 'western_pop',
+        'label': '欧美流行与经典',
+        'artists': ['Taylor Swift', 'Coldplay', 'Ed Sheeran', 'Adele', 'Bruno Mars', 'The Weeknd', 'Billie Eilish', 'Imagine Dragons', 'Maroon 5', 'Linkin Park', 'Queen', 'Lana Del Rey', 'Charlie Puth', 'Justin Bieber'],
+    },
+    {
+        'id': 'jpkr_acg',
+        'label': '日韩流行与ACG幻想',
+        'artists': ['YOASOBI', 'RADWIMPS', '米津玄师', '宇多田光', '久石让', '泽野弘之', '坂本龙一', 'Aimer', 'IU', 'BIGBANG', 'NewJeans'],
+    },
+]
+
+_JUNK_REC_RE = re.compile(
+    r'(dj[\s\-_]*版|dj版|喊麦|串烧|铃声|彩铃|伴奏|karaoke|instrumental\s*ver|3d环绕|慢摇|车载dj|抖音dj|片段|试听版)',
+    re.IGNORECASE,
+)
+
+_ARTIST_CATALOG_CACHE = {}
+_ARTIST_CATALOG_LOCK = threading.Lock()
+
+
+def _is_junk_rec_variant(song_name: str, singers: str = '', dur_str: str = '') -> bool:
+    txt = f'{song_name or ""} {singers or ""}'
+    if _JUNK_REC_RE.search(txt):
+        return True
+    if dur_str and ':' in str(dur_str):
+        try:
+            parts = [int(p) for p in str(dur_str).strip().split(':')]
+            sec = parts[0] * 60 + parts[1] if len(parts) == 2 else (parts[0] * 3600 + parts[1] * 60 + parts[2])
+            if 0 < sec < 68:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _fetch_artist_studio_catalog(artist_name: str, limit: int = 14) -> list:
+    """Fast 30-min cached lookup of clean studio tracks for an artist (QQ Music primary + NetEase fallback)."""
+    aname = (artist_name or '').strip()
+    if not aname:
+        return []
+    now = time.time()
+    with _ARTIST_CATALOG_LOCK:
+        hit = _ARTIST_CATALOG_CACHE.get(aname)
+        if hit and (now - hit['ts'] < 1800) and hit['items']:
+            return list(hit['items'])
+
+    items = []
+    seen = set()
+    ak_target = _clean_artist_for_key(aname)
+
+    # 1. Try QQ Music studio search first
+    try:
+        payload = {
+            'req_1': {
+                'module': 'music.search.SearchCgiService',
+                'method': 'DoSearchForQQMusicDesktop',
+                'param': {'query': aname, 'page_num': 1, 'num_per_page': limit + 8, 'search_type': 0},
+            }
+        }
+        r = requests.post(
+            'https://u.y.qq.com/cgi-bin/musicu.fcg',
+            json=payload,
+            headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
+            timeout=2.6, verify=False,
+        )
+        songs = (((r.json().get('req_1') or {}).get('data') or {}).get('body') or {}).get('song', {}).get('list') or []
+        for s in songs:
+            sname = (s.get('title') or s.get('name') or '').strip()
+            singers = ' / '.join(x.get('name', '') for x in (s.get('singer') or []) if x.get('name')) or aname
+            dur = fmt_duration_sec(s.get('interval'))
+            if not sname or _is_junk_rec_variant(sname, singers, dur):
+                continue
+            if ak_target and ak_target not in _clean_artist_for_key(singers) and aname.lower() not in singers.lower():
+                continue
+            nk = make_norm_key(sname, singers)
+            if nk in seen:
+                continue
+            seen.add(nk)
+            alb = s.get('album') or {}
+            alb_mid = alb.get('mid') or ''
+            cover = f'https://y.qq.com/music/photo_new/T002R300x300M000{alb_mid}.jpg' if alb_mid else ''
+            mid = str(s.get('mid') or s.get('id') or '')
+            items.append({
+                'norm_key': nk,
+                'track_id': f'QQMusicClient:{mid or nk}',
+                'identifier': mid,
+                'source_id': 'QQMusicClient',
+                'song_name': sname,
+                'singers': singers,
+                'album': alb.get('name') or alb.get('title') or '',
+                'duration': dur,
+                'cover_url': cover,
+                'score': 2.5,
+                'platform_count': 2,
+                'platforms': [{'id': 'qq', 'base': 'qq', 'label': 'QQ音乐', 'rank': len(items) + 1, 'soaring': False}],
+                'needs_resolve': True,
+            })
+            if len(items) >= limit:
+                break
+    except Exception:
+        pass
+
+    # 2. Fallback / supplement via NetEase studio search
+    if len(items) < max(4, limit // 2):
+        try:
+            r = requests.post(
+                'https://music.163.com/api/cloudsearch/pc',
+                data={'s': aname, 'type': 1, 'limit': limit + 6, 'offset': 0},
+                headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
+                timeout=2.6, verify=False,
+            )
+            songs = (r.json().get('result') or {}).get('songs') or []
+            for s in songs:
+                sname = (s.get('name') or '').strip()
+                singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or aname
+                dur = fmt_duration_sec((s.get('dt') or 0) / 1000.0)
+                if not sname or _is_junk_rec_variant(sname, singers, dur):
+                    continue
+                if ak_target and ak_target not in _clean_artist_for_key(singers) and aname.lower() not in singers.lower():
+                    continue
+                nk = make_norm_key(sname, singers)
+                if nk in seen:
+                    continue
+                seen.add(nk)
+                al = s.get('al') or {}
+                sid = str(s.get('id') or '')
+                items.append({
+                    'norm_key': nk,
+                    'track_id': f'NeteaseMusicClient:{sid or nk}',
+                    'identifier': sid,
+                    'source_id': 'NeteaseMusicClient',
+                    'song_name': sname,
+                    'singers': singers,
+                    'album': al.get('name') or '',
+                    'duration': dur,
+                    'cover_url': al.get('picUrl') or '',
+                    'score': 2.3,
+                    'platform_count': 2,
+                    'platforms': [{'id': 'netease', 'base': 'netease', 'label': '网易云', 'rank': len(items) + 1, 'soaring': False}],
+                    'needs_resolve': True,
+                })
+                if len(items) >= limit:
+                    break
+        except Exception:
+            pass
+
+    if items:
+        # Rank official studio releases ahead of Live / concert versions
+        items.sort(key=lambda x: 1 if re.search(r'(\blive\b|现场|演唱会|\+)', x.get('song_name', ''), re.I) else 0)
+        with _ARTIST_CATALOG_LOCK:
+            _ARTIST_CATALOG_CACHE[aname] = {'ts': now, 'items': list(items)}
+    return items
+
+
+def compute_user_taste_matrix(
+    favorite_tracks: list = None,
+    history_tracks: list = None,
+    taste_profile: dict = None,
+    playlist_tracks: list = None,
+    local_tracks: list = None,
+    commented_tracks: list = None,
+):
+    """Synthesize ALL user behavioral & library signals into a precision Artist + Cluster Affinity Matrix."""
+    taste = taste_profile or {}
+    disliked_keys = set(taste.get('disliked_keys') or [])
+    disliked_artists = taste.get('disliked_artists') or {}
+    artist_weights = taste.get('artist_weights') or {}
+    pref_artists = taste.get('preferred_artists') or []
+    pref_styles = taste.get('preferred_styles') or []
+
+    ak_score = {}
+    ak_display = {}
+    ak_reason = {}
+    known_track_keys = set()
+    recent_keys = set()
+
+    def _add_artist_signal(raw_singers: str, pts: float, reason_tpl: str):
+        primary = re.split(r'[/,&、，]', (raw_singers or '').strip())[0].strip()
+        if not primary or primary in ('未知艺人', '本地音乐', '群星', 'Various Artists'):
+            return
+        ak = _clean_artist_for_key(primary)
+        if not ak or int(disliked_artists.get(ak, 0)) >= 2:
+            return
+        ak_score[ak] = ak_score.get(ak, 0.0) + pts
+        ak_display.setdefault(ak, primary)
+        if ak not in ak_reason or pts >= 4.5:
+            ak_reason[ak] = reason_tpl.format(artist=primary)
+
+    # 1. Explicit cold-start / custom preferred artists (+6.0)
+    for name in pref_artists:
+        _add_artist_signal(name, 6.0, '因为你偏爱 {artist}')
+
+    # 2. Personal Listening Journal ("我的评论" +5.8) — strongest emotional resonance!
+    for c in (commented_tracks or []):
+        _add_artist_signal(c.get('singers', ''), 5.8, '因为你为 {artist} 写过听歌随笔')
+        if c.get('song_name'):
+            known_track_keys.add(make_norm_key(c.get('song_name', ''), c.get('singers', '')))
+
+    # 3. Favorites ("我喜欢的音乐" +5.0)
+    for t in (favorite_tracks or []):
+        _add_artist_signal(t.get('singers', ''), 5.0, '因为你收藏了 {artist}')
+        known_track_keys.add(make_norm_key(t.get('song_name', ''), t.get('singers', '')))
+
+    # 4. Local Offline Library ("已下载" — smooth logarithmic/capped boost per artist so 100 local songs map accurately!)
+    local_per_artist = {}
+    for t in (local_tracks or []):
+        primary = re.split(r'[/,&、，]', (t.get('singers') or '').strip())[0].strip()
+        ak = _clean_artist_for_key(primary)
+        if ak:
+            local_per_artist[ak] = local_per_artist.get(ak, 0) + 1
+            if local_per_artist[ak] <= 5:
+                _add_artist_signal(primary, 2.8, '源自你本地曲库中的 {artist}')
+        known_track_keys.add(make_norm_key(t.get('song_name', ''), t.get('singers', '')))
+
+    # 5. User Custom Playlists (+3.2)
+    pl_per_artist = {}
+    for t in (playlist_tracks or []):
+        primary = re.split(r'[/,&、，]', (t.get('singers') or '').strip())[0].strip()
+        ak = _clean_artist_for_key(primary)
+        if ak:
+            pl_per_artist[ak] = pl_per_artist.get(ak, 0) + 1
+            if pl_per_artist[ak] <= 4:
+                _add_artist_signal(primary, 2.4, '源自你自建歌单中的 {artist}')
+        known_track_keys.add(make_norm_key(t.get('song_name', ''), t.get('singers', '')))
+
+    # 6. Play History & Completion/Skip Weights
+    for idx, t in enumerate((history_tracks or [])[:50]):
+        _add_artist_signal(t.get('singers', ''), 1.6 if idx < 18 else 0.9, '因为你常听 {artist}')
+        nk = make_norm_key(t.get('song_name', ''), t.get('singers', ''))
+        if idx < 18:
+            recent_keys.add(nk)
+
+    for ak, w in artist_weights.items():
+        fw = float(w)
+        if fw > 0.4:
+            ak_score[ak] = ak_score.get(ak, 0.0) + min(12.0, fw * 0.85)
+            ak_reason.setdefault(ak, '契合你近期完整聆听偏好')
+        elif fw < -0.8:
+            ak_score[ak] = ak_score.get(ak, 0.0) + fw * 1.3
+
+    # Rank beloved artists
+    ranked_beloved = [
+        (ak, ak_display.get(ak, ak), round(sc, 2), ak_reason.get(ak, f'因为你常听 {ak_display.get(ak, "")}'))
+        for ak, sc in sorted(ak_score.items(), key=lambda kv: -kv[1])
+        if sc >= 1.8 and ak in ak_display and int(disliked_artists.get(ak, 0)) < 2
+    ]
+    beloved_set = {x[0] for x in ranked_beloved}
+
+    # Map beloved artists onto our 10 Affinity Clusters to discover similar "soulmate" artists!
+    cluster_scores = []
+    neighbor_scores = {}
+    neighbor_reason = {}
+    style_kw_map = {
+        '华语流行': 'mandopop_golden', '经典怀旧': 'nostalgia_era', '粤语港乐': 'cantopop_classic',
+        '民谣独立': 'folk_story', '摇滚乐队': 'rock_band', 'R&B灵魂': 'rnb_groove',
+        '欧美流行': 'western_pop', '日韩ACG': 'jpkr_acg',
+    }
+    pref_cluster_boost = {style_kw_map[s] for s in pref_styles if s in style_kw_map}
+
+    for cl in ARTIST_AFFINITY_CLUSTERS:
+        cl_keys = [(_clean_artist_for_key(a), a) for a in cl['artists']]
+        matched_Seed = [disp for ck, disp in cl_keys if ck in beloved_set]
+        c_pts = sum(ak_score.get(ck, 0.0) for ck, _ in cl_keys if ck in beloved_set)
+        if cl['id'] in pref_cluster_boost:
+            c_pts += 6.5
+        if c_pts > 1.5:
+            cluster_scores.append((c_pts, cl['label'], cl['id']))
+            seed_label = '、'.join(matched_Seed[:2]) if matched_Seed else cl['label']
+            for ck, disp in cl_keys:
+                if ck not in beloved_set and int(disliked_artists.get(ck, 0)) < 2 and ak_score.get(ck, 0.0) > -1.5:
+                    boost = c_pts * 0.42
+                    if boost > neighbor_scores.get(ck, (0.0, ''))[0]:
+                        neighbor_scores[ck] = (boost, disp)
+                        neighbor_reason[ck] = (
+                            f'与你喜欢的 {seed_label} 同属{cl["label"]}'
+                            if matched_Seed else f'契合你偏好的{cl["label"]}'
+                        )
+
+    cluster_scores.sort(key=lambda x: -x[0])
+    ranked_neighbors = [
+        (ck, disp, round(sc, 2), neighbor_reason.get(ck, '同频风格推荐'))
+        for ck, (sc, disp) in sorted(neighbor_scores.items(), key=lambda kv: -kv[1][0])
+    ]
+
+    return {
+        'beloved': ranked_beloved,          # [(ak, display_name, score, reason), ...]
+        'neighbors': ranked_neighbors,      # [(ak, display_name, score, reason), ...]
+        'inferred_styles': [x[1] for x in cluster_scores[:4]] or list(pref_styles[:3]) or ['全网口碑热歌'],
+        'disliked_keys': disliked_keys,
+        'disliked_artists': disliked_artists,
+        'known_track_keys': known_track_keys,
+        'recent_keys': recent_keys,
+        'ak_score': ak_score,
+        'ak_display': ak_display,
+        'ak_reason': ak_reason,
+    }
+
+
 def _interleave_no_consecutive_artist(tracks: list) -> list:
     if len(tracks) <= 2:
         return tracks
@@ -630,156 +970,223 @@ def build_daily_picks(
     history_tracks: list,
     seed_offset: int = 0,
     taste_profile: dict = None,
-    target_count: int = 20,
+    target_count: int = 24,
+    playlist_tracks: list = None,
+    local_tracks: list = None,
+    commented_tracks: list = None,
+    mode: str = 'balanced',
 ):
     today = datetime.now().strftime('%Y-%m-%d')
-    taste = taste_profile or {}
-    disliked_keys = set(taste.get('disliked_keys') or [])
-    disliked_artists = taste.get('disliked_artists') or {}
-    artist_weights = taste.get('artist_weights') or {}
-    preferred_artists_raw = taste.get('preferred_artists') or []
+    mode = mode if mode in ('familiar', 'balanced', 'explore') else 'balanced'
+    matrix = compute_user_taste_matrix(
+        favorite_tracks=favorite_tracks,
+        history_tracks=history_tracks,
+        taste_profile=taste_profile,
+        playlist_tracks=playlist_tracks,
+        local_tracks=local_tracks,
+        commented_tracks=commented_tracks,
+    )
+    disliked_keys = matrix['disliked_keys']
+    disliked_artists = matrix['disliked_artists']
+    recent_keys = matrix['recent_keys']
+    known_keys = matrix['known_track_keys']
 
     def is_blocked(item):
-        nk = item.get('norm_key') or make_norm_key(item.get('song_name', ''), item.get('singers', ''))
+        sname = item.get('song_name', '')
+        singers = item.get('singers', '')
+        if _is_junk_rec_variant(sname, singers, item.get('duration', '')):
+            return True
+        nk = item.get('norm_key') or make_norm_key(sname, singers)
         if nk in disliked_keys:
             return True
-        ak = _clean_artist_for_key(item.get('singers', ''))
+        ak = _clean_artist_for_key(singers)
         if ak and int(disliked_artists.get(ak, 0)) >= 2:
             return True
         return False
 
     top_all = [x for x in (charts_data.get('top100') or charts_data.get('top50') or []) if not is_blocked(x)]
     extra_pool = [x for x in (charts_data.get('extra_pool') or []) if not is_blocked(x)]
-    full_pool = top_all + extra_pool
-    top50 = top_all[:60]
+    chart_pool = top_all + extra_pool
 
-    rng = random.Random(f'musebox-daily:{today}:{seed_offset}')
+    rng = random.Random(f'attune-daily-v33:{today}:{seed_offset}:{mode}')
 
-    # Collect positive & negative taste signals
-    taste_artists = {}
-    taste_source_label = {}
-    recent_keys = set()
+    beloved = matrix['beloved']
+    neighbors = matrix['neighbors']
+    beloved_map = {ak: (disp, sc, rsn) for ak, disp, sc, rsn in beloved}
+    neighbor_map = {ak: (disp, sc, rsn) for ak, disp, sc, rsn in neighbors}
 
-    for name in preferred_artists_raw:
-        ak = _clean_artist_for_key(name)
-        if ak:
-            taste_artists[ak] = taste_artists.get(ak, 0.0) + 4.5
-            taste_source_label[ak] = f'因为你偏好 {name}'
+    # Actively expand studio catalog for top beloved artists & top neighbor artists in parallel!
+    seed_beloved = [disp for _, disp, _, _ in beloved[:8]]
+    if len(seed_beloved) > 4:
+        rot = seed_offset % max(1, len(seed_beloved) - 3)
+        seed_beloved = seed_beloved[:2] + seed_beloved[2 + rot:2 + rot + 3]
+    seed_neighbors = [disp for _, disp, _, _ in neighbors[:10]]
+    if seed_neighbors:
+        rng_nb = list(seed_neighbors)
+        rng.shuffle(rng_nb)
+        seed_neighbors = rng_nb[:5]
 
-    for t in (favorite_tracks or []):
-        ak = _clean_artist_for_key(t.get('singers', ''))
-        if ak:
-            taste_artists[ak] = taste_artists.get(ak, 0.0) + 3.2
-            primary = (t.get('singers') or '').split('/')[0].strip()
-            taste_source_label.setdefault(ak, f'因为你收藏了 {primary}')
+    artists_to_query = list(dict.fromkeys(seed_beloved + seed_neighbors))[:9]
+    expanded_beloved = []
+    expanded_neighbors = []
 
-    for ak, w in artist_weights.items():
-        if float(w) > 0.5:
-            taste_artists[ak] = taste_artists.get(ak, 0.0) + float(w)
-            taste_source_label.setdefault(ak, '近期完整听过相关风格')
-        elif float(w) < -1.0:
-            taste_artists[ak] = taste_artists.get(ak, 0.0) + float(w)
+    if artists_to_query:
+        with ThreadPoolExecutor(max_workers=min(6, len(artists_to_query))) as pool:
+            futs = {pool.submit(_fetch_artist_studio_catalog, aname, 12): aname for aname in artists_to_query}
+            try:
+                for fut in as_completed(futs, timeout=3.2):
+                    try:
+                        tracks = fut.result() or []
+                    except Exception:
+                        tracks = []
+                    for tr in tracks:
+                        if is_blocked(tr):
+                            continue
+                        ak = _clean_artist_for_key(tr.get('singers', ''))
+                        if ak in beloved_map:
+                            expanded_beloved.append(tr)
+                        elif ak in neighbor_map:
+                            expanded_neighbors.append(tr)
+            except Exception:
+                pass
 
-    for t in (history_tracks or [])[:30]:
-        ak = _clean_artist_for_key(t.get('singers', ''))
-        if ak:
-            taste_artists[ak] = taste_artists.get(ak, 0.0) + 1.0
-            primary = (t.get('singers') or '').split('/')[0].strip()
-            taste_source_label.setdefault(ak, f'因为你常听 {primary}')
-        recent_keys.add(make_norm_key(t.get('song_name', ''), t.get('singers', '')))
+    for tr in chart_pool:
+        ak = _clean_artist_for_key(tr.get('singers', ''))
+        if ak in beloved_map:
+            expanded_beloved.append(tr)
+        elif ak in neighbor_map:
+            expanded_neighbors.append(tr)
 
-    positive_artists = {k for k, v in taste_artists.items() if v > 0.5}
+    if mode == 'familiar':
+        q_beloved = int(round(target_count * 0.72))
+        q_neighbor = target_count - q_beloved
+        q_chart = 0
+    elif mode == 'explore':
+        q_beloved = int(round(target_count * 0.22))
+        q_neighbor = int(round(target_count * 0.50))
+        q_chart = target_count - q_beloved - q_neighbor
+    else:  # balanced
+        q_beloved = int(round(target_count * 0.46))
+        q_neighbor = int(round(target_count * 0.34))
+        q_chart = target_count - q_beloved - q_neighbor
 
-    familiar_picks = []
-    explore_picks = []
     chosen_keys = set()
     chosen_artist_counts = {}
+    bucket_beloved = []
+    bucket_neighbor = []
+    bucket_chart = []
 
-    def try_pick(dest, candidates, count, reason_fn, max_per_artist=1):
-        pool = list(candidates)
-        rng.shuffle(pool)
-        # Prefer songs not played super recently & positively weighted artists
-        pool.sort(key=lambda x: (
-            1 if x.get('norm_key') in recent_keys else 0,
-            -taste_artists.get(_clean_artist_for_key(x.get('singers', '')), 0.0),
-        ))
+    def _pick_into(dest, pool_items, quota, reason_resolver, max_per_artist=2, prefer_unheard=True):
+        if quota <= 0 or not pool_items:
+            return
+        dedup = {}
+        for it in pool_items:
+            nk = it.get('norm_key') or make_norm_key(it.get('song_name', ''), it.get('singers', ''))
+            if nk and nk not in dedup:
+                dedup[nk] = it
+        cands = list(dedup.values())
+        rng.shuffle(cands)
+        if prefer_unheard:
+            cands.sort(key=lambda x: (
+                2 if (x.get('norm_key') in recent_keys) else (1 if (x.get('norm_key') in known_keys and mode != 'familiar') else 0),
+                -float(beloved_map.get(_clean_artist_for_key(x.get('singers', '')), ('', 0.0, ''))[1]),
+            ))
         picked = 0
-        for item in pool:
-            if picked >= count:
+        for item in cands:
+            if picked >= quota:
                 break
-            nk = item.get('norm_key')
+            nk = item.get('norm_key') or make_norm_key(item.get('song_name', ''), item.get('singers', ''))
             ak = _clean_artist_for_key(item.get('singers', ''))
-            if nk in chosen_keys:
+            if not nk or nk in chosen_keys:
                 continue
             if ak and chosen_artist_counts.get(ak, 0) >= max_per_artist:
                 continue
             entry = dict(item)
-            entry['recommend_reason'] = reason_fn(item)
+            entry['norm_key'] = nk
+            entry['recommend_reason'] = reason_resolver(entry, ak)
             dest.append(entry)
             chosen_keys.add(nk)
             if ak:
                 chosen_artist_counts[ak] = chosen_artist_counts.get(ak, 0) + 1
             picked += 1
 
-    # 70% Familiar (14 tracks): Personal taste matches + High-consensus Top Hits
-    familiar_quota = max(6, int(round(target_count * 0.70)))
-    explore_quota = max(3, target_count - familiar_quota)
+    _pick_into(
+        bucket_beloved, expanded_beloved, q_beloved,
+        lambda x, ak: beloved_map.get(ak, ('', 0, f'因为你常听 {x.get("singers","").split("/")[0].strip()}'))[2],
+        max_per_artist=3 if mode == 'familiar' else 2,
+    )
+    _pick_into(
+        bucket_neighbor, expanded_neighbors, q_neighbor + max(0, q_beloved - len(bucket_beloved)),
+        lambda x, ak: neighbor_map.get(ak, ('', 0, '同频风格知音推荐'))[2],
+        max_per_artist=1 if mode == 'explore' else 2,
+    )
 
-    if positive_artists:
-        taste_matches = [
-            x for x in full_pool
-            if _clean_artist_for_key(x.get('singers', '')) in positive_artists
-        ]
-        try_pick(
-            familiar_picks, taste_matches, min(7, familiar_quota),
-            lambda x: taste_source_label.get(_clean_artist_for_key(x.get('singers', '')), f'因为你常听 {x["singers"].split("/")[0].strip()}'),
-            max_per_artist=2,
-        )
-
-    # Fill remainder of familiar 70% with multi-platform consensus hits
-    if len(familiar_picks) < familiar_quota:
-        try_pick(
-            familiar_picks, top50[:32], familiar_quota - len(familiar_picks),
-            lambda x: f'{x["platform_count"]} 平台同榜 · #{x["rank"]}' if x['platform_count'] >= 2 else f'热门精选 · #{x["rank"]}',
+    rem_needed = target_count - len(bucket_beloved) - len(bucket_neighbor)
+    if rem_needed > 0:
+        quality_chart = [x for x in top_all if x.get('platform_count', 1) >= 2] + top_all
+        _pick_into(
+            bucket_chart, quality_chart, rem_needed,
+            lambda x, ak: (
+                f'{x["platform_count"]} 榜共识热歌 · #{x.get("rank", "")}'
+                if x.get('platform_count', 0) >= 2 else '全网口碑精选'
+            ),
             max_per_artist=1,
         )
 
-    # 30% Explore (6 tracks): Soaring fresh tracks & deeper discovery pool (different from familiar artists!)
-    soaring_candidates = [
-        x for x in full_pool
-        if x.get('soaring') and _clean_artist_for_key(x.get('singers', '')) not in positive_artists
-    ]
-    try_pick(explore_picks, soaring_candidates, max(3, explore_quota // 2 + 1), lambda x: '探索发现 · 飙升新歌', max_per_artist=1)
-
-    if len(explore_picks) < explore_quota:
-        discovery_pool = [x for x in (top50[20:] + extra_pool[:80]) if x.get('norm_key') not in chosen_keys]
-        try_pick(
-            explore_picks, discovery_pool, explore_quota - len(explore_picks),
-            lambda x: f'探索发现 · {x["platforms"][0]["label"]}' if x.get('platforms') else '探索发现 · 新鲜曲目',
-            max_per_artist=1,
-        )
-
-    # Interleave 70% familiar & 30% explore naturally (e.g., 2 familiar, 1 explore) and guarantee no consecutive artist
+    # Smoothly weave beloved + neighbor + discovery tracks
     merged = []
-    fi, ei = 0, 0
-    while fi < len(familiar_picks) or ei < len(explore_picks):
-        for _ in range(2):
-            if fi < len(familiar_picks):
-                merged.append(familiar_picks[fi])
-                fi += 1
-        if ei < len(explore_picks):
-            merged.append(explore_picks[ei])
-            ei += 1
+    bi, ni, ci = 0, 0, 0
+    while bi < len(bucket_beloved) or ni < len(bucket_neighbor) or ci < len(bucket_chart):
+        if bi < len(bucket_beloved):
+            merged.append(bucket_beloved[bi]); bi += 1
+        if ni < len(bucket_neighbor):
+            merged.append(bucket_neighbor[ni]); ni += 1
+        if bi < len(bucket_beloved) and mode != 'explore':
+            merged.append(bucket_beloved[bi]); bi += 1
+        if ci < len(bucket_chart):
+            merged.append(bucket_chart[ci]); ci += 1
 
     if len(merged) < target_count:
-        try_pick(merged, full_pool, target_count - len(merged), lambda x: '今日精选', max_per_artist=2)
+        _pick_into(merged, chart_pool, target_count - len(merged), lambda x, ak: '今日知音甄选', max_per_artist=2)
 
     chosen = _interleave_no_consecutive_artist(merged)[:target_count]
+
+    # Build "岁月拾遗 · 久违重温" (Rediscover gems from user's own Downloads / Favorites / Playlists not played recently!)
+    rediscover_pool = []
+    seen_redisc = set()
+    for src_label, coll in (
+        ('已下载珍藏', local_tracks or []),
+        ('我喜欢的音乐', favorite_tracks or []),
+        ('自建歌单记忆', playlist_tracks or []),
+    ):
+        for t in coll:
+            sname = (t.get('song_name') or '').strip()
+            singers = (t.get('singers') or '').strip()
+            if not sname or _is_junk_rec_variant(sname, singers, t.get('duration', '')):
+                continue
+            nk = make_norm_key(sname, singers)
+            if nk in seen_redisc or nk in recent_keys or nk in disliked_keys:
+                continue
+            seen_redisc.add(nk)
+            item = dict(t)
+            item['rediscover_tag'] = src_label
+            rediscover_pool.append(item)
+    rng.shuffle(rediscover_pool)
+    rediscover = _interleave_no_consecutive_artist(rediscover_pool)[:6]
+
     return {
         'date': today,
         'seed': seed_offset,
+        'mode': mode,
         'count': len(chosen),
-        'has_personalization': bool(positive_artists),
+        'has_personalization': bool(beloved),
+        'taste_summary': {
+            'top_artists': [disp for _, disp, _, _ in beloved[:5]],
+            'neighbor_artists': [disp for _, disp, _, _ in neighbors[:4]],
+            'inferred_styles': matrix['inferred_styles'],
+            'library_signals': len(known_keys),
+        },
+        'rediscover': rediscover,
         'tracks': chosen,
     }
 
@@ -2017,6 +2424,9 @@ def get_category_charts(
     history_tracks: list = None,
     taste_profile: dict = None,
     force_refresh: bool = False,
+    playlist_tracks: list = None,
+    local_tracks: list = None,
+    commented_tracks: list = None,
 ):
     cat = (category or 'all').strip().lower()
     meta = next((c for c in CHART_CATEGORIES if c['id'] == cat), CHART_CATEGORIES[0])
@@ -2035,114 +2445,66 @@ def get_category_charts(
         }
 
     if cat == 'personalized':
-        taste = taste_profile or {}
-        disliked_keys = set(taste.get('disliked_keys') or [])
-        artist_weights = dict(taste.get('artist_weights') or {})
-        pref_artists = list(taste.get('preferred_artists') or [])
-        pref_styles = list(taste.get('preferred_styles') or [])
+        matrix = compute_user_taste_matrix(
+            favorite_tracks=favorite_tracks,
+            history_tracks=history_tracks,
+            taste_profile=taste_profile,
+            playlist_tracks=playlist_tracks,
+            local_tracks=local_tracks,
+            commented_tracks=commented_tracks,
+        )
+        disliked_keys = matrix['disliked_keys']
+        beloved = matrix['beloved']
+        neighbors = matrix['neighbors']
+        beloved_map = {ak: (disp, sc, rsn) for ak, disp, sc, rsn in beloved}
+        neighbor_map = {ak: (disp, sc, rsn) for ak, disp, sc, rsn in neighbors}
 
-        # Build positive artist weights from favorites, history, completed signals, and onboarding prefs
-        ak_score = {}
-        ak_display = {}
-        for a in pref_artists:
-            ak = _clean_artist_for_key(a)
-            if ak:
-                ak_score[ak] = ak_score.get(ak, 0.0) + 5.0
-                ak_display[ak] = a
-        for t in (favorite_tracks or []):
-            primary = (t.get('singers') or '').split('/')[0].strip()
-            ak = _clean_artist_for_key(primary)
-            if ak:
-                ak_score[ak] = ak_score.get(ak, 0.0) + 3.5
-                ak_display.setdefault(ak, primary)
-        for t in (history_tracks or [])[:60]:
-            primary = (t.get('singers') or '').split('/')[0].strip()
-            ak = _clean_artist_for_key(primary)
-            if ak:
-                ak_score[ak] = ak_score.get(ak, 0.0) + 1.4
-                ak_display.setdefault(ak, primary)
-        for ak, w in artist_weights.items():
-            ak_score[ak] = ak_score.get(ak, 0.0) + float(w)
-
-        # Gather base pool: cross-platform top 100 + extra pool + cached classic/new pools + top-artist songs
         pool_map = {}
         for t in (charts_data.get('top100') or []) + (charts_data.get('extra_pool') or []):
+            if _is_junk_rec_variant(t.get('song_name', ''), t.get('singers', ''), t.get('duration', '')):
+                continue
             nk = t.get('norm_key') or make_norm_key(t.get('song_name', ''), t.get('singers', ''))
             if nk not in disliked_keys and nk not in pool_map:
                 pool_map[nk] = dict(t)
 
-        # Also pull songs by user's top favorite/listened artists from NetEase public search for deep personalization!
-        top_user_artists = [ak_display[k] for k, v in sorted(ak_score.items(), key=lambda kv: -kv[1]) if v > 1.5 and k in ak_display][:5]
-        if top_user_artists:
-            def _fetch_artist_songs(aname):
-                try:
-                    r = requests.post(
-                        'https://music.163.com/api/cloudsearch/pc',
-                        data={'s': aname, 'type': 1, 'limit': 12, 'offset': 0},
-                        headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
-                        timeout=4, verify=False,
-                    )
-                    songs = (r.json().get('result') or {}).get('songs') or []
-                    res = []
-                    for s in songs:
-                        sname = (s.get('name') or '').strip()
-                        if not sname:
-                            continue
-                        singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or aname
-                        al = s.get('al') or {}
-                        nk = make_norm_key(sname, singers)
-                        res.append({
-                            'norm_key': nk,
-                            'track_id': f'NeteaseMusicClient:{s.get("id") or nk}',
-                            'identifier': str(s.get('id') or ''),
-                            'source_id': 'NeteaseMusicClient',
-                            'song_name': sname,
-                            'singers': singers,
-                            'album': al.get('name') or '',
-                            'duration': fmt_duration_sec((s.get('dt') or 0) / 1000.0),
-                            'cover_url': al.get('picUrl') or '',
-                            'score': 2.2,
-                            'platform_count': 1,
-                            'platforms': [{'id': 'taste', 'base': 'taste', 'label': f'常听 {aname}', 'rank': 1, 'soaring': False}],
-                            'source': f'因为你常听 {aname}',
-                            'source_label': f'因为你常听 {aname}',
-                            'ext': '', 'file_size': '', 'lossless': False, 'needs_resolve': True,
-                        })
-                    return res
-                except Exception:
-                    return []
-
-            with ThreadPoolExecutor(max_workers=len(top_user_artists)) as ex:
-                for batch in ex.map(_fetch_artist_songs, top_user_artists):
-                    for item in batch:
+        top_user_artists = [disp for _, disp, _, _ in beloved[:6]]
+        top_neighbor_artists = [disp for _, disp, _, _ in neighbors[:5]]
+        query_artists = list(dict.fromkeys(top_user_artists + top_neighbor_artists))[:10]
+        if query_artists:
+            with ThreadPoolExecutor(max_workers=min(6, len(query_artists))) as ex:
+                for batch in ex.map(lambda a: _fetch_artist_studio_catalog(a, 12), query_artists):
+                    for item in (batch or []):
                         nk = item['norm_key']
                         if nk not in disliked_keys and nk not in pool_map:
                             pool_map[nk] = item
 
-        # Score and rank combining personal taste + cross-platform heat + style affinity
-        fav_keys = {make_norm_key(t.get('song_name', ''), t.get('singers', '')) for t in (favorite_tracks or [])}
+        known_keys = matrix['known_track_keys']
+        recent_keys = matrix['recent_keys']
         scored = []
         for nk, item in pool_map.items():
             ak = _clean_artist_for_key(item.get('singers', ''))
-            aw = ak_score.get(ak, 0.0)
             base_s = float(item.get('score') or 1.0)
-            # Slight demote if already favorited so user discovers fresh songs from their loved artists too
-            already_fav_pen = -0.35 if nk in fav_keys else 0.0
-            final_s = base_s + aw * 0.85 + already_fav_pen
             rec = dict(item)
-            if aw > 1.0:
-                disp = ak_display.get(ak) or (rec.get('singers') or '').split('/')[0].strip()
-                rec['recommend_reason'] = f'因为你常听 {disp}'
-                rec['source_label'] = rec['recommend_reason']
-            elif rec.get('platform_count', 0) >= 2:
-                rec['recommend_reason'] = f'{rec["platform_count"]} 平台同榜热门'
+            if ak in beloved_map:
+                disp, sc, rsn = beloved_map[ak]
+                final_s = base_s + min(14.0, sc) * 0.92 - (1.8 if nk in recent_keys else (0.45 if nk in known_keys else 0.0))
+                rec['recommend_reason'] = rsn
+                rec['source_label'] = rsn
+            elif ak in neighbor_map:
+                disp, sc, rsn = neighbor_map[ak]
+                final_s = base_s + min(10.0, sc) * 0.85
+                rec['recommend_reason'] = rsn
+                rec['source_label'] = rsn
             else:
-                rec['recommend_reason'] = '探索发现 · 风格匹配'
+                final_s = base_s + (0.6 if rec.get('platform_count', 0) >= 3 else 0.0)
+                if rec.get('platform_count', 0) >= 2:
+                    rec['recommend_reason'] = f'{rec["platform_count"]} 平台同榜热门'
+                else:
+                    rec['recommend_reason'] = '探索发现 · 口碑热曲'
             rec['_p_score'] = final_s
             scored.append(rec)
 
         scored.sort(key=lambda x: -x['_p_score'])
-        # Limit same artist to max 4 tracks in Top 100 and interleave smoothly
         capped = []
         artist_cnt = {}
         for r in scored:
@@ -2158,10 +2520,14 @@ def get_category_charts(
         final_list = _interleave_no_consecutive_artist(capped)[:100]
         for idx, r in enumerate(final_list, 1):
             r['rank'] = idx
+        style_str = ' / '.join(matrix['inferred_styles'][:3])
         return {
             'category': 'personalized',
             'category_label': meta['label'],
-            'category_desc': (f'基于你常听的 {"、".join(top_user_artists[:4])} 等偏好动态融合新歌与经典' if top_user_artists else meta['desc']),
+            'category_desc': (
+                f'基于你喜爱的 {"、".join(top_user_artists[:4])}（{style_str}）精准拓展同频好歌'
+                if top_user_artists else meta['desc']
+            ),
             'categories': CHART_CATEGORIES,
             'tracks': final_list,
             'platform_stats': [],

@@ -3283,3 +3283,243 @@ html[data-theme="lavender_frost"] .t-btn.play{background:#1D1D1F;color:#FFFFFF}
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
 }
+
+/* ========================================================================= */
+/* v3.3.0 Flagship Enhancements: NAS Storage, Stage FX, True Taste, Sync 2.0 */
+/* ========================================================================= */
+
+/* Sidebar Live Utility Pills (Active Ambient Soundscape / Sleep Timer) */
+.sidebar-live-pills{
+  display:flex;flex-direction:column;gap:5px;padding:6px 10px 4px;flex-shrink:0;
+}
+.sb-live-pill{
+  display:flex;align-items:center;gap:7px;width:100%;padding:5.5px 10px;border-radius:9px;
+  background:var(--accent-soft);border:1px solid var(--accent-ring);
+  color:var(--text);font-size:11.5px;font-weight:500;text-align:left;cursor:pointer;
+  transition:transform .12s, background .14s;
+}
+.sb-live-pill:hover{background:color-mix(in srgb, var(--accent) 18%, var(--surface));transform:translateY(-1px)}
+.sb-live-dot{
+  width:6.5px;height:6.5px;border-radius:50%;background:#10B981;flex-shrink:0;
+  box-shadow:0 0 8px rgba(16,185,129,.75);animation:sbPulse 1.8s ease-in-out infinite;
+}
+.sb-live-dot.sleep{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+@keyframes sbPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+
+/* Stage FX Badge on FX Picker Chips */
+.fx-chip.is-stage,.imm-fx-btn.is-stage{
+  border-color:color-mix(in srgb, var(--accent) 34%, var(--line));
+  background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface));
+}
+.fx-stage-tag{
+  display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;
+  font-size:9.5px;font-weight:650;color:var(--accent);background:var(--accent-soft);
+  vertical-align:middle;line-height:1.35;
+}
+.imm-fx-pop{width:min(460px, 92vw)!important;max-height:74vh;overflow-y:auto}
+
+/* Discover: Taste DNA Strip, Rediscover Shelf & Row Dislike Button */
+.rec-mode-tabs .seg-tab{padding:3px 9px;font-size:11.5px}
+.taste-dna-strip{
+  display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;align-items:center;
+}
+.dna-chip{
+  display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:500;color:var(--text);
+  background:color-mix(in srgb, var(--surface) 78%, transparent);
+  border:1px solid var(--line);
+}
+.dna-chip.style{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-ring)}
+.rediscover-card{display:flex;flex-direction:column;gap:6px;padding:12px 13px}
+.rediscover-list{display:flex;flex-direction:column;gap:4px}
+.redisc-row{
+  display:flex;align-items:center;gap:9px;padding:5px 7px;border-radius:9px;
+  background:transparent;border:none;width:100%;text-align:left;cursor:pointer;
+  transition:background .14s;
+}
+.redisc-row:hover{background:var(--surface-hover)}
+.redisc-cov{width:34px;height:34px;border-radius:7px;object-fit:cover;flex-shrink:0;background:var(--surface-2)}
+.redisc-txt{min-width:0;flex:1}
+.redisc-name{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.redisc-sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.redisc-tag{
+  font-size:10px;padding:1.5px 6px;border-radius:999px;color:var(--muted);
+  background:var(--surface-soft);border:1px solid var(--line);flex-shrink:0;
+}
+.row-dislike-btn{
+  width:24px;height:24px;border-radius:6px;display:grid;place-items:center;
+  color:var(--muted-2);opacity:0;transition:opacity .14s, color .14s, background .14s;
+}
+.row:hover .row-dislike-btn{opacity:.8}
+.row-dislike-btn:hover{opacity:1!important;color:var(--danger);background:rgba(215,58,73,.12)}
+.row-dislike-btn .sf{width:12px;height:12px}
+
+/* Hot Charts Top 100: 3-Capsule Spotlight Wind-Vane & Chorus Preview */
+.chart-feature-btn{display:inline-flex;align-items:center;gap:4px}
+.chart-feature-btn .sf{width:12.5px;height:12.5px}
+.chart-feature-btn.active{
+  background:var(--accent-soft)!important;color:var(--accent)!important;
+  border-color:var(--accent-ring)!important;font-weight:600;
+}
+.charts-spotlight-strip{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px;
+}
+.chart-spot-card{
+  display:flex;align-items:center;gap:10px;padding:8px 11px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--line);cursor:pointer;text-align:left;
+  transition:transform .14s cubic-bezier(.22,1,.36,1), border-color .14s, background .14s;
+}
+.chart-spot-card:hover{
+  transform:translateY(-1.5px);background:var(--surface-hover);
+  border-color:color-mix(in srgb, var(--accent) 42%, var(--line));
+}
+.chart-spot-cov{width:40px;height:40px;border-radius:8px;object-fit:cover;flex-shrink:0;background:var(--surface-2)}
+.chart-spot-meta{min-width:0;flex:1}
+.chart-spot-tag{font-size:10px;font-weight:650;color:var(--accent);letter-spacing:.2px}
+.chart-spot-title{font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.chart-spot-artist{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chorus-preview-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:8px;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:500;
+  background:var(--accent-soft);border:1px solid var(--accent-ring);color:var(--text);
+}
+
+/* Search Home: Smart Link Detection & Unified Inspiration Hub */
+.search-link-detect{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:8px;padding:7px 12px;border-radius:10px;font-size:12px;
+  background:var(--accent-soft);border:1px solid var(--accent-ring);color:var(--text);
+}
+.attune-inspo-hub{display:flex;flex-direction:column;gap:8px}
+.inspo-hub-tabs{
+  display:flex;gap:4px;padding:3px;border-radius:9px;
+  background:var(--surface-soft);border:1px solid var(--line);
+}
+.inspo-tab{
+  flex:1;padding:5px 8px;border-radius:7px;font-size:12px;font-weight:550;
+  color:var(--muted);text-align:center;transition:all .14s;
+}
+.inspo-tab:hover{color:var(--text)}
+.inspo-tab.active{
+  background:var(--surface);color:var(--text);font-weight:650;
+  box-shadow:0 1px 4px rgba(0,0,0,.08);
+}
+.inspo-pane{display:flex;flex-direction:column;gap:8px;flex:1}
+.inspo-pane[hidden]{display:none!important}
+.at-head.compact{margin-bottom:0;align-items:center}
+.at-head.compact p{margin:0;font-size:11.5px;color:var(--muted)}
+
+/* Local Downloads: Custom Directory Pill & NAS Migration Modal */
+.local-dir-pill{
+  display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:3.5px 10px;
+  border-radius:8px;font-size:11.5px;color:var(--muted);max-width:100%;
+  background:var(--surface-soft);border:1px solid var(--line);cursor:pointer;
+  transition:border-color .14s, color .14s, background .14s;
+}
+.local-dir-pill:hover{color:var(--text);border-color:var(--accent-ring);background:var(--surface-hover)}
+.local-dir-pill .sf{width:13px;height:13px;color:var(--accent);flex-shrink:0}
+.local-dir-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--font-m);font-size:11px}
+.storage-modal-body{display:flex;flex-direction:column;gap:10px}
+.storage-cur-card{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 12px;border-radius:11px;background:var(--surface-soft);border:1px solid var(--line);
+}
+.storage-lbl{display:block;font-size:10.5px;color:var(--muted);margin-bottom:2px}
+.storage-cur-card code{font-family:var(--font-m);font-size:11.5px;color:var(--text);word-break:break-all}
+.storage-disk-tag{
+  font-family:var(--font-m);font-size:11px;color:var(--accent);padding:3px 8px;
+  border-radius:999px;background:var(--accent-soft);border:1px solid var(--accent-ring);flex-shrink:0;
+}
+.storage-nas-warn{
+  padding:8px 11px;border-radius:9px;font-size:11.5px;line-height:1.45;
+  color:#D97706;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);
+}
+.storage-cand-chips{display:flex;flex-wrap:wrap;gap:6px}
+.storage-cand-chip{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;
+  font-size:11.5px;background:var(--surface);border:1px solid var(--line);color:var(--text);
+  cursor:pointer;transition:all .14s;
+}
+.storage-cand-chip:hover,.storage-cand-chip.active{
+  border-color:var(--accent);background:var(--accent-soft);color:var(--accent);
+}
+.storage-cand-chip.is-nas{border-color:color-mix(in srgb, #10B981 40%, var(--line))}
+.storage-path-row{display:flex;gap:8px;align-items:center}
+.storage-path-row .mac-input{flex:1;font-family:var(--font-m);font-size:12px}
+.storage-mig-modes{display:flex;flex-direction:column;gap:7px}
+.storage-mig-opt{
+  display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border-radius:10px;
+  background:var(--surface);border:1.5px solid var(--line);cursor:pointer;transition:all .14s;
+}
+.storage-mig-opt:hover{background:var(--surface-hover)}
+.storage-mig-opt.active{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 7%, var(--surface))}
+.storage-mig-opt input{margin-top:3px;accent-color:var(--accent)}
+.storage-mig-opt strong{display:block;font-size:12.5px;color:var(--text)}
+.storage-mig-opt small{display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.4}
+
+/* Refined Harmonious "我的评论 · 听歌随笔" Panel & Lyric Quote Pill */
+.mine-filter-bar{
+  display:flex;align-items:center;gap:6px;padding:6px 12px 2px;flex-shrink:0;
+}
+.mine-filter-bar .seg-tab{padding:2.5px 8px;font-size:11px}
+.mine-search-inp{
+  flex:1;min-width:0;height:25px;padding:0 9px;border-radius:7px;font-size:11.5px;
+  background:var(--surface);border:1px solid var(--line);color:var(--text);outline:none;
+}
+.mine-search-inp:focus{border-color:var(--accent)}
+.cmt-quote-lrc-btn{
+  padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;
+  color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-ring);
+  flex-shrink:0;cursor:pointer;transition:filter .14s, transform .12s;
+}
+.cmt-quote-lrc-btn:hover{filter:brightness(1.08);transform:scale(1.03)}
+.comment-card.is-mine{
+  background:var(--surface);border:1px solid var(--line);
+}
+.mine-song-bar{
+  background:transparent;border:none;padding:2px 0 5px;border-bottom:1px solid var(--line);border-radius:0;
+}
+.mine-time-foot{border-top:none;padding-top:3px;opacity:.88}
+
+/* LAN Instant Pairing Hero & Legal Disclaimer Card */
+.lan-pair-hero{
+  display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:13px;
+  background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface));
+  border:1px solid color-mix(in srgb, var(--accent) 26%, var(--line));margin-bottom:8px;
+}
+.lan-qr-card{
+  width:96px;height:96px;border-radius:10px;padding:6px;background:#FFFFFF;
+  display:grid;place-items:center;flex-shrink:0;box-shadow:0 4px 14px rgba(0,0,0,.12);
+}
+.lan-qr-card svg{width:100%;height:100%;display:block}
+.lan-pair-meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.lan-pair-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lan-badge-live{
+  font-size:10.5px;font-weight:650;padding:1.5px 7px;border-radius:999px;
+  color:#10B981;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.3);
+}
+.lan-code-pill{
+  font-size:11px;color:var(--muted);padding:1.5px 8px;border-radius:999px;
+  background:var(--surface-soft);border:1px solid var(--line);
+}
+.lan-code-pill b{font-family:var(--font-m);color:var(--accent)}
+.lan-pair-meta strong{font-size:13px;color:var(--text)}
+.lan-pair-meta p{margin:0;font-size:11.5px;color:var(--muted);line-height:1.45}
+.lan-pair-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:3px}
+.lan-url-chip{
+  font-family:var(--font-m);font-size:11.5px;padding:3px 8px;border-radius:6px;
+  background:var(--surface-soft);border:1px solid var(--line);color:var(--text);
+}
+.legal-disclaimer-card{
+  margin-top:10px;padding:10px 12px;border-radius:11px;
+  background:var(--surface-soft);border:1px solid var(--line);
+  font-size:11.5px;line-height:1.55;color:var(--muted);
+}
+.legal-disclaimer-card strong{color:var(--text);font-weight:600}
+.legal-disclaimer-card p{margin:4px 0 0}
+.legal-disclaimer-card.compact{margin-top:8px;padding:8px 11px;font-size:11px}
+
+@media (max-width: 900px){
+  .charts-spotlight-strip{grid-template-columns:1fr}
+  .lan-pair-hero{flex-direction:column;align-items:flex-start}
+}

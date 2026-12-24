@@ -24,7 +24,7 @@ try {
   }
 } catch {}
 
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.3.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -2235,24 +2235,112 @@ $('#davPassInp').value = localStorage.getItem('attune_mob_dav_pass') || '';
 $('#gistTokenInp').value = localStorage.getItem('attune_mob_gist_token') || '';
 $('#gistIdInp').value = localStorage.getItem('attune_mob_gist_id') || '';
 
+function buildLocalSyncPayload() {
+  return {
+    playlists: store.playlists || [],
+    history: store.history || [],
+    user_comments: mobMyJournal || [],
+  };
+}
+
 function applyMergedSync(merged, label) {
-  store.playlists = merged.playlists;
-  store.history = merged.history;
+  store.playlists = merged.playlists || store.playlists;
+  store.history = merged.history || store.history;
+  if (Array.isArray(merged.user_comments)) {
+    mobMyJournal = merged.user_comments;
+    saveMobMyJournal();
+    syncMobMyJournalTabUI();
+  }
   saveStore(); syncFavUI();
-  $('#syncNote').textContent = `${label}成功！当前共 ${store.playlists.length} 个歌单、${favPlaylist().tracks.length} 首喜欢。`;
+  $('#syncNote').textContent = `${label}成功！共 ${store.playlists.length} 个歌单、${favPlaylist().tracks.length} 首喜欢、${mobMyJournal.length} 条我的评论。`;
   toast(`${label}成功`);
+}
+
+if ($('#autoScanLanBtn')) {
+  $('#autoScanLanBtn').onclick = async () => {
+    const btn = $('#autoScanLanBtn');
+    btn.disabled = true;
+    $('#syncNote').textContent = '正在扫描当前 Wi-Fi 局域网内的电脑端 Attune…';
+    try {
+      const hit = await E.discoverLanDesktop($('#lanUrlInp').value.trim());
+      if (hit && hit.baseUrl) {
+        $('#lanUrlInp').value = hit.baseUrl;
+        localStorage.setItem('attune_mob_lan_url', hit.baseUrl);
+        const res = await E.syncWithLan({ lanUrl: hit.baseUrl, localPayload: buildLocalSyncPayload() });
+        applyMergedSync(res.merged, '自动发现电脑并同步');
+      } else {
+        $('#syncNote').textContent = '未自动扫到电脑端，请输入电脑「跨端同步」页显示的快连短码（如 1.8）或完整地址。';
+        toast('未扫到电脑，请输入快连短码');
+      }
+    } catch (err) {
+      $('#syncNote').textContent = err.message || '自动扫描失败，请手动输入电脑局域网地址';
+    } finally { btn.disabled = false; }
+  };
+}
+
+if ($('#handoffPullBtn')) {
+  $('#handoffPullBtn').onclick = async () => {
+    const raw = $('#lanUrlInp').value.trim();
+    if (!raw) { toast('请先点击「自动发现」或填入电脑快连短码'); return; }
+    try {
+      const res = await E.handoffPullFromDesktop(raw);
+      localStorage.setItem('attune_mob_lan_url', res.baseUrl);
+      $('#lanUrlInp').value = res.baseUrl;
+      const ho = res.handoff;
+      const tr = {
+        ...ho.track,
+        id: ho.track.id || ho.track.track_id || `${ho.track.song_name}::${ho.track.singers}`,
+        song_name: ho.track.song_name || ho.track.title,
+        singers: ho.track.singers || ho.track.artist || '',
+        cover_url: ho.track.cover_url || ho.track.cover || '',
+      };
+      startQueue([tr], 0);
+      const pos = Number(ho.position_sec || 0);
+      if (pos > 2) {
+        audioDirect.addEventListener('loadedmetadata', () => {
+          if (isFinite(audioDirect.duration) && pos < audioDirect.duration - 1) {
+            try { audioDirect.currentTime = pos; } catch {}
+          }
+        }, { once: true });
+      }
+      toast(`已接力电脑播放：《${tr.song_name}》`);
+    } catch (err) {
+      toast(err.message || '接力失败，请确认电脑端正在播放歌曲');
+    }
+  };
+}
+
+if ($('#handoffPushBtn')) {
+  $('#handoffPushBtn').onclick = async () => {
+    const raw = $('#lanUrlInp').value.trim();
+    if (!raw) { toast('请先点击「自动发现」或填入电脑快连短码'); return; }
+    const cur = curTrack();
+    if (!cur || !cur.song_name) { toast('手机端当前没有正在播放的歌曲'); return; }
+    try {
+      const pos = isFinite(audioDirect.currentTime) ? audioDirect.currentTime : 0;
+      const res = await E.handoffPushToDesktop({ lanUrl: raw, track: cur, positionSec: pos });
+      localStorage.setItem('attune_mob_lan_url', res.baseUrl);
+      $('#lanUrlInp').value = res.baseUrl;
+      toast(`已推送《${cur.song_name}》到电脑续播`);
+    } catch (err) {
+      toast(err.message || '推送失败，请确认电脑与手机在同一 Wi-Fi');
+    }
+  };
 }
 
 $('#syncLanForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const lanUrl = $('#lanUrlInp').value.trim();
-  if (!lanUrl) { toast('请先填入电脑端显示的局域网地址'); return; }
-  localStorage.setItem('attune_mob_lan_url', lanUrl);
+  if (!lanUrl) { toast('请先填入电脑快连短码或点击「自动发现」'); return; }
   $('#syncLanBtn').disabled = true;
   $('#syncNote').textContent = '正在连接同一 Wi-Fi 下的电脑端 Attune…';
   try {
-    const res = await E.syncWithLan({ lanUrl, localPayload: store });
-    applyMergedSync(res.merged, '局域网同步');
+    const res = await E.syncWithLan({ lanUrl, localPayload: buildLocalSyncPayload() });
+    if (res.baseUrl) {
+      $('#lanUrlInp').value = res.baseUrl;
+      localStorage.setItem('attune_mob_lan_url', res.baseUrl);
+    }
+    applyMergedSync(res.merged, '局域网闪连同步');
   } catch (err) {
     $('#syncNote').textContent = err.message || '局域网连接失败，请确认手机与电脑连在同一个 Wi-Fi 下。';
     toast('局域网同步失败');
@@ -2271,7 +2359,7 @@ $('#syncDavForm').addEventListener('submit', async (e) => {
   $('#syncDavBtn').disabled = true;
   $('#syncNote').textContent = '正在通过 WebDAV 双向同步…';
   try {
-    const res = await E.syncWithWebDav({ url, username, password, localPayload: store });
+    const res = await E.syncWithWebDav({ url, username, password, localPayload: buildLocalSyncPayload() });
     applyMergedSync(res.merged, 'WebDAV 同步');
   } catch (err) {
     $('#syncNote').textContent = err.message || 'WebDAV 同步失败，请检查地址与专用应用密码。';
@@ -2286,7 +2374,7 @@ $('#syncForm').addEventListener('submit', async (e) => {
   localStorage.setItem('attune_mob_gist_token', token);
   $('#syncNowBtn').disabled = true; $('#syncNote').textContent = '正在双向合并同步…';
   try {
-    const res = await E.syncWithGist({ token, gistId, localPayload: store });
+    const res = await E.syncWithGist({ token, gistId, localPayload: buildLocalSyncPayload() });
     if (res.gistId) { $('#gistIdInp').value = res.gistId; localStorage.setItem('attune_mob_gist_id', res.gistId); }
     applyMergedSync(res.merged, 'GitHub 云同步');
   } catch {
@@ -2297,7 +2385,7 @@ $('#syncForm').addEventListener('submit', async (e) => {
 
 // Local JSON Backup Export / Restore
 $('#mobExportJsonBtn').onclick = () => {
-  const payload = JSON.stringify({ updated_at: Date.now(), playlists: store.playlists, history: store.history }, null, 2);
+  const payload = JSON.stringify({ updated_at: Date.now(), playlists: store.playlists, history: store.history, user_comments: mobMyJournal }, null, 2);
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'attune-backup.json';

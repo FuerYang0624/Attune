@@ -8,9 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="Attune">
 <title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=34">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=34">
-<link rel="stylesheet" href="/static/style.css?v=34">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=35">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=35">
+<link rel="stylesheet" href="/static/style.css?v=35">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -71,10 +71,18 @@
         <span class="nav-title">已下载</span>
         <span class="nav-count" id="navLocalCount">0</span>
       </button>
-      <button class="nav-item" type="button" id="navMyComments" title="查看我的全部听歌评论与听歌时刻手札（点击记录跳转播放）">
+      <button class="nav-item" type="button" id="navMyComments" title="查看我的全部听歌随笔与时刻记录（再次点击关闭面板）">
         <svg class="sf" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
         <span class="nav-title">我的评论</span>
         <span class="nav-count" id="navMyCommentsCount">0</span>
+      </button>
+      <button class="nav-item" type="button" id="navReport" title="查看本月与累计听歌报告及品味画像（再次点击关闭）">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+        <span class="nav-title">听歌足迹</span>
+      </button>
+      <button class="nav-item" type="button" id="navQuickSync" title="手机与电脑局域网秒同步 · 播放接力 · 云同步（再次点击关闭）">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M17 2.1l4 4-4 4"/><path d="M3 12.2v-2a4 4 0 014-4h14"/><path d="M7 21.9l-4-4 4-4"/><path d="M21 11.8v2a4 4 0 01-4 4H3"/></svg>
+        <span class="nav-title">多端同步</span>
       </button>
     </nav>
 
@@ -86,6 +94,17 @@
         </button>
       </div>
       <div class="playlist-nav-list" id="playlistNavList"></div>
+    </div>
+
+    <div class="sidebar-live-pills" id="sidebarLiveStatus" hidden>
+      <button type="button" class="sb-live-pill" id="sbAmbPill" hidden title="点击立即静音伴听白噪音">
+        <i class="sb-live-dot"></i>
+        <span>伴听声景中 · 点此静音</span>
+      </button>
+      <button type="button" class="sb-live-pill" id="sbSleepPill" hidden title="点击调整或取消睡眠定时">
+        <i class="sb-live-dot sleep"></i>
+        <span id="sbSleepPillTxt">定时中</span>
+      </button>
     </div>
 
     <div class="sidebar-foot">
@@ -131,7 +150,7 @@
         <button type="button" class="link-btn" id="updateDismissBtn">稍后</button>
       </div>
     </div>
-    <!-- VIEW 0: Listen Now (Disciplined Single-Page macOS Bento Grid) -->
+    <!-- VIEW 0: Listen Now (True-Affinity Multi-Signal Personalized Workspace) -->
     <div class="view" id="viewDiscover">
       <div class="discover-bento">
         <header class="bento-header">
@@ -143,6 +162,11 @@
             </button>
           </div>
           <div class="bento-header-right">
+            <div class="seg-tabs rec-mode-tabs" id="recModeTabs" title="切换推荐算法倾向">
+              <button type="button" class="seg-tab active" data-recmode="balanced">知音均衡</button>
+              <button type="button" class="seg-tab" data-recmode="familiar">挚爱深挖</button>
+              <button type="button" class="seg-tab" data-recmode="explore">同频探索</button>
+            </div>
             <div class="taste-pills" id="tastePills"></div>
             <button type="button" class="taste-pill clickable" id="openTasteBtn" title="定制你的常听歌手与风格偏好">品味定制</button>
             <button type="button" class="taste-pill clickable" id="openReportBtn" title="查看本月与历史听歌报告">听歌报告</button>
@@ -150,17 +174,18 @@
         </header>
 
         <div class="bento-grid">
-          <!-- Left Main Column (Large Primary Frame: Banner + Daily 20 Picks) -->
+          <!-- Left Main Column (Primary Frame: Taste DNA Banner + Daily 24 True-Affinity Picks) -->
           <div class="bento-col-main">
             <div class="mac-card daily-banner">
               <div class="date-badge" id="dailyDateCard">
                 <span class="date-month" id="dailyMonth">DEC</span>
-                <span class="date-day" id="dailyDay">23</span>
+                <span class="date-day" id="dailyDay">24</span>
               </div>
               <div class="daily-banner-meta">
-                <span class="bento-eyebrow" id="dailyBadge">每日推荐</span>
-                <h3>今日精选</h3>
-                <p id="dailySub">结合你的听歌偏好每日更新</p>
+                <span class="bento-eyebrow" id="dailyBadge">知音真味推荐</span>
+                <h3 id="dailyHeadline">今日知音甄选</h3>
+                <p id="dailySub">融合你的收藏、离线曲库、自建歌单与听歌随笔精准挖掘同频好歌</p>
+                <div class="taste-dna-strip" id="tasteDnaStrip" hidden></div>
               </div>
               <div class="daily-banner-actions">
                 <button class="btn-accent" id="dailyPlayAllBtn">
@@ -174,26 +199,26 @@
 
             <div class="mac-card daily-list-card">
               <div class="card-bar">
-                <h3>推荐曲目</h3>
-                <span id="dailyCountHint">20 首</span>
+                <h3>为你甄选 · 同频曲目</h3>
+                <span id="dailyCountHint">24 首 · 点右侧 × 可标记不感兴趣实时调优</span>
               </div>
               <div class="results-wrap bento-results" id="dailyResultsWrap">
                 <div class="results-head bento-list-head" id="dailyHead" hidden>
                   <span class="col col-cover"></span>
-                  <span class="col col-title">曲目</span>
+                  <span class="col col-title">曲目 / 推荐依据</span>
                   <span class="col col-album">专辑</span>
                   <span class="col col-dur">时长</span>
                   <span class="col col-src">音质</span>
                   <span class="col col-act"></span>
                 </div>
                 <ul class="results compact-rows" id="dailyResults">
-                  <li class="loading-row"><span class="spin"></span> 正在同步今日精选…</li>
+                  <li class="loading-row"><span class="spin"></span> 正在依据你的真实听歌画像甄选同频好歌…</li>
                 </ul>
               </div>
             </div>
           </div>
 
-          <!-- Right Structured Side Column (Compact Aligned Frames: Roam FM + 2x3 Mood Radios) -->
+          <!-- Right Side Column (Roam FM + Rediscover Gems + 6 Mood Radios) -->
           <div class="bento-col-side">
             <div class="mac-card roam-card">
               <div class="roam-top">
@@ -201,11 +226,11 @@
                   <svg class="sf" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.5 15.5a5 5 0 010-7m7 0a5 5 0 010 7M5.5 18.5a9.2 9.2 0 010-13m13 0a9.2 9.2 0 010 13"/></svg>
                 </div>
                 <div class="roam-meta">
-                  <span class="bento-eyebrow">智能电台</span>
+                  <span class="bento-eyebrow">无尽同频流</span>
                   <h3>私人漫游 FM</h3>
                 </div>
               </div>
-              <p class="roam-desc" id="roamSub">顺着你的品味无限发现好歌</p>
+              <p class="roam-desc" id="roamSub">顺着你的挚爱歌手与曲风邻域无限漫游</p>
               <div class="roam-actions">
                 <button class="btn-accent" id="roamFmBtn">
                   <svg class="sf-fill" viewBox="0 0 24 24" width="12" height="12"><polygon points="6,4 20,12 6,20"/></svg>
@@ -213,6 +238,14 @@
                 </button>
                 <button class="btn-subtle" id="dailyGoChartsBtn">热榜 Top 100</button>
               </div>
+            </div>
+
+            <div class="mac-card rediscover-card" id="rediscoverCard" hidden>
+              <div class="card-bar">
+                <h3>岁月拾遗 · 久违重温</h3>
+                <button type="button" class="link-btn" id="rediscoverPlayAllBtn">连播全部</button>
+              </div>
+              <div class="rediscover-list" id="rediscoverList"></div>
             </div>
 
             <div class="mac-card radios-card">
@@ -227,7 +260,7 @@
       </div>
     </div>
 
-    <!-- VIEW 1: Cross-Platform Hot Charts Top 100 & Multi-Style Recommendations -->
+    <!-- VIEW 1: Cross-Platform Hot Charts Top 100 & Sticky Micro-Features -->
     <div class="view" id="viewCharts">
       <header class="stage-top charts-header">
         <div class="charts-title-row">
@@ -240,6 +273,12 @@
               <svg class="sf-fill" viewBox="0 0 24 24" width="13" height="13"><polygon points="6,4 20,12 6,20"/></svg>
               <span>播放全部</span>
             </button>
+            <button type="button" class="btn-subtle chart-feature-btn" id="chartsChorusBtn" title="开启后自动跳至每首歌副歌高潮处试听 25 秒，快速刷遍全榜好歌">
+              <svg class="sf" viewBox="0 0 24 24"><polygon points="13,2 3,14 12,14 11,22 21,10 12,10"/></svg>
+              <span>高潮速听 25s</span>
+            </button>
+            <button type="button" class="btn-subtle chart-feature-btn" id="chartsUnheardBtn" title="一键隐藏你最近听过或已下载的熟歌，只看新鲜曲目">只看未听</button>
+            <button type="button" class="btn-subtle chart-feature-btn" id="chartsConsensusBtn" title="仅展示同时登上 3 个及以上主流平台的真爆款好歌">多榜共识</button>
             <button class="btn-subtle" id="chartsSelectBtn">批量选择</button>
             <button class="btn-subtle" id="chartsSaveBtn">存为歌单</button>
             <button class="btn-subtle" id="chartsRefreshBtn">刷新榜单</button>
@@ -247,6 +286,15 @@
         </div>
         <div class="chart-cat-pills" id="chartCatPills"></div>
         <div class="platform-pills" id="chartPlatformPills"></div>
+        <!-- Sticky Micro-Feature: 3-Capsule Chart Wind-Vane Spotlight Strip -->
+        <div class="charts-spotlight-strip" id="chartsSpotlightStrip" hidden></div>
+        <div class="chorus-preview-banner" id="chorusPreviewBanner" hidden>
+          <span id="chorusPreviewText">正在副歌高潮速听模式（每首精选 25 秒自动连刷）</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn-accent btn-xs" id="chorusKeepFullBtn">留听整首</button>
+            <button type="button" class="link-btn" id="chorusStopModeBtn">退出速听</button>
+          </div>
+        </div>
       </header>
 
       <div class="results-wrap" id="chartsResultsWrap">
@@ -285,6 +333,10 @@
             <svg class="sf chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <span class="sourcebar-hint" id="searchStatus"></span>
+        </div>
+        <div class="search-link-detect" id="searchLinkDetectBar" hidden>
+          <span>识别到外部平台歌单分享链接 — 无需搜索，可直接完整导入歌单</span>
+          <button type="button" class="btn-accent btn-xs" id="searchLinkImportNowBtn">一键极速导入</button>
         </div>
       </header>
 
@@ -361,31 +413,106 @@
             </div>
           </section>
 
-          <!-- Interactive 2x2 Bento Playground (Makes Full Creative Use of the Search Canvas!) -->
+          <!-- Symmetric Single-Screen 2x2 Flagship Bento Playground -->
           <div class="attune-bento-grid">
-            <!-- Card 1: Lucky Sonic Blind Box -->
-            <section class="attune-tile" id="blindboxCard">
+            <!-- Top-Left: Instant Trending Playable Tracks -->
+            <section class="attune-tile" id="homeTrendCard">
               <div class="at-head">
                 <div>
-                  <h3>知音盲盒</h3>
-                  <p>挑一个此刻心境，拆一首刚好懂你的歌</p>
+                  <h3>此刻热听 · 实时风向</h3>
+                  <p>全网正在热播的 6 首口碑单曲，轻点即播</p>
                 </div>
-                <button type="button" class="btn-accent btn-xs" id="blindboxRollBtn">拆一枚盲盒</button>
+                <button type="button" class="btn-subtle btn-xs" id="homeTrendPlayAllBtn">连播全部</button>
               </div>
-              <div class="bb-moods" id="blindboxMoods">
-                <button type="button" class="bb-pill active" data-bbmood="random">随缘盲盒</button>
-                <button type="button" class="bb-pill" data-bbmood="midnight">深夜微醺</button>
-                <button type="button" class="bb-pill" data-bbmood="rain">雨天发呆</button>
-                <button type="button" class="bb-pill" data-bbmood="focus">纯音冥想</button>
-                <button type="button" class="bb-pill" data-bbmood="canto">港乐怀旧</button>
-                <button type="button" class="bb-pill" data-bbmood="energy">热血充电</button>
-              </div>
-              <div class="bb-stage" id="blindboxStage">
-                <div class="bb-empty">点右上角「拆一枚盲盒」，与一首意想不到的好歌不期而遇</div>
+              <div class="home-mini-list" id="homeTrendList">
+                <div class="bb-empty"><span class="spin"></span> 正在聚合实时热听…</div>
               </div>
             </section>
 
-            <!-- Card 2: Procedural Web Audio 8-Channel 2-Column Ambient Soundscape Mixer -->
+            <!-- Top-Right: Music Time Machine (Era Explorer) -->
+            <section class="attune-tile" id="homeEraCard">
+              <div class="at-head">
+                <div>
+                  <h3>音乐时光机 · 岁月留声</h3>
+                  <p>穿梭黄金年代与风格流派，重逢记忆里的旋律</p>
+                </div>
+                <button type="button" class="btn-subtle btn-xs" id="homeEraRefreshBtn">换一批</button>
+              </div>
+              <div class="bb-moods" id="homeEraTabs">
+                <button type="button" class="bb-pill active" data-era="00s">00年代巅峰</button>
+                <button type="button" class="bb-pill" data-era="90s">90年代港台</button>
+                <button type="button" class="bb-pill" data-era="10s">10年代青春</button>
+                <button type="button" class="bb-pill" data-era="ost">影视动漫</button>
+                <button type="button" class="bb-pill" data-era="global">欧美经典</button>
+                <button type="button" class="bb-pill" data-era="pure">纯音心流</button>
+              </div>
+              <div class="home-mini-list" id="homeEraList">
+                <div class="bb-empty"><span class="spin"></span> 正在开启时光机…</div>
+              </div>
+            </section>
+
+            <!-- Bottom-Left: Unified Interactive Inspiration Box (Blind Box / Lyric Trivia / Soul Hot Comment) -->
+            <section class="attune-tile attune-inspo-hub" id="homeInspoHub">
+              <div class="inspo-hub-tabs" id="homeInspoTabs">
+                <button type="button" class="inspo-tab active" data-inspo="blindbox">知音盲盒</button>
+                <button type="button" class="inspo-tab" data-inspo="quiz">听词猜歌</button>
+                <button type="button" class="inspo-tab" data-inspo="comment">灵魂热评签</button>
+              </div>
+
+              <div class="inspo-pane" id="blindboxCard" data-inspo-pane="blindbox">
+                <div class="at-head compact">
+                  <p>挑一个此刻心境，拆一首刚好懂你的歌</p>
+                  <button type="button" class="btn-accent btn-xs" id="blindboxRollBtn">拆一枚盲盒</button>
+                </div>
+                <div class="bb-moods" id="blindboxMoods">
+                  <button type="button" class="bb-pill active" data-bbmood="random">随缘盲盒</button>
+                  <button type="button" class="bb-pill" data-bbmood="midnight">深夜微醺</button>
+                  <button type="button" class="bb-pill" data-bbmood="rain">雨天发呆</button>
+                  <button type="button" class="bb-pill" data-bbmood="focus">纯音冥想</button>
+                  <button type="button" class="bb-pill" data-bbmood="canto">港乐怀旧</button>
+                  <button type="button" class="bb-pill" data-bbmood="energy">热血充电</button>
+                </div>
+                <div class="bb-stage" id="blindboxStage">
+                  <div class="bb-empty">点右上角「拆一枚盲盒」，与一首意想不到的好歌不期而遇</div>
+                </div>
+              </div>
+
+              <div class="inspo-pane" id="lyricQuizCard" data-inspo-pane="quiz" hidden>
+                <div class="at-head compact">
+                  <p>看一句经典歌词，测测你的音乐默契</p>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span class="quiz-streak" id="quizStreakTag">连胜 0</span>
+                    <button type="button" class="btn-subtle btn-xs" id="quizNextBtn">换一题</button>
+                  </div>
+                </div>
+                <div class="quiz-lyric" id="quizLyricText">“天青色等烟雨，而我在等你”</div>
+                <div class="quiz-choices" id="quizChoices"></div>
+                <div class="quiz-foot" id="quizFoot" hidden>
+                  <span id="quizFeedback"></span>
+                  <button type="button" class="link-btn" id="quizListenBtn">去听这首歌 →</button>
+                </div>
+              </div>
+
+              <div class="inspo-pane" id="homeCommentCard" data-inspo-pane="comment" hidden>
+                <div class="at-head compact">
+                  <p>每一条高赞热评背后，都是一段滚烫的故事</p>
+                  <button type="button" class="btn-subtle btn-xs" id="homeCmtNextBtn">换一条</button>
+                </div>
+                <div class="hc-body" id="homeCmtText">正在拾取今日高赞热评…</div>
+                <div class="hc-foot" id="homeCmtFoot">
+                  <div class="hc-song-meta">
+                    <img class="hc-cover" id="homeCmtCover" src="" alt="" hidden>
+                    <div>
+                      <strong id="homeCmtSong">—</strong>
+                      <small id="homeCmtUser">—</small>
+                    </div>
+                  </div>
+                  <button type="button" class="btn-accent btn-xs" id="homeCmtPlayBtn">听这首歌</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Bottom-Right: Procedural Web Audio 8-Channel 2-Column Ambient Soundscape Mixer -->
             <section class="attune-tile" id="ambientMixerCard">
               <div class="at-head">
                 <div>
@@ -431,83 +558,6 @@
                   <button type="button" class="amb-toggle" data-amb-btn="focus"><span class="amb-eq"><i></i><i></i><i></i></span><span>深潜专注</span></button>
                   <input type="range" class="mac-range mac-range-sm amb-vol" data-amb-vol="focus" min="0" max="100" value="36">
                 </div>
-              </div>
-            </section>
-
-            <!-- Card 3: Interactive Lyric Trivia Mini-Game -->
-            <section class="attune-tile" id="lyricQuizCard">
-              <div class="at-head">
-                <div>
-                  <h3>听词猜歌</h3>
-                  <p>看一句经典歌词，测测你的音乐默契</p>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px">
-                  <span class="quiz-streak" id="quizStreakTag">连胜 0</span>
-                  <button type="button" class="btn-subtle btn-xs" id="quizNextBtn">换一题</button>
-                </div>
-              </div>
-              <div class="quiz-lyric" id="quizLyricText">“天青色等烟雨，而我在等你”</div>
-              <div class="quiz-choices" id="quizChoices"></div>
-              <div class="quiz-foot" id="quizFoot" hidden>
-                <span id="quizFeedback"></span>
-                <button type="button" class="link-btn" id="quizListenBtn">去听这首歌 →</button>
-              </div>
-            </section>
-
-            <!-- Card 4: Real Song Hot Comment Spotlight -->
-            <section class="attune-tile" id="homeCommentCard">
-              <div class="at-head">
-                <div>
-                  <h3>灵魂热评签</h3>
-                  <p>每一条高赞热评背后，都是一段滚烫的故事</p>
-                </div>
-                <button type="button" class="btn-subtle btn-xs" id="homeCmtNextBtn">换一条</button>
-              </div>
-              <div class="hc-body" id="homeCmtText">正在拾取今日高赞热评…</div>
-              <div class="hc-foot" id="homeCmtFoot">
-                <div class="hc-song-meta">
-                  <img class="hc-cover" id="homeCmtCover" src="" alt="" hidden>
-                  <div>
-                    <strong id="homeCmtSong">—</strong>
-                    <small id="homeCmtUser">—</small>
-                  </div>
-                </div>
-                <button type="button" class="btn-accent btn-xs" id="homeCmtPlayBtn">听这首歌</button>
-              </div>
-            </section>
-            <!-- Card 5: Instant Trending Playable Tracks (What people actually want on Search Home!) -->
-            <section class="attune-tile" id="homeTrendCard">
-              <div class="at-head">
-                <div>
-                  <h3>此刻热搜 · 实时飙升</h3>
-                  <p>全网正在热听的 6 首热门单曲，轻点即播</p>
-                </div>
-                <button type="button" class="btn-subtle btn-xs" id="homeTrendPlayAllBtn">连播全部</button>
-              </div>
-              <div class="home-mini-list" id="homeTrendList">
-                <div class="bb-empty"><span class="spin"></span> 正在聚合实时热听…</div>
-              </div>
-            </section>
-
-            <!-- Card 6: Music Time Machine (Era Explorer) -->
-            <section class="attune-tile" id="homeEraCard">
-              <div class="at-head">
-                <div>
-                  <h3>音乐时光机 · 黄金年代</h3>
-                  <p>不知道搜什么？穿梭不同年代重逢经典旋律</p>
-                </div>
-                <button type="button" class="btn-subtle btn-xs" id="homeEraRefreshBtn">换一批</button>
-              </div>
-              <div class="bb-moods" id="homeEraTabs">
-                <button type="button" class="bb-pill active" data-era="00s">00年代巅峰</button>
-                <button type="button" class="bb-pill" data-era="90s">90年代港台</button>
-                <button type="button" class="bb-pill" data-era="10s">10年代青春</button>
-                <button type="button" class="bb-pill" data-era="ost">影视动漫</button>
-                <button type="button" class="bb-pill" data-era="global">欧美经典</button>
-                <button type="button" class="bb-pill" data-era="pure">纯音心流</button>
-              </div>
-              <div class="home-mini-list" id="homeEraList">
-                <div class="bb-empty"><span class="spin"></span> 正在开启时光机…</div>
               </div>
             </section>
           </div>
@@ -697,6 +747,10 @@
           <span class="pl-hero-tag">离线曲库</span>
           <h2>已下载</h2>
           <div class="pl-hero-meta" id="localMeta">扫描本地无损 FLAC 与 MP3，离线秒播</div>
+          <div class="local-dir-pill" id="localDirBadge" title="点击更改下载目录或一键迁移到 NAS / 外接硬盘">
+            <svg class="sf" viewBox="0 0 24 24"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+            <span id="localDirPathTxt">存储位置加载中…</span>
+          </div>
           <div class="pl-hero-actions">
             <button class="btn-accent" id="localPlayAllBtn">
               <svg class="sf-fill" viewBox="0 0 24 24" width="13" height="13"><polygon points="6,4 20,12 6,20"/></svg>
@@ -705,6 +759,7 @@
             <button class="btn-subtle" id="localSelectBtn">批量管理</button>
             <button class="btn-subtle" id="localDedupBtn" title="扫描并清理重复下载的曲目，自动保留最高音质版本">查重清理</button>
             <button class="btn-subtle" id="localRefreshBtn">重新扫描</button>
+            <button class="btn-subtle" id="localStorageCfgBtn" title="自定义下载目录或将现有离线曲库一键迁移到 NAS / 移动硬盘">存储目录 · 迁移 NAS</button>
             <button class="btn-subtle" id="localOpenFolderBtn">在访达中打开</button>
           </div>
         </div>
@@ -820,18 +875,18 @@
       </div>
     </aside>
 
-    <!-- Column 2: Independent Hot Comments Panel (Can stay open side-by-side with Lyrics!) -->
+    <!-- Column 2: Independent Hot Comments & Personal Listening Journal Panel -->
     <aside class="dock-col" id="commentsCol" data-col="comments">
       <div class="dock-col-head">
-        <span class="dock-col-title">热评</span>
+        <span class="dock-col-title" id="commentsColTitle">热评</span>
         <div class="dock-head-actions">
           <button class="icon-mini" id="commentsReloadBtn" title="重新匹配当前歌曲热评">
-            <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+            <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.36 4.36A9 9 0 0020.49 15"/></svg>
           </button>
-          <button class="icon-mini" id="commentsExportMenuBtn" title="导出或复制歌曲热评 (.md / .txt)">
+          <button class="icon-mini" id="commentsExportMenuBtn" title="导出热评或我的听歌随笔 (.md / .txt)">
             <svg class="sf" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-3.8-3.8M12 15l3.8-3.8M4 18v1a2 2 0 002 2h12a2 2 0 002-2v-1"/></svg>
           </button>
-          <button class="icon-mini" id="commentsColClose" title="关闭热评栏">
+          <button class="icon-mini" id="commentsColClose" title="关闭面板">
             <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
@@ -845,7 +900,14 @@
           <button type="button" class="cmt-plat-tab" data-cplat="netease">网易云</button>
           <button type="button" class="cmt-plat-tab" data-cplat="qq">QQ</button>
           <button type="button" class="cmt-plat-tab" data-cplat="kugou">酷狗</button>
-          <button type="button" class="cmt-plat-tab cmt-tab-mine" data-cplat="mine" id="cmtTabMine" title="独立查看我的全部听歌评论与听歌时间记录">我的评论</button>
+          <button type="button" class="cmt-plat-tab cmt-tab-mine" data-cplat="mine" id="cmtTabMine" title="独立查看我的全部听歌随笔与时刻记录（再次点击返回全网热评）">我的评论</button>
+        </div>
+        <div class="mine-filter-bar" id="mineFilterBar" hidden>
+          <div class="seg-tabs" id="mineScopeTabs">
+            <button type="button" class="seg-tab active" data-mscope="all">全部随笔</button>
+            <button type="button" class="seg-tab" data-mscope="current">仅当前歌曲</button>
+          </div>
+          <input type="text" id="mineSearchInput" class="mine-search-inp" placeholder="检索歌名或随笔…">
         </div>
         <div class="comments-scroll" id="commentsList">
           <div class="dl-empty">播放任意歌曲即可查看全网热评与写下个人留念</div>
@@ -853,9 +915,10 @@
         <form class="cmt-composer" id="cmtComposerForm" autocomplete="off">
           <div class="cmt-input-wrap">
             <svg class="sf cmt-pen-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，自动归入「我的评论」并记录听歌时间…">
+            <input type="text" id="cmtComposerInput" maxlength="400" placeholder="写下此刻心情，自动归入「我的评论」并记录听歌时刻…">
+            <button type="button" class="cmt-quote-lrc-btn" id="cmtQuoteLyricBtn" title="一键摘录当前正在唱的这句歌词入评">摘词</button>
           </div>
-          <button type="submit" class="cmt-send-btn" id="cmtComposerSend" aria-label="发送听歌留念" title="发送并保存个人听歌留念">
+          <button type="submit" class="cmt-send-btn" id="cmtComposerSend" aria-label="发送听歌留念" title="保存至我的评论（不影响日常全网热评视图）">
             <svg class="sf" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </form>
@@ -1028,7 +1091,7 @@
   <!-- Full-Screen Live FX Switcher Popover -->
   <div class="imm-tuning-pop imm-fx-pop" id="immFxPop" hidden>
     <div class="imm-tune-head">
-      <strong>实时切换氛围动效（18 款）</strong>
+      <strong>全屏律动舞台 · 24 款音乐联动特效</strong>
       <div class="seg-tabs" id="immFxIntTabs">
         <button type="button" class="seg-tab" data-imm-fxint="soft">轻</button>
         <button type="button" class="seg-tab active" data-imm-fxint="medium">中</button>
@@ -1304,36 +1367,16 @@
 
         <div class="pref-row">
           <div>
-            <strong>全局音频联动视觉动效（18 款精选）</strong>
-            <small>实时解析音频频谱与鼓点，全新上线旗舰级「丝绸流体」「星轨光环」「水墨声莲」，并可在全屏播放中实时切换</small>
+            <strong>全局与全屏音乐舞动视觉特效（24 款 · 含 6 款全屏震撼舞台）</strong>
+            <small>实时解析低频鼓点、人声旋律与时域声波；全新上线全屏震撼律动「万象声场」「极光舞绸」「千里音卷」「星漩音洞」「全息舞台」「声波曼陀罗」</small>
           </div>
           <div class="seg-tabs" id="fxIntensityTabs">
             <button type="button" class="seg-tab" data-fx-int="soft">轻柔</button>
             <button type="button" class="seg-tab active" data-fx-int="medium">适中</button>
-            <button type="button" class="seg-tab" data-fx-int="vivid">炫酷</button>
+            <button type="button" class="seg-tab" data-fx-int="vivid">震撼</button>
           </div>
         </div>
-        <div class="fx-mode-grid" id="fxModeGrid">
-          <button type="button" class="fx-chip active" data-fx-mode="off"><strong>关闭动效</strong><small>极简静谧</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="fluid_silk"><strong>丝绸流体</strong><small>苹果级柔和光缎</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="starlight_orbit"><strong>星轨光环</strong><small>3D 奢华星盘</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="sound_lotus"><strong>水墨声莲</strong><small>东方青莲绽放</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="ink_ripples"><strong>高山流水</strong><small>水墨远山涟漪</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="prism_ribbons"><strong>棱镜音波</strong><small>流光呼吸丝带</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="mesh_lava"><strong>流体极光</strong><small>液态渐变光球</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="constellation"><strong>知音星图</strong><small>鼠标鼓点连线</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="lantern_embers"><strong>孔明暖灯</strong><small>暖夜升腾灯火</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="piano_keys"><strong>琴键声浪</strong><small>立体频谱峰帽</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="silk_wave"><strong>全息丝带</strong><small>多层频谱光波</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="radial_halo"><strong>脉冲声环</strong><small>圆形极光鼓点</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="nebula_warp"><strong>星海跃迁</strong><small>3D 宇宙加速</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="cyber_grid"><strong>霓虹星穹</strong><small>氛围霓虹光雾</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="aurora_curtain"><strong>极光光幕</strong><small>旋律北极光</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="fireflies"><strong>仲夏萤火</strong><small>粒子星座连线</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="winter_snow"><strong>节气飘雪</strong><small>冬至晶体细雪</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="sakura_petals"><strong>暮春落樱</strong><small>3D 漫舞樱瓣</small></button>
-          <button type="button" class="fx-chip" data-fx-mode="rain_ripples"><strong>细雨涟漪</strong><small>斜雨水面涟漪</small></button>
-        </div>
+        <div class="fx-mode-grid" id="fxModeGrid"></div>
 
         <div class="pref-row">
           <div>
@@ -1541,16 +1584,33 @@
         </div>
       </div>
 
-      <!-- Tab 3: Tri-Engine Cross-Device Cloud Sync & LAN Mobile Connect -->
+      <!-- Tab 3: Tri-Engine Cross-Device Cloud Sync & Instant LAN Pairing / Handoff -->
       <div class="prefs-pane" id="ppSync">
-        <div class="pref-row" style="border-top:none;padding-top:2px">
+        <div class="lan-pair-hero">
+          <div class="lan-qr-card" id="lanQrBox" aria-label="局域网配对二维码"></div>
+          <div class="lan-pair-meta">
+            <div class="lan-pair-badges">
+              <span class="lan-badge-live">同 Wi-Fi 零配置秒连</span>
+              <span class="lan-code-pill">快连短码：<b id="lanShortCode">--</b></span>
+            </div>
+            <strong>手机 ↔ 电脑双向闪连 & 实时播放接力</strong>
+            <p id="lanConnectInfo">手机安装 Attune App 后点击「自动发现电脑」即可 0.2 秒双向合并「我喜欢 / 自建歌单 / 最近播放 / 我的评论 / 品味画像」，并一键接力当前播放进度；iPhone 也可扫码直接全屏听歌。</p>
+            <div class="lan-pair-actions">
+              <code class="lan-url-chip" id="lanUrlChip">http://127.0.0.1:5050</code>
+              <button type="button" class="btn-accent btn-xs" id="copyLanUrlBtn">复制局域网地址</button>
+              <button type="button" class="btn-subtle btn-xs" id="refreshLanBtn">刷新状态</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pref-row">
           <div>
-            <strong>云同步引擎（Mac · Windows · Linux · 手机）</strong>
-            <small id="syncStatusLine">支持零运维私人云同步，合并同步你的歌单、收藏、听歌记录与品味偏好</small>
+            <strong>跨网络云端同步引擎（出门在外 5G 也能多端同步）</strong>
+            <small id="syncStatusLine">支持私人 GitHub Gist、坚果云 / NAS WebDAV 或 Supabase 双向无损合并（含我的评论手札）</small>
           </div>
           <div class="seg-tabs" id="syncProviderTabs">
             <button type="button" class="seg-tab active" data-sprov="gist">GitHub Gist</button>
-            <button type="button" class="seg-tab" data-sprov="webdav">WebDAV</button>
+            <button type="button" class="seg-tab" data-sprov="webdav">WebDAV / NAS</button>
             <button type="button" class="seg-tab" data-sprov="supabase">Supabase</button>
           </div>
         </div>
@@ -1561,14 +1621,14 @@
             <input type="password" id="syncGistToken" class="mac-input" placeholder="ghp_xxxxxxxx...（留空保持已保存的 Token）">
           </div>
           <div class="cookie-field">
-            <label>私人 Gist ID（首次留空将自动创建，其他设备填同一 ID 或留空自动发现）</label>
+            <label>私人 Gist ID（首次留空将自动创建，手机端填同一 Token 即可自动发现）</label>
             <input type="text" id="syncGistId" class="mac-input" placeholder="自动识别">
           </div>
         </div>
 
         <div class="sync-box" id="syncPaneWebdav" hidden>
           <div class="cookie-field">
-            <label>WebDAV 文件地址（支持坚果云 / Nextcloud / Alist）</label>
+            <label>WebDAV 文件地址（支持坚果云 / 群晖或极空间 NAS / Nextcloud / Alist）</label>
             <input type="text" id="syncWebdavUrl" class="mac-input" placeholder="https://dav.jianguoyun.com/dav/Attune/attune-sync.json">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -1607,18 +1667,18 @@
           </div>
         </div>
 
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="btn-subtle" id="syncSaveCfgBtn">保存配置</button>
-          <button type="button" class="btn-accent" id="syncRunMergeBtn">立即双向智能同步</button>
-          <button type="button" class="btn-subtle" id="syncRunPullBtn">仅拉取云端</button>
+        <div class="pref-row" style="padding-top:8px">
+          <div>
+            <strong>启动与收藏/写评论时自动后台云同步</strong>
+            <small>配置上方任一云引擎后开启此项，跨设备无需每次手动点击同步</small>
+          </div>
+          <label class="switch-label"><input type="checkbox" id="syncAutoChk"><span>自动同步</span></label>
         </div>
 
-        <div class="pref-row" style="margin-top:4px">
-          <div>
-            <strong>手机 / 平板局域网直连（iOS & Android PWA）</strong>
-            <small id="lanConnectInfo">同 Wi-Fi 下以 <code>python run.py --lan</code> 启动，手机浏览器打开局域网地址即可添加到主屏幕全屏听歌</small>
-          </div>
-          <button type="button" class="btn-subtle" id="copyLanUrlBtn">复制局域网地址</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn-subtle" id="syncSaveCfgBtn">保存配置</button>
+          <button type="button" class="btn-accent" id="syncRunMergeBtn">立即双向无损合并</button>
+          <button type="button" class="btn-subtle" id="syncRunPullBtn">仅拉取云端</button>
         </div>
       </div>
 
@@ -1670,10 +1730,13 @@
         </div>
         <div class="pref-row">
           <div>
-            <strong>本地下载与热评归档目录</strong>
-            <small>在 macOS 访达中打开 <code>~/.attune/downloads</code>（含已下载的无损音频与导出的热评）</small>
+            <strong>本地下载与离线曲库目录（支持自定义文件夹与 NAS 共享卷）</strong>
+            <small id="prefsCurrentDlDir">当前目录：~/.attune/downloads（支持一键将已有曲库与歌词安全迁移至 NAS 或移动硬盘）</small>
           </div>
-          <button type="button" class="btn-subtle" id="prefsOpenFinderBtn">在访达中打开</button>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn-accent" id="prefsChangeDirBtn">更改目录 · 迁移 NAS</button>
+            <button type="button" class="btn-subtle" id="prefsOpenFinderBtn">在访达中打开</button>
+          </div>
         </div>
         <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
       </div>
@@ -1713,7 +1776,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.2.0</strong>
+            <strong>Attune · 知音 v3.3.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -1722,6 +1785,10 @@
             <a class="link-btn" href="https://github.com/FuerYang0624/Attune" target="_blank" rel="noopener">GitHub 开源主页</a>
             <button type="button" class="link-btn subtle-sponsor-link" id="toggleSponsorBtn">请作者喝杯咖啡</button>
           </div>
+        </div>
+        <div class="legal-disclaimer-card">
+          <strong>版权合规与免责声明（Disclaimer）</strong>
+          <p>1. 本软件为开源、免费、零广告的非商业个人技术研究与本地音频管理工具，项目及开发者不提供任何付费会员或商业运营服务。<br>2. 本软件及开发者服务器<strong>不存储、不托管、不分发任何音频、歌词或封面文件</strong>；所有在线检索流媒体均实时来自第三方公开网络接口，著作权归原音乐平台、唱片公司及词曲权利人所有。<br>3. 本地缓存或下载功能仅限个人技术测试与音质学习研究，请于下载后 <strong>24 小时内自行删除</strong>，严禁用于任何商业用途或二次传播；请支持正版音乐，前往官方音乐平台购买会员或数字专辑。因使用者违规使用产生的一切法律责任由使用者本人独立承担。</p>
         </div>
         <div class="sponsor-panel" id="sponsorPanel" hidden>
           <p class="sponsor-note">Attune · 知音完全免费且开源无广告。如果它曾陪伴你的深夜与旅途，感谢随心支持：</p>
@@ -1937,10 +2004,13 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.2.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.3.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
+      </div>
+      <div class="legal-disclaimer-card compact">
+        <strong>免责声明</strong>：本项目仅供个人技术学习与自用交流，不托管或分发任何受版权保护的音频内容；在线数据版权均归原平台与权利人所有，本地缓存请于 24 小时内删除，请支持正版音乐。
       </div>
       <div class="coffee-divider"><span>若知音曾陪你走过某段深夜与旅途，欢迎请作者喝杯咖啡</span></div>
       <div class="sponsor-qrs">
@@ -2062,9 +2132,75 @@
   <button type="button" class="pqp-item" data-pq="hires"><div><strong>Hi-Res 母带</strong><small>24-bit 高解析无损优先</small></div><span class="pqp-tag">Hi-Res</span></button>
 </div>
 
+<!-- Custom Download Directory & NAS Library Migration Modal -->
+<div class="modal-backdrop" id="storageDirModal" hidden>
+  <div class="modal modal-md">
+    <div class="modal-head">
+      <div>
+        <h3>下载存储目录与 NAS 曲库迁移</h3>
+        <p class="modal-sub">支持自定义到任意本机文件夹、外接移动硬盘或已挂载的群晖 / 极空间 / SMB NAS 目录</p>
+      </div>
+      <button class="icon-mini" id="storageModalClose">
+        <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body storage-modal-body">
+      <div class="storage-cur-card" id="storageCurStats">
+        <div>
+          <span class="storage-lbl">当前生效目录</span>
+          <code id="storageCurPathTxt">~/.attune/downloads</code>
+        </div>
+        <span class="storage-disk-tag" id="storageDiskInfoTxt">--</span>
+      </div>
+      <div class="storage-nas-warn" id="storageNasWarn" hidden></div>
+
+      <div class="pref-section-label">快捷检测到的存储卷与目录（点击填入，支持已挂载的 /Volumes 外接盘与 NAS）</div>
+      <div class="storage-cand-chips" id="storageCandChips"></div>
+
+      <div class="pref-section-label" style="margin-top:4px">目标文件夹路径</div>
+      <div class="storage-path-row">
+        <input type="text" id="storageTargetInput" class="mac-input" placeholder="例如：/Volumes/MyNAS/Music/Attune 或 ~/Music/Attune">
+        <button type="button" class="btn-subtle" id="storageBrowseBtn">浏览选择文件夹…</button>
+      </div>
+
+      <div class="pref-section-label" style="margin-top:4px">现有离线歌曲处理方式</div>
+      <div class="storage-mig-modes" id="storageMigModes">
+        <label class="storage-mig-opt active">
+          <input type="radio" name="storageMigMode" value="move" checked>
+          <div>
+            <strong>一键迁移并移动现有曲库（推荐）</strong>
+            <small>将当前目录内的所有音频与 .lrc 歌词经字节级完整性校验后移至新目录，并释放原盘空间</small>
+          </div>
+        </label>
+        <label class="storage-mig-opt">
+          <input type="radio" name="storageMigMode" value="copy">
+          <div>
+            <strong>复制现有曲库到新目录</strong>
+            <small>在目标 NAS / 文件夹建立完整副本，同时保留原目录文件作为双备份</small>
+          </div>
+        </label>
+        <label class="storage-mig-opt">
+          <input type="radio" name="storageMigMode" value="none">
+          <div>
+            <strong>仅切换目录（不搬移已有文件）</strong>
+            <small>直接读取该目标目录内的已有音乐，并将今后新下载的歌曲保存于此</small>
+          </div>
+        </label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn-subtle" id="storageResetDefaultBtn">恢复默认目录</button>
+      <div style="display:flex;gap:8px;margin-left:auto">
+        <button type="button" class="btn-subtle" id="storageCancelBtn">取消</button>
+        <button type="button" class="btn-accent" id="storageApplyBtn">应用并执行</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=34"></script>
-<script src="/static/app.js?v=34"></script>
+<script src="/static/fx.js?v=35"></script>
+<script src="/static/app.js?v=35"></script>
 </body>
 </html>

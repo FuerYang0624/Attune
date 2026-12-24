@@ -487,23 +487,28 @@
       </div>
     </div>
 
-    <!-- Human-Friendly 3-Way Cross-Device Sync Card -->
+    <!-- Human-Friendly 3-Way Cross-Device Sync & Playback Continuity Card -->
     <div class="card">
-      <div class="card-head"><h2>手机与电脑同步歌单</h2><small>换设备不丢歌单</small></div>
-      <p class="sync-explainer">把手机和 Mac/Windows 电脑里的「我喜欢」「自建歌单」「最近播放」自动合并到一起。推荐用「局域网直连」或「坚果云 WebDAV」。</p>
+      <div class="card-head"><h2>手机与电脑同步 · 播放接力</h2><small>双向无损合并</small></div>
+      <p class="sync-explainer">把手机和 Mac/Windows 电脑里的「我喜欢」「自建歌单」「最近播放」「我的评论」无损合并到一起，并支持手机与电脑一键接力播放。</p>
 
       <div class="seg-bar cols-3" id="syncModeTabs" style="margin-bottom:10px">
-        <button type="button" class="seg-item active" data-smode="lan">局域网直连</button>
-        <button type="button" class="seg-item" data-smode="webdav">WebDAV</button>
+        <button type="button" class="seg-item active" data-smode="lan">局域网闪连</button>
+        <button type="button" class="seg-item" data-smode="webdav">WebDAV / NAS</button>
         <button type="button" class="seg-item" data-smode="gist">GitHub</button>
       </div>
 
-      <!-- Sync Mode 1: Zero-Account LAN Direct -->
+      <!-- Sync Mode 1: Zero-Account LAN Direct & Auto-Discover & Handoff -->
       <form id="syncLanForm" class="sync-pane active">
-        <div class="top-sub" style="margin-bottom:6px">同 Wi-Fi 下最简单：在电脑端 Attune「设置 → 跨端同步」复制局域网地址填到下方即可。</div>
+        <div class="top-sub" style="margin-bottom:6px">同 Wi-Fi 下点「自动发现电脑」，或直接填电脑显示的快连短码（如 <code>1.8</code>）即可秒连。</div>
         <div class="inline-form" style="margin-top:0">
-          <input id="lanUrlInp" type="url" placeholder="例：http://192.168.1.8:5050">
-          <button type="submit" class="btn-primary btn-sm" id="syncLanBtn">立即同步</button>
+          <input id="lanUrlInp" type="text" placeholder="快连短码（如 1.8）或 http://192.168.1.8:5050">
+          <button type="button" class="btn-ghost btn-sm" id="autoScanLanBtn">自动发现</button>
+          <button type="submit" class="btn-primary btn-sm" id="syncLanBtn">同步</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="btn-ghost btn-sm" id="handoffPullBtn" style="flex:1">接力电脑正在播放</button>
+          <button type="button" class="btn-ghost btn-sm" id="handoffPushBtn" style="flex:1">推送当前曲目到电脑</button>
         </div>
       </form>
 
@@ -547,7 +552,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>版本与自动更新</h2><small>v3.2.0</small></div>
+      <div class="card-head"><h2>版本与自动更新</h2><small>v3.3.0</small></div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
           <strong>检查并安装最新版本</strong>
@@ -561,6 +566,9 @@
       <div class="upd-prog-wrap" id="mobUpdateProgWrap" hidden>
         <div class="upd-prog-track"><i id="mobUpdateProgFill"></i></div>
         <small id="mobUpdateProgText">准备下载安装包…</small>
+      </div>
+      <div class="top-sub" style="margin-top:10px;line-height:1.5;opacity:.82">
+        <strong>免责声明</strong>：本软件为开源免费的非商业个人学习与本地播放工具，不托管或分发任何音频文件；在线数据版权归原平台及权利人所有，本地缓存请于 24 小时内删除，请支持正版音乐。
       </div>
     </div>
 

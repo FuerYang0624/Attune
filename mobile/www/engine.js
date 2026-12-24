@@ -1834,20 +1834,53 @@
     };
   }
 
-  // ---------------- 3-Way Cross-Device Sync (LAN Direct + WebDAV + GitHub Gist) ----------------
+  // ---------------- 3-Way Cross-Device Sync + LAN Auto-Discovery & Continuity Handoff ----------------
+  function normalizeJournalEntry(c) {
+    if (!c || typeof c !== 'object' || !String(c.content || '').trim()) return null;
+    const song = String(c.song_name || c.title || '').trim();
+    if (!song) return null;
+    const singers = String(c.singers || c.artist || '未知艺人').trim();
+    const ts = Number(c.ts) || Date.now();
+    const tStr = String(c.timeStr || c.time_str || new Date(ts).toLocaleString('zh-CN', { hour12: false }));
+    const lSum = String(c.listenSummary || c.listen_summary || c.listen_started_str || tStr);
+    return {
+      ...c,
+      id: String(c.id || `mine:${ts}`),
+      song_name: song,
+      singers,
+      content: String(c.content).trim(),
+      ts,
+      timeStr: tStr,
+      time_str: tStr,
+      listenSummary: lSum,
+      listen_summary: lSum,
+      is_mine: true,
+    };
+  }
+
   function mergeSyncData(local, remote) {
     if (!remote || typeof remote !== 'object') return local;
     const plMap = new Map();
     const ingest = (pls) => {
       for (const p of (pls || [])) {
         if (!p || !p.id) continue;
-        const ex = plMap.get(p.id);
+        const isFav = Boolean(p.system) || p.id === 'favorites' || p.id === 'fav' || p.name === '我喜欢的音乐';
+        const pid = isFav ? 'favorites' : String(p.id);
+        const normTracks = (p.tracks || []).map(t => ({
+          ...t,
+          id: t.id || t.track_id || `${t.song_name || t.title}::${t.singers || t.artist}`,
+          track_id: t.track_id || t.id || `${t.song_name || t.title}::${t.singers || t.artist}`,
+          song_name: t.song_name || t.title || '',
+          singers: t.singers || t.artist || '',
+          cover_url: t.cover_url || t.cover || '',
+        })).filter(t => t.song_name);
+        const ex = plMap.get(pid);
         if (!ex) {
-          plMap.set(p.id, { ...p, tracks: [...(p.tracks || [])] });
+          plMap.set(pid, { ...p, id: pid, name: isFav ? '我喜欢的音乐' : (p.name || '未命名歌单'), system: isFav, tracks: [...normTracks] });
         } else {
-          const seen = new Set(ex.tracks.map(t => `${t.song_name}::${t.singers}`));
-          for (const t of (p.tracks || [])) {
-            const k = `${t.song_name}::${t.singers}`;
+          const seen = new Set(ex.tracks.map(t => `${String(t.song_name).toLowerCase()}::${String(t.singers).split('/')[0].trim().toLowerCase()}`));
+          for (const t of normTracks) {
+            const k = `${String(t.song_name).toLowerCase()}::${String(t.singers).split('/')[0].trim().toLowerCase()}`;
             if (!seen.has(k)) { seen.add(k); ex.tracks.push(t); }
           }
         }
@@ -1855,27 +1888,125 @@
     };
     ingest(local.playlists);
     ingest(remote.playlists);
+
     const histSeen = new Set();
     const history = [];
-    for (const t of [...(local.history || []), ...(remote.history || [])]) {
-      const k = `${t.song_name}::${t.singers}`;
-      if (!histSeen.has(k)) { histSeen.add(k); history.push(t); }
-      if (history.length >= 120) break;
+    for (const raw of [...(local.history || []), ...(remote.history || [])]) {
+      if (!raw) continue;
+      const sname = raw.song_name || raw.title || '';
+      const sgr = raw.singers || raw.artist || '';
+      if (!sname) continue;
+      const k = `${String(sname).toLowerCase()}::${String(sgr).split('/')[0].trim().toLowerCase()}`;
+      if (!histSeen.has(k)) {
+        histSeen.add(k);
+        history.push({ ...raw, song_name: sname, singers: sgr });
+      }
+      if (history.length >= 150) break;
     }
-    return { updated_at: Date.now(), playlists: [...plMap.values()], history };
+
+    const cmtMap = new Map();
+    for (const rawC of [...(local.user_comments || []), ...(remote.user_comments || [])]) {
+      const nc = normalizeJournalEntry(rawC);
+      if (!nc) continue;
+      const sig = nc.id || `${nc.song_name}::${nc.ts}::${nc.content.slice(0, 32)}`;
+      if (!cmtMap.has(sig)) cmtMap.set(sig, nc);
+    }
+    const user_comments = [...cmtMap.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 400);
+
+    return { updated_at: Date.now(), playlists: [...plMap.values()], history, user_comments };
+  }
+
+  async function probeAttuneHost(baseUrl, timeoutMs = 950) {
+    const clean = String(baseUrl || '').replace(/\/+$/, '');
+    const res = await httpJson(`${clean}/api/sync/lan`, { timeout: timeoutMs }).catch(() => null);
+    if (res && (res.app === 'Attune' || res.lan_url)) return { baseUrl: clean, info: res };
+    return null;
+  }
+
+  async function resolveLanBaseUrl(rawInput) {
+    const raw = String(rawInput || '').trim().replace(/\/+$/, '');
+    if (!raw) throw new Error('请输入电脑局域网地址或快连短码（如 1.8）');
+    // Support 2-part short pairing code like "1.8" or "31.105"
+    if (/^\d{1,3}\.\d{1,3}(:\d{2,5})?$/.test(raw)) {
+      const [ab, customPort] = raw.split(':');
+      const port = customPort || '5050';
+      const candidates = [`http://192.168.${ab}:${port}`, `http://10.0.${ab}:${port}`, `http://172.16.${ab}:${port}`];
+      const checks = await Promise.all(candidates.map(u => probeAttuneHost(u, 1500)));
+      const hit = checks.find(Boolean);
+      if (hit) return hit.baseUrl;
+      return candidates[0];
+    }
+    let base = raw;
+    if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+    if (!/:\d{2,5}$/.test(base)) base += ':5050';
+    return base;
+  }
+
+  async function discoverLanDesktop(savedHint = '') {
+    if (savedHint) {
+      try {
+        const resolved = await resolveLanBaseUrl(savedHint);
+        const ok = await probeAttuneHost(resolved, 1100);
+        if (ok) return ok;
+      } catch {}
+    }
+    const prefixes = ['192.168.1', '192.168.0', '192.168.31', '192.168.3', '192.168.2', '192.168.50', '10.0.0'];
+    const m = String(savedHint || '').match(/(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}/);
+    if (m && !prefixes.includes(m[1])) prefixes.unshift(m[1]);
+
+    // Scan common DHCP host numbers across home router subnets in fast parallel waves
+    const commonHosts = [];
+    for (let h = 2; h <= 45; h++) commonHosts.push(h);
+    for (let h = 100; h <= 145; h++) commonHosts.push(h);
+    for (let h = 46; h <= 99; h++) commonHosts.push(h);
+    for (let h = 146; h <= 210; h++) commonHosts.push(h);
+
+    for (const pref of prefixes.slice(0, 5)) {
+      for (let i = 0; i < commonHosts.length; i += 28) {
+        const batch = commonHosts.slice(i, i + 28).map(h => probeAttuneHost(`http://${pref}.${h}:5050`, 680));
+        const resList = await Promise.all(batch);
+        const found = resList.find(Boolean);
+        if (found) return found;
+      }
+    }
+    return null;
   }
 
   async function syncWithLan({ lanUrl, localPayload }) {
-    let base = String(lanUrl || '').trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+    const base = await resolveLanBaseUrl(lanUrl);
     const res = await httpJson(`${base}/api/sync/lan-merge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playlists: localPayload.playlists || [], history: localPayload.history || [] }),
+      body: JSON.stringify({
+        playlists: localPayload.playlists || [],
+        history: localPayload.history || [],
+        user_comments: localPayload.user_comments || [],
+      }),
       timeout: 10000,
     });
     if (!res || !res.ok) throw new Error('无法连接电脑端 Attune，请确认两台设备在同一个 Wi-Fi 下且电脑端已打开');
-    return { merged: mergeSyncData(localPayload, res) };
+    return { baseUrl: base, nowPlaying: res.now_playing || null, merged: mergeSyncData(localPayload, res) };
+  }
+
+  async function handoffPullFromDesktop(lanUrl) {
+    const base = await resolveLanBaseUrl(lanUrl);
+    const res = await httpJson(`${base}/api/sync/handoff`, { timeout: 6000 });
+    if (!res || !res.ok || !res.desktop_now_playing || !res.desktop_now_playing.track) {
+      throw new Error('电脑端当前没有正在播放的歌曲');
+    }
+    return { baseUrl: base, handoff: res.desktop_now_playing };
+  }
+
+  async function handoffPushToDesktop({ lanUrl, track, positionSec = 0 }) {
+    const base = await resolveLanBaseUrl(lanUrl);
+    const res = await httpJson(`${base}/api/sync/handoff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'mobile', track, position_sec: positionSec, playing: true }),
+      timeout: 6000,
+    });
+    if (!res || !res.ok) throw new Error('推送到电脑播放失败');
+    return { baseUrl: base, ok: true };
   }
 
   async function syncWithWebDav({ url, username, password, localPayload }) {
@@ -2349,6 +2480,9 @@
     fmtSec,
     cleanAlbum,
     syncWithLan,
+    discoverLanDesktop,
+    handoffPullFromDesktop,
+    handoffPushToDesktop,
     syncWithWebDav,
     syncWithGist,
     checkAppUpdate,

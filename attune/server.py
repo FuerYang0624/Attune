@@ -66,7 +66,8 @@ if DATA_DIR == _DEFAULT_DATA_DIR and not os.path.exists(DATA_DIR) and os.path.is
         shutil.copytree(_LEGACY_DATA_DIR, DATA_DIR)
     except Exception:
         pass
-DOWNLOAD_DIR = os.path.expanduser(os.environ.get('ATTUNE_DOWNLOAD_DIR') or os.environ.get('LYRA_DOWNLOAD_DIR') or os.path.join(DATA_DIR, 'downloads'))
+DEFAULT_DOWNLOAD_DIR = os.path.expanduser(os.environ.get('ATTUNE_DOWNLOAD_DIR') or os.environ.get('LYRA_DOWNLOAD_DIR') or os.path.join(DATA_DIR, 'downloads'))
+DOWNLOAD_DIR = DEFAULT_DOWNLOAD_DIR
 PLAYLISTS_FILE = os.path.join(DATA_DIR, 'playlists.json')
 SETTINGS_FILE = os.path.join(DATA_DIR, 'settings.json')
 CHARTS_CACHE_FILE = os.path.join(DATA_DIR, 'charts_cache.json')
@@ -306,16 +307,31 @@ class SettingsStore:
                     d = json.load(f)
                     if isinstance(d, dict):
                         d.setdefault('cookies', {})
+                        d.setdefault('download_dir', '')
                         return d
             except Exception:
                 pass
-        return {'cookies': {}}
+        return {'cookies': {}, 'download_dir': ''}
 
     def _save(self):
         tmp = self._path + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(self._data, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self._path)
+
+    def get_configured_download_dir(self) -> str:
+        with self._lock:
+            raw = str(self._data.get('download_dir') or '').strip()
+        return os.path.expanduser(raw) if raw else ''
+
+    def set_download_dir(self, new_dir: str):
+        clean = os.path.expanduser(str(new_dir or '').strip())
+        if clean and os.path.realpath(clean) == os.path.realpath(DEFAULT_DOWNLOAD_DIR):
+            clean = ''
+        with self._lock:
+            self._data['download_dir'] = clean
+            self._save()
+        return clean or DEFAULT_DOWNLOAD_DIR
 
     def get_cookies(self):
         with self._lock:
@@ -336,6 +352,40 @@ class SettingsStore:
 
 
 SETTINGS = SettingsStore(SETTINGS_FILE)
+
+
+def _check_macos_volume_mounted(target_path: str) -> tuple:
+    """Guard against creating fake directories under /Volumes/<UnmountedNAS> on macOS."""
+    norm = os.path.abspath(os.path.expanduser(target_path))
+    if sys.platform == 'darwin' and norm.startswith('/Volumes/'):
+        parts = norm.split('/')
+        # parts: ['', 'Volumes', '<ShareName>', ...]
+        if len(parts) >= 3 and parts[2]:
+            mount_root = f'/Volumes/{parts[2]}'
+            if not os.path.isdir(mount_root):
+                return False, mount_root
+    return True, ''
+
+
+def get_active_download_dir(ensure_exists: bool = False) -> str:
+    """Return active download directory; safely falls back to DEFAULT_DOWNLOAD_DIR if NAS volume is currently unmounted."""
+    cfg = SETTINGS.get_configured_download_dir()
+    if cfg:
+        mounted, _ = _check_macos_volume_mounted(cfg)
+        if not mounted:
+            if ensure_exists:
+                os.makedirs(DEFAULT_DOWNLOAD_DIR, exist_ok=True)
+            return DEFAULT_DOWNLOAD_DIR
+        if ensure_exists:
+            try:
+                os.makedirs(cfg, exist_ok=True)
+            except Exception:
+                os.makedirs(DEFAULT_DOWNLOAD_DIR, exist_ok=True)
+                return DEFAULT_DOWNLOAD_DIR
+        return cfg
+    if ensure_exists:
+        os.makedirs(DEFAULT_DOWNLOAD_DIR, exist_ok=True)
+    return DEFAULT_DOWNLOAD_DIR
 
 
 # ---------------------------------------------------------------------------
@@ -2959,12 +3009,14 @@ def _remove_existing_for_key(dl_key, keep_path=''):
     if not dl_key:
         return
     keep_real = os.path.realpath(keep_path) if keep_path else ''
+    active_root = os.path.realpath(get_active_download_dir())
     for item in _scan_local_downloads():
         if item.get('dl_key') == dl_key:
             lp = item.get('local_path') or ''
-            if lp and os.path.realpath(lp) != keep_real and os.path.isfile(lp):
+            full_lp = os.path.realpath(os.path.join(active_root, lp)) if lp else ''
+            if full_lp and full_lp.startswith(active_root + os.sep) and full_lp != keep_real and os.path.isfile(full_lp):
                 try:
-                    os.remove(lp)
+                    os.remove(full_lp)
                 except Exception:
                     pass
 
@@ -3006,7 +3058,8 @@ def run_download(download_id, token, quality='high', exact_source=False, replace
                 req_headers = dict(entry.get('headers') or {})
                 protocol = (entry.get('protocol') or 'HTTP').upper()
 
-    sub = os.path.join(DOWNLOAD_DIR, SUPPORTED_SOURCES.get(source, {}).get('short', source))
+    active_dl_dir = get_active_download_dir(ensure_exists=True)
+    sub = os.path.join(active_dl_dir, SUPPORTED_SOURCES.get(source, {}).get('short', source))
     os.makedirs(sub, exist_ok=True)
     if protocol == 'HLS':
         ext = 'mp3'
@@ -4534,7 +4587,7 @@ def api_ai_vocal_separate():
     id_seed = ''
 
     if local_rel:
-        root_real = os.path.realpath(DOWNLOAD_DIR)
+        root_real = os.path.realpath(get_active_download_dir())
         full = os.path.realpath(os.path.join(root_real, local_rel))
         if full.startswith(root_real + os.sep) and os.path.isfile(full):
             input_source = full
@@ -4698,7 +4751,7 @@ _GARBAGE_ID3_ARTIST_RE = re.compile(
 
 def _scan_local_downloads():
     AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape'}
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir())
     items = []
     if not os.path.isdir(root_real):
         return items
@@ -4777,23 +4830,232 @@ def _scan_local_downloads():
 def api_downloads_local():
     tracks = _scan_local_downloads()
     counts = {}
+    total_bytes = 0
     for t in tracks:
+        total_bytes += int(t.get('size_bytes') or 0)
         k = t.get('dl_key') or ''
         if k:
             counts[k] = counts.get(k, 0) + 1
     dup_count = sum(c - 1 for c in counts.values() if c > 1)
+    cfg_dir = SETTINGS.get_configured_download_dir()
+    active_dir = get_active_download_dir()
+    mounted, unmounted_vol = _check_macos_volume_mounted(cfg_dir) if cfg_dir else (True, '')
     return jsonify({
         'tracks': tracks,
         'count': len(tracks),
+        'total_size_mb': round(total_bytes / 1048576, 2),
         'duplicate_count': dup_count,
         'local_keys': list(counts.keys()),
-        'dir': DOWNLOAD_DIR,
+        'dir': active_dir,
+        'configured_dir': cfg_dir or DEFAULT_DOWNLOAD_DIR,
+        'default_dir': DEFAULT_DOWNLOAD_DIR,
+        'is_custom_dir': bool(cfg_dir),
+        'nas_unmounted': not mounted,
+        'unmounted_volume': unmounted_vol,
     })
+
+
+def _detect_storage_candidates() -> list:
+    """Detect convenient local music directories plus mounted external drives & SMB/NFS NAS volumes."""
+    cands = [
+        {'label': 'Attune 默认目录', 'path': DEFAULT_DOWNLOAD_DIR, 'kind': 'default'},
+        {'label': '系统音乐文件夹', 'path': os.path.expanduser('~/Music/Attune'), 'kind': 'music'},
+    ]
+    if sys.platform == 'darwin' and os.path.isdir('/Volumes'):
+        skip_prefixes = ('Macintosh HD', 'Preboot', 'Recovery', 'VM', 'Update', 'com.apple.', 'Time Machine')
+        try:
+            for name in sorted(os.listdir('/Volumes')):
+                if not name or name.startswith('.') or any(name.startswith(p) for p in skip_prefixes):
+                    continue
+                vpath = os.path.join('/Volumes', name)
+                if os.path.isdir(vpath) and not os.path.islink(vpath):
+                    cands.append({
+                        'label': f'外接磁盘 / NAS：{name}',
+                        'path': os.path.join(vpath, 'AttuneMusic'),
+                        'volume_root': vpath,
+                        'kind': 'nas',
+                    })
+        except Exception:
+            pass
+    return cands
+
+
+def _get_disk_usage_info(path_str: str) -> dict:
+    probe = path_str
+    while probe and not os.path.exists(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    try:
+        u = shutil.disk_usage(probe or DEFAULT_DOWNLOAD_DIR)
+        return {
+            'free_gb': round(u.free / (1024 ** 3), 1),
+            'total_gb': round(u.total / (1024 ** 3), 1),
+        }
+    except Exception:
+        return {'free_gb': 0.0, 'total_gb': 0.0}
+
+
+def _migrate_download_library(src_dir: str, dst_dir: str, mode: str = 'move') -> dict:
+    """Byte-verified cross-volume / NAS migration of audio tracks, .lrc lyrics, and exported comments."""
+    if mode not in ('move', 'copy'):
+        return {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
+    src_real = os.path.realpath(src_dir)
+    dst_real = os.path.realpath(dst_dir)
+    if src_real == dst_real or not os.path.isdir(src_real):
+        return {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
+
+    ALLOWED_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape', '.lrc', '.md', '.txt'}
+    migrated = 0
+    skipped = 0
+    moved_bytes = 0
+    errors = []
+
+    for dirpath, _, filenames in os.walk(src_real):
+        # Prevent infinite recursion if dst is inside src
+        dp_real = os.path.realpath(dirpath)
+        if dp_real == dst_real or dp_real.startswith(dst_real + os.sep):
+            continue
+        for fn in filenames:
+            if fn.startswith('.'):
+                continue
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in ALLOWED_EXTS:
+                continue
+            s_full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(s_full, src_real)
+            d_full = os.path.join(dst_real, rel)
+            try:
+                os.makedirs(os.path.dirname(d_full), exist_ok=True)
+                s_size = os.path.getsize(s_full)
+                if os.path.isfile(d_full) and os.path.getsize(d_full) >= s_size:
+                    # Target already has equal or larger file; if move mode, safe to remove duplicate source
+                    if mode == 'move':
+                        try:
+                            os.remove(s_full)
+                        except Exception:
+                            pass
+                    skipped += 1
+                    continue
+                tmp_dst = d_full + '.migrating'
+                shutil.copy2(s_full, tmp_dst)
+                if os.path.getsize(tmp_dst) != s_size:
+                    try:
+                        os.remove(tmp_dst)
+                    except Exception:
+                        pass
+                    raise IOError(f'字节校验不一致：{fn}')
+                os.replace(tmp_dst, d_full)
+                if mode == 'move':
+                    os.remove(s_full)
+                migrated += 1
+                moved_bytes += s_size
+            except Exception as exc:
+                errors.append(f'{fn}: {exc}')
+
+    if mode == 'move':
+        for dirpath, dirnames, filenames in os.walk(src_real, topdown=False):
+            if os.path.realpath(dirpath) == src_real:
+                continue
+            try:
+                if not os.listdir(dirpath):
+                    os.rmdir(dirpath)
+            except Exception:
+                pass
+
+    return {'migrated': migrated, 'skipped': skipped, 'bytes': moved_bytes, 'errors': errors[:8]}
+
+
+@app.route('/api/downloads/dir', methods=['GET', 'POST'])
+def api_downloads_dir():
+    if request.method == 'GET':
+        cfg_dir = SETTINGS.get_configured_download_dir()
+        active_dir = get_active_download_dir()
+        mounted, unmounted_vol = _check_macos_volume_mounted(cfg_dir) if cfg_dir else (True, '')
+        tracks = _scan_local_downloads()
+        total_bytes = sum(int(t.get('size_bytes') or 0) for t in tracks)
+        usage = _get_disk_usage_info(active_dir)
+        return jsonify({
+            'ok': True,
+            'dir': active_dir,
+            'configured_dir': cfg_dir or DEFAULT_DOWNLOAD_DIR,
+            'default_dir': DEFAULT_DOWNLOAD_DIR,
+            'is_custom': bool(cfg_dir),
+            'nas_unmounted': not mounted,
+            'unmounted_volume': unmounted_vol,
+            'track_count': len(tracks),
+            'total_size_mb': round(total_bytes / 1048576, 2),
+            'free_gb': usage['free_gb'],
+            'total_gb': usage['total_gb'],
+            'candidates': _detect_storage_candidates(),
+        })
+
+    data = request.get_json(force=True, silent=True) or {}
+    raw_target = str(data.get('dir') or '').strip()
+    migrate_mode = str(data.get('migrate_mode') or 'move').strip().lower()
+    if migrate_mode not in ('move', 'copy', 'none'):
+        migrate_mode = 'none'
+    if not raw_target:
+        return jsonify({'ok': False, 'error': '请输入或选择有效的目标文件夹路径'}), 400
+
+    target_dir = os.path.abspath(os.path.expanduser(raw_target))
+    mounted, unmounted_vol = _check_macos_volume_mounted(target_dir)
+    if not mounted:
+        return jsonify({
+            'ok': False,
+            'error': f'未检测到已挂载的存储卷 {unmounted_vol}，请先在访达中连接你的 NAS 或插入外接硬盘后再试',
+        }), 400
+
+    prev_dir = get_active_download_dir()
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        probe_file = os.path.join(target_dir, f'.attune_write_test_{uuid.uuid4().hex[:6]}')
+        with open(probe_file, 'w', encoding='utf-8') as fp:
+            fp.write('ok')
+        os.remove(probe_file)
+    except Exception as err:
+        return jsonify({'ok': False, 'error': f'目标目录不可写（请检查文件夹或 NAS 读写权限）：{err}'}), 400
+
+    mig_stats = {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
+    if migrate_mode in ('move', 'copy') and os.path.realpath(prev_dir) != os.path.realpath(target_dir):
+        mig_stats = _migrate_download_library(prev_dir, target_dir, mode=migrate_mode)
+
+    saved_dir = SETTINGS.set_download_dir(target_dir)
+    after_tracks = _scan_local_downloads()
+    usage = _get_disk_usage_info(saved_dir)
+    return jsonify({
+        'ok': True,
+        'dir': saved_dir,
+        'is_custom': os.path.realpath(saved_dir) != os.path.realpath(DEFAULT_DOWNLOAD_DIR),
+        'migrate_mode': migrate_mode,
+        'migrated_count': mig_stats['migrated'],
+        'skipped_count': mig_stats['skipped'],
+        'migrated_mb': round(mig_stats['bytes'] / 1048576, 2),
+        'errors': mig_stats['errors'],
+        'track_count': len(after_tracks),
+        'free_gb': usage['free_gb'],
+    })
+
+
+@app.route('/api/downloads/dir/pick', methods=['POST'])
+def api_downloads_dir_pick():
+    """Fallback native OS folder chooser when invoked outside WKWebView native bridge."""
+    if sys.platform == 'darwin':
+        try:
+            script = 'POSIX path of (choose folder with prompt "选择 Attune 知音下载与曲库目录（支持本地目录、移动硬盘与已挂载的 NAS 文件夹）：")'
+            res = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=120)
+            if res.returncode == 0 and res.stdout.strip():
+                return jsonify({'ok': True, 'dir': res.stdout.strip().rstrip('/') or '/'})
+            return jsonify({'ok': False, 'cancelled': True})
+        except Exception as err:
+            return jsonify({'ok': False, 'error': str(err)}), 500
+    return jsonify({'ok': False, 'error': '请在输入框中填入目标文件夹路径'}), 400
 
 
 @app.route('/api/downloads/stream/<path:relpath>')
 def api_downloads_stream(relpath):
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir())
     full = os.path.realpath(os.path.join(root_real, relpath))
     if not full.startswith(root_real + os.sep) or not os.path.isfile(full):
         return 'not found', 404
@@ -4835,7 +5097,7 @@ def api_downloads_reveal():
     '''Reveal a downloaded file or the downloads folder in macOS Finder.'''
     data = request.get_json(force=True, silent=True) or {}
     rel = (data.get('local_path') or '').strip()
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir(ensure_exists=True))
     target = os.path.realpath(os.path.join(root_real, rel)) if rel else root_real
     if not (target == root_real or target.startswith(root_real + os.sep)) or not os.path.exists(target):
         return jsonify({'error': '文件不存在'}), 404
@@ -4856,7 +5118,7 @@ def api_downloads_delete():
     rel = (data.get('local_path') or '').strip()
     if not rel:
         return jsonify({'ok': False, 'error': '缺少文件路径'}), 400
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir())
     target = os.path.realpath(os.path.join(root_real, rel))
     if not target.startswith(root_real + os.sep) or not os.path.isfile(target):
         return jsonify({'ok': False, 'error': '本地文件不存在'}), 404
@@ -4888,7 +5150,7 @@ def api_downloads_batch_delete():
     rels = data.get('local_paths') or []
     if not isinstance(rels, list) or not rels:
         return jsonify({'ok': False, 'error': '未选择要删除的文件'}), 400
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir())
     removed = 0
     for rel in rels:
         r = str(rel or '').strip()
@@ -4929,7 +5191,7 @@ def api_downloads_deduplicate():
             continue
         groups.setdefault(k, []).append(it)
 
-    root_real = os.path.realpath(DOWNLOAD_DIR)
+    root_real = os.path.realpath(get_active_download_dir())
     removed_files = []
     freed_bytes = 0
     for k, grp in groups.items():
@@ -4964,6 +5226,20 @@ def api_downloads_deduplicate():
     })
 
 
+def _collect_all_user_playlist_tracks() -> list:
+    out = []
+    try:
+        for pl in PLAYLISTS.list_all():
+            if pl.get('system'):
+                continue
+            full = PLAYLISTS.get(pl['id'])
+            if full and full.get('tracks'):
+                out.extend(full['tracks'])
+    except Exception:
+        pass
+    return out
+
+
 @app.route('/api/charts')
 def api_charts():
     refresh = request.args.get('refresh') in ('1', 'true', 'yes')
@@ -4979,6 +5255,9 @@ def api_charts():
             history_tracks=HISTORY.list(),
             taste_profile=TASTE.snapshot(),
             force_refresh=refresh,
+            playlist_tracks=_collect_all_user_playlist_tracks() if category == 'personalized' else None,
+            local_tracks=_scan_local_downloads() if category == 'personalized' else None,
+            commented_tracks=USER_COMMENTS.list_all() if category == 'personalized' else None,
         )
         META_CACHE.put_many(cat_res.get('tracks') or [])
         return jsonify({
@@ -5015,6 +5294,7 @@ def api_charts():
 @app.route('/api/daily')
 def api_daily():
     refresh = request.args.get('refresh') in ('1', 'true', 'yes')
+    mode = (request.args.get('mode') or 'balanced').strip().lower()
     try:
         seed = int(request.args.get('seed', 0))
     except Exception:
@@ -5028,9 +5308,14 @@ def api_daily():
         history_tracks=HISTORY.list(),
         seed_offset=seed,
         taste_profile=TASTE.snapshot(),
-        target_count=20,
+        target_count=24,
+        playlist_tracks=_collect_all_user_playlist_tracks(),
+        local_tracks=_scan_local_downloads(),
+        commented_tracks=USER_COMMENTS.list_all(),
+        mode=mode,
     )
     META_CACHE.put_many(picks.get('tracks') or [])
+    META_CACHE.put_many(picks.get('rediscover') or [])
     picks['updated_str'] = charts_data.get('updated_str', '')
     picks['active_platforms'] = charts_data.get('active_platforms', 0)
     return jsonify(picks)
@@ -5345,6 +5630,57 @@ class UserCommentsStore:
             self._save_json(self._lpath, {'liked_ids': sorted(self._likes)})
             return liked
 
+    def merge_remote_comments(self, remote_items: list) -> int:
+        """Non-destructively merge remote 'My Comments' entries from Phone or Cloud Sync."""
+        if not isinstance(remote_items, list) or not remote_items:
+            return 0
+        added = 0
+        with self._lock:
+            existing_ids = set()
+            existing_sigs = set()
+            for bucket in self._comments.values():
+                if isinstance(bucket, list):
+                    for c in bucket:
+                        if isinstance(c, dict):
+                            if c.get('id'):
+                                existing_ids.add(str(c['id']))
+                            existing_sigs.add(f"{c.get('song_name','')}::{c.get('ts',0)}::{str(c.get('content',''))[:40]}")
+            for raw in remote_items:
+                if not isinstance(raw, dict):
+                    continue
+                content = str(raw.get('content') or '').strip()
+                sname = _unescape_meta(raw.get('song_name') or raw.get('title') or '')
+                singers = _unescape_meta(raw.get('singers') or raw.get('artist') or '')
+                if not content or not sname:
+                    continue
+                cid = str(raw.get('id') or f"mine:{uuid.uuid4().hex[:12]}")
+                ts = int(raw.get('ts') or int(time.time() * 1000))
+                sig = f"{sname}::{ts}::{content[:40]}"
+                if cid in existing_ids or sig in existing_sigs:
+                    continue
+                item = dict(raw)
+                item['id'] = cid
+                item['song_name'] = sname
+                item['singers'] = singers
+                item['content'] = content[:600]
+                item['ts'] = ts
+                item['is_mine'] = True
+                item['platform_id'] = 'mine'
+                item['platform_label'] = '我的评论'
+                if not item.get('time_str'):
+                    item['time_str'] = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts / 1000.0 if ts > 10_000_000_000 else ts))
+                k = self._key(sname, singers)
+                bucket = self._comments.setdefault(k, [])
+                bucket.append(item)
+                bucket.sort(key=lambda x: int(x.get('ts') or 0), reverse=True)
+                self._comments[k] = bucket[:100]
+                existing_ids.add(cid)
+                existing_sigs.add(sig)
+                added += 1
+            if added > 0:
+                self._save_json(self._cpath, self._comments)
+        return added
+
 
 USER_COMMENTS = UserCommentsStore(USER_COMMENTS_FILE, COMMENT_LIKES_FILE)
 
@@ -5512,8 +5848,8 @@ def api_comments_export():
     content = format_comments_export(data, fmt=fmt)
     safe_song = re.sub(r'[\\/:*?"<>|]+', '_', f'{song} - {artist}'.strip(' -'))[:80] or 'comments'
     fname = f'{safe_song} - 热评.{fmt}'
-    # Also save a local copy into ~/.attune/downloads/comments/ so users can open in Finder!
-    cdir = os.path.join(DOWNLOAD_DIR, 'comments')
+    # Also save a local copy into active downloads/comments/ so users can open in Finder!
+    cdir = os.path.join(get_active_download_dir(ensure_exists=True), 'comments')
     os.makedirs(cdir, exist_ok=True)
     try:
         with open(os.path.join(cdir, fname), 'w', encoding='utf-8') as fp:
@@ -5552,6 +5888,13 @@ def api_sync_supabase_auth():
         return jsonify({'error': str(err)}), 400
 
 
+_HANDOFF_LOCK = threading.Lock()
+_HANDOFF_STATE = {
+    'desktop_now_playing': None,   # Updated by Desktop player
+    'pending_to_desktop': None,    # Pushed by Mobile -> picked up by Desktop!
+}
+
+
 @app.route('/api/sync/run', methods=['POST'])
 def api_sync_run():
     data = request.get_json(force=True, silent=True) or {}
@@ -5559,6 +5902,7 @@ def api_sync_run():
     local_bundle = {
         'playlists': PLAYLISTS.export_all().get('playlists') or [],
         'history': HISTORY.list(),
+        'user_comments': USER_COMMENTS.list_all(),
         'taste': TASTE.snapshot(),
     }
     try:
@@ -5568,6 +5912,8 @@ def api_sync_run():
                 PLAYLISTS.replace_all(merged['playlists'])
             if merged.get('history') is not None:
                 HISTORY.replace_all(merged['history'])
+            if merged.get('user_comments'):
+                USER_COMMENTS.merge_remote_comments(merged['user_comments'])
             if merged.get('taste'):
                 TASTE.replace_all(merged['taste'])
         return jsonify(summary)
@@ -5580,57 +5926,99 @@ def api_sync_lan():
     port = int(os.environ.get('PORT', 5050))
     host = os.environ.get('HOST', '127.0.0.1')
     ip = detect_lan_ip()
+    parts = ip.split('.')
+    short_code = f'{parts[2]}.{parts[3]}' if (len(parts) == 4 and ip.startswith('192.168.')) else ip
+    with _HANDOFF_LOCK:
+        np = _HANDOFF_STATE.get('desktop_now_playing')
     return jsonify({
+        'ok': True,
+        'app': 'Attune',
+        'version': __version__,
         'lan_enabled': host in ('0.0.0.0', '::'),
         'lan_ip': ip,
         'port': port,
+        'short_code': short_code,
         'lan_url': f'http://{ip}:{port}',
         'local_url': f'http://127.0.0.1:{port}',
+        'now_playing': np,
     })
+
+
+@app.route('/api/sync/handoff', methods=['GET', 'POST'])
+def api_sync_handoff():
+    """Apple Continuity-style real-time song & timestamp handoff between Phone and Mac/PC."""
+    if request.method == 'GET':
+        consume = request.args.get('consume_desktop') == '1'
+        with _HANDOFF_LOCK:
+            np = _HANDOFF_STATE.get('desktop_now_playing')
+            pending = _HANDOFF_STATE.get('pending_to_desktop')
+            if consume and pending is not None:
+                _HANDOFF_STATE['pending_to_desktop'] = None
+        return jsonify({'ok': True, 'desktop_now_playing': np, 'pending_to_desktop': pending})
+
+    data = request.get_json(force=True, silent=True) or {}
+    role = (data.get('from') or 'desktop').strip().lower()
+    track = data.get('track')
+    pos_sec = float(data.get('position_sec') or 0)
+    playing = bool(data.get('playing', True))
+    if not isinstance(track, dict) or not (track.get('song_name') or track.get('title')):
+        return jsonify({'ok': False, 'error': '没有正在播放的曲目'}), 400
+    snap = {
+        'track': track,
+        'position_sec': round(max(0.0, pos_sec), 1),
+        'playing': playing,
+        'updated_at': int(time.time()),
+    }
+    with _HANDOFF_LOCK:
+        if role == 'mobile':
+            _HANDOFF_STATE['pending_to_desktop'] = snap
+        else:
+            _HANDOFF_STATE['desktop_now_playing'] = snap
+    return jsonify({'ok': True, 'handoff': snap})
 
 
 @app.route('/api/sync/lan-merge', methods=['POST'])
 def api_sync_lan_merge():
-    '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Attune.'''
+    '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Attune (Playlists + Favorites + History + My Comments + Taste + Handoff).'''
     data = request.get_json(force=True, silent=True) or {}
     remote_pls = data.get('playlists') or []
     remote_hist = data.get('history') or []
+    remote_cmts = data.get('user_comments') or []
+    remote_taste = data.get('taste') or {}
 
-    # 1. Import remote playlists & favorites into Desktop PlaylistStore cleanly
-    try:
-        PLAYLISTS.import_backup({'playlists': remote_pls})
-    except Exception:
-        pass
+    from attune.sync import merge_sync_bundles
+    local_bundle = {
+        'playlists': PLAYLISTS.export_all().get('playlists') or [],
+        'history': HISTORY.list(),
+        'user_comments': USER_COMMENTS.list_all(),
+        'taste': TASTE.snapshot(),
+    }
+    merged = merge_sync_bundles(local_bundle, {
+        'playlists': remote_pls,
+        'history': remote_hist,
+        'user_comments': remote_cmts,
+        'taste': remote_taste,
+    })
 
-    # 2. Export updated Desktop snapshot back to Mobile
-    exported_pls = []
-    for pl in PLAYLISTS.list_all():
-        full = PLAYLISTS.get(pl['id'])
-        if full:
-            exported_pls.append({
-                'id': full['id'],
-                'name': full['name'],
-                'system': bool(full.get('system')),
-                'tracks': full.get('tracks') or [],
-            })
+    if merged.get('playlists'):
+        PLAYLISTS.replace_all(merged['playlists'])
+    if merged.get('history') is not None:
+        HISTORY.replace_all(merged['history'])
+    if remote_cmts:
+        USER_COMMENTS.merge_remote_comments(remote_cmts)
+    if remote_taste and merged.get('taste'):
+        TASTE.replace_all(merged['taste'])
 
-    local_hist = HISTORY.list_recent(limit=120) if hasattr(HISTORY, 'list_recent') else []
-    seen = set()
-    merged_hist = []
-    for t in list(local_hist) + list(remote_hist):
-        if not isinstance(t, dict) or not t.get('song_name'):
-            continue
-        k = f"{t.get('song_name', '')}::{t.get('singers', '')}"
-        if k not in seen:
-            seen.add(k)
-            merged_hist.append(t)
-        if len(merged_hist) >= 120:
-            break
+    with _HANDOFF_LOCK:
+        np = _HANDOFF_STATE.get('desktop_now_playing')
 
     return jsonify({
         'ok': True,
-        'playlists': exported_pls,
-        'history': merged_hist,
+        'playlists': merged.get('playlists') or [],
+        'history': (merged.get('history') or [])[:150],
+        'user_comments': _enrich_user_comments(USER_COMMENTS.list_all())[:200],
+        'taste': TASTE.snapshot(),
+        'now_playing': np,
     })
 
 
@@ -7303,7 +7691,7 @@ def api_lyric_lookup():
     force = request.args.get('refresh') == '1'
     if not force and local_rel:
         try:
-            root_real = os.path.realpath(DOWNLOAD_DIR)
+            root_real = os.path.realpath(get_active_download_dir())
             audio_full = os.path.realpath(os.path.join(root_real, local_rel))
             lrc_side = os.path.splitext(audio_full)[0] + '.lrc'
             if lrc_side.startswith(root_real + os.sep) and os.path.isfile(lrc_side):

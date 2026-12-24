@@ -1,70 +1,84 @@
 'use strict';
 /**
- * Attune (知音) — 15-Mode Music-Reactive Global Visual FX Engine (v2.4.0)
- * 60fps pointer-events-none GPU-friendly canvas synced live to Web Audio FFT:
- *   1. ink_ripples    : Signature "高山流水" Sumi-e Ink Ripples & Misty Mountain Waves
- *   2. prism_ribbons  : Apple Siri / Sequoia Translucent Prism Harmonic Ribbons
- *   3. mesh_lava      : Stripe / Apple Fluid Mesh Liquid Color Orbs
- *   4. constellation  : Interactive Geometric Starfield Constellation Network (cursor + beat!)
- *   5. lantern_embers : Floating Twilight Sky Lanterns & Warm Rising Embers
- *   6. piano_keys     : 56-Band Floating Holographic Piano Spectrum with Falling Peak Caps
- *   7. silk_wave      : Multi-Layer Liquid-Silk 64-Band Harmonic Ribbons
- *   8. radial_halo    : Bass-Reactive Orbital Spectrum Halo & Harmonic Rings
- *   9. nebula_warp    : 3D Starfield Warp Accelerating with Bass & Beat Pulses
- *  10. cyber_grid     : Perspective Synthwave Laser Grid & Frequency Skyline
- *  11. aurora_curtain : Flowing Northern Lights Curtains Rippling with Melody
- *  12. fireflies      : Audio-Reactive Warm Fireflies & Soft Constellation Threads
- *  13. winter_snow    : Multi-Depth Crystalline Solstice Snowfall
- *  14. sakura_petals  : 3D Tumbling Spring Sakura Petals
- *  15. rain_ripples   : Diagonal Rain Streaks & Expanding Horizon Water Ripples
+ * Attune (知音) — 24-Mode Full-Screen Music-Reactive Choreography & Poetic FX Engine (v3.3.0)
+ * 60fps GPU-friendly canvas synced live to Web Audio 512-FFT + Time-Domain Waveform + Adaptive Onset Beat Physics:
+ *   Featured Full-Screen Concert & Poetic Choreography Modes (stage: true):
+ *     1. symphony_stage  : 万象声场 — Panoramic Mirrored Dual-Wing 72-Band Ribbons, Oscilloscope & Bass Shockwaves
+ *     2. dancing_aurora  : 极光舞绸 — Full-Viewport 100vh Volumetric Silk Curtains Swaying & Flaring with Music
+ *     3. shanshui_wave   : 千里音卷 — 5-Layer Panoramic Shan-Shui Peaks, 7 Vibrating Guqin Strings & Acoustic River
+ *     4. vortex_galaxy   : 星漩音洞 — 3D Tilted Spiral Galaxy & Waveform Singularity Pulsing on Drum Kicks
+ *     5. cyber_equalizer : 全息舞台 — Concert Volumetric Stage Spotlights & Mirrored Neon Horizon Waves
+ *     6. bloom_mandala   : 声波曼陀罗 — Full-Screen Sacred Geometry Harmonic Petals & Lissajous Sound Curves
+ *   Plus 18 Upgraded Signature Atmospheric & Ambient Modes!
  */
 (function (global) {
   const FX_MODES = [
-    { id: 'off',             name: '关闭动效', desc: '极简静谧，极致省电' },
-    { id: 'fluid_silk',      name: '丝绸流体', desc: '旗舰光缎 · 苹果级柔和流体光波' },
-    { id: 'starlight_orbit', name: '星轨光环', desc: '3D 奢华星盘 · 鎏金星轨随鼓轻震' },
-    { id: 'sound_lotus',     name: '水墨声莲', desc: '东方意境 · 涟漪青莲随旋律绽放' },
-    { id: 'ink_ripples',     name: '高山流水', desc: '知音专属 · 水墨远山与声波涟漪' },
-    { id: 'prism_ribbons',   name: '棱镜音波', desc: '叠层流光丝带 · 随人声呼吸律动' },
-    { id: 'mesh_lava',       name: '流体极光', desc: '液态渐变光球 · 丝滑氛围流动' },
-    { id: 'constellation',   name: '知音星图', desc: '几何星轨粒子 · 鼠标互动与鼓点连线' },
-    { id: 'lantern_embers',  name: '孔明暖灯', desc: '夜空暖光灯火 · 随旋律缓缓升腾' },
-    { id: 'piano_keys',      name: '琴键声浪', desc: '悬浮立体琴键 · 随音跃动' },
-    { id: 'silk_wave',       name: '全息丝带', desc: '多层频谱光波 · 柔滑流动' },
-    { id: 'radial_halo',     name: '脉冲声环', desc: '黑胶光环频谱 · 鼓点扩散' },
-    { id: 'nebula_warp',     name: '星海跃迁', desc: '3D 宇宙星尘 · 节拍加速' },
-    { id: 'cyber_grid',      name: '霓虹星穹', desc: '氛围霓虹光雾 · 柔和地平频谱' },
-    { id: 'aurora_curtain',  name: '极光光幕', desc: '北欧流光幕布 · 旋律摇曳' },
-    { id: 'fireflies',       name: '仲夏萤火', desc: '星尘萤火粒子 · 星座连线' },
-    { id: 'winter_snow',     name: '节气飘雪', desc: '冬至细雪晶体 · 微风轻落' },
-    { id: 'sakura_petals',   name: '暮春落樱', desc: '立体花瓣轻舞 · 柔光漫飘' },
-    { id: 'rain_ripples',    name: '细雨涟漪', desc: '斜风细雨丝 · 水面轻涟' },
+    { id: 'off',             name: '关闭动效',   desc: '极简静谧，专注纯净阅读', stage: false },
+    { id: 'symphony_stage',  name: '万象声场',   desc: '全屏震撼 · 双翼全息音浪与鼓点震波', stage: true },
+    { id: 'dancing_aurora',  name: '极光舞绸',   desc: '全屏舞动 · 漫天流光绸带随旋律摇曳', stage: true },
+    { id: 'shanshui_wave',   name: '千里音卷',   desc: '全屏山水 · 七弦古琴共振与千里江山', stage: true },
+    { id: 'vortex_galaxy',   name: '星漩音洞',   desc: '全屏星河 · 3D 螺旋星系随重低音爆发', stage: true },
+    { id: 'cyber_equalizer', name: '全息舞台',   desc: '全屏演出 · 舞台追光灯束与镜像声浪', stage: true },
+    { id: 'bloom_mandala',   name: '声波曼陀罗', desc: '全屏绽放 · 几何声波花瓣随和弦旋转', stage: true },
+    { id: 'fluid_silk',      name: '丝绸流体',   desc: '旗舰光缎 · 苹果级柔和流体光波', stage: false },
+    { id: 'starlight_orbit', name: '星轨光环',   desc: '3D 奢华星盘 · 鎏金星轨随鼓轻震', stage: false },
+    { id: 'sound_lotus',     name: '水墨声莲',   desc: '东方意境 · 涟漪青莲随旋律绽放', stage: false },
+    { id: 'ink_ripples',     name: '高山流水',   desc: '知音专属 · 水墨远山与声波涟漪', stage: false },
+    { id: 'prism_ribbons',   name: '棱镜音波',   desc: '叠层流光丝带 · 随人声呼吸律动', stage: false },
+    { id: 'mesh_lava',       name: '流体极光',   desc: '液态渐变光球 · 丝滑氛围流动', stage: false },
+    { id: 'constellation',   name: '知音星图',   desc: '几何星轨粒子 · 鼠标互动与鼓点连线', stage: false },
+    { id: 'lantern_embers',  name: '孔明暖灯',   desc: '夜空暖光灯火 · 随旋律缓缓升腾', stage: false },
+    { id: 'piano_keys',      name: '琴键声浪',   desc: '悬浮立体琴键 · 随音跃动', stage: false },
+    { id: 'silk_wave',       name: '全息丝带',   desc: '多层频谱光波 · 柔滑流动', stage: false },
+    { id: 'radial_halo',     name: '脉冲声环',   desc: '黑胶光环频谱 · 鼓点扩散', stage: false },
+    { id: 'nebula_warp',     name: '星海跃迁',   desc: '3D 宇宙星尘 · 节拍加速', stage: false },
+    { id: 'cyber_grid',      name: '霓虹星穹',   desc: '氛围霓虹光雾 · 柔和地平频谱', stage: false },
+    { id: 'aurora_curtain',  name: '极光光幕',   desc: '北欧流光幕布 · 旋律摇曳', stage: false },
+    { id: 'fireflies',       name: '仲夏萤火',   desc: '星尘萤火粒子 · 星座连线', stage: false },
+    { id: 'winter_snow',     name: '节气飘雪',   desc: '冬至细雪晶体 · 微风轻落', stage: false },
+    { id: 'sakura_petals',   name: '暮春落樱',   desc: '立体花瓣轻舞 · 柔光漫飘', stage: false },
+    { id: 'rain_ripples',    name: '细雨涟漪',   desc: '斜风细雨丝 · 水面轻涟', stage: false },
   ];
 
   let canvas = null;
   let ctx = null;
   const savedMode = localStorage.getItem('attune_fx_mode') || localStorage.getItem('lyra_fx_mode') || 'off';
   const MIGRATE = {
-    cosmic_ripple: 'radial_halo',
-    cosmos_mist: 'radial_halo',
-    quantum_cube: 'piano_keys',
+    cosmic_ripple: 'symphony_stage',
+    cosmos_mist: 'vortex_galaxy',
+    quantum_cube: 'cyber_equalizer',
     cyber_particles: 'fireflies',
     digital_wave: 'silk_wave',
-    liquid_aurora: 'aurora_curtain',
+    liquid_aurora: 'dancing_aurora',
   };
   let mode = FX_MODES.some(m => m.id === savedMode) ? savedMode : (MIGRATE[savedMode] || 'off');
+  let tempOverrideMode = ''; // Used when auto-lighting immersive stage if global FX is off
   let intensity = localStorage.getItem('attune_fx_intensity') || localStorage.getItem('lyra_fx_intensity') || 'medium';
   let rafId = 0;
   let w = 0, h = 0, dpr = 1;
   let t = 0;
   let mouseX = 0.5, mouseY = 0.5;
+
+  // Real-time FFT + Time-Domain + Adaptive Spring-Physics Beat Engine
   let freqData = null;
-  let smoothBass = 0, smoothMid = 0, smoothHigh = 0, prevBass = 0, beatPulse = 0;
+  let timeData = null;
+  let smoothBass = 0, smoothMid = 0, smoothHigh = 0;
+  let rollingBassAvg = 0.18, rollingPeak = 0.45;
+  let beatPulse = 0;       // Instant onset impulse [0..1.4]
+  let beatSpring = 0;      // Spring-damped bounce displacement
+  let beatVel = 0;         // Spring velocity
+  let beatDir = 1;         // Alternates +1 / -1 on every beat for rhythmic left/right dancing sway!
+  let swayAngle = 0;       // Smoothly damped left-right dance sway [-1..+1]
+  let swayTarget = 0;
+  let beatCooldown = 0;
 
   const flakes = [];
   const petals = [];
   const fireflies = [];
   const stars = [];
+  const galaxyStars = [];
+  const stageBokeh = [];
+  const shockRings = [];
   const drops = [];
   const waterRings = [];
   const ripples = [];
@@ -75,6 +89,12 @@
   const pianoSmooth = new Float32Array(56);
   const pianoPeaks = new Float32Array(56);
   const haloSmooth = new Float32Array(64);
+  const wingSmooth = new Float32Array(72);
+  const stringEnergy = new Float32Array(7);
+
+  function effectiveMode() {
+    return tempOverrideMode || mode;
+  }
 
   function initPools() {
     const W = w || 1280, H = h || 820;
@@ -85,7 +105,7 @@
         x: Math.random() * W, y: Math.random() * H,
         r: (1.1 + Math.random() * 2.5) * z, vy: (0.35 + Math.random() * 0.65) * z,
         vx: (Math.random() - 0.35) * 0.35 * z, sway: Math.random() * Math.PI * 2,
-        swaySp: 0.012 + Math.random() * 0.016, z, crystal: i % 5 === 0,
+        swaySp: 0.012 + Math.random() * 0.016, z,
       });
     }
     petals.length = 0;
@@ -100,17 +120,42 @@
       });
     }
     fireflies.length = 0;
-    for (let i = 0; i < 58; i++) {
+    for (let i = 0; i < 64; i++) {
       fireflies.push({
         x: Math.random() * W, y: Math.random() * H,
-        vx: (Math.random() - 0.5) * 0.42, vy: (Math.random() - 0.5) * 0.36 - 0.06,
-        r: 1.5 + Math.random() * 2.7, ph: Math.random() * Math.PI * 2,
+        vx: (Math.random() - 0.5) * 0.48, vy: (Math.random() - 0.5) * 0.40 - 0.06,
+        r: 1.6 + Math.random() * 2.9, ph: Math.random() * Math.PI * 2,
         sp: 0.018 + Math.random() * 0.025, warm: i % 3 !== 0,
       });
     }
     stars.length = 0;
-    for (let i = 0; i < 120; i++) {
-      stars.push({ x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2, z: 0.1 + Math.random() * 0.9, tint: i % 3 });
+    for (let i = 0; i < 140; i++) {
+      stars.push({ x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2, z: 0.08 + Math.random() * 0.92, tint: i % 3 });
+    }
+    galaxyStars.length = 0;
+    for (let i = 0; i < 340; i++) {
+      const arm = i % 3;
+      const dist = 0.08 + Math.pow(Math.random(), 0.78) * 0.92;
+      const armAngle = (arm / 3) * Math.PI * 2 + dist * 4.6 + (Math.random() - 0.5) * 0.52;
+      galaxyStars.push({
+        dist,
+        angle: armAngle,
+        zOff: (Math.random() - 0.5) * 0.16 * (1 - dist * 0.5),
+        size: 1.0 + Math.random() * 2.6 * (1.15 - dist * 0.6),
+        sp: 0.18 + (1 - dist) * 0.55,
+        tint: i % 4,
+      });
+    }
+    stageBokeh.length = 0;
+    for (let i = 0; i < 36; i++) {
+      stageBokeh.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 18 + Math.random() * 58,
+        vx: (Math.random() - 0.5) * 0.55,
+        vy: -0.25 - Math.random() * 0.65,
+        ph: Math.random() * Math.PI * 2,
+        tint: i % 3,
+      });
     }
     drops.length = 0;
     for (let i = 0; i < 72; i++) {
@@ -120,16 +165,16 @@
     for (let i = 0; i < 6; i++) {
       meshOrbs.push({
         bx: 0.15 + (i / 5) * 0.72, by: 0.22 + (i % 3) * 0.28,
-        rx: 0.14 + Math.random() * 0.12, ry: 0.12 + Math.random() * 0.12,
-        sp: 0.22 + i * 0.07, ph: i * 1.15, rad: 180 + (i % 3) * 75, alt: i % 2,
+        rx: 0.15 + Math.random() * 0.13, ry: 0.13 + Math.random() * 0.13,
+        sp: 0.24 + i * 0.07, ph: i * 1.15, rad: 195 + (i % 3) * 85,
       });
     }
     nodes.length = 0;
     for (let i = 0; i < 68; i++) {
       nodes.push({
         x: Math.random() * W, y: Math.random() * H,
-        vx: (Math.random() - 0.5) * 0.48, vy: (Math.random() - 0.5) * 0.42,
-        r: 1.4 + Math.random() * 2.0, ph: Math.random() * Math.PI * 2,
+        vx: (Math.random() - 0.5) * 0.52, vy: (Math.random() - 0.5) * 0.46,
+        r: 1.5 + Math.random() * 2.1, ph: Math.random() * Math.PI * 2,
       });
     }
     lanterns.length = 0;
@@ -137,7 +182,7 @@
       const z = 0.4 + Math.random() * 0.9;
       lanterns.push({
         x: Math.random() * W, y: Math.random() * H,
-        vy: -(0.22 + Math.random() * 0.36) * z,
+        vy: -(0.24 + Math.random() * 0.38) * z,
         sway: Math.random() * Math.PI * 2,
         w: (8 + Math.random() * 10) * z, h: (11 + Math.random() * 13) * z,
         z, ph: Math.random() * Math.PI * 2,
@@ -146,6 +191,7 @@
     waterRings.length = 0;
     ripples.length = 0;
     inkRings.length = 0;
+    shockRings.length = 0;
   }
 
   function resize() {
@@ -160,7 +206,12 @@
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  function isImmersiveStage() {
+    return document.body && document.body.classList.contains('immersive-active');
+  }
+
   function isLightMode() {
+    if (isImmersiveStage()) return false; // Immersive stage always renders on rich dark backdrop
     const pol = document.documentElement.getAttribute('data-polarity');
     if (pol === 'light') return true;
     if (pol === 'dark') return false;
@@ -179,105 +230,633 @@
   }
 
   function gainFactor() {
-    if (intensity === 'soft') return 0.62;
-    if (intensity === 'vivid') return 1.38;
-    return 1.0;
+    const base = intensity === 'soft' ? 0.68 : (intensity === 'vivid' ? 1.48 : 1.08);
+    return isImmersiveStage() ? base * 1.34 : base;
   }
 
   function sampleAudio() {
     const an = global.__attuneAnalyser || global.__lyraAnalyser;
     const audioEl = document.getElementById('audio');
-    const playing = audioEl && !audioEl.paused && !audioEl.ended;
+    const playing = Boolean(audioEl && !audioEl.paused && !audioEl.ended);
+    if (beatCooldown > 0) beatCooldown--;
+
     if (an && playing) {
-      if (!freqData || freqData.length !== an.frequencyBinCount) {
-        freqData = new Uint8Array(an.frequencyBinCount);
+      const binCount = an.frequencyBinCount;
+      if (!freqData || freqData.length !== binCount) {
+        freqData = new Uint8Array(binCount);
+        timeData = new Uint8Array(binCount);
       }
       an.getByteFrequencyData(freqData);
-      let b = 0, m = 0, hi = 0;
-      const n = freqData.length;
-      const bEnd = Math.max(4, Math.floor(n * 0.14));
-      const mEnd = Math.max(bEnd + 4, Math.floor(n * 0.48));
-      for (let i = 0; i < bEnd; i++) b += freqData[i];
-      for (let i = bEnd; i < mEnd; i++) m += freqData[i];
-      for (let i = mEnd; i < n; i++) hi += freqData[i];
-      const bass = b / (bEnd * 255);
-      const mid = m / ((mEnd - bEnd) * 255);
-      const high = hi / (Math.max(1, n - mEnd) * 255);
-      smoothBass += (bass - smoothBass) * 0.22;
-      smoothMid += (mid - smoothMid) * 0.18;
-      smoothHigh += (high - smoothHigh) * 0.20;
-      if (bass - prevBass > 0.065 && bass > 0.26) beatPulse = Math.min(1, beatPulse + 0.62);
-      prevBass = bass;
+      an.getByteTimeDomainData(timeData);
+
+      let sub = 0, lowMid = 0, hiMid = 0, treb = 0;
+      const subEnd = Math.max(3, Math.floor(binCount * 0.055));    // ~20–130 Hz kick & sub-bass
+      const midStart = subEnd;
+      const midEnd = Math.max(subEnd + 6, Math.floor(binCount * 0.28)); // ~130–750 Hz snare & warmth
+      const vEnd = Math.max(midEnd + 8, Math.floor(binCount * 0.58));   // ~750–3500 Hz vocals & lead
+      for (let i = 0; i < subEnd; i++) sub += freqData[i];
+      for (let i = midStart; i < midEnd; i++) lowMid += freqData[i];
+      for (let i = midEnd; i < vEnd; i++) hiMid += freqData[i];
+      for (let i = vEnd; i < binCount; i++) treb += freqData[i];
+
+      let rawBass = sub / (subEnd * 255);
+      let rawMid = (lowMid / ((midEnd - midStart) * 255)) * 0.45 + (hiMid / ((vEnd - midEnd) * 255)) * 0.55;
+      let rawHigh = treb / (Math.max(1, binCount - vEnd) * 255);
+
+      // Fallback rhythmic synthesizer if stream buffer temporarily yields flat zeros while playing
+      if (rawBass < 0.004 && rawMid < 0.004) {
+        const ct = (audioEl.currentTime || t) * 2.15;
+        const synthBeat = Math.pow(Math.max(0, Math.sin(ct * Math.PI)), 6);
+        rawBass = 0.24 + synthBeat * 0.48;
+        rawMid = 0.22 + 0.20 * Math.sin(ct * 1.7) + synthBeat * 0.18;
+        rawHigh = 0.14 + 0.15 * Math.abs(Math.cos(ct * 2.6));
+      }
+
+      // Adaptive dynamic range normalization so quiet folk & loud rock both dance vividly!
+      rollingPeak = Math.max(0.28, rollingPeak * 0.996, rawBass, rawMid);
+      const normScale = Math.min(1.85, 0.88 / rollingPeak);
+      const nBass = Math.min(1.15, Math.pow(rawBass * normScale, 1.25));
+      const nMid = Math.min(1.1, rawMid * normScale);
+      const nHigh = Math.min(1.1, rawHigh * normScale * 1.22);
+
+      // Sub-bass onset detection against rolling energy average
+      const flux = nBass - rollingBassAvg;
+      rollingBassAvg += (nBass - rollingBassAvg) * 0.085;
+
+      smoothBass += (nBass - smoothBass) * 0.36;
+      smoothMid += (nMid - smoothMid) * 0.28;
+      smoothHigh += (nHigh - smoothHigh) * 0.32;
+
+      if (flux > 0.085 && nBass > 0.20 && beatCooldown === 0) {
+        const strength = Math.min(1.25, 0.52 + flux * 2.4);
+        beatPulse = Math.max(beatPulse, strength);
+        beatVel += strength * 0.24;
+        beatDir *= -1;
+        swayTarget = beatDir * Math.min(1.0, 0.38 + strength * 0.55);
+        beatCooldown = 8; // ~130ms min gap between distinct kick triggers
+        if (shockRings.length < 8) {
+          shockRings.push({ r: 0.08, a: 0.55 * strength, sp: 0.011 + strength * 0.009, alt: beatDir > 0 });
+        }
+      }
+
+      // Pluck the 7 Guqin harmonic strings from 7 logarithmic frequency bands
+      for (let s = 0; s < 7; s++) {
+        const b0 = Math.floor(Math.pow(s / 7, 1.55) * binCount * 0.68);
+        const b1 = Math.max(b0 + 2, Math.floor(Math.pow((s + 1) / 7, 1.55) * binCount * 0.68));
+        let sum = 0;
+        for (let k = b0; k < b1 && k < binCount; k++) sum += freqData[k];
+        const val = Math.min(1.2, (sum / ((b1 - b0) * 255)) * normScale);
+        stringEnergy[s] += (val - stringEnergy[s]) * 0.34;
+      }
     } else {
-      const idle = 0.06 + 0.035 * Math.sin(t * 1.15);
+      const idle = 0.06 + 0.03 * Math.sin(t * 1.1);
       smoothBass += (idle - smoothBass) * 0.06;
       smoothMid += (idle * 0.8 - smoothMid) * 0.06;
       smoothHigh += (idle * 0.5 - smoothHigh) * 0.06;
-      prevBass = smoothBass;
+      swayTarget *= 0.94;
+      for (let s = 0; s < 7; s++) stringEnergy[s] *= 0.92;
     }
-    beatPulse *= 0.90;
+
+    // Underdamped harmonic spring physics for juicy dance bounce & left-right sway!
+    beatVel += (-beatSpring * 0.22 - beatVel * 0.19);
+    beatSpring = Math.max(-0.35, Math.min(1.35, beatSpring + beatVel));
+    beatPulse *= 0.88;
+    swayTarget *= 0.965;
+    swayAngle += (swayTarget + Math.sin(t * 1.35) * (0.14 + smoothMid * 0.28) - swayAngle) * 0.09;
+
+    // Subtle vinyl platter bass breathing in Full-Screen Immersive mode
+    if (isImmersiveStage()) {
+      const vs = document.getElementById('vinylStage');
+      if (vs) {
+        const sc = 1 + Math.max(0, beatSpring * 0.028 + smoothBass * 0.016);
+        vs.style.transform = `scale(${sc.toFixed(4)})`;
+      }
+    }
   }
 
-  /* NEW 1. Signature "高山流水" — Sumi-e Misty Mountain Silhouettes + Expanding Ink Ripples */
-  function drawInkRipples(gain, c1, c2, light) {
-    const baseY = h - 94;
-    // Two gentle layered misty ink-mountain waves across the bottom horizon
-    for (let layer = 0; layer < 2; layer++) {
+  function waveSampleAt(normX) {
+    if (!timeData || !timeData.length) {
+      return Math.sin(normX * Math.PI * 4 + t * 2.4) * (0.12 + smoothMid * 0.35);
+    }
+    const idx = Math.min(timeData.length - 1, Math.max(0, Math.floor(normX * timeData.length)));
+    return ((timeData[idx] - 128) / 128);
+  }
+
+  /* ========================================================================= */
+  /* 6 NEW FLAGSHIP FULL-SCREEN CHOREOGRAPHED CONCERT & POETIC STAGE MODES      */
+  /* ========================================================================= */
+
+  /* STAGE 1: 万象声场 (Symphony Stage) — Full-Screen Mirrored 72-Band Ribbon Wings + Shockwaves + Oscilloscope */
+  function drawSymphonyStage(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const cx = w * (imm ? 0.50 : 0.54) + swayAngle * 34;
+    const cy = h * 0.50 - beatSpring * 14;
+
+    // 1. Ambient breathing dual-color stage aura swaying with the beat
+    const auraR = Math.max(w, h) * (0.44 + smoothBass * 0.16 + Math.max(0, beatSpring) * 0.08);
+    const ag = ctx.createRadialGradient(cx - swayAngle * 90, cy, 10, cx, cy, auraR);
+    const auraA = Math.min(0.42, (light ? 0.14 : (imm ? 0.30 : 0.20)) * gain);
+    ag.addColorStop(0, `rgba(${c1},${auraA})`);
+    ag.addColorStop(0.48, `rgba(${c2},${auraA * 0.55})`);
+    ag.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ag;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Expanding Bass Shockwave Rings across the entire screen
+    for (let i = shockRings.length - 1; i >= 0; i--) {
+      const sr = shockRings[i];
+      sr.r += sr.sp * (1 + smoothBass * 0.9);
+      sr.a *= 0.968;
+      if (sr.r > 1.25 || sr.a < 0.01) { shockRings.splice(i, 1); continue; }
+      const rad = sr.r * Math.max(w, h) * 0.65;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${sr.alt ? c1 : c2},${Math.min(0.65, sr.a * gain)})`;
+      ctx.lineWidth = 2.2 * (1 - sr.r * 0.5);
+      ctx.stroke();
+    }
+
+    // 3. Panoramic Dual-Wing Mirrored 72-Band Luminous Spectrum sweeping across full screen width!
+    const n = wingSmooth.length;
+    const midY = h * (imm ? 0.52 : 0.56) + Math.sin(t * 1.1) * 12;
+    const maxAmp = h * (imm ? 0.34 : 0.25) * gain;
+
+    for (let i = 0; i < n; i++) {
+      const frac = i / (n - 1);
+      // Mirror low-bass in center or sweep left-to-right symmetrically
+      const mirrorFrac = Math.abs(frac - 0.5) * 2; // 0 at center (bass), 1 at outer wings (treble)
+      let target = 0.06 + 0.04 * Math.sin(t * 2.5 + i * 0.22);
+      if (freqData) {
+        const bin = Math.min(freqData.length - 1, Math.floor(Math.pow(mirrorFrac, 1.35) * freqData.length * 0.68));
+        target = Math.max(target, (freqData[bin] / 255) * (1.12 - mirrorFrac * 0.22));
+      }
+      wingSmooth[i] += (target - wingSmooth[i]) * 0.34;
+    }
+
+    // Draw smooth glowing upper & lower mirrored harmonic curtains + vertical light bars
+    for (let sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * w;
+        const env = 0.32 + 0.68 * Math.sin((i / (n - 1)) * Math.PI);
+        const danceTilt = swayAngle * (x / w - 0.5) * 65;
+        const amp = (wingSmooth[i] * maxAmp + Math.max(0, beatSpring) * 28) * env;
+        const y = midY + sign * amp + danceTilt;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, midY);
+      ctx.closePath();
+      const wg = ctx.createLinearGradient(0, midY, 0, midY + sign * maxAmp);
+      const col = sign < 0 ? c1 : c2;
+      const fillA = Math.min(0.45, (light ? 0.16 : (imm ? 0.30 : 0.20)) * gain);
+      wg.addColorStop(0, `rgba(${col},0.02)`);
+      wg.addColorStop(0.55, `rgba(${col},${fillA})`);
+      wg.addColorStop(1, `rgba(255,255,255,${fillA * 0.85})`);
+      ctx.fillStyle = wg;
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.88, fillA * 2.4)})`;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+
+    // 4. Live Time-Domain Acoustic Oscilloscope Ribbon dancing through the center!
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const nx = x / w;
+      const ws = waveSampleAt(nx);
+      const env = Math.sin(nx * Math.PI);
+      const y = midY + ws * h * (imm ? 0.20 : 0.14) * gain * env + swayAngle * (nx - 0.5) * 65;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = light ? `rgba(${c1},${Math.min(0.7, 0.45 * gain)})` : `rgba(255,255,255,${Math.min(0.88, 0.62 * gain)})`;
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // 5. Beat-Dancing Stage Bokeh Orbs rising & swaying across the viewport
+    for (const b of stageBokeh) {
+      b.ph += 0.025 + smoothHigh * 0.04;
+      b.x += b.vx + swayAngle * 1.65;
+      b.y += b.vy * (0.8 + smoothBass * 2.4 + Math.max(0, beatSpring) * 1.8);
+      if (b.y < -b.r) { b.y = h + b.r; b.x = Math.random() * w; }
+      if (b.x < -b.r) b.x = w + b.r;
+      if (b.x > w + b.r) b.x = -b.r;
+      const r = b.r * (0.82 + 0.25 * Math.sin(b.ph) + Math.max(0, beatSpring) * 0.35);
+      const col = b.tint === 0 ? c1 : (b.tint === 1 ? c2 : '255,220,165');
+      const ba = Math.min(0.32, (light ? 0.09 : (imm ? 0.20 : 0.13)) * gain);
+      const bg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
+      bg.addColorStop(0, `rgba(${col},${ba})`);
+      bg.addColorStop(0.55, `rgba(${col},${ba * 0.35})`);
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* STAGE 2: 极光舞绸 (Dancing Aurora) — 100vh Full-Viewport Flowing Silk Curtains Swaying with Rhythm */
+  function drawDancingAurora(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const palette = [c1, c2, '139,92,246', '45,212,191', '244,114,182'];
+
+    for (let k = 0; k < 5; k++) {
+      const col = palette[k % palette.length];
+      const baseY = h * (0.16 + k * 0.16);
+      const curtainH = h * (0.34 + smoothMid * 0.18 + Math.max(0, beatSpring) * 0.10);
+      ctx.beginPath();
+      const pts = [];
+      for (let x = -20; x <= w + 24; x += 22) {
+        const nx = x / w;
+        const bin = freqData ? Math.min(freqData.length - 1, Math.floor(Math.abs(nx - 0.5) * 2 * freqData.length * 0.55)) : 0;
+        const spec = freqData ? (freqData[bin] / 255) : 0.2;
+        const swayShift = swayAngle * 85 * Math.sin(nx * Math.PI + k * 0.4);
+        const wave = Math.sin(nx * (4.2 + k * 0.9) + t * (0.95 + k * 0.22) + swayAngle * 1.6 + k * 1.3) * (48 + smoothBass * 92 + spec * 55) * gain
+                   + Math.cos(nx * 8.5 - t * 1.3 + k) * (18 + Math.max(0, beatSpring) * 34) * gain;
+        const y = baseY + wave * 0.55 + swayShift * 0.45;
+        pts.push({ x, y });
+        if (x === -20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      for (let i = pts.length - 1; i >= 0; i--) {
+        const p = pts[i];
+        const flare = curtainH * (0.65 + 0.35 * Math.sin((p.x / w) * Math.PI * 2 + t + k));
+        ctx.lineTo(p.x, p.y + flare);
+      }
+      ctx.closePath();
+
+      const g = ctx.createLinearGradient(0, baseY - 80, w * 0.25, baseY + curtainH);
+      const a = Math.min(0.44, (light ? 0.14 : (imm ? 0.28 : 0.19)) * (0.8 + smoothBass * 0.7) * gain);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.22, `rgba(${col},${a})`);
+      g.addColorStop(0.55, `rgba(${palette[(k + 1) % palette.length]},${a * 0.65})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // Luminous silk crest line along top edge of each dancing ribbon
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        if (i === 0) ctx.moveTo(pts[i].x, pts[i].y); else ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.82, a * 2.3)})`;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // Vertical aurora shimmer rays dancing on treble notes
+    const rayCount = 18;
+    for (let r = 0; r < rayCount; r++) {
+      const rx = ((r + 0.5) / rayCount) * w + swayAngle * 55 + Math.sin(t * 0.7 + r * 1.9) * 32;
+      const bin = freqData ? Math.min(freqData.length - 1, Math.floor((r / rayCount) * freqData.length * 0.6)) : 0;
+      const energy = freqData ? (freqData[bin] / 255) : 0.15;
+      if (energy < 0.14) continue;
+      const rh = h * (0.35 + energy * 0.52) * gain;
+      const ry = h * 0.08 + (r % 3) * h * 0.08;
+      const rg = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+      const ra = Math.min(0.32, energy * (light ? 0.12 : (imm ? 0.24 : 0.15)) * gain);
+      const rc = r % 2 === 0 ? c1 : c2;
+      rg.addColorStop(0, 'rgba(0,0,0,0)');
+      rg.addColorStop(0.45, `rgba(${rc},${ra})`);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(rx - 14, ry, 28, rh);
+    }
+    ctx.restore();
+  }
+
+  /* STAGE 3: 千里音卷 (Shan-Shui Wave) — Full-Screen 5-Layer Mountains + 7 Vibrating Guqin Strings + River Waveform */
+  function drawShanshuiWave(gain, c1, c2, light) {
+    ctx.save();
+    const imm = isImmersiveStage();
+
+    // 1. Breathing Full-Moon / Sun Acoustic Halo in upper sky
+    const moonX = w * 0.74 + swayAngle * 28;
+    const moonY = h * 0.24 - beatSpring * 10;
+    const moonR = Math.min(w, h) * (0.11 + smoothBass * 0.045 + Math.max(0, beatSpring) * 0.03) * gain;
+    const mg = ctx.createRadialGradient(moonX, moonY, moonR * 0.15, moonX, moonY, moonR * 2.6);
+    const ma = Math.min(0.48, (light ? 0.18 : (imm ? 0.36 : 0.25)) * gain);
+    mg.addColorStop(0, `rgba(255,236,195,${ma})`);
+    mg.addColorStop(0.38, `rgba(${c1},${ma * 0.55})`);
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Seven Vibrating Guqin Strings across the upper/mid viewport (Standing-Wave Harmonics!)
+    for (let s = 0; s < 7; s++) {
+      const sy = h * (0.16 + s * 0.058);
+      const vib = (stringEnergy[s] * 34 + Math.max(0, beatSpring) * 12) * gain;
+      const harmonic = 1 + (s % 3);
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 12) {
+        const nx = x / w;
+        const standing = Math.sin(nx * Math.PI * harmonic) * Math.sin(t * (14 + s * 3.2));
+        const wave = waveSampleAt(nx) * vib * 0.55 * Math.sin(nx * Math.PI);
+        const y = sy + standing * vib * 0.72 + wave;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      const sa = Math.min(0.78, (light ? 0.24 : (imm ? 0.52 : 0.34)) * (0.45 + stringEnergy[s] * 1.1) * gain);
+      ctx.strokeStyle = s % 2 === 0 ? `rgba(${c1},${sa})` : `rgba(245,212,145,${sa})`;
+      ctx.lineWidth = 1.1 + stringEnergy[s] * 1.6;
+      ctx.stroke();
+    }
+
+    // 3. Five Panoramic Parallax Shan-Shui Mountain Ranges dancing with frequency bands!
+    for (let layer = 0; layer < 5; layer++) {
+      const depth = layer / 4; // 0 = distant high peaks, 1 = foreground river shore
+      const baseY = h * (0.44 + depth * 0.42);
+      const parallaxX = swayAngle * (18 + depth * 46) + t * (8 + layer * 4);
       ctx.beginPath();
       ctx.moveTo(0, h);
-      const amp = (layer === 0 ? 44 : 28) * (0.7 + smoothBass * 1.1) * gain;
-      const freq = layer === 0 ? 0.0024 : 0.0038;
-      const yOff = baseY - (layer === 0 ? 42 : 16);
-      for (let x = 0; x <= w + 18; x += 18) {
-        const bin = freqData ? Math.floor((x / w) * freqData.length * 0.45) : 0;
-        const spec = freqData ? (freqData[bin] / 255) * 26 * gain : 0;
-        const y = yOff - Math.sin(x * freq + t * (0.28 + layer * 0.15) + layer * 2.1) * amp
-          - Math.cos(x * freq * 2.1 - t * 0.2) * (amp * 0.35) - spec * Math.sin((x / w) * Math.PI);
+      for (let x = 0; x <= w + 16; x += 16) {
+        const nx = x / w;
+        const bin = freqData ? Math.min(freqData.length - 1, Math.floor(((nx + layer * 0.14) % 1) * freqData.length * 0.48)) : 0;
+        const spec = freqData ? (freqData[bin] / 255) : 0.15;
+        const ridge = Math.sin((x + parallaxX) * (0.0022 + layer * 0.0007) + layer * 1.9) * (64 - layer * 7)
+                    + Math.cos((x - parallaxX * 0.6) * (0.0051 + layer * 0.001) + layer) * (28 - layer * 3);
+        const musicLift = (spec * (58 - layer * 6) + smoothBass * 38 + Math.max(0, beatSpring) * 24) * gain * (0.4 + 0.6 * Math.sin(nx * Math.PI));
+        const y = baseY - Math.abs(ridge) * (0.65 + smoothMid * 0.5) - musicLift;
         ctx.lineTo(x, y);
       }
       ctx.lineTo(w, h);
       ctx.closePath();
-      const g = ctx.createLinearGradient(0, yOff - 70, 0, h);
+
+      const col = layer % 2 === 0 ? c1 : c2;
+      const la = Math.min(0.42, (light ? 0.11 : (imm ? 0.24 : 0.16)) * (0.65 + depth * 0.55) * gain);
+      const lg = ctx.createLinearGradient(0, baseY - 150, 0, h);
+      lg.addColorStop(0, `rgba(${col},${la})`);
+      lg.addColorStop(0.65, `rgba(${col},${la * 0.25})`);
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = lg;
+      ctx.fill();
+
+      // Golden/jade mist crest outline
+      ctx.strokeStyle = layer === 2
+        ? `rgba(245,212,145,${Math.min(0.75, la * 2.2)})`
+        : `rgba(${col},${Math.min(0.72, la * 2.1)})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* STAGE 4: 星漩音洞 (Vortex Galaxy) — 3D Spiral Galaxy & Waveform Singularity Pulsing on Drum Kicks */
+  function drawVortexGalaxy(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const cx = w * (imm ? 0.50 : 0.54) + swayAngle * 36;
+    const cy = h * 0.50 - beatSpring * 12;
+    const radius = Math.min(w, h) * (imm ? 0.48 : 0.40) * (1 + smoothBass * 0.18 + Math.max(0, beatSpring) * 0.12);
+    const tiltX = 0.52 + Math.sin(t * 0.35) * 0.12 + swayAngle * 0.10;
+    const rotZ = swayAngle * 0.22 + Math.sin(t * 0.22) * 0.15;
+
+    ctx.translate(cx, cy);
+    ctx.rotate(rotZ);
+
+    // Core singularity glow
+    const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, radius * 0.68);
+    const ca = Math.min(0.48, (light ? 0.16 : (imm ? 0.34 : 0.22)) * (0.8 + smoothBass * 0.8) * gain);
+    cg.addColorStop(0, `rgba(255,250,240,${ca})`);
+    cg.addColorStop(0.28, `rgba(${c1},${ca * 0.72})`);
+    cg.addColorStop(0.65, `rgba(${c2},${ca * 0.32})`);
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, radius * 0.72, radius * 0.72 * tiltX, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 340 Spiraling 3D Stars accelerating & flaring on bass beats
+    const spinBoost = 1 + smoothBass * 2.8 + Math.max(0, beatSpring) * 2.4;
+    for (const s of galaxyStars) {
+      s.angle += 0.0045 * s.sp * spinBoost;
+      const r = s.dist * radius * (1 + Math.sin(s.angle * 3 - t * 2) * 0.05 * smoothMid);
+      const px = Math.cos(s.angle) * r;
+      const py = Math.sin(s.angle) * r * tiltX + s.zOff * radius;
+      const sz = s.size * (0.85 + smoothHigh * 0.75 + Math.max(0, beatSpring) * 0.55) * gain;
+      const col = s.tint === 0 ? c1 : (s.tint === 1 ? c2 : (s.tint === 2 ? '250,216,145' : '235,245,255'));
+      const sa = Math.min(0.92, (light ? 0.42 : 0.78) * (1.1 - s.dist * 0.55) * gain);
+
+      ctx.fillStyle = `rgba(${col},${sa})`;
+      ctx.beginPath();
+      ctx.arc(px, py, sz, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Central 3D Audio Waveform Ring around the singularity
+    const ringR = radius * 0.32;
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const frac = i / 120;
+      const ang = frac * Math.PI * 2;
+      const ws = waveSampleAt(frac);
+      const rr = ringR * (1 + ws * 0.38 * gain);
+      const x = Math.cos(ang) * rr;
+      const y = Math.sin(ang) * rr * tiltX;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = `rgba(${c2},${Math.min(0.85, (light ? 0.38 : 0.68) * gain)})`;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* STAGE 5: 全息舞台 (Cyber Equalizer) — Concert Volumetric Stage Spotlights & Mirrored Neon Horizon */
+  function drawCyberEqualizer(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+
+    // 1. Concert Stage Sweeping Volumetric Spotlights from top rigging!
+    const spots = [
+      { x: w * 0.18, col: c1, phase: 0.0 },
+      { x: w * 0.39, col: c2, phase: 1.7 },
+      { x: w * 0.61, col: c1, phase: 3.1 },
+      { x: w * 0.82, col: c2, phase: 4.6 },
+    ];
+    for (const sp of spots) {
+      const swing = Math.sin(t * 1.15 + sp.phase) * 0.32 + swayAngle * 0.42;
+      const len = h * 1.15;
+      const spread = w * (0.11 + smoothBass * 0.07 + Math.max(0, beatSpring) * 0.05);
+      const endX = sp.x + Math.sin(swing) * len * 0.65;
+      const bg = ctx.createLinearGradient(sp.x, 0, endX, h);
+      const ba = Math.min(0.32, (light ? 0.09 : (imm ? 0.22 : 0.14)) * (0.75 + smoothMid * 0.85 + beatPulse * 0.5) * gain);
+      bg.addColorStop(0, `rgba(${sp.col},${ba * 1.25})`);
+      bg.addColorStop(0.65, `rgba(${sp.col},${ba * 0.35})`);
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 10, -10);
+      ctx.lineTo(sp.x + 10, -10);
+      ctx.lineTo(endX + spread, h);
+      ctx.lineTo(endX - spread, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 2. 3D Perspective Laser Horizon Floor pulsing & scrolling forward with the beat!
+    const horizonY = h * (imm ? 0.62 : 0.66);
+    const vanishX = w * 0.50 + swayAngle * 60;
+    const gridA = Math.min(0.45, (light ? 0.16 : (imm ? 0.30 : 0.20)) * (0.7 + smoothBass * 0.8) * gain);
+    ctx.strokeStyle = `rgba(${c1},${gridA})`;
+    ctx.lineWidth = 1.1;
+    for (let i = -9; i <= 9; i++) {
+      ctx.beginPath();
+      ctx.moveTo(vanishX + i * 22, horizonY);
+      ctx.lineTo(vanishX + i * 165, h + 10);
+      ctx.stroke();
+    }
+    const scroll = (t * (0.85 + smoothBass * 1.8)) % 1;
+    for (let r = 0; r < 8; r++) {
+      const p = Math.pow((r + scroll) / 8, 1.9);
+      const y = horizonY + p * (h - horizonY);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.strokeStyle = `rgba(${c2},${gridA * p * 1.15})`;
+      ctx.stroke();
+    }
+
+    // 3. Towering 48-Bar Holographic Neon Skyline above the horizon!
+    const bars = 48;
+    const usableW = w * 0.90;
+    const startX = w * 0.05;
+    const step = usableW / bars;
+    for (let i = 0; i < bars; i++) {
+      const mirror = Math.abs(i / (bars - 1) - 0.5) * 2;
+      const bin = freqData ? Math.min(freqData.length - 1, Math.floor(Math.pow(mirror, 1.3) * freqData.length * 0.65)) : 0;
+      const val = freqData ? (freqData[bin] / 255) : (0.18 + 0.12 * Math.sin(t * 2 + i));
+      const bh = Math.max(6, (val * h * (imm ? 0.36 : 0.26) + Math.max(0, beatSpring) * 26) * (1.05 - mirror * 0.3) * gain);
+      const bx = startX + i * step + step * 0.16;
+      const bw = Math.max(3, step * 0.68);
+      const col = i % 2 === 0 ? c1 : c2;
+      const tg = ctx.createLinearGradient(0, horizonY - bh, 0, horizonY + bh * 0.35);
+      const ta = Math.min(0.82, (light ? 0.36 : (imm ? 0.68 : 0.48)) * (0.4 + val * 0.8) * gain);
+      tg.addColorStop(0, `rgba(255,255,255,${ta})`);
+      tg.addColorStop(0.35, `rgba(${col},${ta * 0.85})`);
+      tg.addColorStop(0.74, `rgba(${col},0.06)`);
+      tg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.roundRect(bx, horizonY - bh, bw, bh * 1.32, [4, 4, 2, 2]);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* STAGE 6: 声波曼陀罗 (Bloom Mandala) — Sacred Geometry Audio Kaleidoscope Blooming & Swaying */
+  function drawBloomMandala(gain, c1, c2, light) {
+    ctx.save();
+    if (!light) ctx.globalCompositeOperation = 'screen';
+    const imm = isImmersiveStage();
+    const cx = w * (imm ? 0.50 : 0.54) + swayAngle * 24;
+    const cy = h * 0.50 - beatSpring * 10;
+    const maxR = Math.min(w, h) * (imm ? 0.46 : 0.38) * (0.92 + smoothBass * 0.22 + Math.max(0, beatSpring) * 0.12);
+
+    ctx.translate(cx, cy);
+    for (let ring = 0; ring < 4; ring++) {
+      const petalsN = 8 + ring * 4;
+      const rBase = maxR * (0.24 + ring * 0.22);
+      const dir = ring % 2 === 0 ? 1 : -1;
+      const rot = t * (0.20 + ring * 0.05) * dir + swayAngle * 0.28 * dir;
+      const col = ring % 2 === 0 ? c1 : c2;
+
+      ctx.save();
+      ctx.rotate(rot);
+      for (let i = 0; i < petalsN; i++) {
+        const ang = (i / petalsN) * Math.PI * 2;
+        const bin = freqData ? Math.min(freqData.length - 1, Math.floor(((i / petalsN + ring * 0.18) % 1) * freqData.length * 0.55)) : 0;
+        const spec = freqData ? (freqData[bin] / 255) : (0.22 + 0.1 * Math.sin(t * 2 + i));
+        const pLen = rBase * (0.78 + spec * 0.58 * gain);
+        const pWid = pLen * (0.22 + smoothMid * 0.12);
+
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(rBase * 0.18, 0);
+        ctx.bezierCurveTo(pLen * 0.45, pWid, pLen * 0.82, pWid * 0.55, pLen, 0);
+        ctx.bezierCurveTo(pLen * 0.82, -pWid * 0.55, pLen * 0.45, -pWid, rBase * 0.18, 0);
+        const fa = Math.min(0.24, (light ? 0.08 : (imm ? 0.16 : 0.11)) * (0.6 + spec) * gain);
+        ctx.fillStyle = `rgba(${col},${fa})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${col},${Math.min(0.75, fa * 3.2)})`;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /* ========================================================================= */
+  /* 18 UPGRADED SIGNATURE ATMOSPHERIC & POETIC MODES                          */
+  /* ========================================================================= */
+
+  function drawInkRipples(gain, c1, c2, light) {
+    const baseY = h - 88;
+    for (let layer = 0; layer < 2; layer++) {
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const amp = (layer === 0 ? 64 : 42) * (0.75 + smoothBass * 1.35 + Math.max(0, beatSpring) * 0.5) * gain;
+      const freq = layer === 0 ? 0.0024 : 0.0038;
+      const yOff = baseY - (layer === 0 ? 52 : 20);
+      for (let x = 0; x <= w + 18; x += 18) {
+        const bin = freqData ? Math.floor((x / w) * freqData.length * 0.45) : 0;
+        const spec = freqData ? (freqData[bin] / 255) * 42 * gain : 0;
+        const y = yOff - Math.sin(x * freq + t * (0.36 + layer * 0.18) + swayAngle * 0.8 + layer * 2.1) * amp
+          - Math.cos(x * freq * 2.1 - t * 0.25) * (amp * 0.35) - spec * Math.sin((x / w) * Math.PI);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, yOff - 100, 0, h);
       const col = layer === 0 ? c1 : c2;
-      const a = Math.min(0.22, (light ? 0.10 : 0.14) * gain);
+      const a = Math.min(0.32, (light ? 0.13 : 0.20) * gain);
       g.addColorStop(0, `rgba(${col},${a})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fill();
     }
-    // Concentric calligraphic ink water ripples expanding smoothly on bass beats or gently on timer
-    if ((beatPulse > 0.38 || Math.random() < 0.026) && inkRings.length < 14) {
+    if ((beatPulse > 0.32 || Math.random() < 0.03) && inkRings.length < 16) {
       inkRings.push({
-        x: w * (0.20 + Math.random() * 0.65),
-        y: h * (0.25 + Math.random() * 0.56),
-        r: 10, maxR: 110 + Math.random() * 140 + smoothBass * 90,
-        a: Math.min(0.42, (light ? 0.26 : 0.34) * gain),
+        x: w * (0.18 + Math.random() * 0.66),
+        y: h * (0.22 + Math.random() * 0.58),
+        r: 12, maxR: 130 + Math.random() * 170 + smoothBass * 120,
+        a: Math.min(0.52, (light ? 0.30 : 0.42) * gain),
         col: inkRings.length % 2 === 0 ? c1 : c2,
       });
     }
     for (let i = inkRings.length - 1; i >= 0; i--) {
       const rg = inkRings[i];
-      rg.r += 1.05 + smoothMid * 1.4 * gain;
+      rg.r += 1.35 + smoothMid * 2.1 * gain;
       rg.a *= 0.985;
       if (rg.r >= rg.maxR || rg.a < 0.008) { inkRings.splice(i, 1); continue; }
       ctx.beginPath();
-      ctx.ellipse(rg.x, rg.y, rg.r, rg.r * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(rg.x, rg.y, rg.r, rg.r * 0.44, 0, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${rg.col},${rg.a})`;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       if (rg.r > 26) {
         ctx.beginPath();
-        ctx.ellipse(rg.x, rg.y, rg.r * 0.66, rg.r * 0.27, 0, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${rg.col},${rg.a * 0.55})`;
-        ctx.lineWidth = 0.9;
+        ctx.ellipse(rg.x, rg.y, rg.r * 0.66, rg.r * 0.28, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rg.col},${rg.a * 0.58})`;
+        ctx.lineWidth = 1.0;
         ctx.stroke();
       }
     }
   }
 
-  /* NEW 2. Apple Siri / Sequoia Prism Harmonic Ribbons */
   function drawPrismRibbons(gain, c1, c2, light) {
-    const cy = h - 106;
+    const cy = isImmersiveStage() ? h * 0.56 : h - 114;
     const cols = [c1, c2, '168,85,247', '56,189,248'];
     ctx.save();
     if (!light) ctx.globalCompositeOperation = 'lighter';
@@ -286,38 +865,37 @@
       ctx.moveTo(0, cy);
       for (let x = 0; x <= w + 12; x += 12) {
         const nx = x / w;
-        const env = Math.pow(Math.sin(nx * Math.PI), 1.6);
+        const env = Math.pow(Math.sin(nx * Math.PI), 1.4);
         const bin = freqData ? Math.floor(nx * freqData.length * 0.55) : 0;
-        const spec = freqData ? freqData[bin] / 255 : 0.14;
-        const amp = (24 + smoothBass * 54 + spec * 48) * gain * env;
-        const y = cy - Math.sin(nx * (6 + k * 2.1) + t * (1.4 + k * 0.35) + k * 1.4) * amp;
+        const spec = freqData ? freqData[bin] / 255 : 0.16;
+        const amp = (34 + smoothBass * 88 + spec * 72 + Math.max(0, beatSpring) * 36) * gain * env;
+        const y = cy - Math.sin(nx * (6 + k * 2.1) + t * (1.6 + k * 0.35) + swayAngle * 1.4 + k * 1.4) * amp;
         ctx.lineTo(x, y);
       }
       ctx.lineTo(w, cy);
       ctx.closePath();
-      const a = Math.min(0.24, (light ? 0.11 : 0.15) * gain);
+      const a = Math.min(0.32, (light ? 0.13 : 0.20) * gain);
       ctx.fillStyle = `rgba(${cols[k]},${a})`;
       ctx.fill();
-      ctx.strokeStyle = `rgba(${cols[k]},${Math.min(0.65, a * 3.1)})`;
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = `rgba(${cols[k]},${Math.min(0.78, a * 3.1)})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  /* NEW 3. Stripe / Apple Fluid Mesh Liquid Orbs */
   function drawMeshLava(gain, c1, c2, light) {
     const palette = [c1, c2, '129,140,248', '45,212,191'];
     for (let i = 0; i < meshOrbs.length; i++) {
       const o = meshOrbs[i];
-      const cx = (o.bx + Math.sin(t * o.sp + o.ph) * o.rx) * w;
-      const cy = (o.by + Math.cos(t * o.sp * 0.8 + o.ph) * o.ry) * h;
-      const rad = o.rad * (0.9 + smoothBass * 0.45 * gain);
+      const cx = (o.bx + Math.sin(t * o.sp + o.ph) * o.rx + swayAngle * 0.06) * w;
+      const cy = (o.by + Math.cos(t * o.sp * 0.8 + o.ph) * o.ry - beatSpring * 0.04) * h;
+      const rad = o.rad * (0.95 + smoothBass * 0.65 * gain + Math.max(0, beatSpring) * 0.25);
       const col = palette[i % palette.length];
-      const a = Math.min(0.22, (light ? 0.10 : 0.13) * gain);
+      const a = Math.min(0.32, (light ? 0.12 : 0.20) * gain);
       const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
       g.addColorStop(0, `rgba(${col},${a})`);
-      g.addColorStop(0.55, `rgba(${col},${a * 0.35})`);
+      g.addColorStop(0.55, `rgba(${col},${a * 0.38})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -326,33 +904,32 @@
     }
   }
 
-  /* NEW 4. Interactive Geometric Constellation Network (Cursor + Beat Reactive!) */
   function drawConstellation(gain, c1, c2, light) {
     const mx = mouseX * w, my = mouseY * h;
-    const speed = 1 + smoothMid * 1.5 * gain;
-    const maxDist = 128 + smoothBass * 38 * gain;
+    const speed = 1 + smoothMid * 2.1 * gain + Math.max(0, beatSpring) * 1.4;
+    const maxDist = 136 + smoothBass * 52 * gain;
     for (const p of nodes) {
-      p.ph += 0.025;
-      p.x += p.vx * speed;
+      p.ph += 0.03;
+      p.x += p.vx * speed + swayAngle * 0.55;
       p.y += p.vy * speed;
       if (p.x < 0 || p.x > w) p.vx *= -1;
       if (p.y < 0 || p.y > h) p.vy *= -1;
       const mdx = p.x - mx, mdy = p.y - my;
       const md = Math.hypot(mdx, mdy);
-      if (md < 140 && md > 1) {
+      if (md < 150 && md > 1) {
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(mx, my);
-        ctx.strokeStyle = `rgba(${c2},${(1 - md / 140) * (light ? 0.22 : 0.34) * gain})`;
-        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = `rgba(${c2},${(1 - md / 150) * (light ? 0.26 : 0.42) * gain})`;
+        ctx.lineWidth = 1.0;
         ctx.stroke();
       }
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * (0.9 + beatPulse * 0.5), 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${c1},${Math.min(0.75, (light ? 0.38 : 0.56) * (0.65 + 0.35 * Math.sin(p.ph)) * gain)})`;
+      ctx.arc(p.x, p.y, p.r * (0.95 + Math.max(0, beatSpring) * 0.75), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${c1},${Math.min(0.85, (light ? 0.42 : 0.64) * (0.65 + 0.35 * Math.sin(p.ph)) * gain)})`;
       ctx.fill();
     }
-    ctx.lineWidth = 0.75;
+    ctx.lineWidth = 0.85;
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
@@ -361,27 +938,26 @@
           ctx.beginPath();
           ctx.moveTo(nodes[i].x, nodes[i].y);
           ctx.lineTo(nodes[j].x, nodes[j].y);
-          ctx.strokeStyle = `rgba(${c1},${(1 - d / maxDist) * (light ? 0.14 : 0.22) * gain})`;
+          ctx.strokeStyle = `rgba(${c1},${(1 - d / maxDist) * (light ? 0.16 : 0.28) * gain})`;
           ctx.stroke();
         }
       }
     }
   }
 
-  /* NEW 5. Warm Floating Twilight Sky Lanterns & Rising Embers */
   function drawLanternEmbers(gain, light) {
-    const speed = 1 + smoothMid * 1.1 * gain;
+    const speed = 1 + smoothMid * 1.6 * gain + Math.max(0, beatSpring) * 0.9;
     for (const l of lanterns) {
-      l.ph += 0.024;
+      l.ph += 0.028;
       l.y += l.vy * speed;
-      l.x += Math.sin(l.sway + t * 0.6) * 0.32 * l.z;
+      l.x += Math.sin(l.sway + t * 0.7) * 0.4 * l.z + swayAngle * 0.8 * l.z;
       if (l.y < -40) { l.y = h + 30; l.x = Math.random() * w; }
-      const flicker = 0.75 + 0.25 * Math.sin(l.ph) + smoothHigh * 0.35;
-      const a = Math.min(0.72, (light ? 0.34 : 0.52) * flicker * gain);
-      const glowR = l.h * 2.2;
+      const flicker = 0.75 + 0.25 * Math.sin(l.ph) + smoothHigh * 0.45 + Math.max(0, beatSpring) * 0.3;
+      const a = Math.min(0.80, (light ? 0.38 : 0.60) * flicker * gain);
+      const glowR = l.h * 2.4;
       const g = ctx.createRadialGradient(l.x, l.y, 1, l.x, l.y, glowR);
-      g.addColorStop(0, `rgba(255,214,130,${a * 0.72})`);
-      g.addColorStop(0.5, `rgba(251,146,60,${a * 0.22})`);
+      g.addColorStop(0, `rgba(255,214,130,${a * 0.78})`);
+      g.addColorStop(0.5, `rgba(251,146,60,${a * 0.26})`);
       g.addColorStop(1, 'rgba(251,146,60,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -394,16 +970,15 @@
     }
   }
 
-  /* 6. 56-Band Floating Piano Spectrum with Falling Peak Caps */
   function drawPianoKeys(gain, c1, c2, light) {
     const count = pianoSmooth.length;
     const sbW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w')) || 212;
-    const leftPad = document.body.classList.contains('immersive-active') ? 48 : (sbW + 18);
+    const leftPad = isImmersiveStage() ? 48 : (sbW + 18);
     const rightPad = 24;
     const usableW = Math.max(240, w - leftPad - rightPad);
     const gap = 5;
     const keyW = Math.max(4, (usableW - gap * (count - 1)) / count);
-    const baseY = h - 96;
+    const baseY = h - 94;
 
     for (let i = 0; i < count; i++) {
       let target = 0.04 + 0.025 * Math.sin(t * 2.2 + i * 0.35);
@@ -411,18 +986,18 @@
         const binIdx = Math.min(freqData.length - 1, Math.floor((i / count) * freqData.length * 0.72));
         target = Math.max(target, freqData[binIdx] / 255);
       }
-      pianoSmooth[i] += (target - pianoSmooth[i]) * 0.28;
+      pianoSmooth[i] += (target - pianoSmooth[i]) * 0.34;
       pianoPeaks[i] = Math.max(pianoSmooth[i], pianoPeaks[i] - 0.009);
       const v = pianoSmooth[i];
-      const barH = Math.max(4, v * 102 * gain);
-      const peakH = Math.max(barH + 4, pianoPeaks[i] * 102 * gain);
+      const barH = Math.max(4, (v * 145 + Math.max(0, beatSpring) * 22) * gain);
+      const peakH = Math.max(barH + 4, (pianoPeaks[i] * 145 + Math.max(0, beatSpring) * 22) * gain);
       const x = leftPad + i * (keyW + gap);
       const y = baseY - barH;
       const r = Math.min(keyW * 0.48, 4.5);
 
       const g = ctx.createLinearGradient(0, y, 0, baseY);
       const col = i % 2 === 0 ? c1 : c2;
-      const topA = Math.min(0.76, (light ? 0.44 : 0.62) * (0.4 + v) * gain);
+      const topA = Math.min(0.84, (light ? 0.48 : 0.70) * (0.42 + v) * gain);
       g.addColorStop(0, `rgba(${col},${topA})`);
       g.addColorStop(1, `rgba(${col},${topA * 0.14})`);
       ctx.fillStyle = g;
@@ -430,45 +1005,43 @@
       ctx.roundRect(x, y, keyW, barH, [r, r, 1, 1]);
       ctx.fill();
 
-      ctx.fillStyle = light ? `rgba(${col},${Math.min(0.85, topA * 1.3)})` : `rgba(255,255,255,${Math.min(0.85, (0.35 + v * 0.6) * gain)})`;
+      ctx.fillStyle = light ? `rgba(${col},${Math.min(0.9, topA * 1.3)})` : `rgba(255,255,255,${Math.min(0.9, (0.4 + v * 0.6) * gain)})`;
       ctx.beginPath();
       ctx.roundRect(x, baseY - peakH, keyW, 2.8, 2);
       ctx.fill();
     }
   }
 
-  /* 7. Multi-Layer 64-Band Holographic Silk Wave */
   function drawSilkWave(gain, c1, c2, light) {
-    const baseY = h - 104;
+    const baseY = isImmersiveStage() ? h * 0.56 : h - 104;
     const ribbons = [
-      { col: c1, amp: 38, freq: 0.0036, sp: 1.25, ph: 0.0, a: light ? 0.34 : 0.48, lw: 2.2 },
-      { col: c2, amp: 28, freq: 0.0052, sp: -1.45, ph: 1.9, a: light ? 0.28 : 0.40, lw: 1.8 },
-      { col: c1, amp: 18, freq: 0.0074, sp: 1.85, ph: 3.6, a: light ? 0.22 : 0.30, lw: 1.3 },
+      { col: c1, amp: 52, freq: 0.0036, sp: 1.35, ph: 0.0, a: light ? 0.38 : 0.58, lw: 2.4 },
+      { col: c2, amp: 38, freq: 0.0052, sp: -1.55, ph: 1.9, a: light ? 0.32 : 0.48, lw: 2.0 },
+      { col: c1, amp: 26, freq: 0.0074, sp: 1.95, ph: 3.6, a: light ? 0.26 : 0.38, lw: 1.5 },
     ];
     for (const rb of ribbons) {
       ctx.beginPath();
-      const step = 14;
+      const step = 12;
       for (let x = 0; x <= w + step; x += step) {
         const idx = freqData ? Math.floor((x / w) * freqData.length * 0.56) : 0;
         const spec = freqData ? freqData[idx] / 255 : 0;
         const env = Math.sin((x / w) * Math.PI);
         const y = baseY - (
-          Math.sin(x * rb.freq + t * rb.sp + rb.ph) * rb.amp * (0.45 + smoothBass * 1.35)
-          + spec * 46
+          Math.sin(x * rb.freq + t * rb.sp + swayAngle * 1.2 + rb.ph) * rb.amp * (0.5 + smoothBass * 1.65)
+          + spec * 72 + Math.max(0, beatSpring) * 24
         ) * env * gain;
         if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = `rgba(${rb.col},${Math.min(0.75, rb.a * gain)})`;
+      ctx.strokeStyle = `rgba(${rb.col},${Math.min(0.85, rb.a * gain)})`;
       ctx.lineWidth = rb.lw;
       ctx.stroke();
     }
   }
 
-  /* 8. Orbital Bass-Reactive Spectrum Halo & Beat Rings */
   function drawRadialHalo(gain, c1, c2, light) {
-    const cx = w * 0.54;
-    const cy = h * 0.50;
-    const baseR = Math.min(w, h) * 0.21 + smoothBass * 28 * gain;
+    const cx = w * (isImmersiveStage() ? 0.50 : 0.54) + swayAngle * 22;
+    const cy = h * 0.50 - beatSpring * 8;
+    const baseR = Math.min(w, h) * 0.21 + (smoothBass * 42 + Math.max(0, beatSpring) * 22) * gain;
     const count = haloSmooth.length;
     for (let i = 0; i < count; i++) {
       let target = 0.05 + 0.03 * Math.sin(t * 2.0 + i * 0.28);
@@ -476,68 +1049,66 @@
         const bin = Math.floor((i / count) * freqData.length * 0.65);
         target = Math.max(target, freqData[bin] / 255);
       }
-      haloSmooth[i] += (target - haloSmooth[i]) * 0.25;
-      const ang = (i / count) * Math.PI * 2 + t * 0.16;
-      const spike = haloSmooth[i] * 58 * gain;
+      haloSmooth[i] += (target - haloSmooth[i]) * 0.32;
+      const ang = (i / count) * Math.PI * 2 + t * 0.20 + swayAngle * 0.18;
+      const spike = haloSmooth[i] * 86 * gain;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(ang) * baseR, cy + Math.sin(ang) * baseR);
       ctx.lineTo(cx + Math.cos(ang) * (baseR + spike), cy + Math.sin(ang) * (baseR + spike));
-      ctx.strokeStyle = `rgba(${i % 2 === 0 ? c1 : c2},${Math.min(0.68, (light ? 0.30 : 0.44) * (0.35 + haloSmooth[i]) * gain)})`;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(${i % 2 === 0 ? c1 : c2},${Math.min(0.80, (light ? 0.34 : 0.56) * (0.38 + haloSmooth[i]) * gain)})`;
+      ctx.lineWidth = 2.8;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
-    if (beatPulse > 0.34 && (ripples.length === 0 || ripples[ripples.length - 1].r > baseR + 48)) {
-      ripples.push({ r: baseR, maxR: Math.max(w, h) * 0.62, a: (light ? 0.28 : 0.38) * gain, alt: ripples.length % 2 === 0 });
+    if (beatPulse > 0.28 && (ripples.length === 0 || ripples[ripples.length - 1].r > baseR + 44)) {
+      ripples.push({ r: baseR, maxR: Math.max(w, h) * 0.68, a: (light ? 0.32 : 0.48) * gain, alt: ripples.length % 2 === 0 });
     }
     for (let i = ripples.length - 1; i >= 0; i--) {
       const rp = ripples[i];
-      rp.r += 2.2 + smoothBass * 4.2 * gain;
-      rp.a *= 0.982;
+      rp.r += 2.8 + smoothBass * 6.2 * gain;
+      rp.a *= 0.980;
       if (rp.r > rp.maxR || rp.a < 0.01) { ripples.splice(i, 1); continue; }
       ctx.beginPath();
       ctx.arc(cx, cy, rp.r, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${rp.alt ? c1 : c2},${Math.min(0.48, rp.a)})`;
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = `rgba(${rp.alt ? c1 : c2},${Math.min(0.58, rp.a)})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
   }
 
-  /* 9. 3D Starfield Nebula Warp */
   function drawNebulaWarp(gain, c1, c2, light) {
-    const cx = w * 0.54, cy = h * 0.48;
-    const speed = (0.0045 + smoothBass * 0.024 + beatPulse * 0.014) * gain;
+    const cx = w * (isImmersiveStage() ? 0.50 : 0.54) + swayAngle * 35;
+    const cy = h * 0.48 - beatSpring * 10;
+    const speed = (0.0055 + smoothBass * 0.032 + Math.max(0, beatSpring) * 0.022) * gain;
     for (const s of stars) {
       const prevZ = s.z;
       s.z -= speed;
       if (s.z <= 0.03) { s.x = (Math.random() - 0.5) * 2; s.y = (Math.random() - 0.5) * 2; s.z = 1.0; continue; }
-      const px = cx + (s.x / prevZ) * w * 0.42, py = cy + (s.y / prevZ) * h * 0.42;
-      const nx = cx + (s.x / s.z) * w * 0.42, ny = cy + (s.y / s.z) * h * 0.42;
+      const px = cx + (s.x / prevZ) * w * 0.44, py = cy + (s.y / prevZ) * h * 0.44;
+      const nx = cx + (s.x / s.z) * w * 0.44, ny = cy + (s.y / s.z) * h * 0.44;
       if (nx < -20 || nx > w + 20 || ny < -20 || ny > h + 20) { s.z = 1.0; continue; }
-      const alpha = Math.min(0.75, (1 - s.z) * (light ? 0.45 : 0.68) * gain);
+      const alpha = Math.min(0.84, (1 - s.z) * (light ? 0.48 : 0.76) * gain);
       const col = s.tint === 0 ? c1 : (s.tint === 1 ? c2 : (light ? '90,105,155' : '240,246,255'));
       ctx.beginPath();
       ctx.moveTo(px, py); ctx.lineTo(nx, ny);
       ctx.strokeStyle = `rgba(${col},${alpha})`;
-      ctx.lineWidth = Math.max(0.8, (1 - s.z) * 2.4);
+      ctx.lineWidth = Math.max(0.9, (1 - s.z) * 2.8);
       ctx.lineCap = 'round';
       ctx.stroke();
     }
   }
 
-  /* 10. Atmospheric Neon Horizon Mist & Soft Spectrum Skyline (Upgraded Luxury Look!) */
   function drawCyberGrid(gain, c1, c2, light) {
-    const horizon = h - 150, bot = h - 72;
-    const haze = ctx.createLinearGradient(0, horizon - 110, 0, bot);
-    const ha = Math.min(0.24, (light ? 0.11 : 0.18) * (0.85 + smoothBass * 0.7) * gain);
+    const horizon = h - 155, bot = h - 72;
+    const haze = ctx.createLinearGradient(0, horizon - 140, 0, bot);
+    const ha = Math.min(0.32, (light ? 0.13 : 0.24) * (0.85 + smoothBass * 0.9) * gain);
     haze.addColorStop(0, 'rgba(0,0,0,0)');
     haze.addColorStop(0.55, `rgba(${c1},${ha})`);
     haze.addColorStop(0.82, `rgba(${c2},${ha * 0.85})`);
     haze.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = haze;
-    ctx.fillRect(0, horizon - 110, w, bot - horizon + 110);
+    ctx.fillRect(0, horizon - 140, w, bot - horizon + 140);
 
-    // Soft glowing frequency waves instead of sharp cheap grid lines
     for (let layer = 0; layer < 2; layer++) {
       ctx.beginPath();
       const base = horizon + layer * 22;
@@ -547,47 +1118,46 @@
         const bin = freqData ? Math.floor(frac * freqData.length * 0.52) : 0;
         const spec = freqData ? freqData[bin] / 255 : (0.08 + 0.06 * Math.sin(t * 1.4 + i * 0.25 + layer));
         const env = Math.sin(frac * Math.PI);
-        const y = base - (spec * (54 - layer * 16) + Math.sin(frac * 7 + t * (1.1 - layer * 0.35)) * 10) * env * gain;
+        const y = base - (spec * (82 - layer * 20) + Math.max(0, beatSpring) * 24 + Math.sin(frac * 7 + t * (1.2 - layer * 0.35)) * 12) * env * gain;
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.lineTo(w, bot); ctx.lineTo(0, bot); ctx.closePath();
-      const fg = ctx.createLinearGradient(0, horizon - 60, 0, bot);
+      const fg = ctx.createLinearGradient(0, horizon - 80, 0, bot);
       const col = layer === 0 ? c1 : c2;
-      fg.addColorStop(0, `rgba(${col},${Math.min(0.28, (light ? 0.14 : 0.22) * gain)})`);
+      fg.addColorStop(0, `rgba(${col},${Math.min(0.36, (light ? 0.16 : 0.28) * gain)})`);
       fg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = fg;
       ctx.fill();
-      ctx.strokeStyle = `rgba(${col},${Math.min(0.55, (light ? 0.28 : 0.44) * gain)})`;
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.70, (light ? 0.34 : 0.56) * gain)})`;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
     }
   }
 
-  /* 16. Flagship Fluid Silk (Apple-Music-Inspired Translucent Luminous Ribbons) */
   function drawFluidSilk(gain, c1, c2, light) {
     ctx.save();
     ctx.globalCompositeOperation = light ? 'source-over' : 'screen';
     const bands = [
-      { yFrac: 0.26, amp: 58, freq: 0.0022, sp: 0.48, ph: 0.0, col: c1, hFrac: 0.24 },
-      { yFrac: 0.50, amp: 68, freq: 0.0018, sp: -0.38, ph: 2.1, col: c2, hFrac: 0.26 },
-      { yFrac: 0.74, amp: 48, freq: 0.0026, sp: 0.56, ph: 4.0, col: c1, hFrac: 0.22 },
+      { yFrac: 0.24, amp: 74, freq: 0.0022, sp: 0.55, ph: 0.0, col: c1, hFrac: 0.26 },
+      { yFrac: 0.50, amp: 88, freq: 0.0018, sp: -0.45, ph: 2.1, col: c2, hFrac: 0.28 },
+      { yFrac: 0.76, amp: 64, freq: 0.0026, sp: 0.65, ph: 4.0, col: c1, hFrac: 0.24 },
     ];
     for (const b of bands) {
-      const cy = h * b.yFrac;
-      const thick = h * b.hFrac * (0.88 + smoothBass * 0.35 * gain);
+      const cy = h * b.yFrac - beatSpring * 12;
+      const thick = h * b.hFrac * (0.90 + smoothBass * 0.48 * gain);
       ctx.beginPath();
       for (let x = 0; x <= w + 28; x += 28) {
-        const y = cy + Math.sin(x * b.freq + t * b.sp + b.ph) * (b.amp + smoothMid * 36 * gain)
-                     + Math.cos(x * b.freq * 1.9 - t * b.sp * 0.7) * 18;
+        const y = cy + Math.sin(x * b.freq + t * b.sp + swayAngle * 0.9 + b.ph) * (b.amp + smoothMid * 58 * gain)
+                     + Math.cos(x * b.freq * 1.9 - t * b.sp * 0.7) * 22;
         if (x === 0) ctx.moveTo(x, y - thick * 0.5); else ctx.lineTo(x, y - thick * 0.5);
       }
       for (let x = w + 28; x >= 0; x -= 28) {
-        const y = cy + Math.sin(x * b.freq + t * b.sp + b.ph + 0.55) * (b.amp + smoothBass * 42 * gain);
+        const y = cy + Math.sin(x * b.freq + t * b.sp + swayAngle * 0.9 + b.ph + 0.55) * (b.amp + smoothBass * 68 * gain);
         ctx.lineTo(x, y + thick * 0.5);
       }
       ctx.closePath();
       const g = ctx.createLinearGradient(0, cy - thick, w, cy + thick);
-      const a = Math.min(0.24, (light ? 0.10 : 0.16) * (0.82 + smoothBass * 0.65) * gain);
+      const a = Math.min(0.32, (light ? 0.12 : 0.22) * (0.85 + smoothBass * 0.75) * gain);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(0.28, `rgba(${b.col},${a})`);
       g.addColorStop(0.72, `rgba(${b.col === c1 ? c2 : c1},${a * 0.88})`);
@@ -598,39 +1168,38 @@
     ctx.restore();
   }
 
-  /* 17. Starlight Orbit (3D Tilted Luxury Celestial Astrolabe Rings + Stardust) */
   function drawStarlightOrbit(gain, c1, c2, light) {
-    const cx = w * 0.52, cy = h * 0.50;
+    const cx = w * (isImmersiveStage() ? 0.50 : 0.52) + swayAngle * 24;
+    const cy = h * 0.50 - beatSpring * 10;
     const minD = Math.min(w, h);
     ctx.save();
     for (let k = 0; k < 3; k++) {
-      const rx = minD * (0.24 + k * 0.11) * (1 + smoothBass * 0.08 * gain);
+      const rx = minD * (0.24 + k * 0.115) * (1 + (smoothBass * 0.14 + Math.max(0, beatSpring) * 0.08) * gain);
       const ry = rx * (0.36 + k * 0.08);
-      const tilt = -0.32 + k * 0.24 + Math.sin(t * 0.22 + k) * 0.06;
+      const tilt = -0.32 + k * 0.24 + Math.sin(t * 0.25 + k) * 0.08 + swayAngle * 0.12;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(tilt);
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
       const col = k === 1 ? '245,208,122' : (k === 0 ? c1 : c2);
-      ctx.strokeStyle = `rgba(${col},${Math.min(0.45, (light ? 0.20 : 0.30) * gain)})`;
-      ctx.lineWidth = k === 1 ? 1.5 : 1.1;
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.56, (light ? 0.24 : 0.38) * gain)})`;
+      ctx.lineWidth = k === 1 ? 1.7 : 1.25;
       ctx.stroke();
 
-      // Orbiting luminous pearl stars along each ring
       const dots = 4 + k * 2;
       for (let d = 0; d < dots; d++) {
-        const ang = t * (0.28 - k * 0.07) * (k % 2 === 0 ? 1 : -1) + (d / dots) * Math.PI * 2;
+        const ang = t * (0.32 - k * 0.07) * (k % 2 === 0 ? 1 : -1) + (d / dots) * Math.PI * 2;
         const px = Math.cos(ang) * rx;
         const py = Math.sin(ang) * ry;
-        const r = (2.2 + beatPulse * 2.5) * gain;
-        const sg = ctx.createRadialGradient(px, py, 0, px, py, r * 4.2);
-        sg.addColorStop(0, `rgba(255,255,255,${Math.min(0.95, 0.72 * gain)})`);
-        sg.addColorStop(0.35, `rgba(${col},${Math.min(0.65, 0.45 * gain)})`);
+        const r = (2.4 + Math.max(0, beatSpring) * 3.2) * gain;
+        const sg = ctx.createRadialGradient(px, py, 0, px, py, r * 4.4);
+        sg.addColorStop(0, `rgba(255,255,255,${Math.min(0.98, 0.78 * gain)})`);
+        sg.addColorStop(0.35, `rgba(${col},${Math.min(0.75, 0.52 * gain)})`);
         sg.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = sg;
         ctx.beginPath();
-        ctx.arc(px, py, r * 4.2, 0, Math.PI * 2);
+        ctx.arc(px, py, r * 4.4, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -638,32 +1207,32 @@
     ctx.restore();
   }
 
-  /* 18. Sound Lotus (Poetic Ink-Wash Blooming Lotus & Water Caustics) */
   function drawSoundLotus(gain, c1, c2, light) {
-    const cx = w * 0.52, cy = h * 0.54;
-    const baseR = Math.min(w, h) * 0.16 * (1 + smoothBass * 0.22 * gain);
+    const cx = w * (isImmersiveStage() ? 0.50 : 0.52) + swayAngle * 22;
+    const cy = h * 0.53 - beatSpring * 10;
+    const baseR = Math.min(w, h) * 0.18 * (1 + (smoothBass * 0.32 + Math.max(0, beatSpring) * 0.18) * gain);
     ctx.save();
     ctx.translate(cx, cy);
-    for (let ring = 0; ring < 2; ring++) {
-      const petalsN = ring === 0 ? 10 : 14;
-      const rLen = baseR * (ring === 0 ? 1.05 : 1.52);
-      const rot0 = t * (ring === 0 ? 0.14 : -0.10);
-      const col = ring === 0 ? c1 : c2;
+    for (let ring = 0; ring < 3; ring++) {
+      const petalsN = 10 + ring * 4;
+      const rLen = baseR * (1.0 + ring * 0.44);
+      const rot0 = t * (ring % 2 === 0 ? 0.16 : -0.12) + swayAngle * 0.2 * (ring % 2 === 0 ? 1 : -1);
+      const col = ring % 2 === 0 ? c1 : c2;
       for (let i = 0; i < petalsN; i++) {
         const a = rot0 + (i / petalsN) * Math.PI * 2;
         const bin = freqData ? Math.floor((i / petalsN) * freqData.length * 0.45) : 0;
         const spec = freqData ? freqData[bin] / 255 : (0.15 + 0.08 * Math.sin(t * 1.5 + i));
-        const len = rLen * (0.85 + spec * 0.36 * gain);
-        const wid = len * 0.24;
+        const len = rLen * (0.85 + spec * 0.48 * gain);
+        const wid = len * 0.25;
         ctx.save();
         ctx.rotate(a);
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.quadraticCurveTo(wid, -len * 0.55, 0, -len);
         ctx.quadraticCurveTo(-wid, -len * 0.55, 0, 0);
-        ctx.fillStyle = `rgba(${col},${Math.min(0.18, (light ? 0.07 : 0.11) * gain)})`;
-        ctx.strokeStyle = `rgba(${col},${Math.min(0.42, (light ? 0.18 : 0.28) * gain)})`;
-        ctx.lineWidth = 1.1;
+        ctx.fillStyle = `rgba(${col},${Math.min(0.24, (light ? 0.09 : 0.15) * gain)})`;
+        ctx.strokeStyle = `rgba(${col},${Math.min(0.56, (light ? 0.22 : 0.38) * gain)})`;
+        ctx.lineWidth = 1.25;
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -672,26 +1241,25 @@
     ctx.restore();
   }
 
-  /* 11. Realistic Volumetric Aurora Curtain (Soft Layered Silk Veils) */
   function drawAuroraCurtain(gain, c1, c2, light) {
     ctx.save();
     if (!light) ctx.globalCompositeOperation = 'screen';
     for (let b = 0; b < 5; b++) {
-      const yTop = h * (0.02 + b * 0.065);
-      const bandH = h * (0.28 + smoothMid * 0.14 * gain);
+      const yTop = h * (0.02 + b * 0.075);
+      const bandH = h * (0.34 + smoothMid * 0.20 * gain);
       ctx.beginPath();
       for (let x = 0; x <= w + 20; x += 20) {
-        const wave = Math.sin(x * (0.0026 + b * 0.0004) + t * (0.42 + b * 0.12) + b * 1.6) * (30 + smoothBass * 46 * gain)
-                   + Math.cos(x * 0.0055 - t * 0.28 + b) * 14;
+        const wave = Math.sin(x * (0.0026 + b * 0.0004) + t * (0.52 + b * 0.14) + swayAngle * 1.1 + b * 1.6) * (42 + smoothBass * 72 * gain)
+                   + Math.cos(x * 0.0055 - t * 0.32 + b) * 18;
         if (x === 0) ctx.moveTo(x, yTop + wave); else ctx.lineTo(x, yTop + wave);
       }
       ctx.lineTo(w, yTop + bandH); ctx.lineTo(0, yTop + bandH); ctx.closePath();
       const g = ctx.createLinearGradient(0, yTop - 24, 0, yTop + bandH);
       const col = b % 3 === 0 ? c1 : (b % 3 === 1 ? c2 : '96,165,250');
-      const a = Math.min(0.28, (light ? 0.10 : 0.16) * (0.85 + smoothBass * 0.85) * gain);
+      const a = Math.min(0.36, (light ? 0.12 : 0.22) * (0.85 + smoothBass * 0.95) * gain);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(0.24, `rgba(${col},${a})`);
-      g.addColorStop(0.62, `rgba(${col},${a * 0.42})`);
+      g.addColorStop(0.62, `rgba(${col},${a * 0.45})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fill();
@@ -699,26 +1267,25 @@
     ctx.restore();
   }
 
-  /* 12. Realistic Volumetric Fireflies + Delicate Luminous Halo */
   function drawFireflies(gain, c1, light) {
     ctx.save();
     if (!light) ctx.globalCompositeOperation = 'screen';
-    const speed = 1 + smoothMid * 1.3 * gain;
+    const speed = 1 + smoothMid * 1.8 * gain;
     for (const f of fireflies) {
       f.ph += f.sp;
-      f.x += (f.vx + Math.sin(f.ph * 0.7) * 0.24) * speed;
-      f.y += (f.vy + Math.cos(f.ph * 0.5) * 0.20) * speed;
+      f.x += (f.vx + Math.sin(f.ph * 0.7) * 0.28 + swayAngle * 0.45) * speed;
+      f.y += (f.vy + Math.cos(f.ph * 0.5) * 0.22) * speed;
       if (f.y < -20) { f.y = h + 16; f.x = Math.random() * w; }
       if (f.y > h + 20) f.y = -16;
       if (f.x < -20) f.x = w + 16;
       if (f.x > w + 20) f.x = -16;
       const glow = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(f.ph));
-      const a = Math.min(0.82, (light ? 0.38 : 0.64) * glow * (0.85 + smoothHigh * 0.7) * gain);
+      const a = Math.min(0.88, (light ? 0.42 : 0.70) * glow * (0.85 + smoothHigh * 0.85) * gain);
       const col = f.warm ? (light ? '217,155,48' : '255,216,125') : c1;
-      const rad = f.r * (3.2 + smoothBass * 1.8 * gain);
+      const rad = f.r * (3.4 + (smoothBass * 2.4 + Math.max(0, beatSpring) * 1.4) * gain);
       const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
-      g.addColorStop(0, `rgba(255,252,240,${Math.min(0.95, a * 1.2)})`);
-      g.addColorStop(0.28, `rgba(${col},${a * 0.75})`);
+      g.addColorStop(0, `rgba(255,252,240,${Math.min(0.96, a * 1.2)})`);
+      g.addColorStop(0.28, `rgba(${col},${a * 0.78})`);
       g.addColorStop(1, `rgba(${col},0)`);
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(f.x, f.y, rad, 0, Math.PI * 2); ctx.fill();
@@ -726,21 +1293,20 @@
     ctx.restore();
   }
 
-  /* 13. Cinema Depth-of-Field Bokeh Snowfall (Soft Glowing Snowflakes, Never Flat Dots!) */
   function drawWinterSnow(gain, light) {
     ctx.save();
     if (!light) ctx.globalCompositeOperation = 'screen';
-    const wind = (mouseX - 0.5) * 0.9 + Math.sin(t * 0.35) * 0.38;
+    const wind = (mouseX - 0.5) * 0.9 + Math.sin(t * 0.35) * 0.38 + swayAngle * 0.9;
     for (const s of flakes) {
       s.sway += s.swaySp;
-      s.x += (s.vx + Math.sin(s.sway) * 0.45 + wind * s.z) * (0.85 + smoothMid * 0.45);
-      s.y += s.vy * (0.88 + smoothBass * 0.5);
+      s.x += (s.vx + Math.sin(s.sway) * 0.45 + wind * s.z) * (0.85 + smoothMid * 0.65);
+      s.y += s.vy * (0.88 + smoothBass * 0.85);
       if (s.y > h + 16) { s.y = -16; s.x = Math.random() * w; }
       if (s.x > w + 16) s.x = -16;
       if (s.x < -16) s.x = w + 16;
-      const a = Math.min(0.78, (light ? 0.34 : 0.62) * (0.35 + s.z * 0.65) * gain);
+      const a = Math.min(0.82, (light ? 0.36 : 0.66) * (0.35 + s.z * 0.65) * gain);
       const col = light ? '115,152,215' : '236,246,255';
-      const bokehR = s.r * (s.z > 0.88 ? 2.8 : 1.9);
+      const bokehR = s.r * (s.z > 0.88 ? 2.9 : 2.0);
       const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, bokehR);
       g.addColorStop(0, `rgba(${col},${a})`);
       g.addColorStop(0.45, `rgba(${col},${a * 0.45})`);
@@ -751,20 +1317,19 @@
     ctx.restore();
   }
 
-  /* 14. Realistic 3D Translucent Sakura Petals (Organic Notched Silhouette + Soft Specular) */
   function drawSakuraPetals(gain, light) {
-    const wind = (mouseX - 0.5) * 0.95 + Math.sin(t * 0.4) * 0.45;
+    const wind = (mouseX - 0.5) * 0.95 + Math.sin(t * 0.4) * 0.45 + swayAngle * 0.95;
     const cols = light ? ['238,132,164', '246,162,188', '224,108,146'] : ['255,190,210', '255,214,230', '248,162,190'];
     for (const p of petals) {
-      p.rot += p.rotSp; p.tumble += 0.025;
-      p.x += (p.vx + wind * p.z) * (0.85 + smoothMid * 0.65);
-      p.y += p.vy * (0.85 + smoothBass * 0.55);
+      p.rot += p.rotSp; p.tumble += 0.028;
+      p.x += (p.vx + wind * p.z) * (0.85 + smoothMid * 0.85);
+      p.y += p.vy * (0.85 + smoothBass * 0.75);
       if (p.y > h + 22) { p.y = -18; p.x = Math.random() * w; }
       if (p.x > w + 22) p.x = -18;
       ctx.save();
       ctx.translate(p.x, p.y); ctx.rotate(p.rot);
       ctx.scale(1, Math.max(0.32, Math.abs(Math.cos(p.tumble))));
-      const a = Math.min(0.78, (light ? 0.48 : 0.64) * p.z * gain);
+      const a = Math.min(0.82, (light ? 0.50 : 0.68) * p.z * gain);
       const pg = ctx.createRadialGradient(-p.rx * 0.2, -p.ry * 0.2, 0.5, 0, 0, p.rx * 1.4);
       pg.addColorStop(0, `rgba(255,244,248,${a})`);
       pg.addColorStop(0.55, `rgba(${cols[p.tint]},${a * 0.88})`);
@@ -779,39 +1344,39 @@
     }
   }
 
-  /* 15. Rain Ripples */
   function drawRainRipples(gain, c1, light) {
     const col = light ? '86,126,188' : '196,222,255';
     ctx.lineCap = 'round';
     for (const d of drops) {
       d.x -= 1.3;
-      d.y += d.sp * (0.9 + smoothBass * 0.6);
+      d.y += d.sp * (0.9 + smoothBass * 0.8);
       if (d.y > h - 82) {
-        if (Math.random() < 0.28 && waterRings.length < 22) {
-          waterRings.push({ x: d.x, y: h - 86 - Math.random() * 14, r: 2, maxR: 26 + Math.random() * 34, a: 0.34 * gain });
+        if (Math.random() < 0.28 && waterRings.length < 24) {
+          waterRings.push({ x: d.x, y: h - 86 - Math.random() * 14, r: 2, maxR: 28 + Math.random() * 38, a: 0.38 * gain });
         }
         d.y = -d.len; d.x = Math.random() * (w + 160);
       }
       ctx.beginPath();
       ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - 3.6, d.y + d.len);
-      ctx.strokeStyle = `rgba(${col},${Math.min(0.45, d.a * gain)})`;
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = `rgba(${col},${Math.min(0.48, d.a * gain)})`;
+      ctx.lineWidth = 1.05;
       ctx.stroke();
     }
     for (let i = waterRings.length - 1; i >= 0; i--) {
       const r = waterRings[i];
-      r.r += 0.9; r.a *= 0.95;
+      r.r += 1.05; r.a *= 0.95;
       if (r.r > r.maxR || r.a < 0.01) { waterRings.splice(i, 1); continue; }
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, r.r, r.r * 0.28, 0, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${c1},${r.a})`;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.15;
       ctx.stroke();
     }
   }
 
   function frame() {
-    if (!ctx || mode === 'off') { rafId = 0; return; }
+    const active = effectiveMode();
+    if (!ctx || active === 'off') { rafId = 0; return; }
     t += 0.016;
     sampleAudio();
     ctx.clearRect(0, 0, w, h);
@@ -819,25 +1384,31 @@
     const [c1, c2] = getAccentRGB();
     const light = isLightMode();
 
-    switch (mode) {
+    switch (active) {
+      case 'symphony_stage':  drawSymphonyStage(gain, c1, c2, light); break;
+      case 'dancing_aurora':  drawDancingAurora(gain, c1, c2, light); break;
+      case 'shanshui_wave':   drawShanshuiWave(gain, c1, c2, light); break;
+      case 'vortex_galaxy':   drawVortexGalaxy(gain, c1, c2, light); break;
+      case 'cyber_equalizer': drawCyberEqualizer(gain, c1, c2, light); break;
+      case 'bloom_mandala':   drawBloomMandala(gain, c1, c2, light); break;
       case 'fluid_silk':      drawFluidSilk(gain, c1, c2, light); break;
       case 'starlight_orbit': drawStarlightOrbit(gain, c1, c2, light); break;
       case 'sound_lotus':     drawSoundLotus(gain, c1, c2, light); break;
       case 'ink_ripples':     drawInkRipples(gain, c1, c2, light); break;
-      case 'prism_ribbons':  drawPrismRibbons(gain, c1, c2, light); break;
-      case 'mesh_lava':      drawMeshLava(gain, c1, c2, light); break;
-      case 'constellation':  drawConstellation(gain, c1, c2, light); break;
-      case 'lantern_embers': drawLanternEmbers(gain, light); break;
-      case 'piano_keys':     drawPianoKeys(gain, c1, c2, light); break;
-      case 'silk_wave':      drawSilkWave(gain, c1, c2, light); break;
-      case 'radial_halo':    drawRadialHalo(gain, c1, c2, light); break;
-      case 'nebula_warp':    drawNebulaWarp(gain, c1, c2, light); break;
-      case 'cyber_grid':     drawCyberGrid(gain, c1, c2, light); break;
-      case 'aurora_curtain': drawAuroraCurtain(gain, c1, c2, light); break;
-      case 'fireflies':      drawFireflies(gain, c1, light); break;
-      case 'winter_snow':    drawWinterSnow(gain, light); break;
-      case 'sakura_petals':  drawSakuraPetals(gain, light); break;
-      case 'rain_ripples':   drawRainRipples(gain, c1, light); break;
+      case 'prism_ribbons':   drawPrismRibbons(gain, c1, c2, light); break;
+      case 'mesh_lava':       drawMeshLava(gain, c1, c2, light); break;
+      case 'constellation':   drawConstellation(gain, c1, c2, light); break;
+      case 'lantern_embers':  drawLanternEmbers(gain, light); break;
+      case 'piano_keys':      drawPianoKeys(gain, c1, c2, light); break;
+      case 'silk_wave':       drawSilkWave(gain, c1, c2, light); break;
+      case 'radial_halo':     drawRadialHalo(gain, c1, c2, light); break;
+      case 'nebula_warp':     drawNebulaWarp(gain, c1, c2, light); break;
+      case 'cyber_grid':      drawCyberGrid(gain, c1, c2, light); break;
+      case 'aurora_curtain':  drawAuroraCurtain(gain, c1, c2, light); break;
+      case 'fireflies':       drawFireflies(gain, c1, light); break;
+      case 'winter_snow':     drawWinterSnow(gain, light); break;
+      case 'sakura_petals':   drawSakuraPetals(gain, light); break;
+      case 'rain_ripples':    drawRainRipples(gain, c1, light); break;
     }
     rafId = requestAnimationFrame(frame);
   }
@@ -855,9 +1426,12 @@
         if (h > 0) mouseY = e.clientY / h;
       }, { passive: true });
     }
-    if (mode === 'off') {
+    const active = effectiveMode();
+    if (active === 'off') {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (ctx) ctx.clearRect(0, 0, w, h);
+      const vs = document.getElementById('vinylStage');
+      if (vs) vs.style.transform = '';
       canvas.style.opacity = '0';
       canvas.style.display = 'none';
       canvas.hidden = true;
@@ -866,19 +1440,43 @@
     canvas.hidden = false;
     canvas.style.display = 'block';
     canvas.style.opacity = '1';
-    if (!w || !h) { resize(); initPools(); }
+    resize();
     if (!rafId) rafId = requestAnimationFrame(frame);
   }
 
   const api = {
     MODES: FX_MODES,
     init: start,
-    getMode: () => mode,
+    getMode: () => effectiveMode(),
+    getSavedMode: () => mode,
     getIntensity: () => intensity,
     setMode: (next) => {
+      tempOverrideMode = '';
       mode = FX_MODES.some(m => m.id === next) ? next : 'off';
       localStorage.setItem('attune_fx_mode', mode);
+      if (mode === 'off' && isImmersiveStage()) {
+        localStorage.setItem('attune_imm_fx_manual_off', '1');
+      } else if (mode !== 'off') {
+        localStorage.removeItem('attune_imm_fx_manual_off');
+      }
       start();
+    },
+    setImmersiveAutoStage: (active) => {
+      if (active) {
+        if (mode === 'off' && localStorage.getItem('attune_imm_fx_manual_off') !== '1') {
+          tempOverrideMode = 'symphony_stage';
+          start();
+        } else {
+          resize();
+        }
+      } else {
+        if (tempOverrideMode) {
+          tempOverrideMode = '';
+          const vs = document.getElementById('vinylStage');
+          if (vs) vs.style.transform = '';
+          start();
+        }
+      }
     },
     setIntensity: (next) => {
       intensity = ['soft', 'medium', 'vivid'].includes(next) ? next : 'medium';

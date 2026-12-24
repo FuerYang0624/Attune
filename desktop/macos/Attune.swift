@@ -2438,8 +2438,40 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             if let sz = body["fontSize"] as? Double { lyricsPanel.setFontSize(CGFloat(sz)) }
         case "adjustDesktopLyricsFont":
             if let delta = body["delta"] as? Double { lyricsPanel.adjustFontSize(delta: CGFloat(delta)) }
+        case "pickDownloadFolder":
+            let startPath = (body["currentDir"] as? String) ?? ""
+            pickCustomDownloadFolder(initialPath: startPath)
         default:
             break
+        }
+    }
+
+    private func pickCustomDownloadFolder(initialPath: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.prompt = "选择此目录"
+        panel.title = "选择 Attune 下载与离线曲库目录"
+        panel.message = "可选择任意本机文件夹、外接移动硬盘或已挂载的 NAS 共享目录（/Volumes/...）"
+        let expanded = (initialPath as NSString).expandingTildeInPath
+        if !expanded.isEmpty, FileManager.default.fileExists(atPath: expanded) {
+            panel.directoryURL = URL(fileURLWithPath: expanded, isDirectory: true)
+        } else {
+            panel.directoryURL = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+        }
+        panel.beginSheetModal(for: mainWindow) { [weak self] resp in
+            guard let self = self else { return }
+            if resp == .OK, let picked = panel.url?.path {
+                if let data = try? JSONEncoder().encode(picked),
+                   let jsStr = String(data: data, encoding: .utf8) {
+                    self.evalJS("window.__attuneOnPickedFolder && window.__attuneOnPickedFolder(\(jsStr))")
+                }
+            } else {
+                self.evalJS("window.__attuneOnPickedFolder && window.__attuneOnPickedFolder(null)")
+            }
         }
     }
 
