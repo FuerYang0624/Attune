@@ -1,24 +1,23 @@
 {
-  "version": "3.5.0",
-  "tag": "v3.5.0",
-  "released_at": "2026-12-24",
-  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v3.5.0",
-  "notes": "v3.5.0 汽水极简交互与双端声景同步版：1) 安卓端全面重构为「发现 · 沉浸上下滑播放主页 · 我的」极简三入口架构，打开直达封面配色播放页（上下滑动切歌、单键播放暂停、点词全屏看词、点评论全屏热评、外置放大镜搜索与桌面歌词开关）；2)「发现」整合单曲与歌单广场双模式搜索、每日真味推荐与歌单广场；「我的」集成听歌总时长与分析报告、外置「扫一扫」同步电脑入口、歌单（收藏/自建/导入/下载/历史）及右上角设置（内设独立「多端同步」次级目录，自动适配手机与平板）；3) 新增 UDP 局域网广播信标 + 原生全网段秒连引擎，彻底解决复杂 Wi-Fi 下手机搜不到电脑与更新版本号不一致问题；4) Mac 端「伴听声景」大幅调低默认轻柔音量并新增声景总音量实时调节条！",
+  "version": "3.6.0",
+  "tag": "v3.6.0",
+  "released_at": "2026-12-26",
+  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v3.6.0",
+  "notes": "音乐时光机收录 1998–2025 年 Hit FM 年榜，每年 100 首，可按歌名、歌手或名次查找并连播。播放栏区分当前音质和在线偏好，核对音频头后标注无损与 Hi-Res。新增手机上一首和下一首按钮，支持四向滑动。可搭配 20 种场景与 6 种天气。桌面有 20 种配色选项、6 种玻璃质感，手机有 12 种配色、3 种玻璃质感。默认图标「雨过天青」，另有 19 款可选。图库支持中英文检索、4K 筛选和原图保存。Windows 单文件启动时自动创建桌面快捷方式。",
   "apk_urls": [
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Android.apk",
-    "https://ghfast.top/https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Android.apk",
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Android.apk"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.5.0/Attune-Linux-x86_64.tar.gz"
-  ]
+    "https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Linux-x86_64.tar.gz"
+  ],
+  "windows_exe_url": "https://github.com/FuerYang0624/Attune/releases/download/v3.6.0/Attune-Windows-x64.exe"
 }

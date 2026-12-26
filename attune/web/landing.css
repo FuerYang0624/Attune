@@ -1,0 +1,298 @@
+/* The center column can lose half its width to the two side panels. */
+#placeholder {
+  container: landing / inline-size;
+  max-width: none;
+  padding: 5px 0 36px;
+  gap: 14px;
+  color: var(--text);
+}
+#placeholder .home-quick-strip { gap: 7px; margin: 0; }
+#placeholder .hq-row { align-items:center; min-height:26px }
+#placeholder .hq-label { font-size:12px; margin:0; background:none; color:var(--text); padding-left:1px }
+#placeholder .hq-chips {
+  flex-wrap:nowrap;
+  overflow:auto hidden;
+  padding:1px 12px 1px 0;
+  scrollbar-width:none;
+  mask-image:linear-gradient(to right, black calc(100% - 18px),transparent);
+}
+#placeholder .hq-chips::-webkit-scrollbar, #homeEraTabs::-webkit-scrollbar { display:none }
+#placeholder .hq-chips .tag-pill { flex:none; margin:0; color:var(--text); font-size:12.5px; padding:4px 11px }
+#searchEmptyNotice { order:-1; padding:16px; background:var(--panel-base); border-radius:14px }
+#attuneQuoteCard {
+  isolation:isolate;
+  min-height:203px;
+  justify-content:center;
+  padding:19px 24px;
+  gap:5px;
+  background:#111a31 var(--scene-art) center 48% / cover;
+  color:#fff;
+  border-radius:19px;
+  border-color:#ffffff2e;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+#quoteScene { position:absolute; inset:0; width:100%; height:100%; z-index:-2; pointer-events:none; background:#111a31 }
+#attuneQuoteCard::before {
+  background:linear-gradient(92deg,rgba(7,13,29,.93),rgba(9,15,34,.74) 33%,rgba(6,11,24,.42) 53%,transparent 71%);
+  z-index:-1;
+  opacity:1;
+}
+#attuneQuoteCard .aq-brand-pill {color:#fff; font-size:13px; padding:0; background:none; letter-spacing:.08em }
+#attuneQuoteCard .aq-pulse span { width:2px; height:11px; border-radius:2px; background:#ffd699; animation:attuneMiniWave 1.2s ease-in-out infinite }
+#attuneQuoteCard .aq-pulse span:nth-child(2){ animation-delay:-.4s }
+#attuneQuoteCard .aq-pulse span:nth-child(3){ animation-delay:-.8s }
+#attuneQuoteCard .aq-cat-pill { color:#f8e8d6; font-size:11.5px; background:#fff1; border-color:#fff2 }
+#attuneQuoteCard .aq-hour-tag { color:#d7dce6; font-size:11px }
+#attuneQuoteCard :is(.aq-zh, .aq-en, .aq-foot) {
+  width:55%; max-width:640px; margin:0; text-shadow:0 1px 6px #0009; overflow-wrap:anywhere;
+}
+#attuneQuoteCard .aq-zh { font-size:clamp(21px,2.45cqw,30px); letter-spacing:.035em; line-height:1.42; color:white; margin-top:3px }
+#attuneQuoteCard .aq-en { font:italic 14px/1.35 Georgia,serif; opacity:1; color:#f1f2f8 }
+#attuneQuoteCard .aq-cite { color:#e2e5ec; opacity:1; font-size:11.5px }
+#attuneQuoteCard .aq-acts { margin-top:6px; gap:7px }
+#attuneQuoteCard .aq-btn {
+  min-height:29px; padding:5px 10px; color:white; background:rgba(21,27,45,.65); border:1px solid rgba(255,255,255,.23);
+  font-size:12px; border-radius:30px; gap:5px;
+}
+#attuneQuoteCard .aq-btn .sf { color:inherit; width:14px; height:14px }
+#attuneQuoteCard .aq-btn:hover { background:#ffffffed; color:#171a2a }
+#attuneQuoteCard #heroSceneBtn { position:absolute; right:14px; bottom:14px; backdrop-filter:blur(9px) }
+#homeEraCard, #placeholder .attune-tile {
+  min-width:0; border:1px solid var(--line); border-radius:17px;
+  padding:16px 19px;
+  background:var(--panel-base);
+  background:color-mix(in srgb, var(--panel-base) 73%, var(--surface-soft));
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  box-shadow:var(--shadow-sm);
+}
+#homeEraCard { display:grid; gap:9px; background-image:linear-gradient(100deg,var(--accent-soft),transparent 36%) }
+.era-top, .era-top h3, .era-dial, .year-track, #homeEraRefreshBtn, .era-step { display:flex; align-items:center }
+.era-top { gap:11px }
+.era-top h3,#homeTrendCard h3 { color:var(--text); font-size:16px; font-weight:680; letter-spacing:.04em; gap:8px; margin:0 }
+.era-top .sf { width:18px;height:18px }
+.era-credit {font-size:11.5px; color:var(--muted)}
+#eraPlayAll { display:inline-flex; align-items:center; margin-left:auto; gap:5px; }
+#eraPlayAll svg { width:12px; height:12px; }
+#homeEraRefreshBtn {gap:5px}
+@container landing (max-width:400px) {
+  .era-top {gap:5px}
+  .era-top h3 {font-size:14px;gap:4px}
+  .era-top button svg {display:none}
+}
+#homeEraRefreshBtn .sf { width:13px;height:13px }
+.era-dial { gap:6px; min-width:0 }
+#eraYear { color:var(--text); font:650 42px/1 var(--font-d); letter-spacing:-.035em; font-variant-numeric:tabular-nums; padding-right:8px }
+.era-step { width:26px; height:36px; flex:none; color:var(--muted); justify-content:center; border-radius:8px }
+.era-step:hover:not(:disabled),.year-track:hover { background:var(--surface-hover);color:var(--text) }
+.era-step:disabled {opacity:.25}
+.era-step .sf { width:18px; height:18px }
+/* Use the width remaining after the user opens the side panels. */
+#viewSearch .search-top-row,#viewSearch .results-wrap #placeholder {
+  width:100%; margin-inline:auto; max-width:clamp(1080px,min(79vw,124vh),1272px);
+}
+#viewSearch:has(#placeholder[hidden]) .search-top-row {max-width:none}
+@media(min-width:881px) {
+  #viewSearch .search-stage-top,#viewSearch .results-wrap,#stageNavBar {padding-inline:clamp(20px,2.1cqw,44px)}
+  #viewSearch .results-wrap #placeholder {padding-top:5px;gap:clamp(12px,1.15cqw,21px)}
+}
+@container stage (max-width:600px) {
+  #viewSearch .search-stage-top,#viewSearch .results-wrap,#stageNavBar {padding-inline:12px}
+}
+@media(min-width:721px) {
+  /* A narrow center column keeps its controls. The dock scrolls independently. */
+  .dock-columns.has-open {
+    max-width:max(258px,calc(100vw - var(--sidebar-w) - 458px));
+    overflow:auto hidden;scrollbar-width:none;overscroll-behavior-inline:contain;
+  }
+  .dock-columns.has-open::-webkit-scrollbar { display:none }
+  .dock-columns .dock-col.open {max-width:100%}
+  .dock-columns.has-open .dock-col:not(.open){display:none}
+}
+#attuneQuoteCard {min-height:clamp(206px,18.25cqw,238px);padding:clamp(16px,1.7cqw,32px) clamp(20px,2cqw,40px)}
+#attuneQuoteCard .aq-zh {font-size:clamp(21px,2.1cqw,36px)}
+#attuneQuoteCard .aq-en {font-size:clamp(14px,1.13cqw,18px)}
+#attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot) {max-width:none}
+#attuneQuoteCard .aq-acts {display:flex;gap:6px}
+#attuneQuoteCard .aq-btn {display:inline-flex;align-items:center;justify-content:center;gap:0;min-width:31px;min-height:31px;padding:6px 8px}
+#attuneQuoteCard .aq-btn span {margin-left:6px}
+#attuneQuoteCard .aq-btn .sf {width:15px;height:15px;flex:none}
+@media(hover:hover) and (pointer:fine) {
+  #attuneQuoteCard .aq-btn span {
+    margin-left:0;white-space:nowrap;max-width:0;overflow:hidden;opacity:0;
+    transition:max-width .24s,opacity .18s,margin-left .24s;
+  }
+  #attuneQuoteCard:is(:hover,:focus-within) .aq-btn span {max-width:130px;opacity:1;margin-left:6px}
+}
+html #attuneQuoteCard.light-scene #quoteScene {background:#d1e3f7}
+html #attuneQuoteCard.light-scene {background-color:#e7ebf6;color:#18223a}
+html #attuneQuoteCard.light-scene::before {
+  background:linear-gradient(99deg,#f6f8fef7 4%,#f5f8ffdf 34%,#f9f9ffc7 48%,transparent 71%);
+}
+html #attuneQuoteCard.light-scene :is(.aq-brand-pill,.aq-en,.aq-zh,.aq-cite,.aq-cat-pill,.aq-hour-tag) {color:inherit;text-shadow:none}
+html #attuneQuoteCard.light-scene .aq-cat-pill { background:#1025550a;border-color:#1d284719 }
+html #attuneQuoteCard.light-scene .aq-pulse span {background:#aa553f}
+html #attuneQuoteCard.light-scene .aq-acts button {color:#192740;background:#ffffff82;border-color:#1d345924}
+html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
+#homeEraCard,#placeholder .attune-tile {padding:clamp(14px,1.35cqw,23px) clamp(16px,1.7cqw,29px)}
+#homeEraCard {
+  gap:10px;grid-template-columns:minmax(0,1fr);isolation:isolate;
+  background-image:radial-gradient(ellipse 50% 120% at 0 0,var(--accent-soft),transparent 96%);
+}
+.era-top{gap:10px;min-width:0}
+.era-top h3,#homeTrendCard h3,#homeCommentCard h3 {font:650 clamp(16px,1.32cqw,19px)/1.3 var(--font-d);letter-spacing:.025em}
+.era-top h3 svg{color:var(--accent)}
+.era-top .btn-subtle,.home-action {
+  height:30px;border:1px solid var(--line);border-radius:99px;background:var(--surface-soft);color:var(--text);font-weight:550;
+}
+.era-top .btn-subtle {padding-inline:12px;font-size:12px}
+.era-top .btn-subtle:hover,.home-action:hover:not(:disabled) {background:var(--surface-hover);color:var(--accent)}
+.era-credit,#homeGenre {font-size:12px;color:var(--muted);letter-spacing:.015em}
+.era-dial {gap:6px}
+#eraYear {font:italic 480 clamp(38px,3.6cqw,56px)/1.04 Georgia,serif;letter-spacing:-.055em;min-width:2.23em;padding:0 4px 4px 0}
+.era-step {height:38px;width:28px}
+#homeEraTabs {
+  display:flex;flex:1;position:relative;min-width:0;scrollbar-width:none;overflow:auto hidden;overscroll-behavior-x:contain;
+  mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent);
+  padding-inline:10px;
+}
+#homeEraTabs button {
+  flex:1 0 clamp(61px,5.35cqw,90px);height:54px;position:relative;outline-offset:-3px;color:var(--muted);
+  font:500 13px/20px var(--font-d);font-variant-numeric:tabular-nums;padding:25px 0 1px;border-radius:10px;
+}
+#homeEraTabs button::before,#homeEraTabs button::after {position:absolute;content:"";bottom:31px}
+#homeEraTabs button::before {left:0;right:0;height:6px;background:linear-gradient(to right,transparent calc(50% - .5px),currentColor calc(50% - .5px),currentColor calc(50% + .5px),transparent calc(50% + .5px)) center/20% 100%;opacity:.56}
+#homeEraTabs button::after {height:12px;left:calc(50% - .5px);width:1px;background:currentColor}
+#homeEraTabs button:hover {color:var(--text);background:var(--surface-soft)}
+#homeEraTabs button[aria-pressed=true] {color:var(--accent);background:var(--accent-soft);font-size:15px;font-weight:730}
+#homeEraTabs button[aria-pressed=true]::after {width:3px;height:17px;border-radius:5px;left:calc(50% - 1.5px);box-shadow:0 0 11px currentColor}
+#placeholder .attune-bento-grid {gap:inherit;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#placeholder .at-head {align-items:center;justify-content:start;gap:9px}
+#homeTrendPlayAllBtn,#homeCmtNextBtn {margin-left:auto}
+.home-action {display:grid;place-items:center;width:30px}
+.home-action .sf {width:15px;height:15px}
+#homeTrendList {grid-template-columns:repeat(2,minmax(0,1fr));align-content:space-between;column-gap:12px;row-gap:6px}
+#homeTrendList .hm-item {padding:4px;gap:11px}
+#homeTrendList .hm-meta strong {font-size:14px;line-height:1.42}
+#homeTrendList .hm-meta small {font-size:12px;line-height:1.45}
+.hm-art {position:relative;flex:none;width:clamp(40px,3.6cqw,54px);aspect-ratio:1;overflow:hidden;border-radius:9px}
+.hm-art .hm-cov {width:100%;height:100%}
+.hm-art .hm-play {position:absolute;inset:0;width:100%;height:100%;border-radius:0;opacity:0}
+#homeTrendList .hm-item:is(:focus-visible,:hover) .hm-play {opacity:1;background:#03092061;color:white}
+#homeCommentCard {isolation:isolate;overflow:hidden;position:relative;background-image:radial-gradient(ellipse farthest-side at 95% 100%,var(--accent-soft),transparent)}
+.hc-quote{display:flex;align-items:flex-start;gap:10px;flex:1;min-width:0;padding:7px 2px 4px}
+.hc-quote>span {font:64px/.92 Georgia,serif;color:var(--accent);opacity:.58;flex:none}
+#homeCmtText {font:560 clamp(17px,1.44cqw,22px)/1.75 Georgia,"Songti SC","STSong","Noto Serif CJK SC",serif;letter-spacing:.028em;
+  align-self:center;white-space:pre-line;text-wrap:pretty;color:var(--text);margin:0;overflow:auto;max-height:7em;overflow-wrap:anywhere;flex:1}
+#homeCmtText.hc-long {font-size:14px;line-height:1.7}
+#homeCmtFoot {padding-top:12px;border-top:1px solid var(--line);display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted)}
+#homeCmtPlayBtn {display:flex;align-items:center;min-width:0;gap:10px;text-align:left;color:var(--text);max-width:58%}
+#homeCmtPlayBtn:hover {color:var(--accent)}
+#homeCmtPlayBtn span {min-width:0}
+#homeCmtCover {width:40px;height:40px;object-fit:cover;border-radius:8px}
+#homeCmtPlayBtn svg {width:15px;flex:none}
+#homeCmtPlayBtn strong,#homeCmtPlayBtn small,#homeCmtUser {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#homeCmtSong {font-size:14px;font-weight:600}
+#homeCmtArtist {font-size:12px;margin-top:2px;color:var(--muted)}
+#homeCmtUser {margin-left:auto;min-width:0}
+.hc-likes {display:flex;align-items:center;gap:5px;flex:none}
+.hc-likes svg {width:14px;height:14px}
+@container landing (min-width:1500px) {
+  #homeTrendList{grid-template-columns:repeat(3,minmax(0,1fr));align-content:space-around}
+  #homeTrendList .hm-meta strong{font-size:15px}
+}
+@container landing (max-width:790px) {#placeholder .attune-bento-grid{grid-template-columns:1fr}}
+@container landing (max-width:540px) {
+  .era-credit{display:none}
+  .era-top {gap:5px}
+  .era-top .btn-subtle {padding-inline:8px;font-size:11px}
+  .era-top h3 {font-size:14px;gap:4px}
+  #eraYear {font-size:29px}
+  .era-dial{gap:1px}
+  .era-step{width:22px}
+  #homeCmtFoot{gap:8px}
+  #attuneQuoteCard {padding:90px 14px 16px}
+  #attuneQuoteCard::before {background:linear-gradient(transparent,#091027c7 42%,#091027e8)}
+  html #attuneQuoteCard.light-scene::before {background:linear-gradient(transparent,#f1f5ffe0 42%,#f1f5ff 76%)}
+  #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot){width:100%}
+  #attuneQuoteCard #heroSceneBtn {bottom:auto;top:10px;right:10px}
+  #attuneQuoteCard #quoteScene {height:54%}
+  #homeEraCard,#placeholder .attune-tile{padding:12px}
+  #homeTrendList .hm-item{gap:7px}
+  #homeTrendList{column-gap:4px}
+}
+@container landing (max-width:370px) {
+  .era-top button svg,.era-top h3 svg{display:none}
+  #homeTrendList {grid-template-columns:1fr}
+  #homeGenre{max-width:85px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+@media(prefers-reduced-motion:reduce){#attuneQuoteCard .aq-pulse span{animation:none} #attuneQuoteCard .aq-btn span{transition:none}}
+
+/* LAN and iOS home-screen mode. Closed side panes must not consume vertical space. */
+.phone-stage-tabs,#phoneStageModes {display:none}
+@media (max-width:720px) {
+  #sideDock:not(.has-open),#sideDock .dock-col:not(.open),.dock-resizer,.sidebar .nav-kbd,.sidebar-live-pills { display:none!important }
+  .workspace .main-stage {width:100%; flex:1 1 100%}
+  .sidebar {bottom:calc(8px + env(safe-area-inset-bottom)); inset-inline:10px; height:54px; width:auto!important; border:1px solid var(--line);border-radius:19px;padding:2px 4px!important}
+  .sidebar .nav-item {padding:5px 6px;font-size:11px;min-width:44px}
+  .stage-nav-bar {padding:calc(3px + env(safe-area-inset-top)) 12px 0;gap:6px}
+  #viewSearch .search-stage-top {padding:6px 10px 9px}
+  .search-top-row {gap:6px}
+  .search-top-row .search-wrap {min-width:calc(100% - 50px)}
+  #searchForm {padding:4px;gap:5px;height:45px}
+  #searchForm input {min-width:0;font-size:16px}
+  #searchForm input::placeholder {font-size:12px}
+  #searchScope button {min-width:40px;padding-inline:3px;font-size:12px}
+  #allSourcesBtn {width:42px;height:44px;justify-content:center;padding:0}
+  #allSourcesBtn :is(span,.chev), #searchStatus:empty {display:none}
+  .player {bottom:calc(71px + env(safe-area-inset-bottom))}
+  .player .np-mini-act,.player .np-badge,.player .np-qual-badge {display:none!important}
+  .player .np-meta {min-width:0}
+  #searchResultsWrap,.discover-bento {padding-bottom:calc(154px + env(safe-area-inset-bottom))}
+  #sideDock.has-open .dock-col.open {width:100%!important;max-width:none;min-width:0;height:100%;padding-bottom:env(safe-area-inset-bottom)}
+  #sideDock.has-open {height:100%;padding:0;width:100%!important}
+  #immersiveOverlay .immersive-inner {
+    display:flex; flex-direction:column; width:100%; padding:calc(72px + env(safe-area-inset-top)) 16px calc(149px + env(safe-area-inset-bottom));
+    transform:none;justify-content:center;gap:0!important;touch-action:pan-y
+  }
+  #immersiveOverlay .immersive-left {display:none;max-width:100%;transform:none;touch-action:none}
+  #immersiveOverlay .immersive-right,#immersiveOverlay .immersive-bubbles,#immBubblesBtn {display:none}
+  #immersiveOverlay[data-page=art] .immersive-left {display:flex}
+  #immersiveOverlay[data-page=art] .immersive-inner {touch-action:none}
+  #immersiveOverlay[data-page=lyrics] .immersive-right {display:flex;height:100%;width:100%;margin:0;max-height:none}
+  #immersiveOverlay[data-page=lyrics] #fxCanvas {opacity:.28!important}
+  #immersiveOverlay .immersive-lyrics-scroll .lr {font-size:clamp(17px,5vw,24px);text-align:center}
+  #immersiveOverlay .vinyl-stage,#immersiveOverlay .vinyl-disc,#immersiveOverlay .immersive-cover {width:min(64vw,36vh);height:min(64vw,36vh)}
+  #immersiveOverlay .vinyl-label {width:52%;height:52%}
+  #immersiveOverlay .immersive-title {overflow-wrap:anywhere}
+  #immersiveOverlay .immersive-topbar {opacity:1;transform:none;padding:calc(8px + env(safe-area-inset-top)) 12px 0}
+  #immersiveOverlay .immersive-topbar :is(.immersive-pill-btn,.imm-top-actions) {pointer-events:auto}
+  body.immersive-active .player {opacity:1;transform:none;pointer-events:auto;left:10px;right:10px;height:62px;bottom:calc(18px + env(safe-area-inset-bottom))}
+  .phone-stage-tabs {display:flex;z-index:5;gap:2px;position:absolute;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#0d122780;padding:3px;border-radius:24px}
+  .phone-stage-tabs button {color:#dde1ef;min-height:40px;min-width:64px;font-size:14px;border-radius:22px}
+  .phone-stage-tabs [aria-pressed=true],#phoneStageModes button[aria-pressed=true] {color:white;background:#ffffff30}
+  #immersiveOverlay[data-page=modes] #phoneStageModes {display:grid;gap:10px;width:min(86vw,340px);overflow:auto}
+  #phoneStageModes h2 {color:white;font-size:19px}
+  #phoneStageModes button {display:grid;gap:4px;background:#111421a6;border:1px solid #ffffff36;border-radius:16px;padding:16px;text-align:left;font-size:16px;color:white}
+  #phoneStageModes small {color:#dde0ee}
+  @media(max-height:490px){
+    #immersiveOverlay .immersive-badges,#immersiveOverlay .immersive-artist {display:none}
+    #immersiveOverlay .vinyl-stage,#immersiveOverlay .vinyl-disc {width:24vh;height:24vh;margin-bottom:5px}
+    #immersiveOverlay .immersive-title {font-size:16px}
+  }
+}
+
+#lyricsScroll .lr:not(.active) {opacity:.77}
+#immersiveOverlay .immersive-lyrics-scroll .lr:not(.active) {color:rgba(246,248,255,.77)}
+#immersiveOverlay :is(.immersive-title,.immersive-artist) {text-shadow:0 1px 7px #0d102caa}
+#homeEraTabs {mask-image:linear-gradient(to right, transparent, black 9px, black calc(100% - 9px), transparent)}
+@media (max-width:720px) {
+  #attuneQuoteCard {background-color:#10162c;background-image:none}
+  #attuneQuoteCard:has(#quoteScene[hidden]) {background-image:var(--scene-art)}
+  #lyricsScroll .lr {font-size:16px}
+  #sideDock .dock-col {padding-bottom:env(safe-area-inset-bottom)}
+  .player .np-title-row .quality-tag {display:none}
+  #homeInspoTabs .inspo-tab,#homeEraTabs button {min-height:42px}
+  .sidebar .nav-item {min-height:44px}
+}

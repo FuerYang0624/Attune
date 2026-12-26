@@ -1,0 +1,6 @@
+#mobSongMoreBtn:not([hidden]),#mobPlazaMoreBtn:not([hidden]) { display:block; padding:10px 23px; min-height:43px; margin:18px auto; border-radius:999px; }
+.create-selector { display:flex; gap:3px; padding:3px; margin:12px 0; border-radius:13px; background:var(--surface-2); }
+.create-selector button { flex:1; min-height:39px; color:var(--muted); font-size:14px; border-radius:10px; }
+.create-selector [aria-pressed=true] { background:var(--surface-strong); color:var(--accent); font-weight:650; }
+#newPlForm,#importPlForm { max-height:calc(100dvh - var(--safe-t) - 35px); overflow-y:auto; }
+#newPlInput,#importPlInput { font-size:16px; }

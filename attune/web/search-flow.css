@@ -1,0 +1,35 @@
+#viewImport #plazaSearchForm { padding-inline:6px; gap:9px }
+#viewImport #plazaSearchForm .search-scope { margin:0; }
+#plazaScope button { min-width:48px; }
+#playlistCreator {
+  margin:auto; padding:0; width:min(414px,calc(100vw - 34px)); max-height:calc(100dvh - 36px);
+  color:var(--text); background:var(--panel-base); border:1px solid var(--line);
+  box-shadow:0 26px 92px rgba(8,12,24,.30); border-radius:22px;
+}
+#playlistCreator::backdrop { background:rgba(8,12,28,.32); backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px) }
+#pcForm { display:grid; gap:16px; padding:20px 22px 22px; }
+.pc-header,.pc-actions,.pc-tabs { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.pc-header h2 { font-size:18px; letter-spacing:.012em }
+#pcClose { display:grid; place-items:center; background:var(--surface-2); border-radius:50%; width:30px; height:30px; color:var(--muted) }
+#pcClose:hover { background:var(--surface-hover); color:var(--text) }
+#pcClose svg { width:16px; height:16px }
+.pc-tabs { background: var(--surface-2); border-radius:12px; padding:3px }
+.pc-tabs button { flex:1; color:var(--muted); font-size:13px; height:34px; border-radius:9px }
+.pc-tabs [aria-pressed=true] { background:var(--surface); color:var(--accent); font-weight:650; box-shadow:var(--shadow-sm) }
+#pcForm input, #pcForm textarea { width:100%; resize:vertical; font:inherit; font-size:14px; line-height:1.6; background:var(--surface); color:var(--text); outline:0; border:1px solid var(--line); padding:10px 12px; border-radius:11px; }
+#pcForm input:focus, #pcForm textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-ring) }
+#pcLinks p,#pcNotice { font-size:12.5px; line-height:1.65; color:var(--muted); margin:6px 0 0 }
+#pcNotice { margin:0; color:var(--text); overflow-wrap:anywhere }
+#pcNotice:empty { display:none }
+#pcSubmit { margin-left:auto; padding:0 20px; min-height:36px }
+#searchMoreBtn:not([hidden]),#plazaLoadMoreBtn { display:block; margin:14px auto 16px; min-height:36px; border-radius:999px; padding-inline:21px; font-size:13px; }
+#plazaLoadMoreWrap { padding-block:4px; }
+@media(max-width:540px){
+  #viewImport #plazaSearchForm {gap:3px; padding-inline:4px}
+  #viewImport #plazaSearchBtn {padding-inline:10px}
+  #plazaScope button {min-width:39px}
+  #viewImport #plazaSearchForm input {font-size:13px;}
+  #viewImport #importForm {flex-wrap:wrap;padding:5px}
+  #viewImport #importUrlInput {flex-basis:100%; order:-1; min-height:36px}
+  #viewImport #importSourceSelect {flex:1; min-width:0}
+}

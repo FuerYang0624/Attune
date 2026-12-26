@@ -1,0 +1,196 @@
+/* Desktop search and public playlists share the selected theme. */
+#searchForm {
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 6px;
+}
+.search-scope {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.search-scope button {
+  min-width: 52px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.search-scope [aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--accent);
+  font-weight: 650;
+}
+#searchForm input { padding: 0 3px; min-height: 32px; }
+#searchForm .search-clear, .search-go, .plaza-clear-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.search-go { color: var(--accent); background: var(--accent-soft); }
+.search-go .sf { width: 17px; height: 17px; }
+.search-go:hover { background: var(--accent); color: var(--btn-ink); }
+#searchStatus:empty, .import-status-row:has(#importStatus:empty) { display: none; }
+#searchSuggestPop .sug-item { min-height: 38px; }
+#viewImport .seg-tab, #viewImport .btn-xs, #viewImport .btn-accent { min-height: 32px; font-size: 13px; }
+#viewImport .import-top-bar { margin-bottom: 15px; }
+#viewImport .charts-sub { font-size: 12.5px; }
+#viewImport .import-form { max-width: none; min-height: 42px; padding-left: 14px; border-radius: 13px; }
+#viewImport .import-form input { font-size: 14px; }
+#viewImport .import-form .btn-accent { padding-inline: 18px; border-radius: 9px; }
+.plaza-filters { display: grid; gap: 5px; margin-top: 13px; }
+.plaza-filter-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.filter-caption { color: var(--muted); font-size: 12.5px; font-weight: 550; }
+.plaza-platform-tabs, .plaza-tags { margin: 0; gap: 3px; align-items: center; }
+.plaza-filter-row :is(.p-pill, .tag-pill), .plaza-featured, #plazaMoreCategories {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.plaza-filter-row button:hover, #plazaMoreCategories:hover { background: var(--surface-hover); }
+.plaza-filter-row button.active, #plazaMoreCategories.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.plaza-featured, #plazaMoreCategories {
+  width: 105px;
+  justify-content: center;
+  border-color: var(--line-2);
+  background: var(--surface-soft);
+  font-family: inherit;
+  text-align: center;
+}
+#plazaMoreCategories { padding-inline: 4px; }
+#plazaMoreCategories :is(option, optgroup) { background: var(--menu-bg); color: var(--text); }
+.plaza-featured .sf { width: 15px; height: 15px; }
+.plaza-featured.active .sf { fill: currentColor; }
+.plaza-grid-wrap { min-height: 0; }
+#plazaPublicHead {
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 15px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+#plazaPublicTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+#plazaPublicHint { margin-right: auto; font-size: 12px; }
+#plazaPublicHead button { flex: none; }
+.plaza-grid { gap: 22px 17px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); }
+.plaza-grid .loading-row { grid-column: 1 / -1; }
+.plaza-card { min-width: 0; }
+.plaza-cover { border-radius: 15px; background: linear-gradient(145deg, var(--accent-soft), var(--surface-2)); }
+.plaza-cover img { position: relative; }
+.plaza-cover-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); opacity: .5; }
+.plaza-cover-fallback .sf { width: 35%; height: 35%; stroke-width: .8; }
+.plaza-cover .plaza-plat-badge, .plaza-count {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border: 1px solid #ffffff30;
+  border-radius: 7px;
+  background: #111422a6;
+  backdrop-filter: blur(12px);
+}
+.plaza-info { width: 100%; padding-top: 10px; }
+.plaza-title { font-size: 13.5px; line-height: 1.45; }
+.plaza-creator { font-size: 12px; line-height: 1.5; }
+:is(.search-scope, #viewImport, #viewCharts, #searchForm, #dailyResults) :is(button, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#chartPlatformPills .p-pill, #chartCatPills .c-cat-pill { min-height: 30px; font-size: 12.5px; }
+#chartsHead .col-rank { text-align: center; }
+#chartsResultsWrap .chart-cols {
+  grid-template-columns: 34px 42px minmax(130px,1fr) minmax(206px,.95fr) 48px 98px !important;
+}
+#chartsResults .plat-badges { flex-wrap: nowrap; align-items: center; gap: 5px; }
+#chartsResults .plat-badge, .reason-cell .reason-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 6px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.36;
+  opacity: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+#chartsResults .plat-badge { --platform-color: var(--accent); min-width: 0; }
+#chartsResults [data-platform="netease"] { --platform-color: #ed5c63; }
+#chartsResults [data-platform="qq"] { --platform-color: #19b788; }
+#chartsResults [data-platform="kuwo"] { --platform-color: #e8a32e; }
+#chartsResults [data-platform="kugou"] { --platform-color: #389cf2; }
+.plat-badge i { flex: none; width: 7px; height: 7px; background: var(--platform-color); border-radius: 50%; }
+.plat-badge .pb-rank { font-variant-numeric: tabular-nums; font-weight: 650; opacity: 1; }
+.plat-badge .sf, .reason-pill .sf { flex: none; width: 14px; height: 14px; color: var(--platform-color, var(--accent)); }
+.reason-cell .reason-pill { background: var(--accent-soft); }
+.reason-cell .reason-pill span, .plat-badge span { overflow: hidden; text-overflow: ellipsis; }
+.pb-more { font-size: 12px; color: var(--muted); }
+#dailyResults .row { height: 52px; grid-template-columns: 38px minmax(100px,1.4fr) minmax(105px,1fr) 43px 118px; }
+@container results (max-width: 680px) {
+  #chartsResultsWrap .chart-cols { grid-template-columns: 32px 40px minmax(94px,1fr) minmax(96px,.9fr) 46px 94px !important; gap: 7px; }
+  #chartsResultsWrap :is(.col-album,.r-album) { display: flex !important; }
+  #chartsResults .plat-badge:nth-child(2), #chartsResults .pb-more { display: none; }
+}
+@container results (max-width: 540px) {
+  #chartsResultsWrap .chart-cols { grid-template-columns: 26px 34px minmax(0,1fr) 90px !important; gap: 0 8px; }
+  #dailyResults .row { grid-template-columns: 36px minmax(0,1fr) 118px !important; gap: 0 8px; }
+  #chartsResultsWrap .chart-cols, #dailyResults .row { padding-inline: 5px; }
+  #chartsResultsWrap :is(.col-album,.col-dur,.r-dur), #dailyResults .r-dur { display: none !important; }
+  #chartsResults .row, #dailyResults .row { height: 73px; grid-template-rows: 44px 25px; }
+  #chartsResults :is(.r-cover,.r-rank,.r-act), #dailyResults :is(.r-cover,.r-act) { grid-row: span 2; }
+  #chartsResults .r-cover { width: 34px; height: 34px; }
+  #chartsResults .r-album { grid-column: 3; grid-row: 2; }
+  #dailyResults .r-album { grid-column: 2; grid-row: 2; display: flex !important; }
+  #chartsResults .plat-badge, .reason-cell .reason-pill { padding: 2px 6px; font-size: 11.5px; }
+}
+@media (max-width: 1130px) {
+  .plaza-filter-row { gap: 9px; }
+  .plaza-filter-row :is(.p-pill,.tag-pill) { padding-inline: 8px; }
+  #plazaMoreCategories, .plaza-featured { width: 96px; }
+}
+@media (max-width: 680px) {
+  .plaza-filter-row { grid-template-columns: 1fr auto; }
+  .filter-caption { display: none; }
+  .plaza-platform-tabs, .plaza-tags { flex-wrap: nowrap; overflow-x: auto; }
+  .plaza-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .search-scope button { min-width: 43px; }
+}
+@media (pointer: coarse) {
+  .search-scope button,.plaza-filter-row button,#plazaMoreCategories,#chartPlatformPills .p-pill,
+  #chartCatPills .c-cat-pill, #viewImport :is(.seg-tab,.btn-xs,.btn-accent) { min-height: 38px; }
+  #searchForm { min-height: 52px; }
+  :is(#searchResultsWrap,#chartsResultsWrap,#dailyResultsWrap) .row-icon-btn { opacity: 1; min-height: 36px; }
+}

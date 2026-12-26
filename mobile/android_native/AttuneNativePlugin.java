@@ -1,6 +1,7 @@
 package io.github.fueryang0624.attune;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -9,6 +10,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -28,6 +30,7 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -37,12 +40,14 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
@@ -340,6 +345,146 @@ public class AttuneNativePlugin extends Plugin {
         notifyListeners("trackDownloadProgress", ev);
     }
 
+    // The bridge receives small, ordered chunks instead of one large base64 image.
+    // Only the temporary file generated for this transfer may be appended to or removed.
+    private File photoPart(String token) throws IOException {
+        if (token == null || !token.matches("attune-photo-[a-zA-Z0-9_-]+[.]part")) {
+            throw new IOException("无效的图片保存任务");
+        }
+        File part = new File(getContext().getCacheDir(), token);
+        if (!part.isFile()) throw new IOException("临时图片不存在");
+        return part;
+    }
+
+    private void copyPhoto(File part, Uri target) throws IOException {
+        try (InputStream input = new FileInputStream(part);
+             OutputStream output = getContext().getContentResolver().openOutputStream(target, "w")) {
+            if (output == null) throw new IOException("无法打开保存位置");
+            byte[] bytes = new byte[65536];
+            for (int n; (n = input.read(bytes)) != -1;) output.write(bytes, 0, n);
+        }
+    }
+
+    private void publishPhoto(File part, String filename, String mime) throws IOException {
+        ContentResolver resolver = getContext().getContentResolver();
+        ContentValues fields = new ContentValues();
+        fields.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+        fields.put(MediaStore.Downloads.MIME_TYPE, mime);
+        fields.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Attune");
+        fields.put(MediaStore.Downloads.IS_PENDING, 1);
+        Uri target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fields);
+        if (target == null) throw new IOException("无法在下载目录创建图片");
+        boolean published = false;
+        try {
+            copyPhoto(part, target);
+            fields.clear();
+            fields.put(MediaStore.Downloads.IS_PENDING, 0);
+            if (resolver.update(target, fields, null, null) < 1) throw new IOException("无法完成图片保存");
+            published = true;
+        } finally {
+            if (!published) resolver.delete(target, null, null);
+        }
+    }
+
+    @PluginMethod
+    public void savePhotoChunk(PluginCall call) {
+        IO_POOL.execute(() -> {
+            File part = null;
+            boolean keep = false;
+            try {
+                String token = call.getString("token", "");
+                if (call.getBoolean("cancel", false)) {
+                    part = photoPart(token);
+                    call.resolve();
+                    return;
+                }
+                int offset = call.getInt("offset", -1);
+                int size = call.getInt("size", 0);
+                if (offset < 0 || size <= offset) throw new IOException("图片长度无效");
+                part = token.isEmpty() && offset == 0
+                        ? File.createTempFile("attune-photo-", ".part", getContext().getCacheDir())
+                        : photoPart(token);
+                byte[] chunk = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+                if (part.length() != offset || chunk.length == 0 || chunk.length > size - offset) {
+                    throw new IOException("图片分片不完整");
+                }
+                try (FileOutputStream stream = new FileOutputStream(part, true)) {
+                    stream.write(chunk);
+                }
+                JSObject result = new JSObject();
+                result.put("token", part.getName());
+                if (part.length() < size) {
+                    keep = true;
+                    call.resolve(result);
+                    return;
+                }
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(part.getPath(), options);
+                String mime = options.outMimeType;
+                if (options.outWidth < 1 || mime == null || !mime.startsWith("image/")) {
+                    throw new IOException("不能识别图片格式");
+                }
+                String extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                if (extension == null) throw new IOException("暂不支持该图片格式");
+                String stem = call.getString("filename", "Attune").replaceFirst("[.][^.]*$", "")
+                        .replaceAll("[^\\p{L}\\p{N} _()-]", "_").trim();
+                if (stem.isEmpty()) stem = "Attune";
+                String filename = stem.substring(0, Math.min(stem.length(), 68)) + "." + extension;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    publishPhoto(part, filename, mime);
+                    result.put("saved", true);
+                    call.resolve(result);
+                } else {
+                    // Older Android uses the system save sheet without broad storage permission.
+                    Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(mime).putExtra(Intent.EXTRA_TITLE, filename);
+                    call.getData().put("photoPart", part.getName());
+                    Activity activity = getActivity();
+                    if (activity == null) throw new IOException("无法打开系统保存窗口");
+                    final File pending = part;
+                    activity.runOnUiThread(() -> {
+                        try {
+                            startActivityForResult(call, save, "photoLocationPicked");
+                        } catch (Exception error) {
+                            pending.delete();
+                            call.reject("无法打开系统保存窗口");
+                        }
+                    });
+                    keep = true;
+                }
+            } catch (Exception error) {
+                call.reject("原图保存失败：" + error.getMessage());
+            } finally {
+                if (!keep && part != null) part.delete();
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void photoLocationPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        IO_POOL.execute(() -> {
+            File part = null;
+            try {
+                part = photoPart(call.getString("photoPart", ""));
+                Intent data = result.getData();
+                if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+                    call.reject("已取消保存");
+                    return;
+                }
+                copyPhoto(part, data.getData());
+                JSObject saved = new JSObject();
+                saved.put("saved", true);
+                call.resolve(saved);
+            } catch (Exception error) {
+                call.reject("原图保存失败：" + error.getMessage());
+            } finally {
+                if (part != null) part.delete();
+            }
+        });
+    }
+
     @PluginMethod
     public void downloadTrack(PluginCall call) {
         final String initialUrl = call.getString("url", "");
@@ -398,6 +543,7 @@ public class AttuneNativePlugin extends Plugin {
                 }
                 long totalBytes = conn.getContentLengthLong();
                 OutputStream out = null;
+                String localUri = "";
                 String savedPath = "Downloads/Attune/" + finalName;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentResolver resolver = ctx.getContentResolver();
@@ -409,6 +555,8 @@ public class AttuneNativePlugin extends Plugin {
                     mediaUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, vals);
                     if (mediaUri != null) {
                         out = resolver.openOutputStream(mediaUri);
+                        if (out == null) throw new IOException("无法写入下载目录");
+                        localUri = mediaUri.toString();
                     }
                 }
                 if (out == null) {
@@ -420,15 +568,20 @@ public class AttuneNativePlugin extends Plugin {
                     }
                     File dest = new File(dir, finalName);
                     out = new FileOutputStream(dest);
+                    localUri = Uri.fromFile(dest).toString();
                 }
 
                 long got = 0;
+                byte[] prefix = new byte[4096];
                 long startMs = System.currentTimeMillis();
                 long lastEmitMs = 0;
                 try (InputStream in = conn.getInputStream(); OutputStream fos = out) {
                     byte[] buf = new byte[65536];
                     int n;
                     while ((n = in.read(buf)) > 0) {
+                        if (got < prefix.length) {
+                            System.arraycopy(buf, 0, prefix, (int) got, Math.min(n, prefix.length - (int) got));
+                        }
                         fos.write(buf, 0, n);
                         got += n;
                         long now = System.currentTimeMillis();
@@ -441,6 +594,9 @@ public class AttuneNativePlugin extends Plugin {
                         }
                     }
                 }
+                if (got <= 0 || (totalBytes > 0 && got != totalBytes)) {
+                    throw new IOException("音频下载不完整，请重试");
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaUri != null) {
                     ContentValues doneVals = new ContentValues();
                     doneVals.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -450,6 +606,11 @@ public class AttuneNativePlugin extends Plugin {
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("path", savedPath);
+                ret.put("localUri", localUri);
+                JSObject probe = new JSObject();
+                inspectAudioHeader(probe, prefix, (int) Math.min(got, prefix.length));
+                probe.put("totalBytes", got);
+                ret.put("probe", probe);
                 ret.put("sizeMb", Math.round((got / 1048576.0) * 100.0) / 100.0);
                 call.resolve(ret);
             } catch (Exception e) {
@@ -616,6 +777,47 @@ public class AttuneNativePlugin extends Plugin {
         });
     }
 
+    // Read the format header in the existing range request. Only a FLAC
+    // STREAMINFO block can substantiate a FLAC sample rate and bit depth here.
+    private static void inspectAudioHeader(JSObject out, byte[] b, int length) {
+        if (length < 4) return;
+        String magic = new String(b, 0, 4, StandardCharsets.US_ASCII);
+        if (length > 10 && magic.startsWith("ID3")) {
+            int size = 0;
+            for (int i = 6; i < 10; i++) size = (size << 7) | (b[i] & 127);
+            if (size + 14 > length) return;
+            b = java.util.Arrays.copyOfRange(b, size + 10, length);
+            length = b.length;
+            magic = new String(b, 0, 4, StandardCharsets.US_ASCII);
+        }
+        if ("fLaC".equals(magic)) {
+            out.put("codec", "flac");
+            if (length < 42 || (b[4] & 127) != 0 || b[5] != 0 || b[6] != 0 || b[7] != 34) return;
+            int sampleRate = ((b[18] & 255) << 12) | ((b[19] & 255) << 4) | ((b[20] & 255) >> 4);
+            int bitDepth = 1 + (((b[20] & 1) << 4) | ((b[21] & 255) >> 4));
+            if (sampleRate >= 8000 && sampleRate <= 768000 && bitDepth >= 4) {
+                out.put("sampleRate", sampleRate);
+                out.put("bitDepth", bitDepth);
+            }
+        } else if ("MAC ".equals(magic)) {
+            out.put("codec", "ape");
+            if (length < 76) return;
+            java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int start = bytes.getInt(8);
+            if (bytes.getShort(4) < 3980 || start < 52 || start > length - 24) return;
+            out.put("sampleRate", bytes.getInt(start + 20));
+            out.put("bitDepth", (int) bytes.getShort(start + 16));
+        } else if (length >= 8 && "ftyp".equals(new String(b, 4, 4, StandardCharsets.US_ASCII))) {
+            out.put("codec", "m4a");
+        } else if ((b[0] & 255) == 255 && (b[1] & 0xe6) == 0xe2) {
+            int version = (b[1] >> 3) & 3, rate = (b[2] >> 2) & 3, idx = (b[2] >> 4) & 15;
+            if (version == 1 || rate == 3 || idx == 0 || idx == 15) return;
+            out.put("codec", "mp3");
+            int[] hz = {44100,48000,32000};
+            out.put("sampleRate", hz[rate] / (version == 3 ? 1 : version == 2 ? 2 : 4));
+        }
+    }
+
     @PluginMethod
     public void probeAudioUrl(PluginCall call) {
         final String targetUrl = call.getString("url", "");
@@ -635,11 +837,12 @@ public class AttuneNativePlugin extends Plugin {
                     if (conn != null) conn.disconnect();
                     URL u = new URL(currentUrl);
                     conn = (HttpURLConnection) u.openConnection();
-                    conn.setConnectTimeout(4500);
-                    conn.setReadTimeout(5500);
+                    conn.setConnectTimeout(3000);
+                    conn.setReadTimeout(3500);
                     conn.setInstanceFollowRedirects(false);
                     conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36");
-                    conn.setRequestProperty("Range", "bytes=0-15");
+                    conn.setRequestProperty("Range", "bytes=0-4095");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
                     code = conn.getResponseCode();
                     if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                         String loc = conn.getHeaderField("Location");
@@ -659,17 +862,30 @@ public class AttuneNativePlugin extends Plugin {
                             if (!"*".equals(tot)) totalBytes = Long.parseLong(tot);
                         } catch (Exception ignored) {}
                     }
-                    if (totalBytes <= 0) {
+                    if (totalBytes <= 0 && code == 200) {
                         long cl = conn.getContentLengthLong();
                         if (cl > 32) totalBytes = cl;
                     }
                 }
-                boolean ok = (code == 200 || code == 206) && !ct.contains("text/html") && !ct.contains("application/json");
+                boolean ok = (code == 200 || code == 206) && !ct.startsWith("text/") && !ct.startsWith("image/") && !ct.contains("json");
                 JSObject ret = new JSObject();
                 ret.put("ok", ok);
                 ret.put("status", code);
                 ret.put("contentType", ct);
                 ret.put("totalBytes", totalBytes);
+                if (ok && conn != null) {
+                    try (InputStream in = conn.getInputStream()) {
+                        byte[] header = new byte[4096];
+                        int got = 0;
+                        while (got < header.length) {
+                            int n = in.read(header, got, header.length - got);
+                            if (n <= 0) break;
+                            got += n;
+                        }
+                        if (got < 4 || header[0] == '<' || header[0] == '{') ret.put("ok", false);
+                        else inspectAudioHeader(ret, header, got);
+                    }
+                }
                 call.resolve(ret);
             } catch (Exception e) {
                 JSObject ret = new JSObject();
@@ -930,12 +1146,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.5.0");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.0");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.5.0");
-            ret.put("versionCode", 30500);
+            ret.put("versionName", "3.6.0");
+            ret.put("versionCode", 30600);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -988,7 +1204,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.5.0");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.0");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

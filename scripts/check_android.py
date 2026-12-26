@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Check the mobile web bundle and, in release CI, the signed APK and its UI."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+WWW = ROOT / "mobile/www"
+APP_ID = json.loads((ROOT / "mobile/capacitor.config.json").read_text())["appId"]
+
+
+def check_web():
+    html = (WWW / "index.html").read_text(encoding="utf-8")
+    assets = re.findall(r'(?:src|href)="\./([^"?]+)', html)
+    for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:
+        if not (WWW / name).stat().st_size:
+            raise ValueError(f"Empty mobile asset: {name}")
+    for module in ("space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css"):
+        if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
+            raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
+    for dep in ("space", "voyage", "weather"):
+        if assets.index(f"{dep}.js") >= assets.index("fx.js"):
+            raise ValueError(f"Load {dep}.js before fx.js")
+    for dep in ("fx", "engine", "years", "timeline", "search-flow", "icons/catalog"):
+        if assets.index(f"{dep}.js") >= assets.index("app.js"):
+            raise ValueError(f"Load {dep}.js before app.js")
+    for path in sorted(WWW.rglob("*.js")):
+        subprocess.run(["node", "--check", str(path)], check=True)
+    print("Mobile resources, script syntax and boot order OK")
+
+
+def check_apk(apk):
+    with ZipFile(apk) as bundle:
+        if bundle.testzip() or not bundle.read("AndroidManifest.xml") or not bundle.read("classes.dex"):
+            raise ValueError("Corrupt Android package")
+        config = json.loads(bundle.read("assets/capacitor.config.json"))
+        if config["appId"] != APP_ID or config.get("server", {}).get("url"):
+            raise ValueError("APK must use the bundled Attune frontend")
+        for path in WWW.rglob("*"):
+            if path.is_file() and not path.name.startswith("."):
+                asset = "assets/public/" + path.relative_to(WWW).as_posix()
+                if bundle.read(asset) != path.read_bytes():
+                    raise ValueError(f"APK payload differs from this build: {asset}")
+    print("APK contains the current mobile UI, effects, icons and offline images")
+
+
+def adb(*args):
+    # Never install on a physically connected phone.
+    return subprocess.check_output(["adb", "-e", *args], text=True, timeout=60).strip()
+
+
+def wait_for_control(name):
+    # Reading the WebView accessibility tree catches a blank page or failed
+    # JS boot even when Android reports the main Activity as successfully opened.
+    deadline = time.monotonic() + 50
+    while time.monotonic() < deadline:
+        path = "/sdcard/attune-ui.xml"
+        try:
+            if not adb("shell", "pidof", APP_ID):
+                raise RuntimeError("Android app stopped after launch")
+            adb("shell", "rm", "-f", path)
+            adb("shell", "uiautomator", "dump", path)
+            tree = ET.fromstring(adb("exec-out", "cat", path))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
+            # During SplashScreen -> WebView transitions the root node may be null.
+            time.sleep(1)
+            continue
+        for node in tree.iter("node"):
+            if node.get("package") == APP_ID and name in (node.get("text", "").strip(), node.get("content-desc", "").strip()):
+                bounds = [int(x) for x in re.findall(r"-?\d+", node.get("bounds", ""))]
+                if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                    return bounds
+        time.sleep(1)
+    raise RuntimeError(f"Mobile UI did not show {name}")
+
+
+def check_boot(apk):
+    if not any(adb("shell", "getprop", prop) == "1" for prop in ("ro.boot.qemu", "ro.kernel.qemu")):
+        raise RuntimeError("Expected a disposable emulator")
+    adb("install", "-r", str(apk))
+    status = adb("shell", "am", "start", "-W", "-S", "-n", f"{APP_ID}/.MainActivity")
+    if "Status: ok" not in status:
+        raise RuntimeError(status)
+    # The effects switch starts hidden and appears only after JS initialization.
+    wait_for_control("播放特效")
+    left, top, right, bottom = wait_for_control("发现")
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    wait_for_control("音乐时光机")
+    print("Installed APK, cold launch and navigation to Discover OK")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk", nargs="?", type=Path)
+    parser.add_argument("--emulator", action="store_true", help="install on a disposable CI emulator")
+    args = parser.parse_args()
+    if args.emulator and not args.apk:
+        parser.error("--emulator requires an APK")
+    check_web()
+    if args.apk:
+        check_apk(args.apk)
+        if args.emulator:
+            check_boot(args.apk)

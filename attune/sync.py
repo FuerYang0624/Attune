@@ -138,6 +138,15 @@ class SyncManager:
             self._save()
         return {"ok": True, "email": email, "signed_in": bool(token)}
 
+    @staticmethod
+    def _validated_backup(payload):
+        fields = ("playlists", "history", "user_comments")
+        if (not isinstance(payload, dict) or not any(k in payload for k in (*fields, "taste"))
+                or any(k in payload and not isinstance(payload[k], list) for k in fields)
+                or not isinstance(payload.get("taste", {}), dict)):
+            raise ValueError("备份文件内容异常，已停止同步")
+        return payload
+
     def _pull_gist(self) -> dict:
         with self._lock:
             token = self._cfg["gist_token"]
@@ -154,9 +163,12 @@ class SyncManager:
             r = requests.get("https://api.github.com/gists", headers=headers, params={"per_page": 30}, timeout=12)
             if r.status_code >= 400:
                 raise ValueError(f"GitHub 鉴权失败 ({r.status_code})，请检查 Token")
-            for g in (r.json() or []):
+            entries = r.json()
+            if not isinstance(entries, list) or not all(isinstance(g, dict) and isinstance(g.get("files"), dict) for g in entries):
+                raise ValueError("Gist 列表不完整，已停止同步")
+            for g in entries:
                 gfiles = g.get("files") or {}
-                if "attune-cloud-sync.json" in gfiles or "lyra-cloud-sync.json" in gfiles:
+                if "attune-cloud-sync.json" in gfiles or "lyra-cloud-sync.json" in gfiles or "attune-sync.json" in gfiles or "lyra-sync.json" in gfiles:
                     gist_id = g["id"]
                     with self._lock:
                         self._cfg["gist_id"] = gist_id
@@ -165,14 +177,14 @@ class SyncManager:
         if not gist_id:
             return {}
         r = requests.get(f"https://api.github.com/gists/{gist_id}", headers=headers, timeout=12)
-        if r.status_code == 404:
-            return {}
         if r.status_code >= 400:
             raise ValueError(f"读取 Gist 失败 ({r.status_code})")
         gfiles = (r.json() or {}).get("files") or {}
-        file_obj = gfiles.get("attune-cloud-sync.json") or gfiles.get("lyra-cloud-sync.json") or {}
+        file_obj = gfiles.get("attune-cloud-sync.json") or gfiles.get("attune-sync.json") or gfiles.get("lyra-cloud-sync.json") or gfiles.get("lyra-sync.json") or {}
         raw = file_obj.get("content") or ""
-        return json.loads(raw) if raw.strip() else {}
+        if file_obj.get("truncated") or not raw.strip():
+            raise ValueError("同步文件不完整，未写入 Gist")
+        return self._validated_backup(json.loads(raw))
 
     def _push_gist(self, bundle: dict):
         with self._lock:
@@ -212,7 +224,9 @@ class SyncManager:
             return {}
         if r.status_code >= 400:
             raise ValueError(f"WebDAV 读取失败 ({r.status_code})，请检查账号或应用密码")
-        return r.json() if r.text.strip() else {}
+        if not r.text.strip():
+            raise ValueError("未读到 WebDAV 备份，已停止同步")
+        return self._validated_backup(r.json())
 
     def _push_webdav(self, bundle: dict):
         with self._lock:
@@ -250,8 +264,10 @@ class SyncManager:
             r = requests.get(f"{url}/rest/v1/lyra_sync", headers=headers, params={"user_id": f"eq.{uid}", "select": "payload"}, timeout=12)
         if r.status_code >= 400:
             raise ValueError(f"Supabase 读取失败 ({r.status_code})，请确认已建 attune_sync 表")
-        rows = r.json() or []
-        return rows[0].get("payload") or {} if rows else {}
+        rows = r.json()
+        if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+            raise ValueError("Supabase 返回格式异常，已停止同步")
+        return self._validated_backup(rows[0].get("payload")) if rows else {}
 
     def _push_supabase(self, bundle: dict):
         with self._lock:
@@ -298,6 +314,9 @@ class SyncManager:
             elif provider == "supabase":
                 remote = self._pull_supabase()
 
+        if not isinstance(remote, dict) or any(k in remote and not isinstance(remote[k], list)
+                                               for k in ("playlists", "history", "user_comments")):
+            raise ValueError("备份结构异常，已停止同步")
         if direction == "push":
             merged = dict(local_bundle)
         elif direction == "pull" and remote:
@@ -385,6 +404,7 @@ def merge_sync_bundles(local: dict, remote: dict) -> dict:
             pid = "favorites" if is_fav else raw_id
             if pid not in pl_map:
                 pl_map[pid] = {
+                    **pl,
                     "id": pid,
                     "name": "我喜欢的音乐" if is_fav else (pl.get("name") or "未命名歌单"),
                     "system": is_fav,
@@ -413,6 +433,11 @@ def merge_sync_bundles(local: dict, remote: dict) -> dict:
             item = _norm_sync_track(raw_item)
             if not item:
                 continue
+            try:
+                stamp = int(float(item.get("played_at") or 0))
+                item["played_at"] = max(0, stamp // 1000 if stamp > 10_000_000_000 else stamp)
+            except (TypeError, ValueError, OverflowError):
+                item["played_at"] = 0
             dk = _sync_track_dedup_key(item)
             prev = hist_map.get(dk)
             if not prev or int(item.get("played_at") or 0) > int(prev.get("played_at") or 0):

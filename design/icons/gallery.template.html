@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attune · 江上明月</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--paper:#f8f7f3;--text:#1d3438;--dim:#657574;--border:#1d35361c;--btn:#eef0ec;--edge:#03262a12}
+  :root.dark{--paper:#101619;--text:#f0f4f2;--dim:#a4b4b3;--border:#b6d2e32b;--btn:#273237;--edge:#d7fdff20;color-scheme:dark}
+  body{margin:0;background:var(--paper);color:var(--text);font:15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  main{max-width:936px;margin:auto;padding:35px 44px 32px}
+  header{display:flex;align-items:center;gap:18px;margin:0 10px 12px}
+  h1{font:600 31px "Songti SC","STSong",serif;letter-spacing:.12em;margin:0}
+  .brand{font-weight:600;font-size:20px;letter-spacing:-.4px;padding-right:18px;border-right:1px solid var(--border)}
+  button,a{display:inline-flex;align-items:center;justify-content:center;border:0;background:none;cursor:pointer;color:inherit;font:inherit;text-decoration:none}
+  button:focus-visible,a:focus-visible{outline:2px solid #248f88;outline-offset:4px}
+  header button,.close,.browse button,a{border-radius:30px;background:var(--btn);font-size:13px;padding:9px 15px}
+  header button{margin-left:auto}
+  section{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:25px}
+  h2{display:flex;grid-column:1/-1;align-items:center;gap:16px;color:var(--dim);font:500 13px/1.3 -apple-system,"PingFang SC",sans-serif;letter-spacing:.14em;margin:0 10px 3px}
+  h2::after{content:"";height:1px;flex:auto;background:var(--border)}
+  .choice{flex-direction:column;gap:14px;border-radius:15px;padding:0;font-weight:500}
+  .face{display:block;width:100%;aspect-ratio:1;border-radius:23%;box-shadow:0 1px 2px var(--edge),0 8px 16px -6px #0d203029;outline:1px solid var(--edge);outline-offset:-1px}
+  .choice img{width:81%;transition:transform .18s}
+  .choice:hover img{transform:translateY(-3px)}
+  .caption{display:flex;align-items:baseline;gap:8px;font-size:16px}
+  .num{font:500 11px ui-monospace,monospace;color:var(--dim);font-variant-numeric:tabular-nums}
+  dialog{border:none;border-radius:24px;background:var(--paper);color:var(--text);width:min(430px,94vw);padding:22px 28px 26px;text-align:center}
+  dialog::backdrop{background:#051017a3;backdrop-filter:blur(9px)}
+  .browse{display:flex;gap:6px;align-items:center;margin-bottom:20px}
+  .browse button{width:34px;height:34px;font-size:18px;padding:0}
+  .browse .close{margin-left:auto}
+  .browse span{font-size:13px;letter-spacing:.08em;margin-left:7px;color:var(--dim)}
+  #large{width:min(76%,33vh);margin:0 auto}
+  h3{font-size:23px;font-weight:600;margin:22px 0 6px}
+  p{color:var(--dim);margin:6px 0 18px;font-size:14px}
+  .samples{display:flex;border-radius:14px;overflow:hidden;margin:0 0 22px;outline:1px solid var(--border)}
+  .samples div{display:flex;gap:11px;align-items:center;justify-content:center;flex:1;background:#eff0f2;padding:10px}
+  .samples div+div{background:#1d242d}
+  .files{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+  .files a:hover,header button:hover,.browse button:hover{background:var(--border)}
+  @media(max-width:660px){
+    .verse{display:none}main{padding:24px 12px}header{gap:10px;margin:0 5px}.brand{font-size:17px;padding-right:10px}h1{font-size:21px}
+    header button{padding:7px 12px;font-size:12px}section{gap:9px;margin-top:24px}
+    .choice{gap:8px}.choice img{width:90%}.caption{font-size:clamp(11px,3vw,14px)}.num{display:none}
+    h2{margin:0 4px 5px}.samples div{gap:6px;padding:10px 4px}
+    dialog{padding:20px 16px}.files a{padding:10px 12px}
+  }
+  @media(prefers-reduced-motion:reduce){.choice img{transition:none}}
+  @media print{header button{display:none}.choice img{box-shadow:none}section{break-inside:avoid}}
+
+</style>
+</head>
+<body>
+<main>
+  <header><span class="brand">Attune</span><h1>江上明月</h1><button id="theme" type="button">深色背景</button></header>
+  <div id="collection"></div>
+</main>
+<dialog aria-labelledby="name">
+  <div class="browse">
+    <button type="button" id="prev" aria-label="上一款">←</button><button type="button" id="next" aria-label="下一款">→</button>
+    <span id="index"></span><button type="button" class="close" aria-label="关闭">×</button>
+  </div>
+  <img class="face" id="large" alt="">
+  <h3 id="name"></h3><p id="description"></p>
+  <div class="samples" aria-label="深浅色背景下的 16、32、48 像素预览"></div>
+  <div class="files"><a download>高清原稿</a><a download>PNG 图标</a><a download>Dock 图标</a></div>
+</dialog>
+<script id="catalog" type="application/json">__ATTUNE_ICON_CATALOG__</script>
+<script>
+  const $ = s => document.querySelector(s);
+  const icons = JSON.parse($('#catalog').textContent).filter(ic => ic.tier !== 'archive');
+  const number = i => String(i + 1).padStart(2,'0');
+  const file = (i,dir) => dir+'/'+number(i)+'-'+icons[i].name+(dir==='SVG'?'.svg':'.png');
+  const dialog = $('dialog');
+  let current = 0;
+  function inspect(i) {
+    current = (i + icons.length) % icons.length;
+    const icon = icons[current];
+    $('#index').textContent = number(current)+' / '+icons.length+'　'+icon.group;
+    $('#large').src = file(current,'PNG');
+    $('#name').textContent = icon.name;
+    $('#description').textContent = icon.desc;
+    $('.samples').innerHTML = '<div></div><div></div>';
+    for(const box of document.querySelectorAll('.samples div')){
+      for(const size of [16,32,48]){
+        const img = new Image(size,size);
+        img.src = file(current,'PNG');
+        img.alt = ''; img.style.width = size+'px'; img.className = 'face';
+        box.append(img);
+      }
+    }
+    const painted = true;
+    $('.files a').textContent = painted ? '高清原稿' : '高清原稿';
+    const folders = [painted ? 'Original' : 'SVG', 'PNG', 'Dock'];
+    document.querySelectorAll('.files a').forEach((link,j)=>link.href=file(current,folders[j]));
+    if(!dialog.open) dialog.showModal();
+  }
+  let row;
+  icons.forEach((icon,i) => {
+    if(i===0 || icon.group!==icons[i-1].group){
+      row = document.createElement('section');
+      const title = document.createElement('h2');
+      title.textContent = icon.group;
+      row.append(title);
+      $('#collection').append(row);
+    }
+    const button = document.createElement('button');
+    button.className = 'choice';
+    button.innerHTML = '<img class="face" alt=""><span class="caption"><span class="num"></span></span>';
+    button.querySelector('img').src = file(i,'PNG');
+    button.querySelector('.num').textContent=number(i);
+    button.querySelector('.caption').append(icon.name);
+    button.onclick = () => inspect(i);
+    row.append(button);
+  });
+  $('#theme').onclick = () => { $('#theme').textContent = document.documentElement.classList.toggle('dark') ? '浅色背景' : '深色背景'; };
+  $('#prev').onclick = () => inspect(current-1);
+  $('#next').onclick = () => inspect(current+1);
+  $('.close').onclick = () => dialog.close();
+  dialog.onkeydown = e => {
+    if(e.key==='ArrowLeft') inspect(current-1);
+    if(e.key==='ArrowRight') inspect(current+1);
+  };
+  dialog.onclick = e => {
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) dialog.close();
+  };
+</script>
+</body>
+</html>

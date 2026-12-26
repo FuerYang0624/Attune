@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#121318" id="metaThemeColor">
+  <meta name="theme-color" content="#121524" id="metaThemeColor">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Attune">
@@ -11,12 +11,17 @@
   <link rel="icon" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./gallery.css">
+  <link rel="stylesheet" href="./search-flow.css">
+<link rel="stylesheet" href="./timeline.css?v=360-chart">
 </head>
 <body data-active-tab="player">
   <!-- Ambient Background Layers: Dynamic Cover Color + Blurred Artwork + Optional User Wallpaper -->
   <div class="bg-scene" aria-hidden="true"></div>
   <div class="bg-cover-wash" id="bgCoverWash" aria-hidden="true"></div>
   <div class="bg-wallpaper" id="bgWallpaper" aria-hidden="true"></div>
+  <canvas id="fxCanvas" aria-hidden="true" hidden></canvas>
+  <canvas id="weatherCanvas" aria-hidden="true" hidden></canvas>
 
   <!-- Dismissible Auto-Update Top Pill -->
   <div class="upd-banner" id="mobUpdateBanner" hidden>
@@ -51,11 +56,15 @@
     <main class="tab-view" id="viewDiscover">
       <div class="discover-top-bar">
         <form class="soda-search-pill" id="searchForm" autocomplete="off">
-          <svg class="sf s-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
-          <input id="searchInput" type="search" placeholder="搜索歌曲、歌手或公开歌单…" enterkeyhint="search" autocomplete="off">
+          <div class="scope-switch" id="searchScopeTabs" role="group" aria-label="搜索类型">
+            <button type="button" class="active" data-sscope="songs" aria-pressed="true">歌曲</button>
+            <button type="button" data-sscope="playlists" aria-pressed="false">歌单</button>
+          </div>
+          <input id="searchInput" type="search" placeholder="歌曲或歌手" aria-label="搜索歌曲或歌手" enterkeyhint="search" autocomplete="off">
           <button type="button" class="s-clear" id="searchClearBtn" hidden aria-label="清除">
             <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
+          <button type="submit" class="search-submit" aria-label="搜索"><svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></button>
         </form>
         <button type="button" class="top-circle-btn" id="discoverScanBtn" title="扫一扫同步电脑" aria-label="扫一扫同步电脑">
           <svg class="sf" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M5 12h14"/></svg>
@@ -70,18 +79,56 @@
           <button type="button" class="text-link-sm" id="clearHistBtn">清空</button>
         </div>
 
-        <!-- Qishui-Inspired Underlined Section Switcher: 为你推荐 | 歌单广场 -->
+        <!-- Qishui-Inspired Underlined Section Switcher: 为你推荐 | 歌单馆 -->
         <div class="soda-subtabs" id="discoverSecTabs">
-          <button type="button" class="soda-subtab active" data-dsec="rec">为你推荐</button>
-          <button type="button" class="soda-subtab" data-dsec="plaza">歌单广场</button>
+            <button type="button" class="soda-subtab active" data-dsec="rec">发现此刻</button>
+          <button type="button" class="soda-subtab" data-dsec="plaza">歌单馆</button>
         </div>
 
         <!-- Section A: 为你推荐 (Atmospheric 2-Column Mood Cards + Daily Picks & Top Charts) -->
         <div id="dsecRec">
+          <section id="yearDeck" class="year-deck" aria-label="音乐时光机" hidden>
+            <header>
+              <h3>音乐时光机</h3>
+              <button type="button" id="yearOpen" aria-haspopup="dialog" aria-label="浏览完整年榜">年榜 <span id="eraCount"></span><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+              <button type="button" id="refreshYears">
+                <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
+                换一批
+              </button>
+            </header>
+            <div id="yearRail" role="group" aria-label="左右滑动选择上榜年份"></div>
+            <div id="yearTracks" role="group" aria-label="上榜歌曲，可左右滑动"></div>
+            <footer>
+              <span id="yearCredit">Hit FM</span>
+              <label class="year-order"><select id="yearOrder" aria-label="时光机排序"><option value="mix">综合</option><option value="rank">原榜</option><option value="taste">偏好</option></select></label>
+              <button type="button" id="playYear">连播这一年</button>
+            </footer>
+          </section>
           <div class="soda-mood-grid" id="sodaMoodGrid"></div>
 
+          <section class="moment" aria-labelledby="momentTitle">
+            <header class="sec-bar">
+              <h3 id="momentTitle">此刻热听</h3>
+              <span class="muted-sm" id="momentStyle"></span>
+              <button type="button" id="momentNext" class="text-link-sm" aria-label="更换热听风格">换风格</button>
+            </header>
+            <div class="moment-tracks" id="momentTracks" aria-label="左右滑动浏览热听曲目"></div>
+            <article class="moment-review" id="momentReview" hidden>
+              <header>
+                <strong>灵魂热评</strong>
+                <span id="momentByline"></span>
+                <button type="button" class="text-link-sm" id="momentAnother">换一条</button>
+              </header>
+              <blockquote id="momentQuote"></blockquote>
+              <button type="button" class="moment-listen" id="momentListen">
+                <svg class="sf-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 20 12 7 20Z"/></svg>
+                <span></span>
+              </button>
+            </article>
+          </section>
+
           <div class="sec-bar">
-            <h3>每日推荐与热歌</h3>
+            <h3>每日精选</h3>
             <div style="display:flex;gap:8px;align-items:center">
               <button type="button" class="text-link-sm" id="chartRefreshBtn">换一批</button>
               <button type="button" class="pill-action-btn" id="discoverPlayAllBtn">
@@ -97,7 +144,7 @@
             <button type="button" class="h-pill" data-chart="new">华语新歌</button>
             <button type="button" class="h-pill" data-chart="classic">经典老歌</button>
             <button type="button" class="h-pill" data-chart="soar">飙升热歌</button>
-            <button type="button" class="h-pill" data-chart="cantonese">粤语欧美</button>
+            <button type="button" class="h-pill" data-chart="cantonese">粤语经典</button>
           </div>
 
           <ul class="track-list" id="chartList">
@@ -105,63 +152,65 @@
           </ul>
         </div>
 
-        <!-- Section B: 歌单广场 (Multi-Platform Public Playlists + Attune Curated) -->
+        <!-- Both playlist searches and browsing use this public collection. -->
         <div id="dsecPlaza" hidden>
-          <div class="h-pills" id="mobPlazaPlatTabs">
-            <button type="button" class="h-pill active" data-mpplat="all">全网精选</button>
-            <button type="button" class="h-pill" data-mpplat="netease">网易云</button>
-            <button type="button" class="h-pill" data-mpplat="qq">QQ音乐</button>
-            <button type="button" class="h-pill" data-mpplat="soda">汽水热单</button>
-            <button type="button" class="h-pill" data-mpplat="kugou">酷狗</button>
-            <button type="button" class="h-pill" data-mpplat="kuwo">酷我</button>
+          <div id="mobPlazaQuery" class="search-res-bar" hidden>
+            <button type="button" class="back-chip-btn" id="mobPlazaQueryBack">
+              <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>返回
+            </button>
+            <strong id="mobPlazaQueryText"></strong>
           </div>
-          <div class="h-pills subtle" id="mobPlazaCatChips"></div>
-
-          <div class="pl-plaza-grid" id="mobPublicPlazaGrid"></div>
-          <div style="text-align:center;margin:12px 0 18px">
-            <button type="button" class="btn-ghost btn-sm" id="mobPlazaMoreBtn">加载更多歌单</button>
+          <div class="filter-line">
+            <span>平台</span>
+            <div class="h-pills" id="mobPlazaPlatTabs" role="group" aria-label="歌单平台">
+              <button type="button" class="h-pill active" data-mpplat="all">全部</button>
+              <button type="button" class="h-pill" data-mpplat="netease">网易云</button>
+              <button type="button" class="h-pill" data-mpplat="qq">QQ音乐</button>
+              <button type="button" class="h-pill" data-mpplat="kugou">酷狗</button>
+              <button type="button" class="h-pill" data-mpplat="kuwo">酷我</button>
+              <button type="button" class="h-pill" data-mpplat="migu">咪咕</button>
+              <button type="button" class="h-pill" data-mpplat="global">Deezer</button>
+            </div>
           </div>
-
-          <div class="sec-bar">
-            <h3>知音时变策展</h3>
-            <small class="muted-sm">随清晨 / 午后 / 深夜自动轮换</small>
+          <div class="filter-line">
+            <span>分类</span>
+            <div class="h-pills" id="mobPlazaCatChips" role="group" aria-label="歌单分类"></div>
+            <button type="button" class="expand-categories" id="mobCatExpandBtn" aria-label="展开全部分类" aria-expanded="false" aria-controls="mobPlazaCatChips">
+              <svg class="sf" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
           </div>
-          <div class="pl-plaza-grid" id="popPlaylistsGrid"></div>
+          <div class="pl-plaza-grid" id="mobPublicPlazaGrid" aria-live="polite"></div>
+          <button type="button" class="btn-ghost btn-sm" id="mobPlazaMoreBtn" hidden>加载更多歌单</button>
         </div>
       </div>
 
-      <!-- Dual-Scope Search Results Area (Search Songs OR Search Playlist Plaza!) -->
       <div id="searchResultsArea" hidden>
         <div class="search-res-bar">
           <button type="button" class="back-chip-btn" id="searchBackExploreBtn">
             <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
             <span>返回</span>
           </button>
-          <div class="scope-switch" id="searchScopeTabs">
-            <button type="button" class="active" data-sscope="songs">单曲</button>
-            <button type="button" data-sscope="playlists">歌单</button>
-          </div>
           <button type="button" class="pill-action-btn" id="searchPlayAllBtn">播放全部</button>
         </div>
 
         <div id="searchSongsPane">
           <div class="h-pills" id="searchSourceTabs">
-            <button type="button" class="h-pill active" data-src="all">综合原版</button>
-            <button type="button" class="h-pill" data-src="qq">QQ音乐</button>
+            <button type="button" class="h-pill active" data-src="all">综合</button>
             <button type="button" class="h-pill" data-src="netease">网易云</button>
+            <button type="button" class="h-pill" data-src="qq">QQ音乐</button>
+            <button type="button" class="h-pill" data-src="soda">汽水导入</button>
             <button type="button" class="h-pill" data-src="kugou">酷狗</button>
             <button type="button" class="h-pill" data-src="kuwo">酷我</button>
+            <button type="button" class="h-pill" data-src="migu">咪咕</button>
           </div>
           <div class="search-meta-row">
             <span id="searchCountTag" class="muted-sm"></span>
             <button type="button" class="text-link-sm" id="togglePreviewBtn" hidden></button>
           </div>
           <ul class="track-list" id="searchList"></ul>
+          <button type="button" id="mobSongMoreBtn" class="btn-ghost btn-sm" hidden>加载更多歌曲</button>
         </div>
 
-        <div id="searchPlaylistsPane" hidden>
-          <div class="pl-plaza-grid" id="searchPlazaGrid"></div>
-        </div>
       </div>
     </main>
 
@@ -172,11 +221,15 @@
       <div class="soda-player-shell" id="playerSwipeStage">
         <!-- Top Bar: Mode Switcher on Left · Desktop Lyrics + Magnifying Glass Search on Right -->
         <header class="sp-topbar">
-          <button type="button" class="sp-mode-btn" id="playerModeBtn" title="切换听歌频道模式">
-            <svg class="sf" viewBox="0 0 24 24"><path d="M4 7h16M4 12h11M4 17h7"/></svg>
-            <span id="playerModeLbl">模式选择</span>
+          <button type="button" class="sp-mode-btn" id="playerModeBtn" aria-haspopup="dialog" aria-controls="modeSelectModal" title="切换听歌模式">
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8m4.5-6v4"/></svg>
+            <span id="playerModeLbl">知音推荐</span>
+            <svg class="sf chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div class="sp-top-right">
+            <button type="button" class="sp-top-ico mob-fx-launch" id="playerFxBtn" aria-label="播放特效" aria-haspopup="dialog" aria-controls="mobFxSheet" hidden>
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c.9 6.5 2.5 8.1 9 9-6.5.9-8.1 2.5-9 9-.9-6.5-2.5-8.1-9-9 6.5-.9 8.1-2.5 9-9ZM19 2v6m-3-3h6"/></svg>
+            </button>
             <button type="button" class="sp-top-ico" id="npDeskLrcLockBtn" hidden title="锁定 / 解锁桌面悬浮歌词">
               <svg class="sf" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
             </button>
@@ -187,43 +240,48 @@
           </div>
         </header>
 
-        <!-- Vertical Swipe Track Stage (Swipe Up = Next, Swipe Down = Prev) -->
+        <!-- Gestures are confined to the player. Buttons and scrubbing keep their native behavior. -->
         <div class="sp-stage-card" id="spStageCard">
           <div class="sp-cover-wrap">
-            <div class="sp-cover-box" id="npArtBox" title="点击进入全屏歌词">
-              <img src="./icon.png" alt="Attune">
+            <div class="sp-cover-box" id="npArtBox" role="button" tabindex="0" aria-label="展开全屏歌词">
+              <img src="./radios/night_drive.jpg" alt="">
             </div>
-            <span class="sp-swipe-hint" id="spSwipeHint">上下滑动切歌</span>
+            <button type="button" id="mobFxCover" aria-label="放大封面" aria-controls="npArtBox" hidden>
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></svg>
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m4 0v6h6M4 14h6v6m4 0v-6h6"/></svg>
+            </button>
           </div>
-
-          <!-- 2-Line Progressive Karaoke Live Lyrics (Tap -> Full-Screen Lyrics) -->
-          <div class="sp-live-lyrics" id="npLiveLrc" title="点击展开全屏歌词">
-            <div class="sp-l1" id="npLrc1">Attune · 知音</div>
-            <div class="sp-l2" id="npLrc2">上下滑动切歌 · 轻点歌词全屏看词</div>
+          <div class="sp-swipe-hint" id="spSwipeHint" aria-label="右滑选模式，上下滑切歌，左滑看歌词">
+            <span><svg class="sf" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>右滑选模式</span>
+            <span><svg class="sf" viewBox="0 0 24 24"><path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/></svg>上下切歌</span>
+            <span><svg class="sf" viewBox="0 0 24 24"><path d="M21 12H3m6-6-6 6 6 6"/></svg>左滑看词</span>
           </div>
-
-          <!-- Song Title + Inline Quality & Audio Source Badges + Artist -->
           <div class="sp-meta-block">
             <div class="sp-title-line">
-              <h1 id="npTitle">正在加载推荐曲目</h1>
-              <button type="button" class="sp-badge" id="npPlayQualBtn" title="点击切换在线播放音质">极高</button>
-              <button type="button" class="sp-badge src" id="npSwitchSrcBtn" title="点击一键切换平台音源">
-                <span id="npSwitchSrcLbl">音源</span>
+              <h1 id="npTitle" aria-live="polite">正在加载推荐曲目</h1>
+              <button type="button" class="sp-act-btn fav" id="npFavBtn" aria-label="喜欢">
+                <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
               </button>
             </div>
             <div class="sp-artist-line">
               <button type="button" class="sp-artist-btn" id="npArtist">—</button>
+              <button type="button" class="sp-badge" id="npPlayQualBtn" title="切换在线播放音质">音质</button>
+              <button type="button" class="sp-badge src" id="npSwitchSrcBtn" title="切换平台音源">
+                <span id="npSwitchSrcLbl">音源</span>
+              </button>
             </div>
           </div>
+          <div class="sp-live-lyrics" id="npLiveLrc" role="button" tabindex="0" aria-label="展开全屏歌词">
+            <div class="sp-l1" id="npLrc1">Attune · 知音</div>
+            <div class="sp-l2" id="npLrc2">轻点这里查看歌词</div>
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </div>
 
-          <!-- Qishui-Style Clean Action Row: Heart · Comments (Full-Screen) · Add Playlist · Download · Queue/More -->
+          <!-- Comments, library actions and queue -->
           <div class="sp-actions-row">
             <div class="sp-act-left">
-              <button type="button" class="sp-act-btn fav" id="npFavBtn" aria-label="喜欢">
-                <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
-              </button>
               <button type="button" class="sp-act-btn cmt" id="plOpenCommentsBtn" aria-label="全屏热评">
-                <svg class="sf-fill" viewBox="0 0 24 24"><path d="M12 3C6.48 3 2 6.92 2 11.75c0 2.45 1.16 4.67 3.03 6.26L4 21.5l3.92-1.56c1.26.36 2.63.56 4.08.56 5.52 0 10-3.92 10-8.75S17.52 3 12 3zm-4 9.75a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm4 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm4 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg>
+                <svg class="sf" viewBox="0 0 24 24"><path d="M21 11c0 4.8-4 8.5-9 8.5-1.3 0-2.6-.2-3.8-.7L3 21l1.4-5.3A8 8 0 0 1 3 11c0-4.8 4-8.5 9-8.5s9 3.7 9 8.5Z"/><path d="M8 11h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.5"/></svg>
                 <sup class="sp-act-cnt" id="plCmtCountBadge">热评</sup>
               </button>
               <button type="button" class="sp-act-btn" id="npAddPlBtn" aria-label="收藏到歌单" title="收进歌单">
@@ -234,7 +292,10 @@
               </button>
             </div>
             <div class="sp-act-right">
-              <button type="button" class="sp-pill-mini" id="npQueueBtn">待播</button>
+              <button type="button" class="sp-pill-mini" id="npQueueBtn" aria-label="待播清单">
+                <svg class="sf" viewBox="0 0 24 24"><path d="M3 5h16M3 11h10M3 17h7m7 0V9l4 1.5"/><ellipse cx="14" cy="18" rx="3" ry="2.5"/></svg>
+                <span id="npQueueCount">待播</span>
+              </button>
               <button type="button" class="sp-dots-btn" id="plMoreMenuBtn" aria-label="更多选项">
                 <svg class="sf-fill" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
               </button>
@@ -244,8 +305,9 @@
 
         <!-- Minimalist Scrubbable Progress Line Right Above Bottom Nav -->
         <div class="sp-seek-wrap">
-          <div class="sp-time-tip" id="spSeekTip" hidden><span id="npCurTime">0:00</span> / <span id="npDurTime">0:00</span></div>
-          <input type="range" class="sp-seek-range" id="npSeek" min="0" max="1000" value="0" aria-label="播放进度">
+          <span id="npCurTime">0:00</span>
+          <input type="range" class="sp-seek-range" id="npSeek" min="0" max="1000" value="0" aria-label="播放进度" aria-valuetext="0:00 / 0:00">
+          <span id="npDurTime">0:00</span>
         </div>
       </div>
     </main>
@@ -257,12 +319,12 @@
       <section class="mine-hero">
         <div class="mine-mosaic" id="mineMosaic" aria-hidden="true"></div>
         <div class="mine-hero-top">
-          <div class="mine-dur-box" id="openAnalyticsCard" title="点击查看详细听歌分析报告">
+          <div class="mine-dur-box" role="button" tabindex="0" id="openAnalyticsCard" title="点击查看详细听歌分析报告">
             <span class="mine-dur-lbl">听歌总时长</span>
             <div class="mine-dur-val">
               <strong id="mineListenHours">0</strong><em>小时</em><strong id="mineListenMins">0</strong><em>分钟</em>
             </div>
-            <span class="mine-analytics-pill">听歌分析与偏好 ›</span>
+            <span class="mine-analytics-pill">听歌偏好 <svg class="sf" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
           </div>
           <div class="mine-top-icons">
             <button type="button" class="top-circle-btn" id="mineSearchBtn" aria-label="搜索">
@@ -278,14 +340,14 @@
         </div>
 
         <div class="mine-profile-row">
-          <img class="mine-avatar" src="./icon.png" alt="Attune">
+          <img class="mine-avatar" data-app-icon src="./icon.png" alt="Attune">
           <div class="mine-prof-txt">
             <strong>Attune · 知音</strong>
             <small id="mineSummaryStats">0 首收藏 · 0 个歌单 · 0 首已下载</small>
           </div>
           <button type="button" class="mine-sync-chip" id="mineQuickSyncBtn">
             <svg class="sf" viewBox="0 0 24 24" width="13" height="13"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M5 12h14"/></svg>
-            <span>扫码同步电脑</span>
+            <span>同步电脑</span>
           </button>
         </div>
       </section>
@@ -295,8 +357,8 @@
         <button type="button" class="soda-subtab active" data-lib="playlists">歌单</button>
         <button type="button" class="soda-subtab" data-lib="favorites">收藏</button>
         <button type="button" class="soda-subtab" data-lib="downloads">下载</button>
-        <button type="button" class="soda-subtab" data-lib="history">历史播放</button>
-        <button type="button" class="soda-subtab" data-lib="journal">我的评论</button>
+        <button type="button" class="soda-subtab" data-lib="history">历史</button>
+        <button type="button" class="soda-subtab" data-lib="journal">评论</button>
       </div>
 
       <!-- Default "歌单" Directory View (Favorites + Created + Imported + History Quick Cards) -->
@@ -344,22 +406,32 @@
   <!-- ==================================================================== -->
   <!-- BOTTOM 3-ENTRY SODA NAVIGATION BAR: 发现 · [单键播放暂停 / 音乐] · 我的 -->
   <!-- ==================================================================== -->
-  <nav class="soda-tabbar" id="tabbar">
-    <button type="button" class="stb-side" data-tab="discover" id="stbDiscover">发现</button>
+  <nav class="soda-tabbar" id="tabbar" aria-label="主导航与播放">
+    <button type="button" class="stb-side" data-tab="discover" id="stbDiscover">
+      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.2 7.8-2.4 6-6 2.4 2.4-6Z"/></svg>发现
+    </button>
 
+    <button type="button" id="stbPrev" class="stb-skip" aria-label="上一首">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 5v14 M18 5.4 8 12l10 6.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </button>
     <button type="button" class="stb-center is-player" id="stbCenterBtn" aria-label="播放或回到播放页">
       <!-- Shown when on Center Player tab: Single Clean Play/Pause Circle! -->
       <span class="stb-play-ring" id="npPlayBtn">
         <svg viewBox="0 0 24 24" width="22" height="22"><polygon points="8,5 19.5,12 8,19" fill="currentColor"/></svg>
       </span>
-      <!-- Shown when on 发现 or 我的 tab: Mini Cover + 音乐 -->
+      <!-- Mini player returns to the track without pausing playback. -->
       <span class="stb-music-pill" id="stbMusicPill">
-        <span class="stb-mini-cov" id="mpCov"><img src="./icon.png" alt=""></span>
-        <em>音乐</em>
+        <span class="stb-mini-cov" id="mpCov"><img data-app-icon src="./icon.png" alt=""></span>
+        <em id="mpTitle">音乐</em>
       </span>
     </button>
 
-    <button type="button" class="stb-side" data-tab="library" id="stbMine">我的</button>
+    <button type="button" id="stbNext" class="stb-skip" aria-label="下一首">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 5v14 M6 5.4 16 12 6 18.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="stb-side" data-tab="library" id="stbMine">
+      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.1"/><path d="M4.5 19.8c0-4 3.4-6.3 7.5-6.3s7.5 2.3 7.5 6.3c0 1.1-1.5 1.2-7.5 1.2s-7.5-.1-7.5-1.2Z"/></svg>我的
+    </button>
   </nav>
 
   <!-- ==================================================================== -->
@@ -373,7 +445,7 @@
           <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
         <div class="fl-song-chip">
-          <img id="flCoverImg" src="./icon.png" alt="">
+          <img id="flCoverImg" data-app-icon src="./icon.png" alt="">
           <div class="fl-song-txt">
             <strong id="flSongTitle">未在播放</strong>
             <small id="flSongArtist">—</small>
@@ -381,6 +453,9 @@
         </div>
         <button type="button" class="fl-mini-play" id="flPlayBtn" aria-label="播放/暂停">
           <svg viewBox="0 0 24 24" width="18" height="18"><polygon points="8,5 19.5,12 8,19" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="fo-icon-btn mob-fx-launch" id="flFxBtn" aria-label="播放特效" aria-haspopup="dialog" aria-controls="mobFxSheet" hidden>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c.9 6.5 2.5 8.1 9 9-6.5.9-8.1 2.5-9 9-.9-6.5-2.5-8.1-9-9 6.5-.9 8.1-2.5 9-9ZM19 2v6m-3-3h6"/></svg>
         </button>
         <button type="button" class="fo-icon-btn" id="flToolsBtn" aria-label="歌词调节">
           <svg class="sf-fill" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
@@ -400,7 +475,7 @@
       </div>
 
       <footer class="fl-bottom">
-        <button type="button" class="fl-desk-pill" id="flDeskLrcBtn">悬浮桌面词</button>
+        <button type="button" class="fl-desk-pill" id="flDeskLrcBtn">桌面歌词</button>
         <div class="fl-bot-icons">
           <button type="button" class="fo-icon-btn" id="flSwitchSrcBtn" title="切换音源">
             <svg class="sf" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3"/></svg>
@@ -466,7 +541,7 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <h2>设置</h2>
-      <span class="ver-pill" data-ver-text>v3.5.0</span>
+      <span class="ver-pill" data-ver-text>v3.6.0</span>
     </header>
 
     <div class="spg-body">
@@ -537,8 +612,8 @@
       </div>
 
       <!-- 3. Audio Quality, Download & Playback Speed -->
-      <div class="card">
-        <div class="card-head"><h2>音质与下载</h2><small>五大平台正式原版优先</small></div>
+      <div class="card" id="mobileAudioSettings">
+        <div class="card-head"><h2>播放与下载</h2><small>网易云、QQ音乐优先</small></div>
         <div class="set-row">
           <div><strong>在线播放音质</strong></div>
           <div class="seg-mini" id="mobPlayQualSeg">
@@ -558,63 +633,87 @@
         </div>
         <div class="set-row">
           <div><strong>播放倍速</strong></div>
-          <div style="display:flex;gap:4px" id="speedBtns">
-            <button type="button" class="btn-ghost btn-sm" data-spd="0.75">0.75x</button>
-            <button type="button" class="btn-ghost btn-sm" data-spd="1">1.0x</button>
-            <button type="button" class="btn-ghost btn-sm" data-spd="1.25">1.25x</button>
-            <button type="button" class="btn-ghost btn-sm" data-spd="1.5">1.5x</button>
+          <div class="seg-mini" id="speedBtns">
+            <button type="button" data-spd="0.75">0.75x</button>
+            <button type="button" data-spd="1">1.0x</button>
+            <button type="button" data-spd="1.25">1.25x</button>
+            <button type="button" data-spd="1.5">1.5x</button>
           </div>
         </div>
         <div class="set-row">
-          <div><strong>车载驾驶横屏大按钮模式</strong><small>手机与平板默认自动匹配，驾车时可开启</small></div>
+          <div><strong>车载模式</strong><small>横屏显示大号播放控件</small></div>
           <button type="button" class="btn-ghost btn-sm" id="mobCarModeBtn">进入车载</button>
         </div>
       </div>
 
       <!-- 4. Themes & HD Wallpapers -->
+      <details class="card" id="mobIconCard" hidden>
+        <summary>
+          <img data-app-icon src="./icon.png" alt="">
+          <span><strong>应用内图标</strong><small id="mobIconDesc" aria-live="polite"></small></span>
+          <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </summary>
+        <div id="mobIconGrid">
+          <div class="card-head"><h2 id="mobIconTitle"></h2><small>手机桌面图标保持不变</small></div>
+          <div id="mobIconColors"></div>
+          <details id="mobIconArchive" hidden>
+            <summary>
+              <strong>往期图标</strong><small id="mobIconArchiveStatus"></small>
+              <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+            </summary>
+            <div class="mob-icon-row"></div>
+          </details>
+        </div>
+      </details>
+
       <div class="card">
-        <div class="card-head"><h2>外观主题与壁纸</h2><small>默认随专辑封面沉浸取色</small></div>
+        <div class="card-head"><h2>主题与壁纸</h2><small>外观设置</small></div>
         <div class="theme-grid" id="themeGridClassic">
-          <button type="button" class="th-btn active" data-th="dark"><span class="th-dot" style="background:linear-gradient(135deg,#3A3A44,#121318)"></span>深空暗夜</button>
+          <button type="button" class="th-btn" data-th="jade_tide"><span class="th-dot" style="background:linear-gradient(135deg,#9fcabf,#fcf7ec)"></span>天青玉瓷</button>
+          <button type="button" class="th-btn" data-th="silk_dawn"><span class="th-dot" style="background:linear-gradient(135deg,#e9b395,#ffeddf)"></span>杏花微雨</button>
+          <button type="button" class="th-btn" data-th="lagoon"><span class="th-dot" style="background:linear-gradient(135deg,#16625d,#05161c)"></span>碧潭月色</button>
+          <button type="button" class="th-btn" data-th="iris"><span class="th-dot" style="background:linear-gradient(135deg,#53407a,#110e22)"></span>暮紫星尘</button>
+          <button type="button" class="th-btn active" data-th="dark"><span class="th-dot" style="background:linear-gradient(135deg,#8C9CCD,#121524)"></span>深靛夜色</button>
           <button type="button" class="th-btn" data-th="kyoto"><span class="th-dot" style="background:linear-gradient(135deg,#34D399,#0F766E)"></span>秘境青岚</button>
           <button type="button" class="th-btn" data-th="aurora"><span class="th-dot" style="background:linear-gradient(135deg,#2DD4BF,#4F46E5)"></span>极光星幕</button>
           <button type="button" class="th-btn" data-th="sunset"><span class="th-dot" style="background:linear-gradient(135deg,#FF6B35,#EC4899)"></span>熔岩暮光</button>
           <button type="button" class="th-btn" data-th="vinyl_noir"><span class="th-dot" style="background:linear-gradient(135deg,#E5BF68,#1C1917)"></span>暗夜黑胶</button>
           <button type="button" class="th-btn" data-th="cyber_neon"><span class="th-dot" style="background:linear-gradient(135deg,#00E5FF,#C026D3)"></span>赛博脉冲</button>
           <button type="button" class="th-btn" data-th="mist_blue"><span class="th-dot" style="background:linear-gradient(135deg,#38BDF8,#6366F1)"></span>蔚蓝晶玻</button>
-          <button type="button" class="th-btn" data-th="light"><span class="th-dot" style="background:linear-gradient(135deg,#FFFFFF,#D1D5DB)"></span>云端瓷白</button>
+          <button type="button" class="th-btn" data-th="light"><span class="th-dot" style="background:linear-gradient(135deg,#FFFEFA,#E3D9CA)"></span>暖白晨光</button>
         </div>
-        <div class="set-row" style="margin-top:10px">
-          <div><strong>自定义壁纸</strong><small id="wpStatus">可从内置壁纸或手机相册选图</small></div>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="btn-ghost btn-sm" id="wpPickBtn">相册选图</button>
-            <button type="button" class="btn-ghost btn-sm" id="wpClearBtn" hidden>恢复封面色</button>
+        <div class="phone-glass-options" role="group" aria-label="玻璃质感">
+          <button type="button" data-mobile-glass="clear">轻透</button>
+          <button type="button" data-mobile-glass="mist">柔雾</button>
+          <button type="button" data-mobile-glass="solid">静读</button>
+        </div>
+        <div class="wallpaper-actions">
+          <button type="button" class="wallpaper-gallery" id="wpGalleryBtn">
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="15.5" cy="9.5" r="1.75"/><path d="m3 16 5-5 6 6 3-3 4 4"/></svg>
+            <span><strong>高清壁纸</strong><small id="wpStatus">跟随专辑封面取色</small></span>
+            <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <div class="wp-source-row">
+            <button type="button" id="wpPickBtn">从相册选择</button>
+            <button type="button" id="wpClearBtn" hidden>恢复封面色</button>
             <input type="file" id="wpFileInput" accept="image/*" hidden>
           </div>
         </div>
-        <div class="h-pills subtle" id="mobWpCats" style="margin-top:6px">
-          <button type="button" class="h-pill active" data-mwpcat="全部">全部</button>
-          <button type="button" class="h-pill" data-mwpcat="山水">山水</button>
-          <button type="button" class="h-pill" data-mwpcat="宇宙">宇宙</button>
-          <button type="button" class="h-pill" data-mwpcat="风景">风景</button>
-          <button type="button" class="h-pill" data-mwpcat="光影">光影</button>
-        </div>
-        <div class="pl-plaza-grid mob-wp-grid" id="mobBuiltinWpGrid" style="margin-top:8px"></div>
         <div id="wpSliders" hidden>
           <div class="set-row">
-            <div><strong>壁纸模糊（<span id="wpBlurVal">10</span>px）</strong></div>
-            <input type="range" id="wpBlurRange" min="0" max="24" step="1" value="10" class="set-slider">
+            <div><strong>壁纸模糊（<span id="wpBlurVal">0</span>px）</strong></div>
+            <input type="range" id="wpBlurRange" aria-label="壁纸模糊" min="0" max="24" step="1" value="0" class="set-slider">
           </div>
           <div class="set-row">
             <div><strong>壁纸暗度（<span id="wpDimVal">50</span>%）</strong></div>
-            <input type="range" id="wpDimRange" min="15" max="82" step="2" value="50" class="set-slider">
+            <input type="range" id="wpDimRange" aria-label="壁纸暗度" min="15" max="82" step="1" value="50" class="set-slider">
           </div>
         </div>
       </div>
 
       <!-- 5. Version Update, Coffee & Legal Disclaimer -->
       <div class="card">
-        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.5.0</small></div>
+        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.0</small></div>
         <div class="set-row">
           <div style="flex:1;min-width:0">
             <strong>应用内自动检查与升级</strong>
@@ -772,19 +871,67 @@
   <!-- ==================================================================== -->
   <!-- PLAYER MODE SELECTOR & MORE OPTIONS SHEETS                           -->
   <!-- ==================================================================== -->
-  <div class="glass-modal" id="modeSelectModal" hidden>
+  <dialog id="mobFxSheet" aria-labelledby="mobFxTitle">
+    <div class="mob-fx-panel">
+      <header class="mob-fx-header">
+        <h3 id="mobFxTitle">播放特效</h3>
+        <button type="button" id="mobFxClear">全部关闭</button>
+        <button type="button" id="mobFxDone" autofocus>完成</button>
+      </header>
+      <div class="mob-fx-layers" role="group" aria-label="特效图层">
+        <button type="button" data-fx-layer="scene">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M5 12C-7 25 28 11 22 7q-.9-.7-3.8-.6"/></svg>
+          <span>背景场景<small id="mobFxSceneName"></small></span>
+        </button>
+        <button type="button" data-fx-layer="weather">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 0 1 2-8 6 6 0 0 1 11 2 3.5 3.5 0 0 1 1 6M9 13l-2 5m7-5-3 8m7-5-1 3"/></svg>
+          <span>前景天气<small id="mobFxWeatherName"></small></span>
+        </button>
+      </div>
+      <small id="mobFxSceneTip" hidden>背景场景将在返回播放页后显示</small>
+      <div class="mob-fx-grid" id="mobFxGrid" role="group"></div>
+      <div class="mob-fx-levels" id="mobFxLevels" role="group" aria-labelledby="mobFxLevelTitle">
+        <span id="mobFxLevelTitle"></span>
+        <button type="button" data-fx-level="soft">轻柔</button>
+        <button type="button" data-fx-level="medium">适中</button>
+        <button type="button" data-fx-level="vivid">浓郁</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="glass-modal" id="modeSelectModal" role="dialog" aria-modal="true" aria-labelledby="modeSelectTitle" hidden>
     <div class="gm-backdrop" id="modeSelectBg"></div>
     <div class="gm-card">
       <div class="mob-dl-head">
-        <h3>选择听歌模式</h3>
-        <button type="button" class="np-top-btn" id="modeSelectCloseBtn"><svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <h3 id="modeSelectTitle">选择听歌模式</h3>
+        <button type="button" class="np-top-btn" id="modeSelectCloseBtn" aria-label="关闭模式选择"><svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="mode-pick-grid" id="modePickList">
-        <button type="button" class="mode-pick-item" data-pmode="taste"><strong>知音个性推荐</strong><small>融合你常听与收藏偏好的专属流</small></button>
-        <button type="button" class="mode-pick-item" data-pmode="hot"><strong>全网热榜连播</strong><small>各大音乐平台实时热歌 Top 100</small></button>
-        <button type="button" class="mode-pick-item" data-pmode="fav"><strong>红心收藏专享</strong><small>只播「我喜欢的音乐」</small></button>
-        <button type="button" class="mode-pick-item" data-pmode="classic"><strong>岁月怀旧金曲</strong><small>华语与粤语黄金年代经典原版</small></button>
-        <button type="button" class="mode-pick-item" data-pmode="soar"><strong>热门飙升新声</strong><small>近期汽水与全网爆火新曲</small></button>
+        <button type="button" class="mode-pick-item" data-pmode="taste">
+          <img src="./radios/chinese_classic.jpg" alt="" loading="lazy">
+          <strong>知音推荐</strong><small>从收藏与最近常听中找灵感</small>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 7"/></svg>
+        </button>
+        <button type="button" class="mode-pick-item" data-pmode="hot">
+          <img src="./radios/global_pop.jpg" alt="" loading="lazy">
+          <strong>全网热榜</strong><small>连续播放热门单曲</small>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 7"/></svg>
+        </button>
+        <button type="button" class="mode-pick-item" data-pmode="fav">
+          <img src="./radios/cafe_jazz.jpg" alt="" loading="lazy">
+          <strong>红心收藏</strong><small>只听标记过喜欢的歌</small>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 7"/></svg>
+        </button>
+        <button type="button" class="mode-pick-item" data-pmode="classic">
+          <img src="./radios/cantonese.jpg" alt="" loading="lazy">
+          <strong>岁月怀旧</strong><small>重温华语和粤语经典</small>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 7"/></svg>
+        </button>
+        <button type="button" class="mode-pick-item" data-pmode="soar">
+          <img src="./radios/night_drive.jpg" alt="" loading="lazy">
+          <strong>飙升新声</strong><small>看看最近流行什么</small>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 7"/></svg>
+        </button>
       </div>
     </div>
   </div>
@@ -827,15 +974,24 @@
     <div class="queue-backdrop" id="plDetailBackdrop"></div>
     <div class="queue-panel pl-detail-panel">
       <div class="queue-head">
-        <div style="min-width:0;padding-right:8px">
-          <strong id="plDetailTitle" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">精选歌单</strong>
+        <img id="plDetailCover" alt="">
+        <div class="pl-detail-info">
+          <strong id="plDetailTitle">公开歌单</strong>
           <small id="plDetailSub" class="muted-sm">加载中…</small>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <button type="button" class="btn-ghost btn-sm" id="plDetailSaveBtn">收藏歌单</button>
-          <button type="button" class="pill-action-btn" id="plDetailPlayAllBtn">播放全部</button>
-          <button type="button" class="btn-ghost btn-sm" id="plDetailCloseBtn">关闭</button>
-        </div>
+        <button type="button" class="top-circle-btn" id="plDetailCloseBtn" aria-label="关闭">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="pl-detail-actions">
+        <button type="button" class="pill-action-btn" id="plDetailPlayAllBtn" disabled>
+          <svg class="sf-fill" viewBox="0 0 24 24" width="14" height="14"><path d="M6 3 21 12 6 21Z"/></svg>
+          播放全部
+        </button>
+        <button type="button" class="btn-ghost btn-sm" id="plDetailSaveBtn" disabled>
+          <svg class="sf" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          收藏歌单
+        </button>
       </div>
       <ul class="track-list" id="plDetailList"></ul>
     </div>
@@ -845,9 +1001,12 @@
   <div class="glass-modal" id="newPlModal" hidden>
     <div class="gm-backdrop" id="newPlBg"></div>
     <form class="gm-card" id="newPlForm">
-      <h3>新建歌单</h3>
-      <p>创建保存在本机的专属歌单，支持与电脑端双向同步。</p>
-      <input id="newPlInput" type="text" maxlength="40" placeholder="输入歌单名称，如：深夜通勤、华语挚爱…" autocomplete="off">
+      <h3>添加歌单</h3>
+      <div class="create-selector" id="newPlSelector">
+        <button type="button" aria-pressed="true" id="createNewTab">新建歌单</button>
+        <button type="button" id="linkFromNewTab">链接导入</button>
+      </div>
+      <input id="newPlInput" type="text" maxlength="60" placeholder="输入歌单名称" autocomplete="off">
       <div class="gm-actions">
         <button type="button" class="btn-ghost btn-sm" id="newPlCancelBtn">取消</button>
         <button type="submit" class="btn-primary btn-sm">创建</button>
@@ -859,9 +1018,13 @@
   <div class="glass-modal" id="importPlModal" hidden>
     <div class="gm-backdrop" id="importPlBg"></div>
     <form class="gm-card" id="importPlForm">
-      <h3>导入外部平台歌单</h3>
-      <p>支持粘贴 <strong>汽水音乐、网易云、QQ音乐、酷狗、酷我、咪咕</strong> 分享文案或链接。</p>
-      <textarea id="importPlInput" rows="4" placeholder="直接粘贴各音乐 App 分享出来的链接或整段文字…"></textarea>
+      <h3>添加歌单</h3>
+      <div class="create-selector">
+        <button type="button" id="createFromLinkTab">新建歌单</button>
+        <button type="button" id="selectLinkTab" aria-pressed="true">链接导入</button>
+      </div>
+      <p>支持网易云、QQ 音乐、汽水、酷狗、酷我、咪咕等。每条链接会保存为独立歌单。</p>
+      <textarea id="importPlInput" rows="4" placeholder="粘贴公开歌单链接或分享文案，可一次粘贴多个链接"></textarea>
       <div class="gm-actions">
         <button type="button" class="btn-ghost btn-sm" id="importPlCancelBtn">取消</button>
         <button type="submit" class="btn-primary btn-sm" id="importPlBtn">立即导入</button>
@@ -896,7 +1059,7 @@
         <button type="button" class="mob-tier-btn" data-pick-dlq="standard"><strong>标准</strong><small>128k</small><em data-mtier-st="standard"></em></button>
         <button type="button" class="mob-tier-btn active" data-pick-dlq="high"><strong>极高</strong><small>320k</small><em data-mtier-st="high"></em></button>
         <button type="button" class="mob-tier-btn" data-pick-dlq="lossless"><strong>无损</strong><small>FLAC</small><em data-mtier-st="lossless"></em></button>
-        <button type="button" class="mob-tier-btn" data-pick-dlq="hires"><strong>Hi-Res</strong><small>母带</small><em data-mtier-st="hires"></em></button>
+        <button type="button" class="mob-tier-btn" data-pick-dlq="hires"><strong>Hi-Res</strong><small>高解析</small></button>
       </div>
       <div class="mob-dl-sec-head">
         <span>选择平台音源版本</span>
@@ -922,12 +1085,16 @@
     <div class="gm-backdrop" id="mobPlayQualBg"></div>
     <div class="gm-card">
       <h3>在线播放音质</h3>
-      <p>切换后自动无感续播当前进度</p>
+      <div class="live-quality" aria-live="polite">
+        <strong id="mobLiveQuality">播放后显示实际音频信息</strong>
+        <small id="mobQualityHint"></small>
+      </div>
+      <p>选择优先音质。切换时若未找到对应版本，将保留当前音频。</p>
       <div class="pick-pl-list">
         <button type="button" class="pick-pl-item" data-pick-pq="standard"><span><strong>标准音质</strong> · 128kbps</span><small class="muted-sm">省流</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="high"><span><strong>极高音质</strong> · 320kbps</span><small class="muted-sm">推荐</small></button>
-        <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span><strong>无损 FLAC</strong> · CD 原声</span><small class="muted-sm">FLAC</small></button>
-        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res 母带</strong> · 高解析</span><small class="muted-sm">Hi-Res</small></button>
+        <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span><strong>无损音质</strong></span><small class="muted-sm">无损编码</small></button>
+        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res</strong></span><small class="muted-sm">高解析</small></button>
       </div>
       <div class="gm-actions">
         <button type="button" class="btn-ghost btn-sm" id="mobPlayQualCancelBtn">关闭</button>
@@ -954,9 +1121,9 @@
     <div class="gm-backdrop" id="mobCoffeeBg"></div>
     <div class="gm-card">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-        <img src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
+        <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.5.0</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.0</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -979,7 +1146,7 @@
     <div class="car-inner">
       <header class="car-topbar">
         <div class="car-brand">
-          <img src="./icon.png" alt="Attune">
+          <img data-app-icon src="./icon.png" alt="Attune">
           <strong>Attune · 车载驾驶模式</strong>
         </div>
         <div class="car-top-right">
@@ -1043,6 +1210,17 @@
   <audio id="audioDirect" preload="auto" playsinline></audio>
   <div class="toast" id="toast"></div>
   <script src="./engine.js"></script>
+  <script src="./icons/catalog.js"></script>
+  <script src="./space.js"></script>
+  <script src="./voyage.js"></script>
+  <script src="./weather.js"></script>
+  <script src="./fx.js"></script>
+  <script src="./timeline.js"></script>
+  <script src="./years.js"></script>
+  <script src="./search-flow.js"></script>
   <script src="./app.js"></script>
+  <script src="./photos.js"></script>
+  <script src="./photo_keywords.js"></script>
+  <script src="./gallery.js"></script>
 </body>
 </html>

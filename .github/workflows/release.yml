@@ -28,6 +28,11 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install -r requirements.txt pyinstaller
+      - name: Check offline audio quality, wallpaper catalog and bilingual search
+        run: |
+          python3 scripts/check_playback.py
+          python3 scripts/check_gallery.py
+          node scripts/check_photo_keywords.cjs
       - name: Build Self-Contained Native macOS App & DMG
         env:
           ATTUNE_SKIP_INSTALL: "1"
@@ -44,13 +49,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build Windows Standalone App
+      - name: Build and smoke-test Windows EXE, ZIP and desktop shortcut
         shell: pwsh
         run: ./desktop/cross_platform/build_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: Attune-Windows-x64
-          path: dist_release/Attune-Windows-x64.zip
+          if-no-files-found: error
+          path: |
+            dist_release/Attune-Windows-x64.exe
+            dist_release/Attune-Windows-x64.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -59,7 +67,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build Linux Standalone Package
+      - name: Build and smoke-test Linux standalone package
         run: bash desktop/cross_platform/build_linux.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -68,6 +76,9 @@ jobs:
 
   build-android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,6 +94,12 @@ jobs:
           npm install
           npx cap add android
           npx cap sync android
+      - name: Configure native services and sign Android build
+        working-directory: mobile
+        env:
+          ATTUNE_ANDROID_STORE_B64: ${{ secrets.ATTUNE_ANDROID_STORE_B64 }}
+          ATTUNE_ANDROID_SIGNING_PASSWORD: ${{ secrets.ATTUNE_ANDROID_SIGNING_PASSWORD }}
+        run: |
           python3 - <<'PY'
           import json, pathlib, re, shutil
 
@@ -93,9 +110,9 @@ jobs:
               shutil.copy(src, pkg_dir / src.name)
 
           # 2. Copy persistent 50-year PKCS12 signing keystore so all future versions can seamlessly upgrade in-place!
-          ks = pathlib.Path("android_native/attune-community.p12")
-          if ks.exists():
-              shutil.copy(ks, pathlib.Path("android/app/attune-community.p12"))
+          import os, base64
+          ks = pathlib.Path("android/app/attune-community.p12")
+          ks.write_bytes(base64.b64decode(os.environ["ATTUNE_ANDROID_STORE_B64"], validate=True))
 
           # 3. Patch android/app/build.gradle with monotonic versionCode, exact versionName, and persistent signingConfig
           pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8")).get("version", "3.0.0")
@@ -112,9 +129,9 @@ jobs:
                   attune {
                       storeFile file("attune-community.p12")
                       storeType "PKCS12"
-                      storePassword "attune_music_open_source"
+                      storePassword System.getenv("ATTUNE_ANDROID_SIGNING_PASSWORD")
                       keyAlias "attune"
-                      keyPassword "attune_music_open_source"
+                      keyPassword System.getenv("ATTUNE_ANDROID_SIGNING_PASSWORD")
                   }
               }
           """
@@ -190,12 +207,44 @@ jobs:
               for xml_p in pathlib.Path("android/app/src/main/res").glob("mipmap-anydpi-v26/ic_launcher*.xml"):
                   xml_p.unlink(missing_ok=True)
           PY
+          unset ATTUNE_ANDROID_STORE_B64
           cd android && chmod +x gradlew && ./gradlew assembleRelease
           mkdir -p ../dist_android
           cp app/build/outputs/apk/release/app-release.apk ../dist_android/Attune-Android.apk
+      - name: Verify release signature and bundled mobile assets
+        run: |
+          apk=mobile/dist_android/Attune-Android.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose "$apk"
+          python3 scripts/check_android.py "$apk"
+      - name: Install and open the signed APK offline on Android 15
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd --name attune-check --package "$image" --force
+          if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -avd attune-check -no-window -no-snapshot \
+            -no-audio -no-boot-anim -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'tail -50 "$RUNNER_TEMP/emulator.log"; adb -e logcat -d -b crash || true' ERR
+          timeout 180 adb -e wait-for-device
+          timeout 300 bash -c 'until adb -e shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb -e shell input keyevent KEYCODE_WAKEUP
+          adb -e shell wm dismiss-keyguard
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb -e shell settings put global "$scale" 0
+          done
+          adb -e shell svc wifi disable
+          adb -e shell svc data disable
+          python3 scripts/check_android.py mobile/dist_android/Attune-Android.apk --emulator
       - uses: actions/upload-artifact@v4
         with:
           name: Attune-Android-APK
+          if-no-files-found: error
           path: mobile/dist_android/Attune-Android.apk
 
   build-ios:
@@ -245,7 +294,7 @@ jobs:
           path: mobile/dist_ios/Attune-iOS-Unsigned.ipa
 
   publish-release:
-    needs: [build-windows, build-linux, build-android]
+    needs: [build-macos, build-windows, build-linux, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -253,25 +302,23 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          sparse-checkout: |
+            docs/RELEASE.md
+          sparse-checkout-cone-mode: false
       - uses: softprops/action-gh-release@v2
         with:
           name: "Attune · 知音 ${{ github.ref_name }}"
-          generate_release_notes: true
-          files: release-assets/*
-
-  publish-macos-release:
-    needs: [build-macos]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Attune-macOS-arm64
-          path: release-macos
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: "Attune · 知音 ${{ github.ref_name }}"
-          files: release-macos/Attune-macOS-*.dmg
+          body_path: source/docs/RELEASE.md
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/Attune-macOS-*.dmg
+            release-assets/Attune-Windows-x64.exe
+            release-assets/Attune-Windows-x64.zip
+            release-assets/Attune-Android.apk
+            release-assets/Attune-Linux-*.tar.gz
 
   publish-ios-release:
     needs: [build-ios]

@@ -11,7 +11,8 @@ import hashlib
 import threading
 import unicodedata
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from itertools import zip_longest
 from urllib.parse import urlparse, parse_qs, urlsplit
 import requests
 
@@ -297,6 +298,26 @@ CHART_JOBS = [
 ]
 
 
+_CHART_SOURCE_PRIORITY = {
+    'QQMusicClient': 6, 'NeteaseMusicClient': 5, 'KugouMusicClient': 4,
+    'SodaMusicClient': 3, 'KuwoMusicClient': 2, 'MiguMusicClient': 1,
+}
+
+
+def _merge_chart_metadata(record, candidate):
+    """Retain the best identified source even when platform requests finish out of order."""
+    def priority(track):
+        return _CHART_SOURCE_PRIORITY.get(track.get('source_id'), 0) if track.get('identifier') else -1
+
+    prefer = bool(candidate.get('source_id')) and priority(candidate) > priority(record)
+    if prefer:
+        record['source_id'] = candidate['source_id']
+        record['identifier'] = candidate['identifier']
+    for key in ('cover_url', 'duration', 'album'):
+        if candidate.get(key) and (prefer or not record.get(key)):
+            record[key] = candidate[key]
+
+
 class ChartAggregator:
     def __init__(self, cache_path: str):
         self._cache_path = cache_path
@@ -404,27 +425,7 @@ class ChartAggregator:
                     }
                     grouped[key] = rec
                 else:
-                    # Prefer cleaner metadata (with cover, duration, album)
-                    if not rec['cover_url'] and item.get('cover_url'):
-                        rec['cover_url'] = item['cover_url']
-                    if not rec['duration'] and item.get('duration'):
-                        rec['duration'] = item['duration']
-                    if not rec['album'] and item.get('album'):
-                        rec['album'] = item['album']
-                    # Strictly prefer QQ Music & NetEase official IDs over secondary/Migu IDs
-                    _src_prio = {
-                        'QQMusicClient': 6,
-                        'NeteaseMusicClient': 5,
-                        'KugouMusicClient': 4,
-                        'KuwoMusicClient': 3,
-                        'SodaMusicClient': 3,
-                        'MiguMusicClient': 1,
-                    }
-                    cur_p = _src_prio.get(rec['source_id'], 0) if rec.get('identifier') else -1
-                    new_p = _src_prio.get(item.get('source_id'), 0) if item.get('identifier') else -1
-                    if new_p > cur_p:
-                        rec['source_id'] = item['source_id']
-                        rec['identifier'] = item.get('identifier') or ''
+                    _merge_chart_metadata(rec, item)
 
                 rec['score'] += rank_pts
                 if item.get('soaring'):
@@ -456,7 +457,7 @@ class ChartAggregator:
             rec['rank'] = idx
             rec['heat'] = max(25, min(100, int(round(rec['score'] / max_score * 100))))
             rec['source'] = f'{rec["platform_count"]}平台热榜' if rec['platform_count'] > 1 else rec['platforms'][0]['label']
-            rec['source_label'] = ' · '.join(f'{p["label"]} #{p["rank"]}' for p in rec['platforms'][:4])
+            rec['source_label'] = ' · '.join(f'{p["label"]} 第{p["rank"]}名' for p in rec['platforms'][:4])
             rec['ext'] = ''
             rec['file_size'] = ''
             rec['lossless'] = False
@@ -1127,7 +1128,7 @@ def build_daily_picks(
         _pick_into(
             bucket_chart, quality_chart, rem_needed,
             lambda x, ak: (
-                f'{x["platform_count"]} 榜共识热歌 · #{x.get("rank", "")}'
+                f'{x["platform_count"]} 个平台上榜'
                 if x.get('platform_count', 0) >= 2 else '全网口碑精选'
             ),
             max_per_artist=1,
@@ -2331,12 +2332,7 @@ def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
                 }
                 grouped[key] = rec
             else:
-                if not rec['cover_url'] and item.get('cover_url'):
-                    rec['cover_url'] = item['cover_url']
-                if not rec['duration'] and item.get('duration'):
-                    rec['duration'] = item['duration']
-                if not rec['album'] and item.get('album'):
-                    rec['album'] = item['album']
+                _merge_chart_metadata(rec, item)
             rec['score'] += rank_pts
             if item.get('soaring'):
                 rec['soaring'] = True
@@ -2398,7 +2394,7 @@ def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
         rec['rank'] = idx
         rec['heat'] = max(25, min(100, int(round(rec['score'] / max_score * 100))))
         rec['source'] = f'{rec["platform_count"]}平台同榜' if rec['platform_count'] > 1 else rec['platforms'][0]['label']
-        rec['source_label'] = ' · '.join(f'{p["label"]} #{p["rank"]}' for p in rec['platforms'][:4])
+        rec['source_label'] = ' · '.join(f'{p["label"]} 第{p["rank"]}名' for p in rec['platforms'][:4])
         rec['ext'] = ''
         rec['file_size'] = ''
         rec['lossless'] = False
@@ -2561,8 +2557,8 @@ def get_category_charts(
 # Open-Web Multi-Platform Playlist Plaza (NetEase HQ / QQ / Migu / Kugou / Kuwo / Qishui / Global Deezer & Audius)
 # ---------------------------------------------------------------------------
 PLAZA_PLATFORMS = [
-    {'id': 'all',     'label': '全网精选'},
-    {'id': 'hq',      'label': '口碑精品'},
+    {'id': 'all',     'label': '全部平台'},
+    {'id': 'hq',      'label': '精选'},
     {'id': 'netease', 'label': '网易云'},
     {'id': 'qq',      'label': 'QQ 音乐'},
     {'id': 'migu',    'label': '咪咕音乐'},
@@ -2573,7 +2569,7 @@ PLAZA_PLATFORMS = [
 ]
 
 PLAZA_CATEGORIES = [
-    '全部精选', '华语', '流行', '经典老歌', '抖音热歌', '粤语',
+    '全部', '华语', '流行', '经典老歌', '抖音热歌', '粤语',
     '欧美', '日韩', 'ACG动漫', '古风', '说唱', 'R&B', '电子',
     '爵士', '民谣', '摇滚', '纯音乐', '学习专注', '深夜治愈',
     '助眠白噪', '咖啡下午茶', '运动燃脂', '驾车兜风', '影视原声', 'KTV必点',
@@ -2973,101 +2969,75 @@ def _browse_global_plaza(category: str = '全部精选', keyword: str = '', limi
     return out[:limit]
 
 
-def browse_plaza_playlists(platform: str = 'all', category: str = '全部精选', keyword: str = '', limit: int = 36, page: int = 1):
+def browse_plaza_playlists(platform: str = 'all', category: str = '全部', keyword: str = '',
+                           limit: int = 36, page: int = 1, featured: bool = False, refresh: bool = False):
     plat = (platform or 'all').strip().lower()
-    cat = (category or '全部精选').strip() or '全部精选'
+    # Keep the existing provider category keys and older clients compatible.
+    cat = (category or '').strip()
+    if cat in ('', '全部', '全部分类'):
+        cat = '全部精选'
     kw = (keyword or '').strip()
+    if kw and cat != '全部精选' and cat.casefold() not in kw.casefold():
+        kw = f'{kw} {cat}'
+    if featured and plat == 'all':
+        plat = 'hq'
     page = max(1, int(page or 1))
-    cache_key = f'{plat}::{cat}::{kw}::{limit}::{page}'
+    cache_key = (plat, cat, kw, limit, page, featured)
     with _PLAZA_BROWSE_LOCK:
         hit = _PLAZA_BROWSE_CACHE.get(cache_key)
-        if hit and (time.time() - hit['ts'] < 1800):
+        if not refresh and hit and (time.time() - hit['ts'] < 1800):
             return hit['items']
 
     fetchers = {
-        'hq':      _browse_netease_hq,
         'netease': _browse_netease_plaza,
         'qq':      _browse_qq_plaza,
-        'migu':    _browse_migu_plaza,
         'kugou':   _browse_kugou_plaza,
         'kuwo':    _browse_kuwo_plaza,
+        'migu':    _browse_migu_plaza,
         'soda':    _browse_soda_plaza,
         'global':  _browse_global_plaza,
     }
 
-    items = []
-    if plat == 'hq':
-        # Combine NetEase HighQuality + QQ High-Listen + Global Deezer Editors for maximum quality!
-        per = max(8, (limit + 2) // 3)
-        buckets = {}
-        hq_jobs = {'hq': _browse_netease_hq, 'qq': _browse_qq_plaza, 'global': _browse_global_plaza}
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            futs = {pool.submit(fn, cat, kw, per, page): name for name, fn in hq_jobs.items()}
-            for fut in as_completed(futs, timeout=10):
-                try:
-                    buckets[futs[fut]] = fut.result() or []
-                except Exception:
-                    buckets[futs[fut]] = []
-        seen_names = set()
-        idx = 0
-        while len(items) < limit:
-            progressed = False
-            for name in ('hq', 'qq', 'global'):
-                arr = buckets.get(name) or []
-                if idx < len(arr):
-                    pl = arr[idx]
-                    nk = re.sub(r'\s+', '', (pl.get('name') or '').lower())
-                    if nk and nk not in seen_names:
-                        seen_names.add(nk)
-                        items.append(pl)
-                    progressed = True
-                    if len(items) >= limit:
-                        break
-            if not progressed:
-                break
-            idx += 1
-    elif plat in fetchers:
-        items = fetchers[plat](category=cat, keyword=kw, limit=limit, page=page)
+    if plat in fetchers:
+        # A manual platform choice also applies when the user enables Featured.
+        fetcher = _browse_netease_hq if featured and plat == 'netease' else fetchers[plat]
+        size = min(limit * 2, 60) if featured else limit
+        items = fetcher(category=cat, keyword=kw, limit=size, page=page)
+        if featured:
+            items = sorted(items, key=lambda pl: int(pl.get('play_count') or 0), reverse=True)[:limit]
     else:
-        # Interleave across ALL 7 open-web engines concurrently!
-        all_jobs = {
-            'hq':      _browse_netease_hq,
-            'qq':      _browse_qq_plaza,
-            'migu':    _browse_migu_plaza,
-            'kugou':   _browse_kugou_plaza,
-            'kuwo':    _browse_kuwo_plaza,
-            'soda':    _browse_soda_plaza,
-            'global':  _browse_global_plaza,
-        }
-        per_plat = max(6, (limit + 5) // 5)
-        buckets = {}
-        with ThreadPoolExecutor(max_workers=7) as pool:
-            futs = {pool.submit(fn, cat, kw, per_plat, page): name for name, fn in all_jobs.items()}
-            for fut in as_completed(futs, timeout=11):
-                name = futs[fut]
-                try:
-                    buckets[name] = fut.result() or []
-                except Exception:
-                    buckets[name] = []
-        order = ['hq', 'qq', 'migu', 'kugou', 'kuwo', 'soda', 'global']
-        seen_names = set()
-        idx = 0
-        while len(items) < limit:
-            progressed = False
-            for name in order:
-                arr = buckets.get(name) or []
-                if idx < len(arr):
-                    pl = arr[idx]
-                    nk = re.sub(r'\s+', '', (pl.get('name') or '').lower())
-                    if nk and nk not in seen_names:
-                        seen_names.add(nk)
-                        items.append(pl)
-                    progressed = True
-                    if len(items) >= limit:
-                        break
-            if not progressed:
+        if plat == 'hq':
+            jobs = [_browse_netease_hq, _browse_qq_plaza, _browse_global_plaza]
+            per = max(8, (limit + 2) // 3)
+        else:
+            jobs = list(fetchers.values())
+            per = max(6, (limit + 5) // 5)
+
+        # One slow or unavailable platform must not discard the other results.
+        # Read completed futures in submission order so the grid stays stable.
+        pool = ThreadPoolExecutor(max_workers=len(jobs))
+        buckets = []
+        try:
+            futures = [pool.submit(fn, cat, kw, per, page) for fn in jobs]
+            done, _ = wait(futures, timeout=10)
+            for future in futures:
+                if future in done and not future.exception():
+                    buckets.append(future.result() or [])
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        seen = set()
+        items = []
+        for row in zip_longest(*buckets):
+            for pl in row:
+                if not pl:
+                    continue
+                name = re.sub(r'\s+', '', (pl.get('name') or '').casefold())
+                if name and name not in seen:
+                    seen.add(name)
+                    items.append(pl)
+            if len(items) >= limit:
                 break
-            idx += 1
+        items = items[:limit]
 
     if items:
         with _PLAZA_BROWSE_LOCK:

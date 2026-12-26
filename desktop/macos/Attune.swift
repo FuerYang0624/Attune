@@ -1,3 +1,5 @@
+import UniformTypeIdentifiers
+import ImageIO
 import Cocoa
 import WebKit
 import MediaPlayer
@@ -10,7 +12,7 @@ import Darwin
 //
 // Highlights:
 //   - Genuine macOS NSVisualEffectView on full-height Sidebar (.sidebar) & Mini Player
-//   - 10 Live-Switchable App Icons incl. 4 Prestige Editions (Dock + Finder!)
+//   - Live-switchable app icons (Dock and Finder)
 //   - Three Native Modes: Full Window · Floating Mini Player (⌘⇧M) · Pure Cinema Immersive
 //   - macOS Hardware Media Keys & Control Center Now Playing with Artwork
 //   - Pro Borderless Desktop Lyrics Studio:
@@ -25,8 +27,40 @@ import Darwin
 private let kDefaultRepoRoot = NSString(string: "~/Code/Attune").expandingTildeInPath
 private let kUserDataDir     = NSString(string: "~/.attune").expandingTildeInPath
 private let kDefaultPort     = 5050
+private let kDefaultAppIconId = "attune_moon_ru"
 private let kSidebarWidth: CGFloat = 212
 private let kPlayerHeight: CGFloat = 72
+
+// Verify the container and ImageIO decoder independently. Always save original bytes.
+private enum WallpaperFormat: String {
+    case jpeg = "jpg", png
+
+    var contentType: UTType { self == .png ? .png : .jpeg }
+    func accepts(_ suffix: String) -> Bool {
+        suffix.lowercased() == rawValue || (self == .jpeg && suffix.lowercased() == "jpeg")
+    }
+
+    init?(data: Data) {
+        guard data.count <= 12 * 1024 * 1024 else { return nil }
+        if data.starts(with: [0xff, 0xd8, 0xff]), data.suffix(2).elementsEqual([0xff, 0xd9]) {
+            self = .jpeg
+        } else if data.starts(with: [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
+                  data.suffix(12).elementsEqual([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]) {
+            self = .png
+        } else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source), type as String == contentType.identifier,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              min(width, height) >= 1080, max(width, height) >= 1920,
+              width <= 40_000_000 / height else { return nil }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 96] as CFDictionary
+        guard CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
+    }
+}
 
 private enum PrefKey {
     static let lyricsVisible  = "AttuneDesktopLyricsVisible"
@@ -203,6 +237,16 @@ private func makeCoverDerivedPalette(r: CGFloat, g: CGFloat, b: CGFloat) -> Lyri
 
 @MainActor
 final class TitlebarDragView: NSView {
+    // Coordinates here are in window points, measured from the upper left.
+    // An event outside the published areas must reach WebKit unchanged.
+    var regions: [NSRect] = []
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let parent = superview else { return nil }
+        let topPoint = NSPoint(x: point.x, y: parent.isFlipped ? point.y : parent.bounds.maxY - point.y)
+        guard regions.contains(where: { $0.contains(topPoint) }) else { return nil }
+        return super.hitTest(point)
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { window?.zoom(nil); return }
         window?.performDrag(with: event)
@@ -1549,7 +1593,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var lastBackendError: String = ""
     private var pendingDownloads: [ObjectIdentifier: URL] = [:]
     private var currentThemeSetting: String = "system"
-    private var currentIconId: String = "attune_zen_ink"
+    private var currentIconId = kDefaultAppIconId
     private var isMiniMode: Bool = false
     private var savedFullWindowFrame: NSRect = NSRect(x: 0, y: 0, width: 1240, height: 790)
     private var lastArtworkURL: String = ""
@@ -1558,14 +1602,10 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         PrefKey.migrateLegacyDefaultsIfNeeded()
-        if !UserDefaults.standard.bool(forKey: "AttuneZenLineIconMigratedV25") {
-            UserDefaults.standard.set(true, forKey: "AttuneZenLineIconMigratedV25")
-            UserDefaults.standard.set("attune_zen_ink", forKey: PrefKey.appIconId)
-            currentIconId = "attune_zen_ink"
-            applyAppIcon("attune_zen_ink", persistToBundle: true)
-        } else {
-            currentIconId = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? "attune_zen_ink"
-            applyAppIcon(currentIconId, persistToBundle: false)
+        // Restore a previous choice before the web view requests the native state.
+        let savedIcon = UserDefaults.standard.string(forKey: PrefKey.appIconId) ?? kDefaultAppIconId
+        if !applyAppIcon(savedIcon, persistToBundle: false), savedIcon != kDefaultAppIconId {
+            applyAppIcon(kDefaultAppIconId, persistToBundle: false)
         }
 
         setupAppMainMenu()
@@ -1622,27 +1662,33 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
     }
 
-    // MARK: - Live Dynamic 6-Style Icon Switcher (Dock + Finder!)
+    // MARK: - App icon (Dock + Finder)
 
-    private func applyAppIcon(_ iconId: String, persistToBundle: Bool) {
-        let safe = iconId.replacingOccurrences(of: "/", with: "").replacingOccurrences(of: "..", with: "")
+    @discardableResult
+    private func applyAppIcon(_ iconId: String, persistToBundle: Bool) -> Bool {
+        guard iconId.range(of: #"^attune_[a-z0-9_]+\z"#, options: .regularExpression) != nil else { return false }
         let candidates = [
-            Bundle.main.resourceURL?.appendingPathComponent("icons/\(safe).png").path,
-            "\(kDefaultRepoRoot)/desktop/macos/icons/\(safe).png",
-            "\(kDefaultRepoRoot)/attune/web/assets/icons/\(safe).png",
+            Bundle.main.resourceURL?.appendingPathComponent("icons/\(iconId).png").path,
+            "\(kDefaultRepoRoot)/desktop/macos/icons/\(iconId).png",
+            "\(kDefaultRepoRoot)/attune/web/assets/icons/\(iconId).png",
         ].compactMap { $0 }
 
         for p in candidates {
             if FileManager.default.fileExists(atPath: p), let img = NSImage(contentsOfFile: p) {
-                currentIconId = safe
-                UserDefaults.standard.set(safe, forKey: PrefKey.appIconId)
+                currentIconId = iconId
                 NSApp.applicationIconImage = img
-                if persistToBundle && Bundle.main.bundlePath.hasSuffix(".app") {
-                    NSWorkspace.shared.setIcon(img, forFile: Bundle.main.bundlePath, options: [])
+                if persistToBundle {
+                    UserDefaults.standard.set(iconId, forKey: PrefKey.appIconId)
+                    if Bundle.main.bundlePath.hasSuffix(".app") {
+                        // Returning to the default restores the bundled icon for future updates.
+                        let customIcon = iconId == kDefaultAppIconId ? nil : img
+                        NSWorkspace.shared.setIcon(customIcon, forFile: Bundle.main.bundlePath, options: [])
+                    }
                 }
-                return
+                return true
             }
         }
+        return false
     }
 
     // MARK: - Main Window (Glass ONLY on Sidebar + Bottom Player Bar!)
@@ -1697,10 +1743,12 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         sidebarDragView = TitlebarDragView()
         sidebarDragView.translatesAutoresizingMaskIntoConstraints = false
+        sidebarDragView.regions = [NSRect(x: 74, y: 0, width: kSidebarWidth - 74, height: 36)]
         container.addSubview(sidebarDragView)
 
         topEdgeDragView = TitlebarDragView()
         topEdgeDragView.translatesAutoresizingMaskIntoConstraints = false
+        topEdgeDragView.regions = [NSRect(x: kSidebarWidth, y: 0, width: 4096, height: 10)]
         container.addSubview(topEdgeDragView)
 
         playerVibrancyHeight = playerVibrancy.heightAnchor.constraint(equalToConstant: kPlayerHeight)
@@ -1718,13 +1766,13 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
             sidebarDragView.topAnchor.constraint(equalTo: container.topAnchor),
             sidebarDragView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 74),
-            sidebarDragView.widthAnchor.constraint(equalToConstant: kSidebarWidth - 74),
+            sidebarDragView.widthAnchor.constraint(equalToConstant: 246),
             sidebarDragView.heightAnchor.constraint(equalToConstant: 36),
 
             topEdgeDragView.topAnchor.constraint(equalTo: container.topAnchor),
-            topEdgeDragView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: kSidebarWidth),
+            topEdgeDragView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 74),
             topEdgeDragView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            topEdgeDragView.heightAnchor.constraint(equalToConstant: 16),
+            topEdgeDragView.heightAnchor.constraint(equalToConstant: 66),
         ])
         playerVibrancy.isHidden = true
 
@@ -2034,10 +2082,10 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     // MARK: - Backend Engine Lifecycle
 
     private func loadBootSplashHTML() {
-        let darkThemes: Set<String> = ["dark", "cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold"]
+        let darkThemes: Set<String> = ["dark", "cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold", "lagoon", "iris"]
         let isDark = darkThemes.contains(currentThemeSetting) || (currentThemeSetting == "system" && systemPrefersDark())
         let lightMap: [String: String] = [
-            "paper": "#FAF7F2", "mist_blue": "#F0F6FF", "sakura_glass": "#FFF4F7",
+            "jade_tide": "#E5F4EE", "silk_dawn": "#FFF2E7", "paper": "#FAF7F2", "mist_blue": "#F0F6FF", "sakura_glass": "#FFF4F7",
             "mint_dew": "#EFFAF6", "lavender_frost": "#F5F3FF",
         ]
         let bg = isDark ? "#1C1C1E" : (lightMap[currentThemeSetting] ?? "#FFFFFF")
@@ -2250,8 +2298,8 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func applyWindowTheme(_ theme: String) {
         currentThemeSetting = theme
         UserDefaults.standard.set(theme, forKey: PrefKey.lastTheme)
-        let darkScenic: Set<String> = ["cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold"]
-        let lightPastel: Set<String> = ["mist_blue", "sakura_glass", "mint_dew", "lavender_frost"]
+        let darkScenic: Set<String> = ["cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold", "lagoon", "iris"]
+        let lightPastel: Set<String> = ["mist_blue", "sakura_glass", "mint_dew", "lavender_frost", "jade_tide", "silk_dawn"]
         let nativeGlass = isNativeGlassTheme(theme)
 
         if theme == "system" {
@@ -2351,11 +2399,84 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     // MARK: - WKScriptMessageHandler (JS -> Native Swift)
 
+    // The native picker is separate from the app background setting. Never accept a
+    // filesystem path or a remote URL from web content.
+    private func handleWallpaper(_ message: WKScriptMessage, _ body: [String: Any]) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1",
+              origin.protocol == "http", origin.port == activePort else { return }
+        let finish: (String) -> Void = { [weak self] result in
+            self?.evalJS("window.attunePhotoResult?.('\\(result)')")
+        }
+        guard let base64 = body["data"] as? String, base64.utf8.count <= 16 * 1024 * 1024,
+              let data = Data(base64Encoded: base64), let format = WallpaperFormat(data: data),
+              let desktop = body["desktop"] as? Bool else {
+            finish("error")
+            return
+        }
+        if !desktop {
+            let picker = NSSavePanel()
+            let name = (body["filename"] as? String ?? "Attune") as NSString
+            picker.nameFieldStringValue = (name.lastPathComponent as NSString).deletingPathExtension + "." + format.rawValue
+            picker.allowedContentTypes = [format.contentType]
+            picker.allowsOtherFileTypes = false
+            picker.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            picker.beginSheetModal(for: mainWindow) { response in
+                guard response == .OK, let destination = picker.url else { finish("cancel"); return }
+                guard format.accepts(destination.pathExtension) else { finish("error"); return }
+                do {
+                    try data.write(to: destination, options: .atomic)
+                    finish("ok")
+                } catch { finish("error") }
+            }
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "将这张图片设为 Mac 桌面壁纸？"
+        alert.informativeText = "仅更换当前窗口所在显示器的桌面。知音的应用背景不会改变。"
+        alert.addButton(withTitle: "设置壁纸")
+        alert.addButton(withTitle: "取消").keyEquivalent = "\\u{1b}"
+        alert.beginSheetModal(for: mainWindow) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { finish("cancel"); return }
+            guard let screen = self?.mainWindow.screen ?? NSScreen.main else { finish("error"); return }
+            do {
+                let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                            appropriateFor: nil, create: true)
+                    .appendingPathComponent("Attune/Wallpapers", isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let url = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(format.rawValue)
+                try data.write(to: url, options: .atomic)
+                do {
+                    try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+                    finish("ok")
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    finish("error")
+                }
+            } catch { finish("error") }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "attune", let body = message.body as? [String: Any],
               let type = body["type"] as? String else { return }
 
         switch type {
+        case "titlebar":
+            guard message.frameInfo.isMainFrame, message.webView === webView,
+                  let width = body["width"] as? Double, width > 0,
+                  let start = body["start"] as? Double, let end = body["end"] as? Double,
+                  let sidebar = body["sidebar"] as? Double, let depth = body["depth"] as? Double
+            else { return }
+            let factor = webView.bounds.width / width
+            let edge = min(320, max(74, sidebar * factor))
+            sidebarDragView.regions = [NSRect(x: 74, y: 0, width: edge - 74, height: 36)]
+            topEdgeDragView.regions = [
+                NSRect(x: edge, y: 0, width: max(0, webView.bounds.width - edge), height: 9),
+                NSRect(x: start * factor, y: 0, width: max(0, (end-start)*factor), height: min(66, max(0, depth*factor)))
+            ]
+        case "wallpaper":
+            handleWallpaper(message, body)
         case "retryBoot":
             if let proc = managedBackend, proc.isRunning { proc.terminate() }
             managedBackend = nil

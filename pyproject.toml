@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "attune-music"
-version = "3.2.0"
+version = "3.6.0"
 description = "Attune (知音) — Attune: music that understands you. Cross-platform poetic Hi-Fi music player with minimalist mountain-stream craft, multi-source lossless streaming, borderless Karaoke desktop lyrics, and cross-device sync."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Fuer Yang", email = "yangfe0624@gmail.com" }]
 requires-python = ">=3.10"
 dependencies = [
-    "musicdl>=2.14.2",
+    "musicdl==2.14.2",
     "flask>=3.0.0",
     "requests>=2.31.0",
     "tinytag>=2.0.0",

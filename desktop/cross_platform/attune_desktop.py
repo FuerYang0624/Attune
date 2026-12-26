@@ -1,99 +1,149 @@
 #!/usr/bin/env python3
-"""
-Attune (知音) — Cross-Platform Desktop Client Launcher (Windows / Linux / macOS fallback)
-=========================================================================================
-Starts the embedded local Attune Flask backend on 127.0.0.1:5050 and opens a sleek
-native desktop window using `pywebview` (Edge WebView2 on Windows, GTK/WebKit on Linux),
-gracefully falling back to the system browser if pywebview is unavailable.
-"""
+"""Launch the local Attune server in a native window or the default browser."""
 
-import os
-import sys
-import time
-import socket
-import threading
-import webbrowser
-import urllib.request
+from http.client import HTTPException
+import json
 import multiprocessing
+import os
+from pathlib import Path
+import socket
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
 
-# Ensure package root is importable when frozen via PyInstaller or run directly
-ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
 
-DEFAULT_PORT = int(os.environ.get("PORT", 5050))
-HOST = os.environ.get("HOST", "0.0.0.0")
+# Source checkout only. Frozen builds must resolve imports from their own archive.
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+WINDOWS_APP = sys.platform == "win32" and getattr(sys, "frozen", False)
 
 
 def _configure_frozen_env():
-    if getattr(sys, "frozen", False):
+    if not getattr(sys, "frozen", False):
+        return
+    # In windowed mode Python starts with no stdout/stderr. Some backend
+    # dependencies query their encoding or call flush() at import time.
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+    import certifi
+
+    ca = certifi.where()
+    if os.path.isfile(ca):
+        # Relaunches must refer to the new one-file extraction directory. Preserve
+        # user/system CA overrides, but never inherit a previous _MEI... path.
+        for key in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"):
+            current = os.environ.get(key, "")
+            old_bundle = any(part.startswith("_MEI") for part in Path(current).parts)
+            if not os.path.exists(current) or old_bundle:
+                os.environ[key] = ca
+
+
+def _startup_log():
+    data_dir = Path(os.environ.get("ATTUNE_DATA_DIR") or "~/.attune").expanduser()
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        log = data_dir / "desktop-startup.log"
+        with log.open("a", encoding="utf-8") as output:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), file=output)
+            traceback.print_exc(file=output)
+        return f"\n\n日志文件\n{log}"
+    except OSError:
+        return ""
+
+
+def _message(text, error=False):
+    from ctypes import windll
+
+    windll.user32.MessageBoxW(0, text, "Attune · 知音", 0x10 if error else 0x40)
+
+
+def _pick_port(host, start):
+    # Hyper-V/WSL can reserve a whole port range. If none of the usual ports
+    # can bind, let the OS choose one; the LAN QR uses the resulting PORT.
+    candidates = range(start, min(start + 30, 65536)) if 0 < start <= 65535 else ()
+    for port in (*candidates, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind((host, port))
+                return probe.getsockname()[1]
+            except OSError:
+                pass
+    raise RuntimeError(f"无法绑定本地地址 {host}，请检查 HOST 设置。")
+
+
+def _wait_for_health(port, timeout_sec):
+    from attune import APP_NAME, __version__
+
+    # Do not send loopback requests to a system-wide HTTP proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
         try:
-            import certifi
-            ca = certifi.where()
-            if ca and os.path.isfile(ca):
-                os.environ.setdefault("SSL_CERT_FILE", ca)
-                os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
-        except Exception:
-            pass
-
-
-def _is_port_free(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind(("127.0.0.1", port))
-            return True
-        except OSError:
-            return False
-
-
-def _pick_port(start: int = DEFAULT_PORT) -> int:
-    for p in range(start, start + 30):
-        if _is_port_free(p):
-            return p
-    return start
-
-
-def _wait_for_health(port: int, timeout_sec: float = 25.0) -> bool:
-    deadline = time.time() + timeout_sec
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=0.8) as r:
-                if r.status == 200:
-                    return True
-        except Exception:
+            with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=0.8) as response:
+                data = json.loads(response.read(8192))
+                return (data.get("ok") and data.get("name") == APP_NAME
+                        and data.get("version") == __version__)
+        except (HTTPException, OSError, ValueError, AttributeError):
             time.sleep(0.15)
     return False
 
 
-def main():
-    multiprocessing.freeze_support()
-    _configure_frozen_env()
+def _start_backend():
     from attune.server import run_server
 
-    port = DEFAULT_PORT
-    if not _wait_for_health(port, timeout_sec=0.5):
-        if not _is_port_free(port):
-            port = _pick_port(DEFAULT_PORT + 1)
-        os.environ["PORT"] = str(port)
-        server_thread = threading.Thread(target=run_server, kwargs={"host": HOST, "port": port}, daemon=True)
-        server_thread.start()
-        _wait_for_health(port, timeout_sec=25.0)
-
-    url = f"http://127.0.0.1:{port}/"
+    host = os.environ.get("HOST") or "0.0.0.0"
     try:
-        import webview  # type: ignore
+        port = int(os.environ.get("PORT", 5050))
+    except ValueError:
+        port = 5050
+    if not 0 < port <= 65535 or not _wait_for_health(port, 0.5):
+        port = _pick_port(host, port)
+        os.environ.update(HOST=host, PORT=str(port))
+        worker = threading.Thread(target=run_server, kwargs={"host": host, "port": port}, daemon=True)
+        worker.start()
+        if not _wait_for_health(port, 25.0):
+            raise RuntimeError(f"本地服务启动失败，请检查端口 {port} 是否可用。")
+    return f"http://127.0.0.1:{port}/"
 
-        webview.create_window(
-            "Attune · 知音",
-            url,
-            width=1240,
-            height=790,
-            min_size=(960, 640),
-            text_select=True,
-        )
-        webview.start()
+
+def _open_window(url):
+    try:
+        import webview
+
+        if WINDOWS_APP:
+            from webview.platforms import winforms
+
+            if winforms.renderer == "mshtml":
+                # Legacy Internet Explorer cannot run Attune's JavaScript.
+                raise RuntimeError("WebView2 unavailable")
+
+        window = webview.create_window("Attune · 知音", url, width=1240, height=790,
+                                       min_size=(960, 640), text_select=True)
+        if sys.platform == "win32":
+            from windows_wallpaper import register_wallpaper
+
+            register_wallpaper(window, url)
+        # Keep theme and volume choices across restarts, in an Attune-only profile.
+        if WINDOWS_APP:
+            profile = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Attune" / "WebView"
+            webview.start(private_mode=False, storage_path=str(profile))
+        else:
+            webview.start()
     except Exception:
+        if WINDOWS_APP:
+            _startup_log()
         webbrowser.open(url)
+        if WINDOWS_APP:
+            # A windowed process has no console in which to press Ctrl+C.
+            _message("未能启动内置浏览器，已尝试在默认浏览器打开知音。\n"
+                     f"{url}\n\n使用期间请保留此窗口。单击“确定”退出知音。")
+            return
         print(f"Attune is running at {url} (Press Ctrl+C to quit)")
         try:
             while True:
@@ -102,5 +152,48 @@ def main():
             pass
 
 
+def main():
+    _configure_frozen_env()
+    if "--smoke-test" in sys.argv:
+        from desktop_smoke import check_package
+
+        check_package(_wait_for_health)
+        return
+
+    installed = False
+    if WINDOWS_APP:
+        try:
+            import windows_install
+
+            if windows_install.launch_installed_copy():
+                return
+            installed = True
+        except Exception:
+            # A read-only profile or a locked older installation should not
+            # prevent a downloaded copy from working.
+            _startup_log()
+
+    url = _start_backend()
+    if installed:
+        try:
+            windows_install.create_desktop_shortcut()
+        except Exception:
+            _startup_log()
+    _open_window(url)
+
+
 if __name__ == "__main__":
-    main()
+    multiprocessing.freeze_support()
+    try:
+        main()
+    except Exception as exc:
+        if "--smoke-test" in sys.argv:
+            log = os.environ.get("ATTUNE_SMOKE_LOG")
+            if log:
+                Path(log).write_text(traceback.format_exc(), encoding="utf-8")
+            traceback.print_exc()
+        elif WINDOWS_APP:
+            _message(f"知音启动失败\n{exc}" + _startup_log(), error=True)
+        else:
+            raise
+        raise SystemExit(1)

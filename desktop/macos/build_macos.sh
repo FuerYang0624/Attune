@@ -26,18 +26,16 @@ mkdir -p "$DIST_DIR"
 rm -rf "$BUILD_APP" "$DIST_DIR/attune-backend"
 mkdir -p "$BUILD_APP/Contents/MacOS" "$BUILD_APP/Contents/Resources/icons" "$BUILD_APP/Contents/Resources/backend"
 
-echo "[1/6] Preparing Attune (知音) minimalist mountain-stream icons & AppIcon.icns..."
-if [ ! -f "$MAC_DIR/AppIcon.icns" ] || [ ! -f "$MAC_DIR/icons/attune_zen_ink.png" ]; then
+echo "[1/6] Preparing Attune icons..."
+if [ ! -f "$MAC_DIR/AppIcon.icns" ] || [ ! -f "$MAC_DIR/icons/attune_moon_ru.png" ]; then
   swift "$MAC_DIR/generate_icons.swift" "$REPO_ROOT"
-  iconutil -c icns "$MAC_DIR/Attune.iconset" -o "$MAC_DIR/AppIcon.icns"
-  rm -rf "$MAC_DIR/Attune.iconset"
-else
-  echo "Using curated Attune minimalist icons & AppIcon.icns"
 fi
 
 echo "[2/6] Building standalone embedded backend engine (attune-backend) via PyInstaller..."
 (
   cd "$REPO_ROOT"
+  # Independent checkouts must not share PyInstaller's mutable binary cache.
+  export PYINSTALLER_CONFIG_DIR="${PYINSTALLER_CONFIG_DIR:-$REPO_ROOT/build/pyinstaller-cache}"
   "$PY_BIN" -m PyInstaller --noconfirm --clean --onedir \
     --name "attune-backend" \
     --distpath "$DIST_DIR" \
@@ -67,7 +65,7 @@ echo "[3/6] Compiling native Swift 6 binary (+ Cocoa, WebKit, MediaPlayer)..."
 swiftc -O -framework Cocoa -framework WebKit -framework MediaPlayer \
   "$MAC_DIR/Attune.swift" -o "$BUILD_APP/Contents/MacOS/Attune"
 
-echo "[4/6] Assembling self-contained app bundle (embedded backend + 9 minimalist Dock icons)..."
+echo "[4/6] Assembling self-contained app bundle (embedded backend + Dock icons)..."
 cp "$MAC_DIR/Info.plist" "$BUILD_APP/Contents/Info.plist"
 cp "$MAC_DIR/AppIcon.icns" "$BUILD_APP/Contents/Resources/AppIcon.icns"
 cp "$MAC_DIR/icons/"*.png "$BUILD_APP/Contents/Resources/icons/"

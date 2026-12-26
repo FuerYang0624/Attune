@@ -1,4 +1,4 @@
-musicdl>=2.14.2
+musicdl==2.14.2
 flask>=3.0.0
 requests>=2.31.0
 tinytag>=2.0.0

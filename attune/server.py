@@ -2,7 +2,7 @@
 Attune (知音) — Backend Audio, Discovery, Comments & Cloud Sync Server
 ======================================================================
 An independent, modular music workspace server built by Fuer Yang,
-powered upstream by `musicdl` (Apache-2.0) for multi-platform search & extraction.
+powered upstream by `musicdl` (PolyForm Noncommercial 1.0.0) for multi-platform search & extraction.
 """
 import os
 import re
@@ -29,6 +29,8 @@ from musicdl import musicdl
 from musicdl.modules import MusicClientBuilder
 from musicdl.modules.sources.base import BaseMusicClient
 
+from attune import audio_quality as aq
+from attune.photo_search import gallery as photo_search
 from attune import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
 from attune.quotes import get_hourly_quote, get_quiz_batch
 from attune.discovery import (
@@ -78,19 +80,11 @@ TASTE_FILE = os.path.join(DATA_DIR, 'taste.json')
 SYNC_FILE = os.path.join(DATA_DIR, 'sync.json')
 COVER_CACHE_DIR = os.path.join(DATA_DIR, 'covers')
 
-ICON_CATALOG = [
-    {'id': 'attune_zen_ink',       'name': '听涛星夜', 'desc': '高山流水 · 深海星夜单线极简（默认）', 'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_ink.png'},
-    {'id': 'attune_zen_porcelain', 'name': '宣纸墨线', 'desc': '宋瓷留白 · 温润宣纸与清雅水墨',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_porcelain.png'},
-    {'id': 'attune_zen_celadon',   'name': '天青青瓷', 'desc': '雨过天青 · 汝窑釉色与白玉流波',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_celadon.png'},
-    {'id': 'attune_zen_mist',      'name': '晴岚瓷蓝', 'desc': 'macOS 极简 · 霜白底色与湛蓝声浪',     'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_mist.png'},
-    {'id': 'attune_zen_aurora',    'name': '极光流弦', 'desc': '北欧星夜 · 翡翠极光与冰青水纹',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_aurora.png'},
-    {'id': 'attune_zen_twilight',  'name': '暮山紫韵', 'desc': '微醺暮色 · 紫岚远山与星光涟漪',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_twilight.png'},
-    {'id': 'attune_zen_pine',      'name': '松烟幽谷', 'desc': '幽谷松风 · 墨绿松林与玉露清泉',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_pine.png'},
-    {'id': 'attune_zen_dawn',      'name': '晓雾暖晨', 'desc': '晨曦微光 · 暖杏晴雾与琥珀峰线',       'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_dawn.png'},
-    {'id': 'attune_zen_mono',      'name': '纯粹黑白', 'desc': '包豪斯极简 · 石墨深黑与素白线条',     'tier': 'classic', 'preview': '/static/assets/icons/attune_zen_mono.png'},
-]
+# Use the same ordered collection as the native icon exporter and mobile picker.
+with open(os.path.join(STATIC_DIR, 'assets', 'icons', 'catalog.json'), encoding='utf-8') as _icons:
+    ICON_CATALOG = [dict(ic, preview=f"/static/assets/icons/{ic['id']}.png") for ic in json.load(_icons)]
 
-WALLPAPER_CATALOG = [
+_PREVIOUS_WALLPAPER_CATALOG = [
     {'id': 'ink_mountains',  'name': '水墨远山',     'cat': '东方山水', 'url': '/static/assets/wallpapers/ink_mountains.jpg'},
     {'id': 'misty_lake',     'name': '烟雨江南',     'cat': '东方山水', 'url': '/static/assets/wallpapers/misty_lake.jpg'},
     {'id': 'bamboo_mist',    'name': '翠竹清风',     'cat': '东方山水', 'url': '/static/assets/wallpapers/bamboo_mist.jpg'},
@@ -122,6 +116,14 @@ WALLPAPER_CATALOG = [
     {'id': 'vinyl_warm',     'name': '暖灯黑胶',     'cat': '光影极简', 'url': '/static/assets/wallpapers/vinyl_warm.jpg'},
     {'id': 'coastal_road',   'name': '滨海日落公路', 'cat': '光影极简', 'url': '/static/assets/wallpapers/coastal_road.jpg'},
 ]
+
+# Keep older IDs available for saved preferences without mixing them into the new gallery.
+with open(os.path.join(STATIC_DIR, 'photos', 'catalog.json'), encoding='utf-8') as _photos:
+    WALLPAPER_CATALOG = [
+        dict(id=p['id'], name=p['title'], cat=p['category'], url=f"/static/photos/{p['id']}.jpg")
+        for p in json.load(_photos)
+    ]
+WALLPAPER_CATALOG.extend(dict(p, legacy=True) for p in _PREVIOUS_WALLPAPER_CATALOG)
 
 LYRICS_CACHE_FILE = os.path.join(DATA_DIR, 'lyrics_cache.json')
 USER_COMMENTS_FILE = os.path.join(DATA_DIR, 'user_comments.json')
@@ -156,12 +158,12 @@ CATEGORY_META = [
 ]
 
 SOURCE_METADATA = {
-    # 国内主流（默认开启五大核心平台：QQ音乐 / 网易云 / 汽水 / 酷我 / 酷狗）
-    'QQMusicClient':          {'label': 'QQ音乐',     'short': 'QQ',       'cat': 'cn_main', 'featured': True,  'default': True},
+    # 国内主流（前五个默认开启）
     'NeteaseMusicClient':     {'label': '网易云音乐', 'short': '网易云',   'cat': 'cn_main', 'featured': True,  'default': True},
+    'QQMusicClient':          {'label': 'QQ音乐',     'short': 'QQ',       'cat': 'cn_main', 'featured': True,  'default': True},
     'SodaMusicClient':        {'label': '汽水音乐',   'short': '汽水',     'cat': 'cn_main', 'featured': True,  'default': True},
-    'KuwoMusicClient':        {'label': '酷我音乐',   'short': '酷我',     'cat': 'cn_main', 'featured': True,  'default': True},
     'KugouMusicClient':       {'label': '酷狗音乐',   'short': '酷狗',     'cat': 'cn_main', 'featured': True,  'default': True},
+    'KuwoMusicClient':        {'label': '酷我音乐',   'short': '酷我',     'cat': 'cn_main', 'featured': True,  'default': True},
     'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': False},
     'QianqianMusicClient':    {'label': '千千静听',   'short': '千千',     'cat': 'cn_main', 'featured': True,  'default': False},
     'BodianMusicClient':      {'label': '波点音乐',   'short': '波点',     'cat': 'cn_main', 'featured': True,  'default': False},
@@ -630,14 +632,19 @@ class TrackRegistry:
             'cookies': cookies,
             'created_at': time.time(),
         }
+        payload['file_size_bytes'] = entry['file_size_bytes']
+        raw = entry.get('downloaded_contents')
+        payload.update(aq.for_record(payload, entry['download_url'], raw if isinstance(raw, (bytes, bytearray)) else None))
+        entry['ext'] = payload['ext']
         with self._lock:
             self._tracks[token] = entry
             self._by_tid[payload['track_id']] = (token, entry['created_at'])
         return token, payload
 
-    def add_persisted(self, record):
+    def add_persisted(self, record, cache_id=None):
         token = uuid.uuid4().hex[:16]
         payload = dict(record)
+        payload.update(aq.for_record(record))
         payload['token'] = token
         payload['needs_resolve'] = False
         for k in ('download_url', 'headers', 'cookies', 'lyric'):
@@ -649,7 +656,7 @@ class TrackRegistry:
             'download_url': record.get('download_url', ''),
             'downloaded_contents': None,
             'protocol': (record.get('protocol') or 'HTTP').upper(),
-            'ext': (record.get('ext') or 'mp3').lower().lstrip('.'),
+            'ext': payload['ext'] or 'mp3',
             'file_size_bytes': int(record.get('file_size_bytes', 0) or 0),
             'lyric': record.get('lyric', ''),
             'cover_url': record.get('cover_url', ''),
@@ -665,8 +672,28 @@ class TrackRegistry:
                 or entry.get('downloaded_contents')
             )
             if payload.get('track_id') and has_playable:
-                self._by_tid[payload['track_id']] = (token, entry['created_at'])
+                self._by_tid[cache_id or payload['track_id']] = (token, entry['created_at'])
         return token, payload
+
+    def observe_stream(self, token, prefix, total):
+        # Update source metadata from the very response delivered to the decoder.
+        # The client can read this without making an additional request upstream.
+        with self._lock:
+            entry = self._tracks.get(token)
+            if not entry:
+                return
+            payload = dict(entry['payload'])
+            if total:
+                payload['file_size_bytes'] = entry['file_size_bytes'] = total
+            # A WebKit range sniff can be only a handful of bytes. Wait for
+            # STREAMINFO / the APE descriptor before replacing a valid probe.
+            metrics = aq.for_record(payload, prefix=prefix)
+            if len(prefix) < 128 and not metrics['lossless'] and not metrics['bitrate_kbps']:
+                return
+            # A CDN may substitute a different stream under the same URL.
+            # The actual response must win on the next cache lookup as well.
+            aq.remember_probe(entry.get('download_url'), prefix)
+            entry.update(payload=dict(payload, **metrics), ext=metrics['ext'], stream_metrics=metrics)
 
     def find_cached_by_tid(self, track_id):
         with self._lock:
@@ -1122,16 +1149,20 @@ _MIGU_HDRS = {
 }
 
 
+# Outer jobs must not occupy worker slots used by their own child jobs.
+_LOOKUP_POOL = ThreadPoolExecutor(max_workers=10, thread_name_prefix='attune-lookup')
+_DIRECT_POOL = ThreadPoolExecutor(max_workers=5, thread_name_prefix='attune-id')
+_PROBE_POOL = ThreadPoolExecutor(max_workers=10, thread_name_prefix='attune-probe')
 _RESOLVE_POOL = ThreadPoolExecutor(max_workers=28, thread_name_prefix='attune-res')
 _ALT_POOL = ThreadPoolExecutor(max_workers=20, thread_name_prefix='attune-alt')
 
 _PLATFORM_WEIGHTS = {
     'QQMusicClient':      36,
-    'NeteaseMusicClient': 34,
+    'NeteaseMusicClient': 40,
     'KugouMusicClient':   26,
-    'SodaMusicClient':    25,
-    'KuwoMusicClient':    25,
-    'BodianMusicClient':  24,
+    'SodaMusicClient':    30,
+    'KuwoMusicClient':    14,
+    'BodianMusicClient':  12,
     'MiguMusicClient':    -12,
 }
 
@@ -1150,7 +1181,8 @@ _QUALITY_TIER_LABELS = {
     'standard': '标准 128k',
     'high':     '极高 320k',
     'lossless': '无损 FLAC',
-    'hires':    'Hi-Res 母带',
+    'hires':    'Hi-Res',
+    'unknown':  '待确认',
 }
 
 _ARTIST_ALIAS_GROUPS = (
@@ -1263,20 +1295,23 @@ def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2):
     if '923755598.mp3' in url or 'bitrate$48' in url:
         return False, 0
     try:
-        hdrs = {'User-Agent': 'Mozilla/5.0', 'Range': 'bytes=0-15'}
-        if headers:
-            hdrs.update(headers)
-        r = requests.get(url, headers=hdrs, timeout=timeout, allow_redirects=True, verify=False)
-        if r.status_code not in (200, 206):
-            return False, 0
-        ct = (r.headers.get('Content-Type') or '').lower()
-        if 'text/html' in ct or 'application/json' in ct or 'text/plain' in ct:
-            return False, 0
-        cr = r.headers.get('Content-Range', '')
-        total = int(cr.split('/')[-1]) if '/' in cr and cr.split('/')[-1].isdigit() else int(r.headers.get('Content-Length') or 0)
-        if total > 0 and total < min_bytes:
-            return False, total
-        return True, total
+        hdrs = {'User-Agent': 'Mozilla/5.0', **(headers or {}), 'Range': 'bytes=0-4095', 'Accept-Encoding': 'identity'}
+        # Some upstreams ignore Range. Never download a full track just to probe it.
+        with requests.get(url, headers=hdrs, timeout=timeout, allow_redirects=True, stream=True) as r:
+            if r.status_code not in (200, 206):
+                return False, 0
+            ct = (r.headers.get('Content-Type') or '').lower()
+            if ct.startswith(('text/', 'image/', 'application/json')):
+                return False, 0
+            cr = r.headers.get('Content-Range', '').partition('/')[2]
+            total = int(cr) if cr.isdigit() else int(r.headers.get('Content-Length') or 0) if r.status_code == 200 else 0
+            if 0 < total < min_bytes:
+                return False, total
+            prefix = next(r.iter_content(chunk_size=4096), b'')
+            if not prefix or prefix.lstrip().startswith((b'<!', b'<html', b'{')):
+                return False, total
+            aq.remember_probe(url, prefix)
+            return True, total
     except Exception:
         return False, 0
 
@@ -1375,18 +1410,18 @@ def _studio_version_score(
         elif diff > 28:
             sc -= 55
 
-    # Platform hierarchy: QQ Music & NetEase dominate, Kugou/Kuwo/Soda next, Migu strictly last!
+    # Prefer NetEase, QQ, Soda and Kugou among equivalent editions.
     sc += _PLATFORM_WEIGHTS.get(src_id, 4)
     if src_id and src_id == orig_source and src_id != 'MiguMusicClient':
         sc += 10
 
     # Quality tier preference
     if quality_tier == 'hires':
-        sc += 24 if (lossless and int(size_bytes or 0) >= 40_000_000) else (16 if lossless else -4)
+        sc += 16 if lossless else -4
     elif quality_tier == 'lossless':
         sc += 20 if lossless else -4
     elif quality_tier == 'standard':
-        sc += 12 if (not lossless and 0 < int(size_bytes or 0) <= 6_500_000) else (6 if not lossless else 0)
+        sc += 6 if not lossless else 0
     else:
         sc += 12 if (not lossless) else 6
     if 0 < int(size_bytes or 0) < 900_000:
@@ -1418,10 +1453,7 @@ def _race_musicdl_parsers(client, search_result, parser_names, quality='high', t
             ok, total_b = _probe_audio_info(url, headers=hdrs, min_bytes=min_bytes, timeout=2.8)
             if not ok:
                 return None
-            is_ll = ext in ('flac', 'wav', 'ape') or total_b >= 18_000_000
-            if is_ll and ext == 'mp3' and total_b >= 18_000_000:
-                ext = 'flac'
-            tier = 'hires' if total_b >= 45_000_000 else ('lossless' if is_ll else ('high' if total_b >= 6_000_000 else 'standard'))
+            ext, is_ll, tier = aq.stream_fields(url, ext)
             return {
                 'url': url,
                 'ext': ext,
@@ -1435,7 +1467,7 @@ def _race_musicdl_parsers(client, search_result, parser_names, quality='high', t
         except Exception:
             return None
 
-    futs = [_RESOLVE_POOL.submit(_run_one, n, fn) for n, fn in avail]
+    futs = [_PROBE_POOL.submit(_run_one, n, fn) for n, fn in avail]
     best = None
     try:
         for fut in as_completed(futs, timeout=timeout):
@@ -1445,23 +1477,9 @@ def _race_musicdl_parsers(client, search_result, parser_names, quality='high', t
                 continue
             if not res:
                 continue
-            if best is None:
+            if best is None or aq.preference(res, quality) > aq.preference(best, quality):
                 best = res
-            else:
-                if want_lossless:
-                    if (res['lossless'], res['size_bytes']) > (best['lossless'], best['size_bytes']):
-                        best = res
-                else:
-                    # For standard/high, prefer fast 320k MP3 (~6-14MB) over giant 200MB Hi-Res unless only lossless exists
-                    res_pref = (not res['lossless'], min(res['size_bytes'], 16_000_000))
-                    best_pref = (not best['lossless'], min(best['size_bytes'], 16_000_000))
-                    if res_pref > best_pref:
-                        best = res
-            # Early exit as soon as ideal tier arrives!
-            if want_lossless and best['lossless']:
-                if quality == 'lossless' or best['size_bytes'] >= 45_000_000:
-                    break
-            elif (not want_lossless) and (not best['lossless']) and best['size_bytes'] >= 2_500_000:
+            if best['quality_tier'] == quality:
                 break
     except Exception:
         pass
@@ -1502,11 +1520,8 @@ def _direct_qq_vkeys_url(mid, quality='high', song_id='', strict_tier=False):
             if not ok:
                 continue
             low_u = url.lower()
-            ext = 'flac' if ('.flac' in low_u or q in (10, 11, 14)) else ('m4a' if '.m4a' in low_u else ('ogg' if '.ogg' in low_u else 'mp3'))
-            if ext == 'flac' and total_b < 11_000_000 and '.mp3' in low_u:
-                ext = 'mp3'
-            is_ll = ext in ('flac', 'wav', 'ape') or total_b >= 18_000_000
-            tier = 'hires' if (is_ll and (q in (11, 14) or total_b >= 42_000_000)) else ('lossless' if is_ll else ('high' if q in (8, 9) or total_b >= 6_000_000 else 'standard'))
+            ext = next((fmt for fmt in ('flac','ape','m4a','ogg') if '.' + fmt in low_u), 'mp3')
+            ext, is_ll, tier = aq.stream_fields(url, ext)
             if strict_tier and tier != quality:
                 continue
             return {
@@ -1524,7 +1539,7 @@ def _direct_qq_vkeys_url(mid, quality='high', song_id='', strict_tier=False):
     return None
 
 
-def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', target_artist='', target_dur=0):
+def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', target_artist='', target_dur=0, *, catalog_page=0):
     '''Ultra-fast (~0.5s) QQ Music parallel search (client_search_cp + vkeys race) + songmid-locked official CDN resolver!'''
     out = []
     hdrs = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Referer': 'https://y.qq.com/'}
@@ -1532,7 +1547,7 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
         def _search_qq_official():
             r = requests.get(
                 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
-                params={'w': keyword, 'p': 1, 'n': max(10, limit * 2 + 4), 'format': 'json'},
+                params={'w': keyword, 'p': catalog_page or 1, 'n': limit if catalog_page else max(10, limit * 2 + 4), 'format': 'json'},
                 headers=hdrs,
                 timeout=2.5,
                 verify=False,
@@ -1542,7 +1557,7 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
         def _search_qq_vkeys():
             r2 = requests.get(
                 'https://api.vkeys.cn/v2/music/tencent',
-                params={'word': keyword, 'page': 1, 'num': max(8, limit * 2)},
+                params={'word': keyword, 'page': catalog_page or 1, 'num': limit if catalog_page else max(8, limit * 2)},
                 headers={'User-Agent': hdrs['User-Agent']},
                 timeout=2.6,
                 verify=False,
@@ -1612,6 +1627,12 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
         ranked.sort(key=lambda x: -x[0])
         if not ranked:
             return out
+
+        if catalog_page:
+            return [_catalog_entry('QQMusicClient', mid, title, artist, album, dur,
+                                   it.get('cover') or (f'https://y.qq.com/music/photo_new/T002R500x500M000{aid}.jpg' if aid else ''),
+                                   qq_song_id=str(it.get('songid') or ''))
+                    for _, it, mid, title, artist, album, aid, dur in ranked[:limit]]
 
         def _resolve_item(tup):
             _, it, mid, sname, sart, salb, alb_mid, dur = tup
@@ -1684,10 +1705,7 @@ def _direct_netease_gdstudio_url(sid, quality='high'):
             ok, total_b = _probe_audio_info(url, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'}, min_bytes=350000, timeout=2.5)
             if not ok:
                 continue
-            actual_br = int(jd.get('br') or br or 0)
-            is_ll = actual_br >= 700 or '.flac' in url.lower() or total_b >= 18_000_000
-            ext = 'flac' if is_ll else 'mp3'
-            tier = 'hires' if total_b >= 45_000_000 else ('lossless' if is_ll else ('high' if actual_br >= 256 or total_b >= 6_000_000 else 'standard'))
+            ext, is_ll, tier = aq.stream_fields(url, 'flac' if '.flac' in url.lower() else 'mp3', jd.get('br'))
             return {
                 'url': url,
                 'ext': ext,
@@ -1715,8 +1733,8 @@ def _direct_netease_id_url(sid, song_obj=None, quality='high', strict_tier=False
         outer = f'https://music.163.com/song/media/outer/url?id={sid}.mp3'
         ok, total_b = _probe_audio_info(outer, headers=hdrs, min_bytes=350000, timeout=2.2)
         if ok:
-            tier = 'high' if total_b >= 5_200_000 else 'standard'
-            if not strict_tier or tier == quality:
+            ext, is_ll, tier = aq.stream_fields(outer, 'mp3')
+            if tier == quality:
                 return {
                     'url': outer, 'ext': 'mp3', 'lossless': False,
                     'size_bytes': total_b, 'file_size': _fmt_bytes(total_b),
@@ -1745,15 +1763,9 @@ def _direct_netease_id_url(sid, song_obj=None, quality='high', strict_tier=False
                 continue
             if strict_tier and res.get('quality_tier') != quality:
                 continue
-            if parsed is None:
+            if parsed is None or aq.preference(res, quality) > aq.preference(parsed, quality):
                 parsed = res
-            elif quality == 'hires' and res.get('size_bytes', 0) > parsed.get('size_bytes', 0):
-                parsed = res
-            elif quality == 'lossless' and res.get('lossless') and not parsed.get('lossless'):
-                parsed = res
-            elif (not want_ll) and (not res.get('lossless')) and parsed.get('lossless'):
-                parsed = res
-            if quality != 'hires' and (not want_ll or parsed.get('lossless')):
+            if parsed['quality_tier'] == quality:
                 break
     except Exception:
         pass
@@ -1763,14 +1775,15 @@ def _direct_netease_id_url(sid, song_obj=None, quality='high', strict_tier=False
     return None
 
 
-def _direct_netease_turbo_records(keyword, limit=4, quality='high', target_song='', target_artist='', target_dur=0):
+def _direct_netease_turbo_records(keyword, limit=4, quality='high', target_song='', target_artist='', target_dur=0, *, catalog_page=0):
     '''Ultra-fast (~0.5–1.2s) NetEase Cloud search + exact-ID multi-tier stream resolver (Studio-Original-First!).'''
     out = []
     hdrs = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Referer': 'https://music.163.com/'}
     try:
         r = requests.post(
             'https://music.163.com/api/cloudsearch/pc',
-            data={'s': keyword, 'type': 1, 'limit': str(max(8, limit * 2 + 4)), 'offset': 0},
+            data={'s': keyword, 'type': 1, 'limit': str(limit if catalog_page else max(8, limit * 2 + 4)),
+                  'offset': (catalog_page - 1) * limit if catalog_page else 0},
             headers=hdrs,
             timeout=3.8,
             verify=False,
@@ -1803,6 +1816,10 @@ def _direct_netease_turbo_records(keyword, limit=4, quality='high', target_song=
         ranked.sort(key=lambda x: -x[0])
         if not ranked:
             return out
+
+        if catalog_page:
+            return [_catalog_entry('NeteaseMusicClient', sid, title, artist, album, dur, al.get('picUrl'))
+                    for _, _, sid, title, artist, album, dur, al in ranked[:limit]]
 
         def _resolve_song(tup):
             _, s, sid, sname, sart, salb, dur, al = tup
@@ -1897,8 +1914,7 @@ def _direct_kugou_hash_url(it_or_hash, quality='high'):
                 total_b = int(jd.get('fileSize') or 0)
             ext = str(jd.get('extName') or '').lower().lstrip('.') or ('flac' if '.flac' in u.lower() else 'mp3')
             br = int(jd.get('bitRate') or 0)
-            is_ll = ext in ('flac', 'wav', 'ape') or total_b >= 18_000_000 or br >= 700
-            tier = 'hires' if total_b >= 42_000_000 else ('lossless' if is_ll else ('high' if br >= 240 or total_b >= 6_000_000 else 'standard'))
+            ext, is_ll, tier = aq.stream_fields(u, ext, br)
             return {
                 'url': u,
                 'ext': ext,
@@ -1916,7 +1932,7 @@ def _direct_kugou_hash_url(it_or_hash, quality='high'):
     return None
 
 
-def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song='', target_artist='', target_dur=0):
+def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song='', target_artist='', target_dur=0, *, catalog_page=0):
     '''Fast (~0.45s) Kugou Music official search + direct m.kugou.com stream resolver!'''
     out = []
     try:
@@ -1924,7 +1940,7 @@ def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song=''
         try:
             r = requests.get(
                 'http://mobilecdn.kugou.com/api/v3/search/song',
-                params={'format': 'json', 'keyword': keyword, 'page': 1, 'pagesize': max(10, limit * 3), 'showtype': 1},
+                params={'format': 'json', 'keyword': keyword, 'page': catalog_page or 1, 'pagesize': limit if catalog_page else max(10, limit * 3), 'showtype': 1},
                 headers={'User-Agent': 'Mozilla/5.0'},
                 timeout=3.0,
             )
@@ -1936,13 +1952,14 @@ def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song=''
                         'AlbumName': x.get('album_name') or '',
                         'Duration': x.get('duration') or 0,
                         'FileHash': x.get('hash') or '',
+                        'Image': x.get('imgurl') or x.get('album_sizable_cover') or '',
                         'HQFileHash': x.get('320hash') or '',
                         'SQFileHash': x.get('sqhash') or '',
                     })
         except Exception:
             pass
 
-        if not lists:
+        if not lists and not catalog_page:
             cli = MANAGER.client('KugouMusicClient', search_size=max(6, limit + 3))
             urls = cli._constructsearchurls(keyword=keyword, rule={}, request_overrides={})
             if urls:
@@ -1970,6 +1987,11 @@ def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song=''
         ranked.sort(key=lambda x: -x[0])
         if not ranked:
             return out
+
+        if catalog_page:
+            return [_catalog_entry('KugouMusicClient', it['FileHash'], title, artist, album, dur,
+                                   str(it.get('Image') or '').replace('{size}', '400'))
+                    for _, it, title, artist, album, dur in ranked[:limit] if it.get('FileHash')]
 
         def _resolve_kg(tup):
             _, it, sname, sart, salb, dur = tup
@@ -2046,8 +2068,7 @@ def _direct_soda_track_url(track_id):
             if ok:
                 low_u = u.lower()
                 ext = 'flac' if '.flac' in low_u else ('m4a' if ('.m4a' in low_u or '.mp4' in low_u) else 'mp3')
-                is_ll = ext == 'flac' or total_b >= 18_000_000
-                tier = 'lossless' if is_ll else ('high' if total_b >= 5_500_000 else 'standard')
+                ext, is_ll, tier = aq.stream_fields(u, ext)
                 return {
                     'url': u, 'ext': ext, 'lossless': is_ll,
                     'size_bytes': total_b, 'file_size': _fmt_bytes(total_b),
@@ -2107,13 +2128,13 @@ def _direct_soda_turbo_records(keyword, limit=2):
     return out
 
 
-def _direct_migu_search_records(keyword, limit=10):
+def _direct_migu_search_records(keyword, limit=10, *, catalog_page=0):
     '''Fast (~1.0s) direct Migu search + official H5 listen-url resolver (full studio MP3/FLAC, zero VIP voice traps!).'''
     out = []
     try:
         r = requests.get(
             'https://c.musicapp.migu.cn/v1.0/content/search_all.do',
-            params={'text': keyword, 'pageNo': 1, 'pageSize': max(8, limit + 4), 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
+            params={'text': keyword, 'pageNo': catalog_page or 1, 'pageSize': limit if catalog_page else max(8, limit + 4), 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
             headers=_MIGU_HDRS,
             timeout=5,
         )
@@ -2121,6 +2142,17 @@ def _direct_migu_search_records(keyword, limit=10):
             return out
         raw_items = ((r.json().get('songResultData') or {}).get('result') or [])[: limit + 4]
         if not raw_items:
+            return out
+
+        if catalog_page:
+            for item in raw_items[:limit]:
+                cid = item.get('copyrightId')
+                if not cid or not item.get('name'):
+                    continue
+                artist = ' / '.join(a['name'] for a in item.get('singers') or [] if a.get('name'))
+                album = (item.get('albums') or [{}])[0].get('name')
+                cover = (item.get('imgItems') or [{}])[-1].get('img')
+                out.append(_catalog_entry('MiguMusicClient', str(cid), item['name'], artist, album, 0, cover))
             return out
 
         def _build(it):
@@ -2304,9 +2336,8 @@ def _direct_kuwo_resolve_info(rid, dur_sec=0, quality='high', strict_tier=False)
             ok, total_b = _probe_audio_info(u, headers=hdrs, min_bytes=min_bytes, timeout=2.4)
             if not ok:
                 continue
-            ext = 'flac' if (fmt == 'flac' or '.flac' in u.lower() or act_br >= 700) else 'mp3'
-            is_ll = ext == 'flac' or total_b >= 18_000_000
-            tier = 'hires' if (is_ll and total_b >= 42_000_000) else ('lossless' if is_ll else ('high' if (act_br >= 256 or total_b >= 6_000_000) else 'standard'))
+            ext = 'flac' if fmt == 'flac' or '.flac' in u.lower() else 'mp3'
+            ext, is_ll, tier = aq.stream_fields(u, ext, act_br)
             if strict_tier and tier != quality:
                 continue
             return {
@@ -2347,8 +2378,7 @@ def _direct_kuwo_resolve_info(rid, dur_sec=0, quality='high', strict_tier=False)
                     ok, total_b = _probe_audio_info(u, {'User-Agent': 'okhttp/3.10.0'}, min_bytes=min_bytes, timeout=2.5)
                     if ok:
                         ext = 'flac' if ('flac' in fmt or '.flac' in u.lower()) else 'mp3'
-                        is_ll = ext == 'flac'
-                        tier = 'hires' if (is_ll and total_b >= 42_000_000) else ('lossless' if is_ll else ('high' if total_b >= 6_000_000 else 'standard'))
+                        ext, is_ll, tier = aq.stream_fields(u, ext)
                         return {
                             'url': u, 'ext': ext, 'lossless': is_ll,
                             'size_bytes': total_b, 'file_size': _fmt_bytes(total_b),
@@ -2367,7 +2397,7 @@ def _direct_kuwo_resolve_url(rid, dur_sec=0, quality='high'):
     return '', 'mp3'
 
 
-def _direct_kuwo_search_records(keyword, limit=8, quality='high', target_song='', target_artist='', target_dur=0):
+def _direct_kuwo_search_records(keyword, limit=8, quality='high', target_song='', target_artist='', target_dur=0, *, catalog_page=0):
     '''Fast (~0.45s) Kuwo + Bodian parallel search with strict studio title/artist pre-filtering & 4-tier FLAC/Hi-Res support!'''
     out = []
     try:
@@ -2376,7 +2406,8 @@ def _direct_kuwo_search_records(keyword, limit=8, quality='high', target_song=''
             try:
                 r = requests.get(
                     'http://search.kuwo.cn/r.s',
-                    params={'all': keyword, 'ft': 'music', 'rformat': 'json', 'encoding': 'utf8', 'rn': str(max(10, limit + 6)), 'pn': '0'},
+                    params={'all': keyword, 'ft': 'music', 'rformat': 'json', 'encoding': 'utf8', 'rn': str(limit if catalog_page else max(10, limit + 6)),
+                            'pn': str(catalog_page - 1 if catalog_page else 0)},
                     headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'},
                     timeout=2.8,
                 )
@@ -2419,6 +2450,10 @@ def _direct_kuwo_search_records(keyword, limit=8, quality='high', target_song=''
             except Exception:
                 pass
             return got
+
+        if catalog_page:
+            return [_catalog_entry('KuwoMusicClient', rid, title, artist, album, dur, cover)
+                    for rid, title, artist, album, dur, cover in _pull_kw()[:limit]]
 
         f_kw = _RESOLVE_POOL.submit(_pull_kw)
         f_bd = _RESOLVE_POOL.submit(_pull_bd)
@@ -2690,11 +2725,11 @@ def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
             total += 1
         yield msg
 
-    # Automatic rescue fallback if all selected sources returned 0 (QQ -> NetEase -> Verified Kuwo -> Migu)
+    # Last-resort search follows the same source order as the main catalog.
     if total == 0:
-        rescue = _direct_qq_turbo_records(keyword, limit=min(search_size, 6))
+        rescue = _direct_netease_turbo_records(keyword, limit=min(search_size, 6))
         if not rescue:
-            rescue = _direct_netease_turbo_records(keyword, limit=min(search_size, 6))
+            rescue = _direct_qq_turbo_records(keyword, limit=min(search_size, 6))
         if not rescue:
             rescue = _direct_kuwo_search_records(keyword, limit=min(search_size, 6))
         if not rescue:
@@ -2713,7 +2748,7 @@ def _url_looks_alive(url, headers, cookies):
     try:
         h = dict(headers or {})
         h['Range'] = 'bytes=0-1'
-        with requests.get(url, headers=h, cookies=cookies or {}, stream=True, timeout=(5, 8), verify=False) as r:
+        with requests.get(url, headers=h, cookies=cookies or {}, stream=True, timeout=(1.2, 1.8)) as r:
             return r.status_code in (200, 206)
     except Exception:
         return False
@@ -2758,29 +2793,26 @@ def _lock_for_tid(tid):
 
 
 def smart_resolve_track(record, quality='high', force_quality=False):
-    '''Resolve any track into a sub-second, Studio-Original-First playable token.
-    Stage 0 resolves exact source identifier (QQ songmid / NetEase sid / Kuwo rid / Kugou hash / Qishui tid) in ~0.3s
-    so playlist tracks NEVER play mismatched editions; Stage 1 races QQ/NetEase/Kuwo/Kugou with strict >=75 studio gate!'''
+    """Resolve a stable track identity with a private, per-quality cache key."""
     q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
-    tid = record.get('track_id') or ''
-    cache_tid = f'{tid}@@{q_tier}' if (tid and (force_quality or q_tier != 'high')) else tid
+    tid = re.sub(r'(?:@@(?:standard|high|lossless|hires))+$', '', record.get('track_id') or '')
+    cache_tid = f'{tid}@@{q_tier}' if tid else ''
     if cache_tid and not force_quality:
         cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
-        if cached_tok and cached_payload:
+        if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier:
             return cached_tok, cached_payload
 
     with _lock_for_tid(cache_tid or uuid.uuid4().hex):
         if cache_tid and not force_quality:
             cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
-            if cached_tok and cached_payload:
+            if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier:
                 return cached_tok, cached_payload
 
-        if (not force_quality) and q_tier == 'high' and record.get('download_url') and _url_looks_alive(
-            record.get('download_url'), record.get('headers'), record.get('cookies')
-        ):
-            tok, payload = REGISTRY.add_persisted(record)
-            payload['quality_tier'] = payload.get('quality_tier') or ('lossless' if payload.get('lossless') else 'high')
-            return tok, payload
+        # Reuse only when the recorded format actually matches this request.
+        if (not force_quality and record.get('download_url')
+                and aq.for_record(record)['quality_tier'] == q_tier
+                and _url_looks_alive(record.get('download_url'), record.get('headers'), record.get('cookies'))):
+            return REGISTRY.add_persisted(dict(record, track_id=tid), cache_id=cache_tid)
 
         song_name = _unescape_meta((record.get('song_name') or '').strip())
         singers = _unescape_meta((record.get('singers') or '').strip())
@@ -2795,9 +2827,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
         keyword = f'{song_name} {primary_artist}'.strip() if primary_artist else song_name
         want_ll = q_tier in ('lossless', 'hires')
 
-        # Stage 0: Direct Exact-ID Fast Path (~0.3s, 100% playlist & search fidelity!)
-        direct_cand = None
-        if ident and orig_source in ('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'KugouMusicClient', 'SodaMusicClient'):
+        def exact_match():
             d_parsed = None
             d_src_short, d_src_lbl = record.get('source') or '', record.get('source_label') or ''
             if orig_source == 'QQMusicClient':
@@ -2840,15 +2870,22 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                     'cookies': {},
                     'lyric': record.get('lyric') or '',
                 }
-                # Return immediately unless user explicitly requested lossless/Hi-Res and this platform only had MP3!
-                if (not want_ll) or direct_cand['lossless']:
-                    direct_cand['track_id'] = cache_tid or tid or direct_cand['track_id']
-                    token, payload = REGISTRY.add_persisted(direct_cand)
-                    payload['quality_tier'] = direct_cand['quality_tier']
-                    payload['source'] = d_src_short
-                    payload['source_id'] = orig_source
-                    payload['source_label'] = d_src_lbl
-                    return token, payload
+                direct_cand.update(aq.for_record(direct_cand))
+                return [(1000, direct_cand)]
+            return []
+
+        direct_job = None
+        best = None
+        if ident and orig_source in ('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'KugouMusicClient', 'SodaMusicClient'):
+            direct_job = _DIRECT_POOL.submit(exact_match)
+            try:
+                found = direct_job.result(timeout=1.6 if want_ll else 0.95)
+                if found:
+                    best = found[0]
+                    if best[1]['quality_tier'] == q_tier:
+                        return REGISTRY.add_persisted(best[1], cache_id=cache_tid)
+            except Exception:
+                pass
 
         def _score_rec(rec):
             return _studio_version_score(
@@ -2882,37 +2919,40 @@ def smart_resolve_track(record, quality='high', force_quality=False):
             recs = _direct_kugou_turbo_records(keyword, limit=2, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
-        # Stage 1: Race QQ Music + NetEase + Kuwo + Kugou in parallel with strict >=75 fidelity gate!
-        best = (_score_rec(direct_cand) + 18, direct_cand) if direct_cand else None
-        futs = [
-            _RESOLVE_POOL.submit(query_qq),
-            _RESOLVE_POOL.submit(query_netease),
-            _RESOLVE_POOL.submit(query_kuwo),
-            _RESOLVE_POOL.submit(query_kugou),
-        ]
-        try:
-            for fut in as_completed(futs, timeout=4.6):
+        def query_soda():
+            recs = _direct_soda_turbo_records(keyword, limit=2)
+            return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
+
+        def rank(item):
+            return aq.preference(item[1], q_tier), item[0]
+
+        # Stagger the exact-ID attempt, then allow other sources to finish in parallel.
+        pending = {_LOOKUP_POOL.submit(job) for job in (query_netease, query_qq, query_soda, query_kugou, query_kuwo)}
+        if direct_job:
+            pending.add(direct_job)
+        deadline = time.monotonic() + (4.6 if want_ll else 3.7)
+        while pending and time.monotonic() < deadline:
+            done, pending = wait(pending, timeout=max(0, deadline - time.monotonic()), return_when=FIRST_COMPLETED)
+            for future in done:
                 try:
-                    scored_list = fut.result()
+                    for score, candidate in future.result():
+                        candidate = dict(candidate, **aq.for_record(candidate))
+                        if best is None or rank((score, candidate)) > rank(best):
+                            best = score, candidate
                 except Exception:
                     continue
-                for item in scored_list:
-                    if best is None or item[0] > best[0]:
-                        best = item
-                # Early exit when QQ, NetEase, or Kuwo nails a clean official studio match!
-                if best and best[0] >= 195 and best[1].get('source_id') in ('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient'):
-                    if (not want_ll) or best[1].get('lossless'):
-                        break
-        except Exception:
-            pass
-        for f in futs:
-            if not f.done():
-                f.cancel()
+            if best and best[0] >= 175 and best[1]['quality_tier'] == q_tier:
+                if best[0] == 1000 or best[1].get('source_id') == 'NeteaseMusicClient':
+                    break
+                # A short preference window prevents a slow provider from blocking playback.
+                deadline = min(deadline, time.monotonic() + 0.18)
+        for future in pending:
+            future.cancel()
 
         # Stage 2: Backup Migu ONLY if Stage 0 & Stage 1 found nothing!
         if best is None:
             try:
-                mq = _direct_migu_resolve_for_quality(song_name, singers, quality=q_tier)
+                mq = _DIRECT_POOL.submit(_direct_migu_resolve_for_quality, song_name, singers, quality=q_tier).result(timeout=2)
                 if mq and mq.get('url'):
                     mrec = {
                         'track_id': f'MiguMusicClient:{make_norm_key(song_name, singers)}',
@@ -2944,7 +2984,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
         if best is not None:
             _, chosen_obj = best
             merged = dict(chosen_obj)
-            merged['track_id'] = cache_tid or tid or merged.get('track_id')
+            merged['track_id'] = tid or merged.get('track_id')
             if not merged.get('cover_url') and record.get('cover_url'):
                 merged['cover_url'] = record['cover_url']
             if not merged.get('album') and record.get('album'):
@@ -2952,14 +2992,9 @@ def smart_resolve_track(record, quality='high', force_quality=False):
             if not merged.get('duration_sec') and target_dur:
                 merged['duration_sec'] = target_dur
                 merged['duration'] = record.get('duration') or f'{target_dur//60}:{target_dur%60:02d}'
-            merged['quality_tier'] = merged.get('quality_tier') or ('lossless' if merged.get('lossless') else q_tier)
-            token, payload = REGISTRY.add_persisted(merged)
-            payload['quality_tier'] = merged['quality_tier']
-            payload['source'] = merged.get('source') or payload.get('source')
-            payload['source_id'] = merged.get('source_id') or payload.get('source_id')
-            payload['source_label'] = merged.get('source_label') or payload.get('source_label')
+            token, payload = REGISTRY.add_persisted(merged, cache_id=cache_tid)
             entry = REGISTRY.get(token)
-            if tid and q_tier == 'high' and (not force_quality) and entry and entry.get('download_url'):
+            if tid and q_tier == payload['quality_tier'] == 'high' and (not force_quality) and entry and entry.get('download_url') and merged.get('source_id') == orig_source and merged.get('identifier') == ident:
                 PLAYLISTS.update_track_record(tid, {
                     'download_url': entry['download_url'],
                     'headers': entry['headers'],
@@ -3084,27 +3119,7 @@ def run_download(download_id, token, quality='high', exact_source=False, replace
     req_headers = dict(entry.get('headers') or {})
     protocol = (entry.get('protocol') or 'HTTP').upper()
 
-    # Honor explicit user quality tier via QQ/NetEase-dominant engine (NEVER blind-routing to Migu!)
-    quality = str(quality or 'high').lower()
-    if (not exact_source) and quality in ('standard', 'high', 'lossless', 'hires') and not (isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0):
-        cur_tier = str(payload.get('quality_tier') or ('lossless' if ext in ('flac', 'wav', 'ape') else '')).lower()
-        need_reselect = (
-            (quality in ('lossless', 'hires') and ext not in ('flac', 'wav', 'ape'))
-            or (quality == 'standard' and cur_tier != 'standard')
-            or (quality == 'high' and (ext in ('flac', 'wav', 'ape') or cur_tier == 'standard'))
-            or source == 'MiguMusicClient'
-        )
-        if need_reselect and clean_song:
-            q_tok, q_pl = smart_resolve_track(payload, quality=quality, force_quality=True)
-            if q_tok and REGISTRY.get(q_tok):
-                entry = REGISTRY.get(q_tok)
-                payload = entry['payload']
-                source = entry['source']
-                ext = (entry.get('ext') or 'mp3').lstrip('.')
-                url = entry.get('download_url') or ''
-                req_headers = dict(entry.get('headers') or {})
-                protocol = (entry.get('protocol') or 'HTTP').upper()
-
+    # The API selects a token once, so the download matches its reported format.
     active_dl_dir = get_active_download_dir(ensure_exists=True)
     sub = os.path.join(active_dl_dir, SUPPORTED_SOURCES.get(source, {}).get('short', source))
     os.makedirs(sub, exist_ok=True)
@@ -3184,6 +3199,7 @@ def run_download(download_id, token, quality='high', exact_source=False, replace
 # Flask app + routes
 # ---------------------------------------------------------------------------
 app = Flask(__name__, static_folder=None)
+app.register_blueprint(photo_search)
 
 
 @app.after_request
@@ -3230,30 +3246,10 @@ def auth_login():
         return resp
     return Response('口令错误，请返回重试', status=403, mimetype='text/plain; charset=utf-8')
 
-FAVICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<defs>'
-    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
-    '<stop offset="0%" stop-color="#22304C"/><stop offset="100%" stop-color="#121826"/>'
-    '</linearGradient>'
-    '<linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">'
-    '<stop offset="0%" stop-color="#7DD3FC"/><stop offset="100%" stop-color="#5EEAD4"/>'
-    '</linearGradient>'
-    '</defs>'
-    '<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>'
-    '<circle cx="32" cy="32" r="20" fill="#0B0F19" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>'
-    '<circle cx="32" cy="32" r="14" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>'
-    '<circle cx="32" cy="32" r="10.5" fill="url(#ring)"/>'
-    '<path d="M29.8 36.2V26.8l6.6-1.5v8.2" fill="none" stroke="#0E1726" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
-    '<circle cx="28.1" cy="36.4" r="2.1" fill="#0E1726"/>'
-    '<circle cx="34.7" cy="34.9" r="2.1" fill="#0E1726"/>'
-    '</svg>'
-)
-
 
 @app.route('/favicon.ico')
 def favicon():
-    return Response(FAVICON_SVG, mimetype='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
+    return send_from_directory(STATIC_DIR, ICON_CATALOG[0]['preview'].removeprefix('/static/'), max_age=86400)
 
 
 @app.route('/')
@@ -3406,8 +3402,9 @@ def api_check_update():
         'can_auto_install': (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')),
         'platform': plat,
         'release_url': release_url,
-        'download_url': dl_url,
-        'download_urls': cand_urls,
+        # Manual downloads launch directly. Installed and older clients still expect a ZIP.
+        'download_url': direct_gh[:-4] + '.exe' if plat.startswith('win') and best_t >= (3, 6, 0) else dl_url,
+        'download_urls': [direct_gh] if plat.startswith('win') else cand_urls,
         'notes': notes,
     })
 
@@ -3584,52 +3581,82 @@ def _download_update_archive(urls, dest_path, version):
     return False, last_err
 
 
+def _stage_windows_exe(zip_path, directory):
+    """Only the single executable in the Windows release belongs in the install folder."""
+    import zipfile
+    target = os.path.join(directory, 'Attune.exe')
+    with zipfile.ZipFile(zip_path) as archive:
+        if archive.namelist() != ['Attune.exe']:
+            raise ValueError('Windows 更新包应仅包含 Attune.exe')
+        with archive.open('Attune.exe') as src, open(target, 'xb') as dst:
+            if src.read(2) != b'MZ':
+                raise ValueError('Windows 更新包格式错误')
+            dst.write(b'MZ')
+            shutil.copyfileobj(src, dst)
+    return target
+
+
 def _run_windows_self_update(urls, version):
-    import tempfile, zipfile
-    zip_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.zip')
-    stage_dir = tempfile.mkdtemp(prefix='attune_win_upd_')
+    import tempfile
+    frozen = getattr(sys, 'frozen', False)
+    target = os.path.abspath(sys.executable)
+    stage = None
     try:
-        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Windows 版 v{version}…', version)
-        ok, err = _download_update_archive(urls, zip_path, version)
+        # Replace on the same volume. Paths (including Chinese names) are never shell code.
+        parent = os.path.dirname(target) if frozen else os.path.expanduser('~/Downloads')
+        os.makedirs(parent, exist_ok=True)
+        stage = tempfile.mkdtemp(prefix='Attune-Update-', dir=parent)
+        archive = os.path.join(stage, 'update.zip')
+        _set_update_job('downloading', 3, f'正在下载 Windows 版 v{version}…', version)
+        ok, err = _download_update_archive(urls, archive, version)
         if not ok:
-            _set_update_job('error', 0, f'自动下载失败（{err}），可点击右侧链接手动下载 ZIP')
+            _set_update_job('error', 0, f'自动下载失败（{err}），可手动下载 EXE')
             return
-        _set_update_job('installing', 85, '下载完成，正在解压新版安装包…')
-        with zipfile.ZipFile(zip_path, 'r') as zf:
-            zf.extractall(stage_dir)
-        # Locate extracted app root (handle single nested folder inside zip)
-        entries = [os.path.join(stage_dir, n) for n in os.listdir(stage_dir) if not n.startswith('__MACOSX')]
-        src_root = entries[0] if (len(entries) == 1 and os.path.isdir(entries[0])) else stage_dir
-        is_frozen = getattr(sys, 'frozen', False)
-        if is_frozen:
-            target_dir = os.path.dirname(os.path.abspath(sys.executable))
-            exe_name = os.path.basename(sys.executable)
-            bat_path = os.path.join(tempfile.gettempdir(), f'attune_apply_{int(time.time())}.bat')
-            bat_script = (
-                '@echo off\r\n'
-                'timeout /t 2 /nobreak >nul\r\n'
-                f'xcopy /E /Y /I "{src_root}\\*" "{target_dir}\\" >nul\r\n'
-                f'start "" "{os.path.join(target_dir, exe_name)}"\r\n'
-                f'rmdir /S /Q "{stage_dir}" >nul 2>&1\r\n'
-                f'del /Q "{zip_path}" >nul 2>&1\r\n'
-                'del "%~f0"\r\n'
-            )
-            with open(bat_path, 'w', encoding='utf-8') as bf:
-                bf.write(bat_script)
-            _set_update_job('restarting', 100, f'Attune v{version} 已准备就绪，正在自动替换并重启…')
-            subprocess.Popen(['cmd', '/c', bat_path], creationflags=0x08000000)
-            threading.Timer(1.3, lambda: os._exit(0)).start()
-        else:
-            dl_dest = os.path.join(os.path.expanduser('~'), 'Downloads', f'Attune-v{version}-Windows')
-            shutil.rmtree(dl_dest, ignore_errors=True)
-            shutil.copytree(src_root, dl_dest)
-            try:
-                os.startfile(dl_dest)
-            except Exception:
-                pass
-            _set_update_job('restarting', 100, f'v{version} 已下载并解压至「下载/Attune-v{version}-Windows」，已为你打开目录！')
+        _set_update_job('installing', 85, '正在检查并解压新版应用…')
+        exe = _stage_windows_exe(archive, stage)
+        os.remove(archive)
+        if not frozen:
+            os.startfile(stage)
+            _set_update_job('restarting', 100, f'已打开 v{version} 的下载目录，请运行 Attune.exe')
+            stage = None
+            return
+
+        # A one-file PyInstaller parent may keep the EXE locked after Python exits.
+        # Retry the atomic swap instead of relying on a fixed delay. Never copy over
+        # an entire Downloads folder or assume the running binary is named Attune.exe.
+        script = """
+$ErrorActionPreference = 'Stop'
+$next = $env:ATTUNE_STAGED_EXE
+$dest = $env:ATTUNE_RUNNING_EXE
+for ($i=0; $i -lt 100; $i++) {
+    Start-Sleep -Milliseconds 300
+    try {
+        [IO.File]::Replace($next, $dest, ($next + '.bak'))
+        break
+    } catch [IO.IOException] {} catch [UnauthorizedAccessException] {}
+}
+if (Test-Path -LiteralPath $next) {
+    Start-Process explorer.exe -ArgumentList ('/select,"' + $next + '"')
+} else {
+    Start-Process -FilePath $dest
+    [IO.File]::Delete($next + '.bak')
+    [IO.Directory]::Delete([IO.Path]::GetDirectoryName($next), $false)
+}
+"""
+        powershell = os.path.join(os.environ['SystemRoot'], 'System32', 'WindowsPowerShell',
+                                  'v1.0', 'powershell.exe')
+        env = {**os.environ, 'ATTUNE_STAGED_EXE': exe, 'ATTUNE_RUNNING_EXE': target,
+               'PYINSTALLER_RESET_ENVIRONMENT': '1'}
+        subprocess.Popen([powershell, '-NoProfile', '-NonInteractive', '-Command', script],
+                         env=env, creationflags=0x08000000)
+        stage = None  # the replacement process owns this directory now
+        _set_update_job('restarting', 100, f'Attune v{version} 已准备就绪，正在重启…')
+        threading.Timer(1.3, lambda: os._exit(0)).start()
     except Exception as e:
         _set_update_job('error', 0, f'Windows 自动更新出错：{str(e)[:90]}')
+    finally:
+        if stage:
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 def _run_linux_self_update(urls, version):
@@ -3661,6 +3688,8 @@ def _run_linux_self_update(urls, version):
 
 @app.route('/api/update/install', methods=['POST'])
 def api_install_update():
+    if request.remote_addr not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+        return jsonify({'ok': False, 'message': '请在运行知音的电脑上更新'}), 403
     plat = sys.platform
     if not (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')):
         return jsonify({'ok': False, 'message': '当前系统请使用浏览器下载安装包覆盖安装'})
@@ -3668,23 +3697,19 @@ def api_install_update():
         if _UPDATE_JOB['state'] in ('downloading', 'installing', 'restarting'):
             return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
     body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({'ok': False, 'message': '请先检查更新'}), 400
     version = str(body.get('version') or '').lstrip('vV').strip()
+    if not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', version):
+        return jsonify({'ok': False, 'message': '请先检查更新以获取有效版本号'}), 400
+    if _parse_ver_tuple(version) <= _parse_ver_tuple(__version__):
+        return jsonify({'ok': False, 'message': '没有更新的版本'}), 400
     urls = body.get('urls') or []
     fname = 'Attune-macOS-arm64.dmg' if plat == 'darwin' else ('Attune-Windows-x64.zip' if plat.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
-    if not isinstance(urls, list) or not urls:
-        if not version:
-            return jsonify({'ok': False, 'message': '请先检查更新以获取最新版本号'})
-        direct = f'https://github.com/FuerYang0624/Attune/releases/download/v{version}/{fname}'
-        urls = [f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}', direct]
-    # Validate URLs strictly stay on trusted GitHub / proxy hosts
-    safe_urls = [
-        u for u in urls
-        if isinstance(u, str) and (
-            u.startswith('https://github.com/FuerYang0624/Attune/')
-            or u.startswith('https://gh-proxy.com/https://github.com/FuerYang0624/Attune/')
-            or u.startswith('https://ghfast.top/https://github.com/FuerYang0624/Attune/')
-        )
-    ]
+    direct = f'https://github.com/FuerYang0624/Attune/releases/download/v{version}/{fname}'
+    # Windows installs a directly executable file. Only accept the official release.
+    allowed = [direct] if plat.startswith('win') else [direct, f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}']
+    safe_urls = [u for u in urls if u in allowed] if isinstance(urls, list) and urls else allowed
     if not safe_urls:
         return jsonify({'ok': False, 'message': '无效的更新包地址'})
     _set_update_job('downloading', 1, f'准备自动更新至 v{version}…', version)
@@ -3791,11 +3816,13 @@ _HOME_CMT_SONGS = [
 _HOME_CMT_CACHE = {'ts': 0, 'items': []}
 
 
-def _pick_home_hot_comment(force_new=False):
+def _pick_home_hot_comment(force_new=False, previous=''):
     now = time.time()
     if (not force_new) and _HOME_CMT_CACHE['items'] and (now - _HOME_CMT_CACHE['ts'] < 1800):
         return random.choice(_HOME_CMT_CACHE['items'])
-    song, artist = random.choice(_HOME_CMT_SONGS)
+    recent = {p['song_name'] for p in _HOME_CMT_CACHE['items'][-5:]}
+    recent.add(previous)
+    song, artist = random.choice([t for t in _HOME_CMT_SONGS if t[0] not in recent] or _HOME_CMT_SONGS)
     try:
         res = COMMENTS.fetch_comments(song, artist)
         hots = [c for c in (res.get('hot_comments') or []) if c.get('content') and 10 <= len(c['content']) <= 140]
@@ -3814,13 +3841,9 @@ def _pick_home_hot_comment(force_new=False):
             return item
     except Exception:
         pass
-    return {
-        'song_name': '晴天', 'singers': '周杰伦',
-        'user': '知音听友', 'avatar': '',
-        'content': '从前从前有个人爱你很久，但偏偏风渐渐把距离吹得好远。每次前奏一响，仿佛又回到了那个放学后的晴朗午后。',
-        'liked_count': 128600,
-        'cover_url': '/api/cover/lookup?song=%E6%99%B4%E5%A4%A9&artist=%E5%91%A8%E6%9D%B0%E4%BC%A6',
-    }
+    # Do not present a fabricated comment or like count when offline.
+    items = [item for item in _HOME_CMT_CACHE['items'] if item['song_name'] != previous]
+    return random.choice(items) if items else None
 
 
 @app.route('/api/quote')
@@ -3836,6 +3859,12 @@ def api_quote():
 @app.route('/api/home-fun')
 def api_home_fun():
     refresh_cmt = request.args.get('refresh_cmt') in ('1', 'true', 'yes')
+    only = request.args.get('only')
+    if only == 'cards':
+        return jsonify(ok=True, quote=get_hourly_quote(refresh=False), quiz=get_quiz_batch(12))
+    if only == 'comment':
+        return jsonify(ok=True, hot_comment=_pick_home_hot_comment(
+            force_new=refresh_cmt, previous=request.args.get('previous', '')[:160]))
     return jsonify({
         'ok': True,
         'quote': get_hourly_quote(refresh=False),
@@ -4197,7 +4226,7 @@ def api_alternatives():
                 if tp and tp.get('url'):
                     clone = dict(top)
                     clone.update({
-                        'track_id': f'QQMusicClient:{mid}@@{tp["quality_tier"]}',
+                        'track_id': f'QQMusicClient:{mid}',
                         'ext': tp['ext'],
                         'lossless': tp['lossless'],
                         'file_size': tp['file_size'],
@@ -4225,7 +4254,7 @@ def api_alternatives():
                 if tp and tp.get('url'):
                     clone = dict(top)
                     clone.update({
-                        'track_id': f'NeteaseMusicClient:{sid}@@{tp["quality_tier"]}',
+                        'track_id': f'NeteaseMusicClient:{sid}',
                         'ext': tp['ext'],
                         'lossless': tp['lossless'],
                         'file_size': tp['file_size'],
@@ -4258,7 +4287,7 @@ def api_alternatives():
                 if tp and tp.get('url'):
                     clone = dict(top)
                     clone.update({
-                        'track_id': f'KuwoMusicClient:{rid}@@{tp["quality_tier"]}',
+                        'track_id': f'KuwoMusicClient:{rid}',
                         'ext': tp['ext'],
                         'lossless': tp['lossless'],
                         'file_size': tp['file_size'],
@@ -4332,7 +4361,8 @@ def api_alternatives():
         sart = rec.get('singers') or ''
         ext = (rec.get('ext') or 'mp3').lower()
         sz_b = int(rec.get('file_size_bytes') or 0)
-        q_tier = rec.get('quality_tier') or ('hires' if sz_b >= 42_000_000 else ('lossless' if (rec.get('lossless') or ext in ('flac', 'wav', 'ape')) else ('high' if (sz_b == 0 or sz_b >= 5_500_000) else 'standard')))
+        rec.update(aq.for_record(rec))
+        q_tier = rec['quality_tier']
         dedup_k = f"{src_id}::{_norm_lyric_token(sname)}::{_norm_lyric_token(sart)}::{q_tier}::{sz_b // 524288}"
         if dedup_k in seen:
             continue
@@ -4350,11 +4380,7 @@ def api_alternatives():
         min_gate = 10 if is_live else 72
         if sc < min_gate:
             continue
-        rec['quality_tier'] = q_tier
-        rec['quality_label'] = _QUALITY_TIER_LABELS.get(q_tier, '极高 320k')
         _, payload = REGISTRY.add_persisted(rec)
-        payload['quality_tier'] = q_tier
-        payload['quality_label'] = rec['quality_label']
         payload['file_size_bytes'] = sz_b
         payload['_score'] = sc
         if _NON_STUDIO_ALT_RE.search(raw_t) and not _NON_STUDIO_ALT_RE.search(song_name):
@@ -4367,7 +4393,7 @@ def api_alternatives():
 
     items.sort(key=lambda x: (
         0 if x.get('version_tag') == '正式原版' else 1,
-        1 if x.get('source_id') == 'MiguMusicClient' else 0,
+        -_PLATFORM_WEIGHTS.get(x.get('source_id'), 0),
         -x.get('_score', 0),
         -tier_rank.get(x.get('quality_tier') or 'high', 2),
     ))
@@ -4836,7 +4862,13 @@ def _scan_local_downloads():
             album = ''
             dur_str = ''
             dur_sec = 0
+            tag = None
+            prefix = None
             try:
+                # TinyTag may reject old downloads saved under a misleading suffix.
+                if ext in ('.flac', '.ape', '.wav'):
+                    with open(full, 'rb') as fp:
+                        prefix = fp.read(4096)
                 tag = TinyTag.get(full)
                 t_title = str(tag.title or '').strip()
                 if t_title and not _GARBAGE_ID3_TITLE_RE.match(t_title):
@@ -4873,7 +4905,10 @@ def _scan_local_downloads():
                 'file_size': size_mb,
                 'size_bytes': size_bytes,
                 'ext': clean_ext,
-                'lossless': clean_ext in {'flac', 'wav', 'ape', 'alac'},
+                'file_size_bytes': size_bytes,
+                **aq.profile(clean_ext, bitrate=getattr(tag, 'bitrate', 0),
+                             sample_rate=getattr(tag, 'samplerate', 0), bit_depth=getattr(tag, 'bitdepth', 0),
+                             size=size_bytes, duration=dur_sec, local=True, prefix=prefix),
                 'cover_url': f'/api/cover/lookup?song={quote(song_name)}&artist={quote(singers)}',
                 'dl_key': _dl_dedup_key(song_name, singers),
                 'has_lyric': False,
@@ -6031,7 +6066,7 @@ def api_sync_lan():
         'ok': True,
         'app': 'Attune',
         'version': __version__,
-        'lan_enabled': host in ('0.0.0.0', '::'),
+        'lan_enabled': host in ('0.0.0.0', '::', ip) and not host.startswith('127.'),
         'lan_ip': ip,
         'port': port,
         'short_code': short_code,
@@ -6077,7 +6112,11 @@ def api_sync_handoff():
 @app.route('/api/sync/lan-merge', methods=['POST'])
 def api_sync_lan_merge():
     '''Direct zero-account LAN bidirectional merge between Phone and Mac/PC Attune (Playlists + Favorites + History + My Comments + Taste + Handoff).'''
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(force=True, silent=True)
+    if (not isinstance(data, dict)
+            or any(not isinstance(data.get(k, []), list) for k in ('playlists', 'history', 'user_comments'))
+            or not isinstance(data.get('taste', {}), dict)):
+        return jsonify({'ok': False, 'error': '同步内容格式有误'}), 400
     remote_pls = data.get('playlists') or []
     remote_hist = data.get('history') or []
     remote_cmts = data.get('user_comments') or []
@@ -6112,7 +6151,7 @@ def api_sync_lan_merge():
     return jsonify({
         'ok': True,
         'playlists': merged.get('playlists') or [],
-        'history': (merged.get('history') or [])[:150],
+        'history': (merged.get('history') or [])[:200],
         'user_comments': _enrich_user_comments(USER_COMMENTS.list_all())[:200],
         'taste': TASTE.snapshot(),
         'now_playing': np,
@@ -6170,7 +6209,7 @@ def api_plaza_meta():
 @app.route('/api/plaza/browse')
 def api_plaza_browse():
     platform = (request.args.get('platform') or 'all').strip().lower()
-    category = (request.args.get('category') or '全部精选').strip() or '全部精选'
+    category = (request.args.get('category') or '全部').strip() or '全部'
     q = (request.args.get('q') or '').strip()
     try:
         limit = max(8, min(60, int(request.args.get('limit') or 36)))
@@ -6181,14 +6220,17 @@ def api_plaza_browse():
     except Exception:
         page = 1
     try:
-        items = browse_plaza_playlists(platform=platform, category=category, keyword=q, limit=limit, page=page)
+        items = browse_plaza_playlists(
+            platform=platform, category=category, keyword=q, limit=limit, page=page,
+            featured=request.args.get('featured') == '1', refresh=request.args.get('refresh') == '1',
+        )
         return jsonify({
             'ok': True,
             'platform': platform,
             'category': category,
             'query': q,
             'page': page,
-            'has_more': len(items) >= min(12, limit // 2),
+            'has_more': page < 15 and len(items) >= min(12, limit // 2),
             'count': len(items),
             'playlists': items,
         })
@@ -6199,6 +6241,53 @@ def api_plaza_browse():
 # ---------------------------------------------------------------------------
 # search & external playlist parse (FAST metadata first, fallback musicdl)
 # ---------------------------------------------------------------------------
+# The first page ranks playable matches. Browse the full catalogue separately,
+# keeping metadata-only pages out of the stream resolver and the playback pool.
+_CATALOG_PROVIDERS = {
+    'NeteaseMusicClient': _direct_netease_turbo_records,
+    'QQMusicClient': _direct_qq_turbo_records,
+    'KugouMusicClient': _direct_kugou_turbo_records,
+    'KuwoMusicClient': _direct_kuwo_search_records,
+    'MiguMusicClient': _direct_migu_search_records,
+}
+_CATALOG_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='attune-catalog')
+
+
+def _catalog_entry(source, ident, title, artist, album, dur, cover, **extras):
+    meta = SUPPORTED_SOURCES[source]
+    return {
+        'track_id': f'{source}:{ident}', 'identifier': str(ident),
+        'source_id': source, 'source': meta['short'], 'source_label': meta['label'],
+        'song_name': _safe_str(title), 'singers': _safe_str(artist) or '未知艺人',
+        'album': _clean_album_name(album or ''), 'cover_url': _safe_str(cover),
+        'duration_sec': dur, 'duration': f'{dur//60}:{dur%60:02d}' if dur else '—',
+        'ext': '', 'file_size': '', 'lossless': False, 'needs_resolve': True, **extras,
+    }
+
+
+@app.get('/api/search/page')
+def api_search_page():
+    keyword = (request.args.get('q') or '').strip()
+    page = request.args.get('page', type=int)
+    if not keyword or page is None or not 1 <= page <= 30:
+        return jsonify(error='搜索词或页码无效'), 400
+    sources = set((request.args.get('sources') or '').split(','))
+    limit = 18
+    jobs = [_CATALOG_POOL.submit(fn, keyword, limit=limit, catalog_page=page)
+            for src, fn in _CATALOG_PROVIDERS.items() if src in sources]
+    if not jobs:
+        return jsonify(tracks=[], has_more=False)
+    finished, pending = wait(jobs, timeout=6)
+    for task in pending:
+        task.cancel()
+    batches = [task.result() for task in jobs if task in finished and not task.exception()]
+    if not any(batches) and (pending or len(batches) < len(jobs)):
+        return jsonify(error='音源暂时无法响应'), 503
+    tracks = [t for batch in batches for t in batch]
+    META_CACHE.put_many(tracks)
+    return jsonify(tracks=tracks, has_more=page < 30 and any(len(batch) >= limit // 2 for batch in batches))
+
+
 @app.route('/api/search')
 def api_search():
     keyword = (request.args.get('q') or '').strip()
@@ -6431,7 +6520,16 @@ def api_resolve():
     pid = data.get('playlist_id')
     quality = str(data.get('quality') or 'high').strip().lower()
     force_quality = bool(data.get('force_quality') or data.get('force_refresh'))
-    record = _find_any_record(track_id, pid=pid) if track_id else None
+    previous = data.get('track') if isinstance(data.get('track'), dict) else {}
+    record = REGISTRY.to_persisted(previous.get('token')) if previous.get('token') else None
+    previous_url = (record or {}).get('download_url')
+    if record and record.get('track_id') != track_id:
+        # A manually selected alternative retains the original queue identity.
+        if previous.get('_manualSource') and previous.get('track_id') == track_id:
+            record['track_id'] = track_id
+        else:
+            record = None
+    record = record or (_find_any_record(track_id, pid=pid) if track_id else None)
     if not record and isinstance(data.get('track'), dict):
         record = data['track']
         META_CACHE.put_many([record])
@@ -6440,12 +6538,19 @@ def api_resolve():
     tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality)
     if not tok or not payload:
         return jsonify({'error': '当前曲目暂无法解析播放链接，请换源或重试'}), 503
-    return jsonify(payload)
+    live_url = (REGISTRY.get(tok) or {}).get('download_url')
+    return jsonify(dict(payload, requested_quality=quality, same_stream=bool(previous_url and previous_url == live_url)))
 
 
 # ---------------------------------------------------------------------------
 # media proxies: audio stream (HTTP Range / bytes / HLS), cover, lyric
 # ---------------------------------------------------------------------------
+@app.route('/api/stream/<token>/quality')
+def api_stream_quality(token):
+    entry = REGISTRY.get(token)
+    return jsonify((entry or {}).get('stream_metrics') or {}), 200, {'Cache-Control': 'no-store'}
+
+
 @app.route('/api/stream/<token>')
 def api_stream(token):
     entry = REGISTRY.get(token)
@@ -6520,7 +6625,7 @@ def api_stream(token):
 
     try:
         up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
-                          stream=True, timeout=(10, 30), verify=False)
+                          stream=True, timeout=(5, 18), verify=False)
         if up.status_code >= 400:
             up.close()
             return f'upstream status {up.status_code}', 502
@@ -6538,8 +6643,14 @@ def api_stream(token):
 
     def generate():
         try:
-            for chunk in up.iter_content(chunk_size=64 * 1024):
+            cr = up.headers.get('Content-Range', '')
+            start = (up.status_code == 200 or cr.startswith('bytes 0-'))
+            total = cr.partition('/')[2] if cr else up.headers.get('Content-Length', '')
+            for chunk in up.iter_content(chunk_size=16 * 1024):
                 if chunk:
+                    if start and len(chunk) >= 4:
+                        start = False
+                        REGISTRY.observe_stream(token, chunk[:4096], int(total) if total.isdigit() else 0)
                     yield chunk
         finally:
             up.close()
@@ -6627,6 +6738,41 @@ def api_cover_url():
 _COVER_LOOKUP_CACHE = {}
 
 
+def _cover_by_title(song, artist):
+    """Look up album artwork only. Reject a mismatched performer or alternate recording."""
+    def norm(value):
+        return re.sub(r'[\W_]+', '', str(value or '').casefold())
+    first = re.split(r'[/+&、]', artist)[0].strip()
+    if first in ('未知艺人', '本地音乐'):
+        first = ''
+    query = (song + ' ' + first).strip()
+    def matched(title, performer):
+        return norm(song) == norm(title) and (not first or norm(first) in norm(performer))
+    try:
+        res = requests.get('https://www.kuwo.cn/search/searchMusicBykeyWord',
+            params=dict(vipver=1, client='kt', ft='music', cluster=0, strategy=2012,
+                        encoding='utf8', rformat='json', mobi=1, issubtitle=1,
+                        show_copyright_off=1, pn=0, rn=7, all=query), timeout=2.5)
+        for row in res.json().get('abslist', []):
+            path = row.get('web_albumpic_short') or ''
+            if matched(row.get('SONGNAME'), row.get('ARTIST')) and re.fullmatch(r'120/[\w/\-]+\.jpg', path):
+                return 'https://img4.kuwo.cn/star/albumcover/300/' + path[4:]
+    except (requests.RequestException, ValueError, AttributeError, TypeError):
+        pass
+    try:
+        res = requests.get('https://music.163.com/api/cloudsearch/pc',
+            params={'s': query, 'type': 1, 'limit': 6},
+            headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'}, timeout=3)
+        for row in (res.json().get('result') or {}).get('songs') or []:
+            performers = ' '.join(a.get('name','') for a in row.get('ar') or row.get('artists') or [])
+            url = str((row.get('al') or row.get('album') or {}).get('picUrl') or '')
+            if matched(row.get('name'), performers) and re.match(r'^https?://[a-z0-9.-]+\.music\.126\.net/',url):
+                return url.replace('http:', 'https:').split('?')[0] + '?param=300y300'
+    except (requests.RequestException, ValueError, AttributeError, TypeError):
+        pass
+    return ''
+
+
 @app.route('/api/cover/lookup')
 def api_cover_lookup():
     '''Auto-resolve and cache crisp 500x500 album art for local offline songs & coverless tracks.'''
@@ -6637,24 +6783,12 @@ def api_cover_lookup():
     key = f'{song}::{artist}'
     img_url = _COVER_LOOKUP_CACHE.get(key)
     if not img_url:
-        q = f'{song} {artist}'.strip() if artist and artist not in ('未知艺人', '本地音乐') else song
-        try:
-            r = requests.get(
-                'https://music.163.com/api/cloudsearch/pc',
-                params={'s': q, 'type': 1, 'limit': 3},
-                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
-                timeout=4,
-            )
-            songs = (r.json().get('result') or {}).get('songs') or []
-            for s in songs:
-                pic = str(((s.get('al') or s.get('album') or {}).get('picUrl')) or '')
-                if pic.startswith('http'):
-                    img_url = pic + ('?param=500y500' if 'param=' not in pic else '')
-                    break
-        except Exception:
-            pass
+        img_url = _cover_by_title(song, artist)
         if img_url:
-            _COVER_LOOKUP_CACHE[key] = img_url
+            with _COVER_LOCK:
+                if len(_COVER_LOOKUP_CACHE) >= 1024:
+                    _COVER_LOOKUP_CACHE.pop(next(iter(_COVER_LOOKUP_CACHE)))
+                _COVER_LOOKUP_CACHE[key] = img_url
     if not img_url:
         return '', 404
     try:
@@ -6666,219 +6800,8 @@ def api_cover_lookup():
 
 
 # ---------------------------------------------------------------------------
-# Attune Original Curated Editorial Playlists (Diverse Audiences & Scenarios)
+# Music time machine
 # ---------------------------------------------------------------------------
-ATTUNE_CURATED_PLAZA = [
-    {
-        'id': 'attune_research_focus', 'name': '深度科研 · 论文写作心流', 'creator': 'Attune 策展',
-        'tag': '科研 / 专注', 'hours': [8, 9, 10, 11, 14, 15, 16, 17],
-        'desc': '零歌词扰动，精选古典钢琴、弦乐极简与电影原声，每 4 小时自动换新曲目',
-        'cover': '/static/assets/radios/focus_study.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'River Flows in You Yiruma', 'Time Hans Zimmer', 'Summer 久石让', 'Merry Christmas Mr Lawrence 坂本龙一',
-            'Kiss the Rain Yiruma', '千与千寻 久石让', 'Experience Ludovico Einaudi', 'Nuvole Bianche Ludovico Einaudi',
-            '菊次郎的夏天 久石让', '风居住的街道 矶村由纪子', 'Cornfield Chase Hans Zimmer', '天空之城 久石让',
-            'Gymnopedie No 1 Erik Satie', 'Clair de Lune Debussy', 'Arrival of the Birds', 'Idea 10 Gibran Alcocer',
-            'Flower Dance DJ Okawari', 'Luv Letter DJ Okawari', '卡农 钢琴', '千本樱 钢琴',
-        ],
-    },
-    {
-        'id': 'attune_commute_citypop', 'name': '早高峰通勤 · 城市漫游', 'creator': 'Attune 策展',
-        'tag': '通勤 / 轻节奏', 'hours': [6, 7, 8, 9, 17, 18, 19],
-        'desc': '清爽 R&B、City Pop 与松弛节奏，随早晚通勤时段动态更新歌单',
-        'cover': '/static/assets/radios/global_pop.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '爱爱爱 方大同', '普通朋友 陶喆', '告五人 披星戴月的想你', 'Mojito 周杰伦',
-            '落日飞车 My Jinji', 'Plastic Love 竹内玛莉亚', 'Sunday Morning Maroon 5', 'Levitating Dua Lipa',
-            'Blinding Lights The Weeknd', '特别的人 方大同', '流沙 陶喆', '找自己 陶喆',
-            '爱你一万年 告五人', '唯一 告五人', 'Stay With Me 松原美纪', 'As It Was Harry Styles',
-            'Sunflower Post Malone', '红豆 方大同', '小镇姑娘 陶喆', '夏天的风 温岚',
-        ],
-    },
-    {
-        'id': 'attune_midnight_heal', 'name': '深夜独处 · 温柔晚安曲', 'creator': 'Attune 策展',
-        'tag': '深夜 / 治愈', 'hours': [21, 22, 23, 0, 1, 2, 3, 4],
-        'desc': '戴上耳机放空思绪，民谣、抒情女声与安静旋律陪你入眠',
-        'cover': '/static/assets/radios/night_chill.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '消愁 毛不易', '斑马斑马 宋冬野', '大鱼 周深', '夜空中最亮的星 逃跑计划',
-            '成都 赵雷', '克卜勒 孙燕姿', '小幸运 田馥甄', '匆匆那年 王菲',
-            '安和桥 宋冬野', '起风了 买辣椒也用券', '像我这样的人 毛不易', '借 毛不易',
-            '理想三旬 陈鸿宇', '南山南 马頔', '鸽子 宋冬野', '天空之城 李志',
-            '画 赵雷', '我记得 赵雷', '平凡的一天 毛不易', '追光者 岑宁儿',
-        ],
-    },
-    {
-        'id': 'attune_golden_mandopop', 'name': '黄金华语 · 青春回忆殿堂', 'creator': 'Attune 策展',
-        'tag': '华语 / 经典', 'hours': [10, 11, 12, 13, 19, 20],
-        'desc': '周杰伦、孙燕姿、陈奕迅、林俊杰、五月天，每日多时段轮换神曲',
-        'cover': '/static/assets/radios/chinese_classic.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '晴天 周杰伦', '青花瓷 周杰伦', '遇见 孙燕姿', '十年 陈奕迅',
-            '江南 林俊杰', '倔强 五月天', '演员 薛之谦', '七里香 周杰伦',
-            '我怀念的 孙燕姿', '富士山下 陈奕迅', '夜曲 周杰伦', '稻香 周杰伦',
-            '修炼爱情 林俊杰', '她说 林俊杰', '突然好想你 五月天', '温柔 五月天',
-            '天黑黑 孙燕姿', '绿光 孙燕姿', '淘汰 陈奕迅', '你还要我怎样 薛之谦',
-        ],
-    },
-    {
-        'id': 'attune_cantopop_harbour', 'name': '维港晚风 · 港乐黄金年代', 'creator': 'Attune 策展',
-        'tag': '粤语 / 怀旧', 'hours': [18, 19, 20, 21, 22],
-        'desc': '从海阔天空到红豆浮夸，感受香港乐坛永不过时的黄金浪漫',
-        'cover': '/static/assets/radios/cantonese.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '海阔天空 Beyond', '光辉岁月 Beyond', '红日 李克勤', '浮夸 陈奕迅',
-            'K歌之王 陈奕迅', '千千阙歌 陈慧娴', '风继续吹 张国荣', '喜欢你 Beyond',
-            '单车 陈奕迅', '月半小夜曲 李克勤', '真的爱你 Beyond', '不再犹豫 Beyond',
-            '最佳损友 陈奕迅', '钟无艳 谢安琪', '喜帖街 谢安琪', '少女的祈祷 杨千嬅',
-            '野孩子 杨千嬅', '处处吻 杨千嬅', '沉默是金 张国荣', '偏偏喜欢你 陈百强',
-        ],
-    },
-    {
-        'id': 'attune_workout_140', 'name': '高能夜跑 · 140BPM 燃脂节拍', 'creator': 'Attune 策展',
-        'tag': '运动 / 燃脂', 'hours': [6, 7, 17, 18, 19, 20, 21],
-        'desc': '强鼓点欧美流行、摇滚与电子舞曲，助你稳住配速突破瓶颈',
-        'cover': '/static/assets/radios/workout.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'Believer Imagine Dragons', 'Faded Alan Walker', 'Shape of You Ed Sheeran', 'Uptown Funk Bruno Mars',
-            'Natural Imagine Dragons', 'Something Just Like This Coldplay', '孤勇者 陈奕迅', '本草纲目 周杰伦',
-            'Hall of Fame The Script', 'Counting Stars OneRepublic', 'Thunder Imagine Dragons', 'Radioactive Imagine Dragons',
-            'Centuries Fall Out Boy', 'Numb Linkin Park', 'Titanium David Guetta', 'Closer The Chainsmokers',
-            'Don\'t Start Now Dua Lipa', 'Bad Guy Billie Eilish', 'Viva La Vida Coldplay', 'Wake Me Up Avicii',
-        ],
-    },
-    {
-        'id': 'attune_coding_synth', 'name': '代码心流 · 日系 ACG 与电子', 'creator': 'Attune 策展',
-        'tag': '编程 / ACG', 'hours': [10, 11, 14, 15, 16, 22, 23, 0, 1],
-        'desc': '低频律动、日系 ACG 节奏与微醺 Synthwave，写代码停不下来',
-        'cover': '/static/assets/radios/coding_acg.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '夜に駆ける YOASOBI', '群青 YOASOBI', 'Lemon 米津玄师', '打上花火 米津玄师',
-            'Starboy The Weeknd', 'Midnight City M83', 'Get Lucky Daft Punk', 'Instant Crush Daft Punk',
-            'Unravel TK', '光るなら Goose house', 'アイドル YOASOBI', '怪物 YOASOBI',
-            'KICK BACK 米津玄师', '红莲华 LiSA', 'Sparkle RADWIMPS', '前前前世 RADWIMPS',
-            'Nightcall Kavinsky', 'Resonance HOME', 'Shelter Porter Robinson', '青鸟 生物股长',
-        ],
-    },
-    {
-        'id': 'attune_cafe_jazz', 'name': '午后咖啡馆 · 慵懒爵士与轻吟', 'creator': 'Attune 策展',
-        'tag': '爵士 / 午后', 'hours': [12, 13, 14, 15, 16],
-        'desc': '温暖原声吉他、Bossa Nova 与微醺爵士，享受慢下来的下午茶时光',
-        'cover': '/static/assets/radios/cafe_jazz.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'Fly Me to the Moon Frank Sinatra', 'La Vie En Rose', '莫吉托 周杰伦', '慢慢喜欢你 莫文蔚',
-            '好久不见 陈奕迅', '旅行的意义 陈绮贞', '小情歌 苏打绿', '奇妙能力歌 陈粒',
-            'City of Stars', 'Autumn Leaves', '盛夏的果实 莫文蔚', '阴天 莫文蔚',
-            '鱼 姚贝娜', '易燃易爆炸 陈粒', '走马 陈粒', '私奔到月球 五月天',
-            '日不落 蔡依林', '说爱你 蔡依林', '给我一首歌的时间 周杰伦', '告白气球 周杰伦',
-        ],
-    },
-    {
-        'id': 'attune_sleep_lullaby', 'name': '云端助眠 · 温柔白噪与晚安曲', 'creator': 'Attune 策展',
-        'tag': '助眠 / 冥想', 'hours': [22, 23, 0, 1, 2, 3, 4],
-        'desc': '极轻钢琴、雨声氛围与舒缓纯音，卸下一整天疲惫安然入梦',
-        'cover': '/static/assets/radios/sleep_heal.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'Weightless Marconi Union', 'Clair de Lune Debussy', 'Gymnopedie No 1 Erik Satie', '夜的钢琴曲五 石进',
-            '月光奏鸣曲 贝多芬', '雨的印记 Yiruma', '安静的午后 钢琴', '千与千寻 钢琴版',
-            '星空 理查德克莱德曼', '水边的阿狄丽娜', '秋日私语 理查德克莱德曼', '梦中的婚礼',
-            '绿袖子 轻音乐', '卡农 轻音乐', '森林狂想曲', '天空之城 八音盒',
-            '雪之梦 班得瑞', '初雪 班得瑞', '安妮的仙境 班得瑞', '童年 班得瑞',
-        ],
-    },
-    {
-        'id': 'attune_gufeng_ink', 'name': '烟雨古风 · 国潮戏腔精选', 'creator': 'Attune 策展',
-        'tag': '古风 / 国潮', 'hours': [11, 12, 15, 16, 20, 21],
-        'desc': '水墨江南、绝美戏腔与新国风经典，一眼万年的东方诗意',
-        'cover': '/static/assets/radios/gufeng_ink.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '赤伶 HITA', '青花瓷 周杰伦', '兰亭序 周杰伦', '东风破 周杰伦',
-            '清明雨上 许嵩', '庐州月 许嵩', '断桥残雪 许嵩', '半城烟沙 许嵩',
-            '红尘客栈 周杰伦', '牵丝戏 银临', '锦鲤抄 银临', '辞九门回忆 等什么君',
-            '大鱼 周深', '桃花诺 邓紫棋', '凉凉 张碧晨', '不染 毛不易',
-            '琵琶行 奇然', '探窗 国风新语', '清明上河图 李玉刚', '刚好遇见你 李玉刚',
-        ],
-    },
-    {
-        'id': 'attune_ktv_anthems', 'name': 'KTV 必点 · 聚会大合唱神曲', 'creator': 'Attune 策展',
-        'tag': 'KTV / 合唱', 'hours': [18, 19, 20, 21, 22, 23],
-        'desc': '前奏一响全场接唱！麦霸珍藏与永不冷场的经典金曲',
-        'cover': '/static/assets/radios/ktv_party.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'K歌之王 陈奕迅', '十年 陈奕迅', '泡沫 邓紫棋', '光年之外 邓紫棋',
-            '体面 于文文', '后来 刘若英', '小酒窝 林俊杰', '屋顶 周杰伦',
-            '珊瑚海 周杰伦', '丑八怪 薛之谦', '绅士 薛之谦', '演员 薛之谦',
-            '广岛之恋 莫文蔚', '因为爱情 陈奕迅', '凉凉 杨宗纬', '朋友 周华健',
-            '挪威的森林 伍佰', '突然的自我 伍佰', '恋爱ing 五月天', '知足 五月天',
-        ],
-    },
-    {
-        'id': 'attune_urban_folk', 'name': '城市民谣 · 吉他与人间烟火', 'creator': 'Attune 策展',
-        'tag': '民谣 / 故事', 'hours': [14, 15, 16, 17, 20, 21, 22],
-        'desc': '一把木吉他唱尽青春、远方与旧时光，字字句句都是共鸣',
-        'cover': '/static/assets/radios/folk_guitar.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '成都 赵雷', '南方姑娘 赵雷', '鼓楼 赵雷', '我记得 赵雷',
-            '董小姐 宋冬野', '安和桥 宋冬野', '斑马斑马 宋冬野', '莉莉安 宋冬野',
-            '南山南 马頔', '理想三旬 陈鸿宇', '借我 谢春花', '去大理 郝云',
-            '米店 张玮玮', '平凡之路 朴树', '那些花儿 朴树', '白桦林 朴树',
-            '风吹麦浪 李健', '贝加尔湖畔 李健', '奇妙能力歌 陈粒', '小半 陈粒',
-        ],
-    },
-    {
-        'id': 'attune_midnight_drive', 'name': '午夜飙车 · 高速公路兜风指南', 'creator': 'Attune 策展',
-        'tag': '驾车 / 兜风', 'hours': [17, 18, 19, 20, 21, 22, 23],
-        'desc': '摇下车窗吹着晚风，重低音律动与绝佳公路氛围陪你驰骋',
-        'cover': '/static/assets/radios/night_drive.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '一路向北 周杰伦', '漂移 周杰伦', 'Blinding Lights The Weeknd', 'Save Your Tears The Weeknd',
-            'Hotel California Eagles', 'See You Again Wiz Khalifa', 'Nevada Vicetone', 'Faded Alan Walker',
-            'Something Just Like This', 'Counting Stars OneRepublic', '夜空中最亮的星 逃跑计划', '蓝莲花 许巍',
-            '曾经的你 许巍', '旅行 许巍', '夏洛特烦恼 沈腾', '漠河舞厅 柳爽',
-            '霓虹甜心 马赛克', '你要跳舞吗 新裤子', '无地自容 黑豹乐队', '我的未来不是梦 张雨生',
-        ],
-    },
-    {
-        'id': 'attune_chinese_rock', 'name': '华语摇滚 · 乐队的黄金时代', 'creator': 'Attune 策展',
-        'tag': '摇滚 / 乐队', 'hours': [16, 17, 18, 19, 20, 21],
-        'desc': 'Beyond、万能青年旅店、草东、痛仰与伍佰，永不熄灭的滚烫热血',
-        'cover': '/static/assets/radios/rock_band.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            '光辉岁月 Beyond', '海阔天空 Beyond', '真的爱你 Beyond', '杀死那个石家庄人 万能青年旅店',
-            '大风吹 草东没有派对', '山海 草东没有派对', '西湖 痛仰乐队', '公路之歌 痛仰乐队',
-            '再见杰克 痛仰乐队', 'Last Dance 伍佰', '浪人情歌 伍佰', '挪威的森林 伍佰',
-            '蓝莲花 许巍', '像风一样自由 许巍', '一无所有 崔健', '梦回唐朝 唐朝乐队',
-            '生活因你而火热 新裤子', '没有理想的人不伤心 新裤子', '仙儿 二手玫瑰', '私奔 郑钧',
-        ],
-    },
-    {
-        'id': 'attune_jazz_lounge', 'name': '微醺蓝调 · 城市爵士夜酒廊', 'creator': 'Attune 策展',
-        'tag': '爵士 / 蓝调', 'hours': [19, 20, 21, 22, 23, 0, 1],
-        'desc': '萨克斯与低音贝斯在暖黄灯光下流淌，放松一整天的神经',
-        'cover': '/static/assets/wallpapers/vinyl_warm.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'Fly Me to the Moon Frank Sinatra', 'Autumn Leaves Chet Baker', 'Take Five Dave Brubeck',
-            'Come Away With Me Norah Jones', 'Don\'t Know Why Norah Jones', 'La Vie En Rose Louis Armstrong',
-            'What a Wonderful World Louis Armstrong', 'Blue in Green Miles Davis', 'My Funny Valentine Chet Baker',
-            '梦醒时分 陈淑桦', '情人的眼泪 蔡琴', '渡口 蔡琴', '爱的箴言 罗大佑',
-            '月光小夜曲 蔡琴', 'L-O-V-E Nat King Cole', 'Feeling Good Michael Buble',
-        ],
-    },
-    {
-        'id': 'attune_classical_piano', 'name': '古典琴韵 · 肖邦德彪西与钢琴诗', 'creator': 'Attune 策展',
-        'tag': '古典 / 纯音', 'hours': [7, 8, 9, 10, 14, 15, 22, 23],
-        'desc': '零人声打扰，精选夜曲、月光与印象派钢琴名作，深度思考伴侣',
-        'cover': '/static/assets/wallpapers/minimal_arch.jpg', 'play_count': '每4小时轮换',
-        'queries': [
-            'Clair de Lune Debussy', 'Nocturne Op. 9 No. 2 Chopin', 'Gymnopedie No. 1 Erik Satie',
-            'Moonlight Sonata Beethoven', 'Canon in D Pachelbel', 'River Flows In You Yiruma',
-            'Kiss The Rain Yiruma', 'Merry Christmas Mr. Lawrence 坂本龙一', 'Summer 久石让',
-            'Mariage d\'Amour 理查德克莱德曼', '天空之城 钢琴', '千与千寻 永远同在 钢琴',
-            'Nuvole Bianche Ludovico Einaudi', 'Experience Ludovico Einaudi', '高山流水 古琴', '平沙落雁 古琴',
-        ],
-    },
-]
-
 _HOME_ERAS = {
     '00s': {'label': '00年代华语巅峰', 'queries': ['晴天 周杰伦', '江南 林俊杰', '遇见 孙燕姿', '十年 陈奕迅', '夜曲 周杰伦', '稻香 周杰伦', '七里香 周杰伦', '曹操 林俊杰', '倔强 五月天', '素颜 许嵩']},
     '90s': {'label': '90年代港台金曲', 'queries': ['海阔天空 Beyond', '千千阙歌 陈慧娴', '光辉岁月 Beyond', '红日 李克勤', '吻别 张学友', '红豆 王菲', '月半小夜曲 李克勤', '容易受伤的女人 王菲', '朋友 周华健', '梦醒时分 陈淑桦']},
@@ -7004,154 +6927,6 @@ def _fast_quick_track(query):
     except Exception:
         pass
     return None
-_CURATED_CACHE = {}
-_CURATED_MANUAL_SEED = {}
-
-
-def _curated_time_slot():
-    # Rotates every 4 hours automatically (6 fresh thematic rotations per day!)
-    now_lt = time.localtime()
-    slot = int(time.time() // (4 * 3600))
-    hr = now_lt.tm_hour
-    if 5 <= hr < 9:
-        badge = '晨间更新'
-    elif 9 <= hr < 12:
-        badge = '上午更新'
-    elif 12 <= hr < 16:
-        badge = '午后轮换'
-    elif 16 <= hr < 20:
-        badge = '傍晚更新'
-    elif 20 <= hr < 24:
-        badge = '夜色精选'
-    else:
-        badge = '深夜伴眠'
-    return slot, hr, badge
-
-
-@app.route('/api/plaza/curated')
-def api_plaza_curated():
-    slot, hr, badge = _curated_time_slot()
-    # Prioritize playlists suited for the current time of day while keeping all 8 accessible!
-    ranked = sorted(
-        ATTUNE_CURATED_PLAZA,
-        key=lambda p: (0 if hr in (p.get('hours') or []) else 1, ATTUNE_CURATED_PLAZA.index(p)),
-    )
-    return jsonify({
-        'ok': True,
-        'slot': slot,
-        'period_badge': badge,
-        'playlists': [
-            {k: v for k, v in p.items() if k not in ('queries', 'hours')}
-            | {'track_count': 10, 'pool_size': len(p['queries']), 'period_badge': badge, 'time_match': hr in (p.get('hours') or [])}
-            for p in ranked
-        ],
-    })
-
-
-@app.route('/api/plaza/curated/<cid>')
-def api_plaza_curated_detail(cid):
-    norm_cid = ('attune_' + cid[5:]) if cid.startswith('lyra_') else cid
-    pl = next((p for p in ATTUNE_CURATED_PLAZA if p['id'] == norm_cid), None)
-    if not pl:
-        return jsonify({'ok': False, 'error': '未找到该策展歌单'}), 404
-    slot, _, badge = _curated_time_slot()
-    if request.args.get('refresh') in ('1', 'true'):
-        _CURATED_MANUAL_SEED[cid] = _CURATED_MANUAL_SEED.get(cid, 0) + 1
-    manual_off = _CURATED_MANUAL_SEED.get(cid, 0)
-    cache_key = (cid, slot, manual_off)
-    cached = _CURATED_CACHE.get(cache_key)
-    if cached and (time.time() - cached['ts'] < 3600):
-        META_CACHE.put_many(cached['tracks'])
-        return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': cached['tracks']})
-
-    pool = list(pl['queries'])
-    rng = random.Random(f'{cid}:{slot}:{manual_off}')
-    rng.shuffle(pool)
-    selected_queries = pool[:12]
-
-    def _fetch_one(q):
-        q_parts = [p.strip() for p in re.split(r'\s+', str(q or '').strip()) if p.strip()]
-        want_title = _norm_lyric_token(q_parts[0]) if q_parts else ''
-        want_artist = _norm_lyric_token(q_parts[-1]) if len(q_parts) >= 2 else ''
-
-        # 1. Official NetEase CloudSearch FIRST (guarantees original studio artist, cover art & album — never random Migu covers!)
-        try:
-            r = requests.post(
-                'https://music.163.com/api/cloudsearch/pc',
-                data={'s': q, 'type': 1, 'limit': 6, 'offset': 0},
-                headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/'},
-                timeout=4.2, verify=False,
-            )
-            songs = ((r.json() or {}).get('result') or {}).get('songs') or []
-            best_s, best_sc = None, -999
-            for s in songs:
-                nm = (s.get('name') or '').strip()
-                ar = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or ''
-                nt, na = _norm_lyric_token(nm), _norm_lyric_token(ar)
-                sc = 0
-                if want_title and nt:
-                    sc += 65 if nt == want_title else (32 if (want_title in nt or nt in want_title) else -20)
-                if want_artist and na:
-                    sc += 60 if (want_artist in na or na in want_artist) else -55
-                for bad in ('翻唱', 'cover', 'dj', '伴奏', '铃声'):
-                    if bad in nm.lower() and bad not in str(q).lower():
-                        sc -= 45
-                if sc > best_sc:
-                    best_sc, best_s = sc, s
-            if best_s and best_sc >= 20:
-                s = best_s
-                name = (s.get('name') or '').strip()
-                singers = ' / '.join(a.get('name', '') for a in (s.get('ar') or []) if a.get('name')) or '未知艺人'
-                al = s.get('al') or {}
-                dur_s = int(round((s.get('dt') or 0) / 1000.0))
-                m, sec = divmod(dur_s, 60)
-                return {
-                    'track_id': f'NeteaseMusicClient:{s.get("id") or make_norm_key(name, singers)}',
-                    'identifier': str(s.get('id') or ''),
-                    'source_id': 'NeteaseMusicClient',
-                    'source': '网易云',
-                    'source_label': '网易云音乐',
-                    'song_name': name,
-                    'singers': singers,
-                    'album': al.get('name') or '',
-                    'duration': f'{m:02d}:{sec:02d}' if dur_s else '',
-                    'duration_sec': dur_s,
-                    'cover_url': al.get('picUrl') or '',
-                    'ext': '', 'file_size': '', 'lossless': True, 'has_lyric': True, 'needs_resolve': True,
-                }
-        except Exception:
-            pass
-
-        # 2. Fallback to QQ / Kuwo direct with strict original-artist scoring
-        try:
-            raw_t_song = q_parts[0] if q_parts else ''
-            raw_t_art = q_parts[-1] if len(q_parts) >= 2 else ''
-            cands = (
-                (_direct_qq_turbo_records(q, limit=2, quality='high', target_song=raw_t_song, target_artist=raw_t_art) or [])
-                + (_direct_kuwo_search_records(q, limit=2, quality='high', target_song=raw_t_song, target_artist=raw_t_art) or [])
-            )
-            if cands:
-                _, payload = REGISTRY.add_persisted(cands[0])
-                return payload
-        except Exception:
-            pass
-        return None
-
-    tracks = []
-    seen = set()
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        for t in ex.map(_fetch_one, selected_queries):
-            if not t or not t.get('song_name'):
-                continue
-            nk = make_norm_key(t['song_name'], t.get('singers', ''))
-            if nk in seen:
-                continue
-            seen.add(nk)
-            tracks.append(t)
-    if tracks:
-        META_CACHE.put_many(tracks)
-        _CURATED_CACHE[cache_key] = {'ts': time.time(), 'tracks': tracks}
-    return jsonify({'ok': True, 'name': pl['name'], 'desc': pl['desc'], 'cover': pl['cover'], 'period_badge': badge, 'tracks': tracks})
 
 
 _LYRIC_CACHE = {}
@@ -7240,31 +7015,30 @@ def _merge_bilingual_lrc(lrc_text, tlyric_text):
 
 def _score_lyric_candidate(cand_title, cand_artist, cand_dur_sec, target_song, target_artist, target_dur_sec):
     score = 0
-    nt = _norm_lyric_token(target_song)
-    ct = _norm_lyric_token(cand_title)
-    na = _norm_lyric_token(str(target_artist or '').split('/')[0].split(',')[0].split('、')[0])
-    ca = _norm_lyric_token(cand_artist)
+    nt = _norm_lyric_token(_to_simplified_zh(target_song))
+    ct = _norm_lyric_token(_to_simplified_zh(cand_title))
+    na = _norm_lyric_token(_to_simplified_zh(re.split(r'[/,&、，]', str(target_artist or ''))[0]))
+    ca = _norm_lyric_token(_to_simplified_zh(cand_artist))
 
+    if not nt or not ct:
+        return -999
     if nt and ct:
         if ct == nt:
             score += 60
         elif nt in ct or ct in nt:
             score += 28
         else:
-            score -= 35
+            return -999
 
     if na and ca:
         if na == ca or na in ca or ca in na:
             score += 45
         else:
-            score -= 26
+            return -999
 
-    # Penalize live/dj/cover/instrumental mismatches unless requested in target title
-    low_t = str(target_song or '').lower()
-    low_c = str(cand_title or '').lower()
-    for tag in ('live', 'dj', '伴奏', '纯音乐', '翻唱', 'remix', '铃声', '片段', '合唱版', '吉他版', '钢琴版'):
-        if tag in low_c and tag not in low_t:
-            score -= 35
+    # A similar duration is not evidence of a match for a different recording.
+    if _lyric_versions(target_song) != _lyric_versions(cand_title):
+        return -999
 
     # Strict duration locking — the #1 factor for accurate lyric alignment!
     if target_dur_sec and target_dur_sec > 25 and cand_dur_sec and cand_dur_sec > 25:
@@ -7277,10 +7051,8 @@ def _score_lyric_candidate(cand_title, cand_artist, cand_dur_sec, target_song, t
             score += 24
         elif diff <= 12.0:
             score += 2
-        elif diff <= 20.0:
-            score -= 22
         else:
-            score -= 55
+            return -999
     return score
 
 
@@ -7660,20 +7432,32 @@ def _fetch_kugou_synced_lyrics(song_name, singers, duration_sec=0):
     return out
 
 
+_LYRIC_EDITIONS = (
+    r'(?<![a-z])live(?![a-z])|现场|演唱会', r'(?<![a-z])dj(?![a-z])|remix|混音',
+    r'伴奏|纯音乐|instrumental|karaoke', r'翻唱|(?<![a-z])cover(?![a-z])',
+    r'铃声|片段|剪辑', r'加速|sped up', r'慢速|降速|slowed', r'合唱版', r'钢琴版', r'吉他版',
+)
+
+
+def _lyric_versions(title):
+    title = _to_simplified_zh(str(title or '')).lower()
+    return tuple(i for i, pattern in enumerate(_LYRIC_EDITIONS) if re.search(pattern, title))
+
+
 def _extract_lyric_queries(song_name, singers):
-    """Parse messy cover/platform titles like '安和桥-宋冬野' by '小海' into clean (title, original_artist)."""
+    """Preserve the performing artist and version when cleaning platform titles."""
     s = _strip_source_watermark(song_name or '').strip()
     a = _strip_source_watermark(singers or '').strip()
     # Extract "(原唱 xxx)" or "（原唱：xxx）" if present
     orig_m = re.search(r'[\(\（\[]\s*原唱[:：\s]*([^)\）\]]+)[\)\）\]]', s)
     extracted_artist = orig_m.group(1).strip() if orig_m else ''
-    # Strip parenthetical suffixes like (Live), (DJ版), 《xxx》插曲
-    s_clean = re.sub(r'[\(\（\[【][^)\）\]】]*(?:原唱|live|dj|remix|版|插曲|主题曲|片尾曲|cover|翻唱|伴奏|演唱会)[^)\）\]】]*[\)\）\]】]', '', s, flags=re.I).strip()
+    s_clean = re.sub(r'[\(\（\[【][^)\）\]】]*(?:原唱|插曲|主题曲|片尾曲)[^)\）\]】]*[\)\）\]】]', '', s, flags=re.I).strip()
     s_clean = re.sub(r'[-—–]\s*《[^》]+》.*$', '', s_clean).strip()
     # Split "Song-Artist" / "Song - Artist" (e.g. "安和桥-宋冬野" -> title="安和桥", artist="宋冬野")
     if '-' in s_clean or '—' in s_clean:
         parts = [p.strip() for p in re.split(r'\s*[-—–]\s*', s_clean, maxsplit=1) if p.strip()]
-        if len(parts) == 2 and len(parts[0]) >= 1 and len(parts[1]) >= 1:
+        if (len(parts) == 2 and not _lyric_versions(parts[1])
+                and (not a or any(_norm_lyric_token(p) in _norm_lyric_token(a) for p in parts))):
             if not extracted_artist:
                 # If singers already matches part[0], then format is "Artist - Song", else "Song - Artist"
                 if a and _norm_lyric_token(parts[0]) in _norm_lyric_token(a):
@@ -7685,7 +7469,7 @@ def _extract_lyric_queries(song_name, singers):
             else:
                 s_clean = parts[0]
     eff_title = s_clean or s
-    eff_artist = extracted_artist or a
+    eff_artist = a if a and a not in ('未知艺人', '本地音乐') else extracted_artist
     return eff_title, eff_artist
 
 
@@ -7694,8 +7478,10 @@ _LYRIC_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix='attune-lrc'
 
 def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_online=False, source_id='', identifier=''):
     clean_song, clean_artist = _extract_lyric_queries(song_name, singers)
-    dur_bucket = int(round((duration_sec or 0) / 3.0) * 3) if (duration_sec and duration_sec > 20) else 0
-    cache_key = f"s3::{_norm_lyric_token(clean_song)}::{_norm_lyric_token(clean_artist)}::{dur_bucket}::{source_id if identifier else ''}"
+    duration_sec = duration_sec if duration_sec and 0 < duration_sec < 86400 else 0
+    # A queue item can play several cuts with the same title and similar runtime.
+    identity = [clean_song.casefold(), clean_artist.casefold(), round(duration_sec), source_id, identifier]
+    cache_key = 's4:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     if not force_online:
         with _LYRIC_CACHE_LOCK:
             cached = _LYRIC_CACHE.get(cache_key)
@@ -7722,15 +7508,16 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
                 tasks.append(lambda: _fetch_kuwo_by_id(identifier))
             elif source_id == 'KugouMusicClient' and identifier:
                 tasks.append(lambda: _fetch_kugou_by_hash(identifier))
+        direct = tasks[0] if tasks else None
         tasks.append(lambda: _fetch_qq_synced_lyrics(q_title, q_artist, duration_sec))
         tasks.append(lambda: _fetch_netease_synced_lyrics(q_title, q_artist, duration_sec))
         tasks.append(lambda: _fetch_kugou_synced_lyrics(q_title, q_artist, duration_sec))
         if q_artist:
             tasks.append(lambda: _fetch_lrclib_synced_lyrics(q_title, q_artist, duration_sec))
         got = []
-        pending = {_LYRIC_POOL.submit(fn) for fn in tasks}
+        jobs = {_LYRIC_POOL.submit(fn): fn for fn in tasks}
+        pending = set(jobs)
         deadline = time.monotonic() + timeout_s
-        best_score = -999
         early_hit = False
         while pending:
             rem = deadline - time.monotonic()
@@ -7742,34 +7529,35 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
             for fut in done:
                 try:
                     for sc, lrc, src_label in (fut.result() or []):
-                        adj = sc - _trad_penalty(lrc)
+                        count, last_time = _lrc_stats(lrc)
+                        if not count or (duration_sec > 25 and last_time > duration_sec + 6):
+                            continue
+                        # A matching platform ID outranks keyword hits, even if
+                        # a different service happens to answer faster.
+                        exact = jobs[fut] is direct
+                        adj = (300 if exact else sc) - _trad_penalty(lrc)
                         simp = _to_simplified_zh(lrc)
                         got.append((adj, simp, src_label))
-                        if adj > best_score:
-                            best_score = adj
-                        # Early-exit turbo: once a high-confidence synced lyric lands,
-                        # allow just 0.25s grace for sibling alternatives instead of waiting 3-4s on slow LRCLIB!
-                        if not early_hit and adj >= 82 and _lrc_stats(simp)[0] >= 6:
+                        if not early_hit and adj >= 82 and count >= 6:
                             early_hit = True
-                            grace = 0.18 if adj >= 115 else 0.28
-                            deadline = min(deadline, time.monotonic() + grace)
                 except Exception:
                     continue
+            if early_hit and not any(jobs[f] is direct for f in pending):
+                deadline = min(deadline, time.monotonic() + 0.2)
+        for fut in pending:
+            fut.cancel()
         return got
 
     # Pass 1: Turbo concurrent race with early-exit on first high-confidence Simplified synced match
     if clean_song:
         candidates.extend(_run_race(clean_song, clean_artist, include_id=True, timeout_s=3.4))
-        # Pass 2: Resilient title-only fallback if cover artist mismatched (e.g. "小海" covering "安和桥")!
-        if (not candidates or max(c[0] for c in candidates) < 35) and clean_artist:
-            candidates.extend(_run_race(clean_song, '', include_id=False, timeout_s=2.4))
 
     if candidates:
         candidates.sort(key=lambda x: -x[0])
         alternatives = []
         seen_sigs = set()
         for sc, lrc, src_label in candidates:
-            sig = re.sub(r'\s+', '', lrc[:120])
+            sig = re.sub(r'\s+', '', lrc)
             if sig in seen_sigs:
                 continue
             seen_sigs.add(sig)
@@ -7809,7 +7597,7 @@ def api_lyric(token):
         song_name=str(p.get('song_name') or ''),
         singers=str(p.get('singers') or ''),
         duration_sec=dur,
-        raw_lyric=entry.get('lyric', '') or '',
+        raw_lyric=entry.setdefault('provided_lyric', entry.get('lyric', '')) or '',
         force_online=force,
         source_id=str(p.get('source_id') or ''),
         identifier=str(p.get('identifier') or ''),
@@ -7879,22 +7667,19 @@ def api_download():
                 'name': f"{existing.get('song_name', '')} - {existing.get('singers', '')}",
             })
 
-    entry = REGISTRY.get(token) if (token and exact_source) else (REGISTRY.get(token) if token else None)
-    if (not exact_source) and (not entry or entry.get('source') == 'MiguMusicClient' or quality in ('standard', 'lossless', 'hires')):
+    entry = REGISTRY.get(token) if token else None
+    if not exact_source and (not entry or entry['payload'].get('quality_tier') != quality):
         record = (entry.get('payload') if entry else None) or (_find_any_record(track_id) if track_id else None) or req_track
         if record:
-            q_tok, _ = smart_resolve_track(record, quality=quality, force_quality=(quality != 'high' or (entry and entry.get('source') == 'MiguMusicClient')))
-            if q_tok and REGISTRY.get(q_tok):
-                token = q_tok
+            resolved, _ = smart_resolve_track(record, quality=quality)
+            if resolved:
+                token = resolved
                 entry = REGISTRY.get(token)
-    if not entry and track_id:
-        record = _find_any_record(track_id) or req_track
-        if record:
-            token, _ = smart_resolve_track(record, quality=quality)
-            entry = REGISTRY.get(token)
     if not entry:
         return jsonify({'error': '曲目已过期或无法解析，请重试'}), 404
     p = entry.get('payload') or {}
+    if force and not exact_source and p.get('quality_tier') != quality:
+        return jsonify({'error': '未找到所选档位，已保留本地文件'}), 409
     dl_key = dl_key or _dl_dedup_key(p.get('song_name', ''), p.get('singers', ''))
     if not force:
         existing = _find_existing_download(p.get('song_name', ''), p.get('singers', ''))
@@ -7917,7 +7702,11 @@ def api_download():
         args=(download_id, token, quality, exact_source, force),
         daemon=True,
     ).start()
-    return jsonify({'download_id': download_id, 'quality': quality, 'source': p.get('source_label') or p.get('source') or ''})
+    if entry.get('protocol') == 'HLS':
+        p = {'quality_tier': 'high', 'quality_label': 'MP3 转码 320 kbps', 'source': p.get('source')}
+    return jsonify({'download_id': download_id, 'quality': p.get('quality_tier', 'unknown'),
+                    'requested_quality': quality, 'quality_label': p.get('quality_label', '待确认'),
+                    'source': p.get('source_label') or p.get('source') or ''})
 
 
 @app.route('/api/download/<download_id>/progress')

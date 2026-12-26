@@ -8,13 +8,20 @@
 <meta name="apple-mobile-web-app-title" content="Attune">
 <title>Attune · 知音</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/static/assets/icons/attune_zen_ink.png?v=36">
-<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_zen_ink.png?v=36">
-<link rel="stylesheet" href="/static/style.css?v=36">
+<link rel="apple-touch-icon" href="/static/assets/icons/attune_moon_ru.png">
+<link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_moon_ru.png">
+<link rel="stylesheet" href="/static/style.css?v=360-dial">
+<link rel="stylesheet" href="/static/discovery.css?v=360-1">
+<link rel="stylesheet" href="/static/gallery.css?v=360-dial">
+<link rel="stylesheet" href="/static/landing.css?v=360-dial">
+<link rel="stylesheet" href="/static/search-flow.css">
+<link rel="stylesheet" href="/static/timeline.css?v=360-chart">
+<link rel="stylesheet" href="/static/transport.css?v=360-dial">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
 <div class="app-wallpaper" id="appWallpaper" aria-hidden="true"></div>
+<canvas class="fx-foreground" id="weatherCanvas" aria-hidden="true" hidden></canvas>
 <canvas class="fx-canvas" id="fxCanvas" aria-hidden="true"></canvas>
 <div class="ambient-glow" id="ambientGlow"></div>
 
@@ -23,7 +30,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-app-icon" aria-hidden="true">
-        <img id="brandIconImg" src="/static/assets/icons/attune_zen_ink.png?v=32" alt="Attune">
+        <img id="brandIconImg" src="/static/assets/icons/attune_moon_ru.png" alt="Attune">
       </div>
       <div class="brand-text">
         <h1 class="brand-lockup">
@@ -52,7 +59,7 @@
       </button>
       <button class="nav-item" data-view="import" id="navImport">
         <svg class="sf" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span>歌单广场</span>
+        <span>歌单馆</span>
       </button>
       <button class="nav-item mobile-only-nav" id="mobNavPrefs">
         <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
@@ -81,7 +88,7 @@
     <div class="nav-group nav-playlists">
       <div class="nav-label-row">
         <span class="nav-label">我的歌单</span>
-        <button class="icon-mini" id="newPlaylistBtn" title="新建歌单">
+        <button class="icon-mini" id="newPlaylistBtn" title="新建或导入歌单" aria-label="新建或导入歌单">
           <svg class="sf" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         </button>
       </div>
@@ -89,10 +96,6 @@
     </div>
 
     <div class="sidebar-live-pills" id="sidebarLiveStatus" hidden>
-      <button type="button" class="sb-live-pill" id="sbAmbPill" hidden title="点击立即静音伴听白噪音">
-        <i class="sb-live-dot"></i>
-        <span>伴听声景中 · 点此静音</span>
-      </button>
       <button type="button" class="sb-live-pill" id="sbSleepPill" hidden title="点击调整或取消睡眠定时">
         <i class="sb-live-dot sleep"></i>
         <span id="sbSleepPillTxt">定时中</span>
@@ -142,6 +145,17 @@
         </button>
       </div>
       <span class="stage-nav-crumb" id="stageNavCrumb">搜索</span>
+      <div class="stage-appearance">
+        <button type="button" id="stageGalleryBtn" title="高清壁纸" aria-label="高清壁纸">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="9" cy="9" r="1.4"/><path d="m4 17 4-4 3 3 5-6 5 6"/></svg>
+        </button>
+        <button type="button" id="stageThemeBtn" aria-label="主题与外观" title="主题与壁纸">
+          <svg class="sf" viewBox="0 0 24 24"><circle cx="9" cy="6.5" r="1"/><circle cx="15" cy="7.5" r="1"/><circle cx="6.5" cy="12" r="1"/><path d="M11 21a9.5 9.5 0 1 1 10-10c.1 2.5-1.6 4.2-4.1 4.2h-2.6a1.8 1.8 0 0 0-1.5 2.8c1 1.6.4 3-1.8 3Z"/></svg>
+        </button>
+        <button type="button" id="stageFxBtn" aria-label="音乐特效" title="切换音乐特效">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M10 4q.8 7.2 8 8-7.2.8-8 8-.8-7.2-8-8 7.2-.8 8-8ZM19 2v6m-3-3h6M19 16v4m-2-2h4"/></svg>
+        </button>
+      </div>
     </div>
     <div class="offline-banner" id="offlineBanner" hidden>
       <span>当前网络已断开，在线曲库暂不可用 — 你仍可畅听「已下载」本地无损曲库</span>
@@ -210,7 +224,7 @@
               <div class="results-wrap bento-results" id="dailyResultsWrap">
                 <div class="results-head bento-list-head" id="dailyHead" hidden>
                   <span class="col col-cover"></span>
-                  <span class="col col-title">曲目 / 推荐依据</span>
+                  <span class="col col-title">曲目</span>
                   <span class="col col-album">专辑</span>
                   <span class="col col-dur">时长</span>
                   <span class="col col-src">音质</span>
@@ -304,10 +318,10 @@
 
       <div class="results-wrap" id="chartsResultsWrap">
         <div class="results-head chart-cols" id="chartsHead">
-          <span class="col col-rank">#</span>
+          <span class="col col-rank">排名</span>
           <span class="col col-cover"></span>
           <span class="col col-title">曲目</span>
-          <span class="col col-album">上榜平台 / 推荐理由</span>
+          <span class="col col-album">上榜平台</span>
           <span class="col col-dur">时长</span>
           <span class="col col-act"></span>
         </div>
@@ -323,12 +337,17 @@
         <div class="search-top-row">
           <div class="search-wrap">
             <form class="search" id="searchForm" autocomplete="off">
-              <svg class="sf search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-              <input id="searchInput" type="text" placeholder="搜索歌曲、艺人、拼音首字母（如 zjl）或歌词片段，按回车检索…" spellcheck="false">
+              <div class="search-scope" id="searchScope" role="group" aria-label="搜索范围">
+                <button type="button" data-scope="song" aria-pressed="true">歌曲</button>
+                <button type="button" data-scope="playlist" aria-pressed="false">歌单</button>
+              </div>
+              <input id="searchInput" type="text" aria-label="搜索歌曲" placeholder="搜索歌曲、歌手或歌词" spellcheck="false" enterkeyhint="search">
               <button type="button" class="search-clear" id="searchClearBtn" hidden title="清除">
                 <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
               </button>
-              <kbd class="search-enter-hint">↵</kbd>
+              <button type="submit" class="search-go" title="搜索 (Enter)" aria-label="搜索">
+                <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+              </button>
             </form>
             <div class="search-suggest-pop" id="searchSuggestPop" hidden></div>
           </div>
@@ -372,6 +391,7 @@
           <span class="col col-act"></span>
         </div>
         <ul class="results" id="results"></ul>
+        <button type="button" id="searchMoreBtn" class="btn-subtle search-more" hidden>加载更多歌曲</button>
 
         <div class="placeholder search-landing attune-home" id="placeholder">
           <!-- Compact Top Quick-Search Strip (Moved UP right under Search Box!) -->
@@ -389,16 +409,28 @@
 
           <!-- Hero Feature: Attune Hourly Bilingual Quote Card (with Live Sonic Pulse) -->
           <section class="attune-quote-card" id="attuneQuoteCard">
+            <canvas id="quoteScene" aria-hidden="true" hidden></canvas>
+            <button type="button" id="heroSceneBtn" class="aq-btn" title="切换背景场景">
+              <svg class="sf" viewBox="0 0 24 24"><path d="m10 4 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5zM19 2v6m-3-3h6"/></svg>
+              <span>云海鲸歌</span>
+            </button>
             <div class="aq-top">
               <div class="aq-badges">
-                <span class="aq-brand-pill"><i class="aq-pulse" aria-hidden="true"><span></span><span></span><span></span></i>Attune · 此刻一言</span>
+                <span class="aq-brand-pill"><i class="aq-pulse" aria-hidden="true"><span></span><span></span><span></span></i>此刻一言</span>
                 <span class="aq-cat-pill" id="aqCatPill">知音 · 东方美学</span>
                 <span class="aq-hour-tag" id="aqHourTag">每小时更新</span>
               </div>
+            </div>
+            <blockquote class="aq-zh" id="aqZh">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</blockquote>
+            <p class="aq-en" id="aqEn">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined in his strings, Zhong Ziqi heard in his heart.</p>
+            <div class="aq-foot">
+              <span class="aq-slogan">Attune: music that understands you.</span>
+              <cite class="aq-cite" id="aqCite">—— 列御寇 · 《列子 · 汤问》</cite>
+            </div>
               <div class="aq-acts">
                 <button type="button" class="aq-btn" id="aqMoodPlayBtn" title="按此句意境搜一首应景的歌">
                   <svg class="sf" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                  <span>听应景之曲</span>
+                  <span>搜应景歌曲</span>
                 </button>
                 <button type="button" class="aq-btn" id="aqCopyBtn" title="复制中英双语名句与出处">
                   <svg class="sf" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
@@ -409,140 +441,64 @@
                   <span>换一句</span>
                 </button>
               </div>
-            </div>
-            <blockquote class="aq-zh" id="aqZh">巍巍乎若太山，洋洋乎若江河。伯牙所念，钟子期必得之。</blockquote>
-            <p class="aq-en" id="aqEn">Towering as Mount Tai, flowing as the great rivers — whatever Boya imagined in his strings, Zhong Ziqi heard in his heart.</p>
-            <div class="aq-foot">
-              <span class="aq-slogan">Attune: music that understands you.</span>
-              <cite class="aq-cite" id="aqCite">—— 列御寇 · 《列子 · 汤问》</cite>
-            </div>
           </section>
 
-          <!-- Symmetric Single-Screen 2x2 Flagship Bento Playground -->
+          <section id="homeEraCard" aria-label="音乐时光机">
+            <div class="era-top">
+              <h3><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a9 9 0 1 1 1 7M12 7v5l3.5 2"/></svg>音乐时光机</h3>
+              <span class="era-credit">Hit FM</span>
+              <button type="button" id="yearOpen" aria-haspopup="dialog" aria-label="浏览完整年榜">年榜 <span id="eraCount"></span><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+              <label class="year-order"><select id="yearOrder" aria-label="时光机排序"><option value="mix">综合</option><option value="rank">原榜</option><option value="taste">偏好</option></select></label>
+              <button type="button" class="btn-subtle btn-xs" id="eraPlayAll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9Z" fill="currentColor"/></svg><span>连播</span><span>这一年</span></button>
+              <button type="button" class="btn-subtle btn-xs" id="homeEraRefreshBtn"><svg class="sf" viewBox="0 0 24 24"><path d="M3 5v5h5M21 19v-5h-5M3.5 10a9 9 0 0 1 16-3m1 7a9 9 0 0 1-16 3"/></svg>换一批</button>
+            </div>
+            <div class="era-dial">
+              <button type="button" id="eraYear" aria-haspopup="dialog" title="浏览年榜" aria-live="polite"></button>
+              <button type="button" id="eraPrev" class="era-step" aria-label="上一年"><svg class="sf" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+              <div id="homeEraTabs" role="group" aria-label="按年份选择，可用方向键切换"></div>
+              <button type="button" id="eraNext" class="era-step" aria-label="下一年"><svg class="sf" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+            </div>
+            <div id="homeEraList" aria-label="上榜歌曲，可横向滚动" role="group"></div>
+          </section>
           <div class="attune-bento-grid">
-            <!-- Top-Left: Instant Trending Playable Tracks -->
             <section class="attune-tile" id="homeTrendCard">
               <div class="at-head">
-                <div>
-                  <h3>此刻热听</h3>
-                </div>
-                <button type="button" class="btn-subtle btn-xs" id="homeTrendPlayAllBtn">连播全部</button>
+                <h3>此刻热听</h3>
+                <span id="homeGenre"></span>
+                <button type="button" class="home-action" id="homeTrendPlayAllBtn" aria-label="连播全部" title="连播全部" disabled>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5Q6 3 8 4L20 11Q22 12 20 13L8 20Q6 21 6 19Z"/></svg>
+                </button>
+                <button type="button" class="home-action" id="homeTrendRefresh" aria-label="换一种风格" title="换一种风格">
+                  <svg class="sf" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
+                </button>
               </div>
               <div class="home-mini-list" id="homeTrendList">
                 <div class="bb-empty"><span class="spin"></span> 正在同步热听…</div>
               </div>
             </section>
-
-            <!-- Top-Right: Music Time Machine (Era Explorer) -->
-            <section class="attune-tile" id="homeEraCard">
+            <section class="attune-tile" id="homeCommentCard" aria-label="灵魂热评">
               <div class="at-head">
-                <div>
-                  <h3>音乐时光机</h3>
-                </div>
-                <button type="button" class="btn-subtle btn-xs" id="homeEraRefreshBtn">换一批</button>
-              </div>
-              <div class="bb-moods" id="homeEraTabs">
-                <button type="button" class="bb-pill active" data-era="00s">00年代巅峰</button>
-                <button type="button" class="bb-pill" data-era="90s">90年代港台</button>
-                <button type="button" class="bb-pill" data-era="10s">10年代青春</button>
-                <button type="button" class="bb-pill" data-era="ost">影视动漫</button>
-                <button type="button" class="bb-pill" data-era="global">欧美经典</button>
-                <button type="button" class="bb-pill" data-era="pure">纯音心流</button>
-              </div>
-              <div class="home-mini-list" id="homeEraList">
-                <div class="bb-empty"><span class="spin"></span> 正在开启时光机…</div>
-              </div>
-            </section>
-
-            <!-- Bottom-Left: Unified Inspiration Carousel (Soul Hot Comment First + Pin / Auto-Carousel!) -->
-            <section class="attune-tile attune-inspo-hub" id="homeInspoHub">
-              <div class="inspo-hub-bar">
-                <div class="inspo-hub-tabs" id="homeInspoTabs">
-                  <button type="button" class="inspo-tab active" data-inspo="comment">灵魂热评签</button>
-                  <button type="button" class="inspo-tab" data-inspo="blindbox">知音盲盒</button>
-                  <button type="button" class="inspo-tab" data-inspo="quiz">听词猜歌</button>
-                </div>
-                <button type="button" class="inspo-pin-btn" id="inspoPinBtn" title="点击切换「固定当前卡片」或「三栏自动轮播」">
-                  <svg class="sf" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg>
-                  <span id="inspoPinTxt">轮播</span>
+                <h3>灵魂热评</h3>
+                <button type="button" class="home-action" id="homeCmtNextBtn" aria-label="换一条热评" title="换一条热评，每半小时自动更新">
+                  <svg class="sf" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
                 </button>
               </div>
-
-              <div class="inspo-pane" id="homeCommentCard" data-inspo-pane="comment">
-                <div class="at-head compact">
-                  <p>高赞热评故事</p>
-                  <button type="button" class="btn-subtle btn-xs" id="homeCmtNextBtn">换一条</button>
-                </div>
-                <div class="hc-body" id="homeCmtText">正在拾取高赞热评…</div>
-                <div class="hc-foot" id="homeCmtFoot">
-                  <div class="hc-song-meta">
-                    <img class="hc-cover" id="homeCmtCover" src="" alt="" hidden>
-                    <div>
-                      <strong id="homeCmtSong">—</strong>
-                      <small id="homeCmtUser">—</small>
-                    </div>
-                  </div>
-                  <button type="button" class="btn-accent btn-xs" id="homeCmtPlayBtn">听这首</button>
-                </div>
+              <div class="hc-quote">
+                <span aria-hidden="true">“</span>
+                <blockquote id="homeCmtText">正在拾取高赞热评…</blockquote>
               </div>
-
-              <div class="inspo-pane" id="blindboxCard" data-inspo-pane="blindbox" hidden>
-                <div class="at-head compact">
-                  <p>按心境偶遇好歌</p>
-                  <button type="button" class="btn-accent btn-xs" id="blindboxRollBtn">拆盲盒</button>
-                </div>
-                <div class="bb-moods" id="blindboxMoods">
-                  <button type="button" class="bb-pill active" data-bbmood="random">随缘</button>
-                  <button type="button" class="bb-pill" data-bbmood="midnight">深夜微醺</button>
-                  <button type="button" class="bb-pill" data-bbmood="rain">雨天发呆</button>
-                  <button type="button" class="bb-pill" data-bbmood="focus">纯音冥想</button>
-                  <button type="button" class="bb-pill" data-bbmood="canto">港乐怀旧</button>
-                  <button type="button" class="bb-pill" data-bbmood="energy">热血充电</button>
-                </div>
-                <div class="bb-stage" id="blindboxStage">
-                  <div class="bb-empty">点击「拆盲盒」偶遇一首好歌</div>
-                </div>
+              <div id="homeCmtFoot" hidden>
+                <button type="button" id="homeCmtPlayBtn" title="播放热评对应的歌曲">
+                  <img id="homeCmtCover" alt="" hidden>
+                  <span><strong id="homeCmtSong"></strong><small id="homeCmtArtist"></small></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M6 5Q6 3 8 4L20 11Q22 12 20 13L8 20Q6 21 6 19Z"/></svg>
+                </button>
+                <span id="homeCmtUser"></span>
+                <span class="hc-likes" title="原评论点赞数">
+                  <svg class="sf" viewBox="0 0 24 24"><path d="M20 5a5.6 5.6 0 0 0-8 0 5.6 5.6 0 0 0-8 8l8 8 8-8a5.6 5.6 0 0 0 0-8Z"/></svg>
+                  <span id="homeCmtLikes"></span>
+                </span>
               </div>
-
-              <div class="inspo-pane" id="lyricQuizCard" data-inspo-pane="quiz" hidden>
-                <div class="at-head compact">
-                  <p>看词猜歌名</p>
-                  <div style="display:flex;align-items:center;gap:6px">
-                    <span class="quiz-streak" id="quizStreakTag">连胜 0</span>
-                    <button type="button" class="btn-subtle btn-xs" id="quizNextBtn">换一题</button>
-                  </div>
-                </div>
-                <div class="quiz-lyric" id="quizLyricText">“天青色等烟雨，而我在等你”</div>
-                <div class="quiz-choices" id="quizChoices"></div>
-                <div class="quiz-foot" id="quizFoot" hidden>
-                  <span id="quizFeedback"></span>
-                  <button type="button" class="link-btn" id="quizListenBtn">去听 →</button>
-                </div>
-              </div>
-            </section>
-
-            <!-- Bottom-Right: Dynamic 12-Pool Ambient Soundscape Mixer with Master Volume & 6 Curated Scene Presets -->
-            <section class="attune-tile" id="ambientMixerCard">
-              <div class="at-head">
-                <div class="amb-title-vol">
-                  <h3>伴听声景</h3>
-                  <label class="amb-master-vol" title="调节伴听白噪音总音量（默认轻柔不压人声）">
-                    <svg class="sf" viewBox="0 0 24 24"><polygon points="11,5 6,9 2,9 2,15 6,15 11,19" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>
-                    <input type="range" class="mac-range mac-range-sm" id="ambMasterVolRange" min="5" max="100" value="38">
-                    <span id="ambMasterVolVal">38%</span>
-                  </label>
-                </div>
-                <div class="amb-preset-bar">
-                  <button type="button" class="btn-subtle btn-xs" data-amb-preset="rain_study">雨夜</button>
-                  <button type="button" class="btn-subtle btn-xs" data-amb-preset="cafe_noon">咖啡馆</button>
-                  <button type="button" class="btn-subtle btn-xs" data-amb-preset="cabin_fire">篝火</button>
-                  <button type="button" class="btn-subtle btn-xs" data-amb-preset="bamboo_zen">竹林</button>
-                  <button type="button" class="btn-subtle btn-xs" data-amb-preset="deep_sea">深海</button>
-                  <button type="button" class="btn-subtle btn-xs" id="ambRotateBtn" title="轮换更多优质自然白噪音">换一批</button>
-                  <button type="button" class="btn-subtle btn-xs danger" id="ambStopAllBtn" hidden>静音</button>
-                </div>
-              </div>
-              <div class="amb-list cols-2" id="ambientMixerList"></div>
             </section>
           </div>
           <!-- Hidden empty-search fallback headings preserved for search zero-result state -->
@@ -559,61 +515,71 @@
       <header class="stage-top import-header">
         <div class="import-top-bar">
           <div>
-            <h2 class="page-title-sm">歌单广场</h2>
-            <p class="charts-sub">聚合全网高赞公开歌单，支持粘贴分享链接一键导入</p>
+            <h2 class="page-title-sm">歌单馆</h2>
+            <p class="charts-sub">按平台和分类浏览，或用分享链接导入歌单</p>
           </div>
           <div class="seg-tabs">
-            <button type="button" class="seg-tab active" data-itab="plaza" id="itabPlaza">发现歌单</button>
+            <button type="button" class="seg-tab active" data-itab="plaza" id="itabPlaza">公开歌单</button>
             <button type="button" class="seg-tab" data-itab="link" id="itabLink">链接导入</button>
           </div>
         </div>
 
         <div id="importPlazaBox">
           <form class="import-form plaza-search-form" id="plazaSearchForm" autocomplete="off">
-            <svg class="sf search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input id="plazaSearchInput" type="text" placeholder="搜全网公开歌单，如：经典老歌、Lo-Fi、周杰伦、电影原声…" spellcheck="false">
-            <button type="button" class="search-clear plaza-clear-btn" id="plazaSearchClearBtn" hidden title="清除搜索并返回推荐广场">
+            <div id="plazaScope" class="search-scope" role="group" aria-label="搜索类型">
+              <button type="button" id="searchSongsFromPlaza" aria-pressed="false">歌曲</button>
+              <button type="button" id="searchPlaylistsInPlaza" aria-pressed="true">歌单</button>
+            </div>
+            <input id="plazaSearchInput" type="text" aria-label="搜索公开歌单" placeholder="搜索歌单名称、风格或场景" enterkeyhint="search" spellcheck="false">
+            <button type="button" class="search-clear plaza-clear-btn" id="plazaSearchClearBtn" hidden title="清除歌单搜索">
               <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
             <button type="submit" class="btn-accent" id="plazaSearchBtn">搜索</button>
           </form>
-          <div class="plaza-platform-tabs" id="plazaPlatformTabs">
-            <button type="button" class="p-pill active" data-pplat="all">全网精选</button>
-            <button type="button" class="p-pill" data-pplat="hq">口碑精品</button>
-            <button type="button" class="p-pill" data-pplat="netease">网易云</button>
-            <button type="button" class="p-pill" data-pplat="qq">QQ 音乐</button>
-            <button type="button" class="p-pill" data-pplat="migu">咪咕音乐</button>
-            <button type="button" class="p-pill" data-pplat="kugou">酷狗音乐</button>
-            <button type="button" class="p-pill" data-pplat="kuwo">酷我音乐</button>
-            <button type="button" class="p-pill" data-pplat="soda">汽水 / 抖音</button>
-            <button type="button" class="p-pill" data-pplat="global">海外全球</button>
-          </div>
-          <div class="plaza-tags" id="plazaTags">
-            <button type="button" class="tag-pill active" data-pq="全部精选">全部精选</button>
-            <button type="button" class="tag-pill" data-pq="华语">华语</button>
-            <button type="button" class="tag-pill" data-pq="流行">流行</button>
-            <button type="button" class="tag-pill" data-pq="经典老歌">经典老歌</button>
-            <button type="button" class="tag-pill" data-pq="抖音热歌">抖音热歌</button>
-            <button type="button" class="tag-pill" data-pq="粤语">粤语</button>
-            <button type="button" class="tag-pill" data-pq="欧美">欧美</button>
-            <button type="button" class="tag-pill" data-pq="日韩">日韩</button>
-            <button type="button" class="tag-pill" data-pq="ACG动漫">ACG动漫</button>
-            <button type="button" class="tag-pill" data-pq="古风">古风</button>
-            <button type="button" class="tag-pill" data-pq="说唱">说唱</button>
-            <button type="button" class="tag-pill" data-pq="R&B">R&amp;B</button>
-            <button type="button" class="tag-pill" data-pq="电子">电子</button>
-            <button type="button" class="tag-pill" data-pq="爵士">爵士</button>
-            <button type="button" class="tag-pill" data-pq="民谣">民谣</button>
-            <button type="button" class="tag-pill" data-pq="摇滚">摇滚</button>
-            <button type="button" class="tag-pill" data-pq="纯音乐">纯音乐</button>
-            <button type="button" class="tag-pill" data-pq="学习专注">学习专注</button>
-            <button type="button" class="tag-pill" data-pq="深夜治愈">深夜治愈</button>
-            <button type="button" class="tag-pill" data-pq="助眠白噪">助眠白噪</button>
-            <button type="button" class="tag-pill" data-pq="咖啡下午茶">咖啡下午茶</button>
-            <button type="button" class="tag-pill" data-pq="运动燃脂">运动燃脂</button>
-            <button type="button" class="tag-pill" data-pq="驾车兜风">驾车兜风</button>
-            <button type="button" class="tag-pill" data-pq="影视原声">影视原声</button>
-            <button type="button" class="tag-pill" data-pq="KTV必点">KTV必点</button>
+          <div class="plaza-filters">
+            <div class="plaza-filter-row">
+              <span class="filter-caption" id="plazaPlatformLabel">平台</span>
+              <div class="plaza-platform-tabs" id="plazaPlatformTabs" role="group" aria-labelledby="plazaPlatformLabel">
+                <button type="button" class="p-pill active" data-pplat="all" aria-pressed="true">全部平台</button>
+                <button type="button" class="p-pill" data-pplat="netease">网易云</button>
+                <button type="button" class="p-pill" data-pplat="qq">QQ 音乐</button>
+                <button type="button" class="p-pill" data-pplat="kugou">酷狗</button>
+                <button type="button" class="p-pill" data-pplat="kuwo">酷我</button>
+                <button type="button" class="p-pill" data-pplat="migu">咪咕</button>
+                <button type="button" class="p-pill" data-pplat="soda">汽水 / 抖音</button>
+                <button type="button" class="p-pill" data-pplat="global">海外</button>
+              </div>
+              <button type="button" class="plaza-featured" id="plazaFeaturedBtn" aria-pressed="false" title="精选优先展示平台推荐和高播放量歌单">
+                <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9Z"/></svg>
+                精选
+              </button>
+            </div>
+            <div class="plaza-filter-row">
+              <span class="filter-caption" id="plazaCategoryLabel">分类</span>
+              <div class="plaza-tags" id="plazaTags" role="group" aria-labelledby="plazaCategoryLabel">
+                <button type="button" class="tag-pill active" data-pq="全部" aria-pressed="true">全部分类</button>
+                <button type="button" class="tag-pill" data-pq="华语">华语</button>
+                <button type="button" class="tag-pill" data-pq="流行">流行</button>
+                <button type="button" class="tag-pill" data-pq="经典老歌">经典老歌</button>
+                <button type="button" class="tag-pill" data-pq="粤语">粤语</button>
+                <button type="button" class="tag-pill" data-pq="欧美">欧美</button>
+                <button type="button" class="tag-pill" data-pq="民谣">民谣</button>
+                <button type="button" class="tag-pill" data-pq="纯音乐">纯音乐</button>
+              </div>
+              <select id="plazaMoreCategories" aria-label="更多歌单分类">
+                <option value="">更多分类</option>
+                <optgroup label="语种与风格">
+                  <option>日韩</option><option value="ACG动漫">ACG 动漫</option>
+                  <option>古风</option><option>说唱</option><option>R&amp;B</option>
+                  <option>电子</option><option>爵士</option><option>摇滚</option><option>影视原声</option>
+                </optgroup>
+                <optgroup label="场景与心情">
+                  <option>学习专注</option><option>深夜治愈</option><option>助眠白噪</option>
+                  <option>咖啡下午茶</option><option>运动燃脂</option><option>驾车兜风</option>
+                  <option>抖音热歌</option><option value="KTV必点">KTV 必点</option>
+                </optgroup>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -623,7 +589,7 @@
               <option value="auto">自动识别</option>
             </select>
             <input id="importUrlInput" type="text" placeholder="直接粘贴歌单链接或 App 完整分享文案…" spellcheck="false">
-            <button type="submit" class="btn-accent" id="importBtn">极速导入</button>
+            <button type="submit" class="btn-accent" id="importBtn">读取歌单</button>
             <button type="button" class="btn-subtle danger" id="importCancelBtn" hidden>取消</button>
           </form>
         </div>
@@ -634,27 +600,15 @@
       </header>
 
       <div class="plaza-grid-wrap" id="plazaGridWrap">
-        <div class="plaza-curated-sec" id="plazaCuratedSec">
-          <div class="plaza-section-head">
-            <h3>Attune 策展 · 时变主题歌单</h3>
-            <span id="plazaCuratedPeriod">每 4 小时随清晨 / 午后 / 深夜自动轮换曲目</span>
-          </div>
-          <div class="plaza-curated-grid" id="plazaCuratedGrid"></div>
-        </div>
-        <div class="plaza-section-head" id="plazaPublicHead" style="margin-top:18px">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn-subtle btn-xs" id="plazaClearSearchBtn" hidden>← 返回全部精选</button>
-            <h3>全网公开歌单</h3>
-            <button type="button" class="link-btn" id="plazaToggleCuratedBtn" hidden>展开策展歌单</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="plazaPublicHint">全网高赞精选</span>
-            <button type="button" class="btn-subtle btn-xs" id="plazaRefreshBtn" title="刷新当前歌单广场列表">刷新</button>
-          </div>
+        <div class="plaza-section-head" id="plazaPublicHead">
+          <h3 id="plazaPublicTitle">公开歌单</h3>
+          <span id="plazaPublicHint" aria-live="polite"></span>
+          <button type="button" class="btn-subtle btn-xs" id="plazaClearSearchBtn" hidden>清除搜索</button>
+          <button type="button" class="btn-subtle btn-xs" id="plazaRefreshBtn" title="刷新当前列表">刷新</button>
         </div>
         <div class="plaza-grid" id="plazaGrid"></div>
         <div class="plaza-load-more-wrap" id="plazaLoadMoreWrap" hidden>
-          <button type="button" class="btn-subtle plaza-load-more-btn" id="plazaLoadMoreBtn">加载更多全网公开歌单</button>
+          <button type="button" class="btn-subtle plaza-load-more-btn" id="plazaLoadMoreBtn">加载更多歌单</button>
         </div>
       </div>
 
@@ -665,7 +619,6 @@
           <svg class="sf-fill" viewBox="0 0 24 24" width="13" height="13"><polygon points="6,4 20,12 6,20"/></svg>
           <span>播放全部</span>
         </button>
-        <button class="btn-subtle" id="importRefreshCuratedBtn" hidden>换一批</button>
         <button class="btn-subtle" id="importSelectBtn">批量选择</button>
         <button class="btn-subtle" id="importSaveBtn">保存到我的歌单</button>
         <span class="toolbar-meta" id="importToolbarMeta"></span>
@@ -825,7 +778,7 @@
       <div class="dock-col-head">
         <span class="dock-col-title">歌词</span>
         <div class="dock-head-actions">
-          <button class="icon-mini" id="sideLrcFontDown" title="缩小侧栏歌词字号">A-</button>
+          <button class="icon-mini" id="sideLrcFontDown" title="缩小侧栏歌词字号">A−</button>
           <button class="icon-mini" id="sideLrcFontUp" title="放大侧栏歌词字号">A+</button>
           <button class="icon-mini" id="lrcToolsBtn" title="多源快速重搜与歌词时间轴微调">
             <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.8"/></svg>
@@ -966,7 +919,7 @@
     <select id="batchQualitySel" class="batch-qual-sel" title="批量下载统一音质（无需逐首选择）">
       <option value="standard">标准 128k</option>
       <option value="high" selected>高品质 320k（默认）</option>
-      <option value="lossless">无损 FLAC</option>
+      <option value="lossless">无损优先</option>
     </select>
     <button type="button" class="btn-accent btn-xs" id="batchDlBtn">下载所选</button>
     <button type="button" class="btn-subtle btn-xs" id="batchAddPlBtn">收藏到歌单</button>
@@ -990,22 +943,22 @@
     <div class="dlq-opts dlq-grid">
       <button type="button" class="dlq-opt" data-dlq="standard">
         <strong>标准</strong>
-        <small>128k</small>
+        <small>约 128 kbps</small>
         <em class="dlq-avail" data-dlq-avail="standard"></em>
       </button>
       <button type="button" class="dlq-opt active" data-dlq="high">
         <strong>极高</strong>
-        <small>320k</small>
+        <small>约 320 kbps</small>
         <em class="dlq-avail" data-dlq-avail="high"></em>
       </button>
       <button type="button" class="dlq-opt" data-dlq="lossless">
         <strong>无损</strong>
-        <small>FLAC</small>
+        <small>无损优先</small>
         <em class="dlq-avail" data-dlq-avail="lossless"></em>
       </button>
       <button type="button" class="dlq-opt" data-dlq="hires">
         <strong>Hi-Res</strong>
-        <small>母带</small>
+        <small>24-bit 优先</small>
         <em class="dlq-avail" data-dlq-avail="hires"></em>
       </button>
     </div>
@@ -1061,11 +1014,9 @@
 <div class="immersive-overlay" id="immersiveOverlay" data-bubbles="on" hidden>
   <div class="immersive-bg" id="immersiveBg"></div>
   <div class="immersive-topbar" id="immersiveTopbar">
-    <button class="immersive-pill-btn" id="immersiveCollapseBtn" title="收起沉浸界面 (Esc / 三击空白处)">
+    <button class="immersive-pill-btn" id="immersiveCollapseBtn" aria-label="收起沉浸界面" title="收起沉浸界面 (Esc / 三击空白处)">
       <svg class="sf" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-      <span>收起</span>
     </button>
-    <span class="imm-exit-hint">三击空白处或按 Esc 退出 · 双击歌词跳转 · ← / → 切歌</span>
     <div class="imm-top-actions">
       <button class="immersive-icon-btn" id="immLyricSyncBtn" title="重新匹配多源歌词 / 切换时间轴 / 微调偏移">
         <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
@@ -1081,9 +1032,6 @@
       </button>
       <button class="immersive-icon-btn" id="immMoreBtn" title="沉浸选项（黑胶/气泡/动效/调轴）">
         <svg class="sf" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
-      </button>
-      <button class="immersive-icon-btn" id="immersiveClose" title="退出全屏沉浸 (Esc)">
-        <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
   </div>
@@ -1106,14 +1054,25 @@
 
   <!-- Full-Screen Live FX Switcher Popover -->
   <div class="imm-tuning-pop imm-fx-pop" id="immFxPop" hidden>
+        <div class="fx-head">
+          <strong>前景天气 <span data-weather-name></span></strong>
+          <button type="button" class="fx-no-weather" data-weather="off">无前景</button>
+          <div class="seg-tabs" role="group" aria-label="前景强度">
+            <button type="button" class="seg-tab" data-weather-level="soft">轻</button>
+            <button type="button" class="seg-tab" data-weather-level="medium">中</button>
+            <button type="button" class="seg-tab" data-weather-level="vivid">强</button>
+          </div>
+        </div>
+        <div class="weather-grid" role="group" aria-label="前景天气"></div>
     <div class="imm-tune-head">
-      <strong>全屏律动舞台 · 24 款音乐联动特效</strong>
-      <div class="seg-tabs" id="immFxIntTabs">
+      <strong>背景场景 <span id="immFxLabel"></span></strong>
+      <div class="seg-tabs" id="immFxIntTabs" role="group" aria-label="场景强度">
         <button type="button" class="seg-tab" data-imm-fxint="soft">轻</button>
         <button type="button" class="seg-tab active" data-imm-fxint="medium">中</button>
         <button type="button" class="seg-tab" data-imm-fxint="vivid">强</button>
       </div>
     </div>
+    <div class="fx-filters" id="immFxFilters"></div>
     <div class="imm-fx-grid" id="immFxGrid"></div>
   </div>
 
@@ -1170,7 +1129,17 @@
       </div>
     </div>
   </div>
+  <nav class="phone-stage-tabs" aria-label="播放页视图">
+    <button type="button" data-stage-page="modes">推荐</button>
+    <button type="button" data-stage-page="art" aria-pressed="true">唱片</button>
+    <button type="button" data-stage-page="lyrics">歌词</button>
+  </nav>
   <div class="immersive-inner" id="immersiveInner">
+    <div id="phoneStageModes"><h2>推荐播放模式</h2>
+      <button type="button" data-stage-mode="balanced">知音均衡<small>熟悉的歌与新发现</small></button>
+      <button type="button" data-stage-mode="familiar">挚爱深挖<small>多听常听的歌手</small></button>
+      <button type="button" data-stage-mode="explore">同频探索<small>发现相似风格的新歌</small></button>
+    </div>
     <div class="immersive-left">
       <div class="vinyl-stage" id="vinylStage" data-style="vinyl" title="点击黑胶唱片或唱臂播放 / 暂停">
         <div class="vinyl-platter">
@@ -1249,7 +1218,8 @@
       </button>
     </div>
     <div class="prefs-tabs">
-      <button type="button" class="prefs-tab active" data-ptab="appearance">外观与图标</button>
+      <button type="button" class="prefs-tab active" data-ptab="appearance">主题与外观</button>
+      <button type="button" class="prefs-tab" data-ptab="effects">音乐特效</button>
       <button type="button" class="prefs-tab" data-ptab="desktopLyrics">桌面歌词</button>
       <button type="button" class="prefs-tab" data-ptab="sync">跨端同步</button>
       <button type="button" class="prefs-tab" data-ptab="data">歌单与曲库</button>
@@ -1257,34 +1227,37 @@
       <button type="button" class="prefs-tab" data-ptab="about">快捷键与关于</button>
     </div>
     <div class="modal-body">
-      <!-- Tab 1: Appearance (Universal Light/Dark Polarity + 16 Themes + 12 Open HD Wallpapers + 10 Audio-Reactive FX + Icons) -->
+      <!-- Appearance -->
       <div class="prefs-pane active" id="ppAppearance">
         <div class="pref-row" style="border-top:none;padding-top:2px">
           <div>
-            <strong>界面明暗阅读模式（适配全部主题与壁纸）</strong>
-            <small>任意壁纸与流光背景均可一键切换亮色瓷白磨砂或暗色深邃磨砂，确保歌词与歌单清晰护眼</small>
+            <strong>界面明暗</strong>
+            <small>选择随主题，或让所有主题与壁纸保持相同的明暗。</small>
           </div>
           <div class="seg-tabs" id="polarityTabs">
             <button type="button" class="seg-tab active" data-polarity="auto">随主题</button>
-            <button type="button" class="seg-tab" data-polarity="light">亮色护眼</button>
-            <button type="button" class="seg-tab" data-polarity="dark">暗色深邃</button>
+            <button type="button" class="seg-tab" data-polarity="light">浅色</button>
+            <button type="button" class="seg-tab" data-polarity="dark">深色</button>
           </div>
         </div>
 
         <div class="pref-row glass-studio-row">
           <div>
-            <strong>Apple 液态玻璃质感调校（Liquid Glass）</strong>
-            <small>参考 macOS Tahoe 液态折射玻璃，自由调节界面玻璃通透度、磨砂模糊深度与边缘高光</small>
+            <strong>玻璃质感</strong>
+            <small>调整通透度、背景模糊和边缘高光。</small>
           </div>
-          <div class="seg-tabs" id="glassPresetTabs">
+          <div class="seg-tabs" role="group" aria-label="玻璃质感" id="glassPresetTabs">
             <button type="button" class="seg-tab active" data-gpreset="tahoe">液态玻璃</button>
             <button type="button" class="seg-tab" data-gpreset="crystal">通透晶玻</button>
             <button type="button" class="seg-tab" data-gpreset="frosted">柔雾磨砂</button>
+            <button type="button" class="seg-tab" data-gpreset="veil">轻纱</button>
+            <button type="button" class="seg-tab" data-gpreset="prism">棱镜</button>
+            <button type="button" class="seg-tab" data-gpreset="opaque">静读</button>
           </div>
         </div>
         <div class="glass-tune-grid" id="glassTuneGrid">
           <label class="glass-tune-item">
-            <span>玻璃通透度 <em id="glassOpacityVal">58%</em></span>
+            <span>玻璃不透明度 <em id="glassOpacityVal">58%</em></span>
             <input type="range" id="glassOpacityRange" class="mac-range mac-range-sm" min="20" max="88" step="2" value="58">
           </label>
           <label class="glass-tune-item">
@@ -1297,12 +1270,77 @@
           </label>
         </div>
 
-        <div class="pref-section-label">主题风格（每套均支持上方亮色 / 暗色阅读切换）</div>
+        <div class="pref-row wp-header">
+          <div>
+            <strong>高清壁纸</strong>
+            <small id="wallpaperStatusText">内置风景、在线找图与收藏</small>
+          </div>
+          <div class="wp-buttons">
+            <button type="button" class="btn-subtle danger" id="wallpaperClearBtn" hidden>清除</button>
+            <button type="button" class="btn-subtle" id="wallpaperUploadBtn">本地图片</button>
+            <button type="button" class="btn-subtle" id="wpGalleryBtn">打开图库</button>
+            <input type="file" id="wallpaperFileInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          </div>
+        </div>
+        <div class="builtin-wp-grid" id="builtinWallpaperGrid"></div>
+        <div class="wallpaper-tune-row" id="wallpaperTuneRow" hidden>
+          <label>模糊度 <span id="wpBlurVal">10</span>px
+            <input type="range" id="wpBlurRange" class="mac-range mac-range-sm" min="0" max="24" step="1" value="10">
+          </label>
+          <label>遮罩浓度 <span id="wpDimVal">46</span>%
+            <input type="range" id="wpDimRange" class="mac-range mac-range-sm" min="15" max="82" step="2" value="46">
+          </label>
+        </div>
+
+        <details class="app-icons" id="appIconSettings" hidden>
+          <summary>
+            <img id="selectedIconImg" src="/static/assets/icons/attune_moon_ru.png" alt="">
+            <span><strong>应用图标</strong><small id="selectedIconText" aria-live="polite"></small></span>
+            <span class="icon-switch-label"><span>更换图标</span><span>收起</span></span>
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+          </summary>
+          <div class="icon-picker">
+            <div class="icon-picker-sections" id="iconPickerGrid"></div>
+            <aside class="icon-preview" aria-label="图标预览">
+              <small id="iconPreviewState"></small>
+              <img class="icon-preview-large" alt="">
+              <strong id="iconPreviewName"></strong>
+              <small id="iconPreviewDesc"></small>
+              <div class="icon-preview-samples" aria-label="浅色与深色背景下的小图标">
+                <span><img alt=""></span><span><img alt=""></span>
+              </div>
+            </aside>
+          </div>
+        </details>
+
+        <div class="pref-section-label palette-head"><strong>主题风格</strong>
+          <div role="group" aria-label="筛选配色">
+            <button type="button" data-theme-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-theme-filter="light" aria-pressed="false">浅色</button>
+            <button type="button" data-theme-filter="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
         <div class="theme-cards theme-cards-4" id="themeCards">
+          <button class="theme-card" type="button" data-set-theme="jade_tide">
+            <div class="theme-preview tp-light" style="background:linear-gradient(137deg,#9fcabf,#fcf7ec);--chip:#065f57"><span></span><i></i></div>
+            <strong>天青玉瓷</strong><small>浅翠与玉白</small>
+          </button>
+          <button class="theme-card" type="button" data-set-theme="silk_dawn">
+            <div class="theme-preview tp-light" style="background:linear-gradient(137deg,#e9b395,#ffeddf);--chip:#904225"><span></span><i></i></div>
+            <strong>杏花微雨</strong><small>暖白与浅绯</small>
+          </button>
+          <button class="theme-card" type="button" data-set-theme="lagoon">
+            <div class="theme-preview tp-dark" style="background:linear-gradient(137deg,#16625d,#05161c);--chip:#f6d28e"><span></span><i></i></div>
+            <strong>碧潭月色</strong><small>墨绿与鎏金</small>
+          </button>
+          <button class="theme-card" type="button" data-set-theme="iris">
+            <div class="theme-preview tp-dark" style="background:linear-gradient(137deg,#53407a,#110e22);--chip:#e5c6ff"><span></span><i></i></div>
+            <strong>暮紫星尘</strong><small>烟紫与夜蓝</small>
+          </button>
           <button type="button" class="theme-card" data-set-theme="system">
             <div class="theme-preview tp-system"><span></span><i></i></div>
             <strong>跟随系统</strong>
-            <small>同步 Mac 外观</small>
+            <small>自动切换明暗</small>
           </button>
           <button type="button" class="theme-card" data-set-theme="light">
             <div class="theme-preview tp-light"><span></span><i></i></div>
@@ -1312,7 +1350,7 @@
           <button type="button" class="theme-card" data-set-theme="dark">
             <div class="theme-preview tp-dark"><span></span><i></i></div>
             <strong>深空石墨</strong>
-            <small>Apple #1C1C1E</small>
+            <small>石墨灰 · 雾面</small>
           </button>
           <button type="button" class="theme-card" data-set-theme="paper">
             <div class="theme-preview tp-paper"><span></span><i></i></div>
@@ -1381,47 +1419,7 @@
           </button>
         </div>
 
-        <div class="pref-row">
-          <div>
-            <strong>全局与全屏音乐舞动视觉特效（24 款 · 含 6 款全屏震撼舞台）</strong>
-            <small>实时解析低频鼓点、人声旋律与时域声波；全新上线全屏震撼律动「万象声场」「极光舞绸」「千里音卷」「星漩音洞」「全息舞台」「声波曼陀罗」</small>
-          </div>
-          <div class="seg-tabs" id="fxIntensityTabs">
-            <button type="button" class="seg-tab" data-fx-int="soft">轻柔</button>
-            <button type="button" class="seg-tab active" data-fx-int="medium">适中</button>
-            <button type="button" class="seg-tab" data-fx-int="vivid">震撼</button>
-          </div>
-        </div>
-        <div class="fx-mode-grid" id="fxModeGrid"></div>
 
-        <div class="pref-row">
-          <div>
-            <strong>精选高清壁纸库（30 张 · 山水 / 宇宙 / 风景 / 萌宠 / 光影）</strong>
-            <small id="wallpaperStatusText">点击下方内置高清摄影壁纸秒换，或上传你自己的本地图片，自动叠加护眼阅读磨砂层</small>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-            <button type="button" class="btn-subtle" id="wallpaperUploadBtn">本地选图…</button>
-            <button type="button" class="btn-subtle danger" id="wallpaperClearBtn" hidden>清除壁纸</button>
-            <input type="file" id="wallpaperFileInput" accept="image/*" hidden>
-          </div>
-        </div>
-        <div class="wp-cat-tabs" id="wpCatTabs">
-          <button type="button" class="tag-pill active" data-wpcat="全部">全部 (30)</button>
-          <button type="button" class="tag-pill" data-wpcat="东方山水">东方山水</button>
-          <button type="button" class="tag-pill" data-wpcat="宇宙科幻">宇宙科幻</button>
-          <button type="button" class="tag-pill" data-wpcat="自然风景">自然风景</button>
-          <button type="button" class="tag-pill" data-wpcat="萌宠治愈">萌宠治愈</button>
-          <button type="button" class="tag-pill" data-wpcat="光影极简">光影极简</button>
-        </div>
-        <div class="builtin-wp-grid" id="builtinWallpaperGrid"></div>
-        <div class="wallpaper-tune-row" id="wallpaperTuneRow" hidden>
-          <label>模糊度 <span id="wpBlurVal">10</span>px
-            <input type="range" id="wpBlurRange" class="mac-range mac-range-sm" min="0" max="24" step="1" value="10">
-          </label>
-          <label>遮罩浓度 <span id="wpDimVal">46</span>%
-            <input type="range" id="wpDimRange" class="mac-range mac-range-sm" min="15" max="82" step="2" value="46">
-          </label>
-        </div>
 
         <div class="pref-row">
           <div>
@@ -1437,9 +1435,6 @@
             <button type="button" class="seg-tab" data-ui-font="editorial">诗刊衬线</button>
           </div>
         </div>
-
-        <div class="pref-section-label" style="margin-top:4px">应用图标风格（9 套统一极简线条「高山流水」配色，实时同步程序坞与访达图标）</div>
-        <div class="icon-picker-sections" id="iconPickerGrid"></div>
 
         <div class="pref-row">
           <div>
@@ -1473,7 +1468,32 @@
         </div>
       </div>
 
-      <!-- Tab 2: Pro Borderless Desktop Lyrics Studio (4 Layouts + Spacing + Sub-Line Scale) -->
+      <!-- Music scenes and foreground overlays -->
+      <div class="prefs-pane" id="ppEffects">
+        <div class="fx-head">
+          <strong>前景天气 <span data-weather-name></span></strong>
+          <button type="button" class="fx-no-weather" data-weather="off">无前景</button>
+          <div class="seg-tabs" role="group" aria-label="前景强度">
+            <button type="button" class="seg-tab" data-weather-level="soft">轻</button>
+            <button type="button" class="seg-tab" data-weather-level="medium">中</button>
+            <button type="button" class="seg-tab" data-weather-level="vivid">强</button>
+          </div>
+        </div>
+        <div class="weather-grid" role="group" aria-label="前景天气"></div>
+        <div class="pref-row">
+          <div>
+            <strong id="fxLabel">音乐特效</strong>
+            <small id="fxDescription">选择画面即可应用，再次打开时保留你的选择。</small>
+          </div>
+          <div class="seg-tabs" id="fxIntensityTabs" role="group" aria-label="场景强度">
+            <button type="button" class="seg-tab" data-fx-int="soft">轻柔</button>
+            <button type="button" class="seg-tab active" data-fx-int="medium">适中</button>
+            <button type="button" class="seg-tab" data-fx-int="vivid">强烈</button>
+          </div>
+        </div>
+        <div class="fx-filters" id="fxFilters"></div>
+        <div class="fx-mode-grid" id="fxModeGrid"></div>
+      </div>
       <div class="prefs-pane" id="ppDesktopLyrics">
         <div class="pref-row" style="border-top:none;padding-top:2px" id="prefDesktopLyricsRow">
           <div>
@@ -1606,11 +1626,11 @@
           <div class="lan-qr-card" id="lanQrBox" aria-label="局域网配对二维码"></div>
           <div class="lan-pair-meta">
             <div class="lan-pair-badges">
-              <span class="lan-badge-live">同 Wi-Fi 零配置秒连</span>
+              <span class="lan-badge-live">同一局域网</span>
               <span class="lan-code-pill">快连短码：<b id="lanShortCode">--</b></span>
             </div>
-            <strong>手机 ↔ 电脑双向闪连 & 实时播放接力</strong>
-            <p id="lanConnectInfo">手机安装 Attune App 后点击「自动发现电脑」即可 0.2 秒双向合并「我喜欢 / 自建歌单 / 最近播放 / 我的评论 / 品味画像」，并一键接力当前播放进度；iPhone 也可扫码直接全屏听歌。</p>
+            <strong>手机扫码同步</strong>
+            <p id="lanConnectInfo">在手机的「我的」中打开扫一扫，或选择自动发现电脑。</p>
             <div class="lan-pair-actions">
               <code class="lan-url-chip" id="lanUrlChip">http://127.0.0.1:5050</code>
               <button type="button" class="btn-accent btn-xs" id="copyLanUrlBtn">复制局域网地址</button>
@@ -1702,8 +1722,8 @@
       <div class="prefs-pane" id="ppData">
         <div class="pref-row" style="border-top:none;padding-top:2px">
           <div>
-            <strong>默认在线播放音质</strong>
-            <small>也可在底部控制盘右侧随时一键切换并无感续播</small>
+            <strong>在线播放音质偏好</strong>
+            <small>可在播放栏切换并查看实际格式，档位取决于音源</small>
           </div>
           <div class="seg-tabs" id="prefPlayQualityTabs">
             <button type="button" class="seg-tab" data-pref-pq="standard">标准</button>
@@ -1720,7 +1740,7 @@
           <div class="seg-tabs" id="prefDlQualityTabs">
             <button type="button" class="seg-tab" data-pref-dlq="standard">标准 128k</button>
             <button type="button" class="seg-tab active" data-pref-dlq="high">高品质 320k</button>
-            <button type="button" class="seg-tab" data-pref-dlq="lossless">无损 FLAC</button>
+            <button type="button" class="seg-tab" data-pref-dlq="lossless">无损优先</button>
           </div>
         </div>
         <div class="pref-row">
@@ -1769,7 +1789,7 @@
       <!-- Tab 6: Shortcuts, Open-Source Attribution & Subtle Sponsor -->
       <div class="prefs-pane" id="ppAbout">
         <div class="shortcuts-list">
-          <div class="sc-row"><span>快速搜歌（支持拼音首字母）</span><kbd>⌘F / ⌘K / /</kbd></div>
+          <div class="sc-row"><span>搜索歌曲或歌单</span><kbd>⌘F / ⌘K / /</kbd></div>
           <div class="sc-row"><span>播放 / 暂停</span><kbd>Space / 媒体键</kbd></div>
           <div class="sc-row"><span>上一首 / 下一首</span><kbd>⌥← / ⌥→</kbd></div>
           <div class="sc-row"><span>悬浮迷你播放器模式</span><kbd>⌘⇧M</kbd></div>
@@ -1792,7 +1812,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.5.0</strong>
+            <strong>Attune · 知音 v3.6.0</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -1999,7 +2019,7 @@
   <div class="modal modal-md">
     <div class="modal-head">
       <div class="coffee-head-brand">
-        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_zen_ink.png?v=32" alt="Attune">
+        <img id="coffeeBrandIcon" src="/static/assets/icons/attune_moon_ru.png" alt="Attune">
         <div>
           <h3>Attune · 知音</h3>
           <p class="modal-sub">Attune: music that understands you. · 高山流水，觅一知音</p>
@@ -2011,7 +2031,7 @@
     </div>
     <div class="modal-body coffee-body">
       <p class="coffee-story">
-        <strong>Attune（知音）</strong> 取意「伯牙鼓琴，志在高山，志在流水」，由 <strong>Fuer Yang</strong> 设计与构建。聚合全网 57+ 无损音源、全网公开歌单广场、四向无框桌面歌词、15 款音频联动动效、每小时双语一言、伴听白噪音与跨端云同步。永久免费开源、零广告。
+        <strong>Attune（知音）</strong> 取意「伯牙鼓琴，志在高山，志在流水」，由 <strong>Fuer Yang</strong> 设计与构建。支持跨平台音乐搜索、跨平台歌单馆、四向无框桌面歌词、20 款场景与 6 种可叠加的前景、每小时双语一言、音乐时光机与跨端云同步。永久免费开源、零广告。
       </p>
       <div class="coffee-links-bar">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -2020,10 +2040,10 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.5.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.6.0)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
-        <span class="coffee-license-tag">MIT License · Upstream musicdl (Apache-2.0)</span>
+        <span class="coffee-license-tag">MIT License · musicdl (PolyForm Noncommercial 1.0.0)</span>
       </div>
       <div class="legal-disclaimer-card compact">
         <strong>免责声明</strong>：本项目仅供个人技术学习与自用交流，不托管或分发任何受版权保护的音频内容；在线数据版权均归原平台与权利人所有，本地缓存请于 24 小时内删除，请支持正版音乐。
@@ -2071,11 +2091,9 @@
 
   <div class="np-center">
     <div class="transport">
-      <button id="desktopLyricsBtn" class="t-btn sub-ctrl desk-lrc-transport" title="无框悬浮桌面歌词 (⌘⇧D)">
-        <span>词</span>
-      </button>
+      <button type="button" id="desktopLyricsBtn" aria-label="桌面歌词" aria-pressed="false" class="t-btn sub-ctrl desk-lrc-transport" title="无框悬浮桌面歌词 (⌘⇧D)"><span aria-hidden="true">词</span></button>
       <button id="shuffleBtn" class="t-btn sub-ctrl" title="随机播放">
-        <svg class="sf" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+        <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3M3 18h2q2.4 0 4.6-3.5M14.4 9.5Q16.2 6 19 6h2M18 3l3 3-3 3m0 6 3 3-3 3"/></svg>
       </button>
       <button id="prevBtn" class="t-btn" aria-label="上一首" title="上一首 (⌥←)">
         <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 5.5v13M18.5 6.2L9.2 12l9.3 5.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
@@ -2096,7 +2114,7 @@
     </div>
     <div class="seek">
       <span class="time" id="curTime">0:00</span>
-      <div class="seek-track" id="seekTrack">
+      <div class="seek-track" id="seekTrack" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
         <div class="seek-fill" id="seekFill"></div>
         <div class="seek-knob" id="seekKnob"></div>
         <div class="seek-tip" id="seekTip">0:00</div>
@@ -2116,13 +2134,13 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
       </button>
       <button class="player-icon-btn" id="dockSplitToggle" title="侧栏歌词 (L)">
-        <svg class="sf-fill" viewBox="0 0 24 24" width="16" height="16"><path d="M6.2 17.5h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2H7.6c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4C6.9 5.3 5 7.9 5 11.4v4.1c0 1.1.5 2 1.2 2zm9.2 0h3.2c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2h-1.8c.2-1.8 1.2-3.1 2.8-3.8.5-.2.7-.8.4-1.3-.2-.5-.8-.7-1.3-.4-2.6 1.1-4.5 3.7-4.5 7.2v4.1c0 1.1.5 2 1.2 2z"/></svg>
+        <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="4"/><path d="M6.5 10h11m-11 4h4m3 0h4"/></svg>
       </button>
-      <button class="player-icon-btn" id="commentsToggle" title="全网热评 · 模拟点赞与个人留念">
-        <svg class="sf" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/><path d="M12 14.3s-2.9-1.85-2.9-3.7a1.65 1.65 0 012.9-1.08A1.65 1.65 0 0114.9 10.6c0 1.85-2.9 3.7-2.9 3.7z" fill="currentColor" stroke="none"/></svg>
+      <button class="player-icon-btn" id="commentsToggle" title="歌曲评论">
+        <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3C6 3 2.5 6.8 2.5 11.5c0 2.4 1 4.3 2.6 5.8l-.8 4 5-1.8c.9.3 1.8.4 2.7.4 5.8 0 9.5-3.8 9.5-8.4S17.7 3 12 3Z"/><path stroke-width="2.4" d="M8 11.5h.01m4 0h.01m4 0h.01"/></svg>
       </button>
       <button class="player-icon-btn queue-pill-btn" id="queueToggle" title="待播队列">
-        <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h7"/><polygon points="17,13 22,16 17,19" fill="currentColor" stroke="none"/></svg>
+        <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5.5h17M3 12h10M3 18.5h7"/><path d="M16 12.5v7l5-3.5Z" stroke-width="1.4" fill="currentColor"/></svg>
         <span class="mini-badge" id="queueBadge" hidden>0</span>
       </button>
       <button class="player-icon-btn" id="playerMoreBtn" title="更多控制（迷你模式 / 均衡器 / 换源 / 定时）">
@@ -2141,11 +2159,11 @@
 
 <!-- Live 4-Tier Playback Quality Switcher Popover -->
 <div class="play-qual-pop" id="playQualPop" hidden>
-  <div class="pqp-head"><strong>在线播放音质</strong><small>切换后无感续播当前进度</small></div>
-  <button type="button" class="pqp-item" data-pq="standard"><div><strong>标准音质</strong><small>128kbps MP3 · 极速省流</small></div><span class="pqp-tag">SQ-128</span></button>
-  <button type="button" class="pqp-item active" data-pq="high"><div><strong>极高音质</strong><small>320kbps MP3 · 均衡推荐</small></div><span class="pqp-tag">HQ-320</span></button>
-  <button type="button" class="pqp-item" data-pq="lossless"><div><strong>无损品质</strong><small>FLAC CD 级原声</small></div><span class="pqp-tag">FLAC</span></button>
-  <button type="button" class="pqp-item" data-pq="hires"><div><strong>Hi-Res 母带</strong><small>24-bit 高解析无损优先</small></div><span class="pqp-tag">Hi-Res</span></button>
+  <div class="pqp-head"><strong>在线播放音质</strong><small>选择偏好，实际音质取决于音源</small></div>
+  <button type="button" class="pqp-item" data-pq="standard"><div><strong>标准音质</strong><small>约 128 kbps · 省流优先</small></div><span class="pqp-tag">SQ-128</span></button>
+  <button type="button" class="pqp-item active" data-pq="high"><div><strong>极高音质</strong><small>约 320 kbps · 均衡优先</small></div><span class="pqp-tag">HQ-320</span></button>
+  <button type="button" class="pqp-item" data-pq="lossless"><div><strong>无损品质</strong><small>优先使用无损格式</small></div><span class="pqp-tag">FLAC</span></button>
+  <button type="button" class="pqp-item" data-pq="hires"><div><strong>高解析</strong><small>优先使用 24-bit 高解析格式</small></div><span class="pqp-tag">Hi-Res</span></button>
 </div>
 
 <!-- Custom Download Directory & NAS Library Migration Modal -->
@@ -2220,7 +2238,38 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/fx.js?v=37"></script>
-<script src="/static/app.js?v=37"></script>
+<script src="/static/vendor/qrcode.js?v=204"></script>
+<script src="/static/timeline.js?v=360-chart"></script>
+<script src="/static/years.js?v=360-chart"></script>
+<script src="/static/space.js?v=360-dial"></script>
+<script src="/static/voyage.js?v=360-dial"></script>
+<script src="/static/weather.js?v=360-dial"></script>
+<script src="/static/fx.js?v=360-dial"></script>
+<script src="/static/photo_keywords.js?v=360-dial"></script>
+<script src="/static/gallery.js?v=360-dial"></script>
+<dialog id="playlistCreator" aria-labelledby="pcHeading">
+  <form id="pcForm">
+    <div class="pc-header">
+      <h2 id="pcHeading">添加歌单</h2>
+      <button type="button" id="pcClose" aria-label="关闭"><svg class="sf" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="pc-tabs" role="group" aria-label="添加方式">
+      <button type="button" id="pcNew" aria-pressed="true">新建歌单</button>
+      <button type="button" id="pcImport" aria-pressed="false">链接导入</button>
+    </div>
+    <input id="pcName" type="text" maxlength="60" autocomplete="off" placeholder="输入歌单名称" aria-label="歌单名称" autofocus>
+    <div id="pcLinks" hidden>
+      <textarea id="pcText" rows="4" placeholder="粘贴公开歌单链接或分享文案，可一次粘贴多个链接" aria-label="歌单链接" spellcheck="false"></textarea>
+      <p>支持网易云、QQ 音乐、汽水、酷狗、酷我、咪咕等。每条链接会保存为独立歌单。</p>
+    </div>
+    <p id="pcNotice" role="status"></p>
+    <div class="pc-actions">
+      <button type="button" class="link-btn" id="pcPreview" hidden>先预览歌单</button>
+      <button type="submit" class="btn-accent" id="pcSubmit">创建歌单</button>
+    </div>
+  </form>
+</dialog>
+<script src="/static/search-flow.js"></script>
+<script src="/static/app.js?v=360-dial"></script>
 </body>
 </html>

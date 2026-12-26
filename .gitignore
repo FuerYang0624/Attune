@@ -11,6 +11,7 @@ dist_release/
 
 # Runtime & Local Secrets (kept in ~/.attune)
 .runtime/
+/HANDOFF.md
 *.log
 *.pid
 .env
@@ -28,3 +29,9 @@ mobile/node_modules/
 mobile/android/
 mobile/ios/
 mobile/dist_android/
+
+# Keep new signing material out of source archives
+*.p12
+*.jks
+*.keystore
+keystore.properties
