@@ -38,6 +38,7 @@ python -m PyInstaller --noconfirm --clean --windowed --onefile --noupx `
   --paths "$RepoRoot" `
   --add-data "$RepoRoot\attune\web;attune/web" `
   --hidden-import "attune.server" `
+  --hidden-import "win32timezone" `
   --collect-submodules "attune" `
   --collect-data "webview" `
   --collect-all "musicdl" `
