@@ -11,7 +11,7 @@ import hashlib
 import threading
 import unicodedata
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, wait
 from itertools import zip_longest
 from urllib.parse import urlparse, parse_qs, urlsplit
 import requests
@@ -92,7 +92,7 @@ def _fetch_netease_chart(playlist_id: str, platform_id: str, platform_label: str
         'https://music.163.com/api/v6/playlist/detail',
         data={'id': playlist_id, 'n': limit},
         headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
-        timeout=10, verify=False,
+        timeout=(1.8, 2.6),
     )
     playlist = r.json().get('playlist') or {}
     tracks = playlist.get('tracks') or []
@@ -140,7 +140,7 @@ def _fetch_qq_chart(top_id: int, platform_id: str, platform_label: str, limit: i
         'https://u.y.qq.com/cgi-bin/musicu.fcg',
         json=payload,
         headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
-        timeout=10, verify=False,
+        timeout=(1.8, 2.6),
     )
     lst = (r.json().get('detail') or {}).get('data', {}).get('songInfoList') or []
     out = []
@@ -170,9 +170,9 @@ def _fetch_qq_chart(top_id: int, platform_id: str, platform_label: str, limit: i
 
 def _fetch_kugou_chart(rankid: int = 8888, limit: int = 50):
     r = requests.get(
-        'http://mobilecdn.kugou.com/api/v3/rank/song',
+        'https://mobiles.kugou.com/api/v3/rank/song',
         params={'version': 9108, 'ranktype': 1, 'plat': 0, 'pagesize': limit, 'area_code': 1, 'page': 1, 'rankid': rankid, 'with_res_tag': 0},
-        headers=DEFAULT_HEADERS, timeout=10, verify=False,
+        headers=DEFAULT_HEADERS, timeout=(1.8, 2.6),
     )
     lst = (r.json().get('data') or {}).get('info') or []
     out = []
@@ -191,16 +191,16 @@ def _fetch_kugou_chart(rankid: int = 8888, limit: int = 50):
             'singers': singers,
             'album': t.get('remark') or '',
             'duration': fmt_duration_sec(t.get('duration')),
-            'cover_url': '',
+            'cover_url': str(t.get('imgurl') or t.get('album_sizable_cover') or '').replace('{size}', '400'),
         })
     return out
 
 
 def _fetch_kuwo_chart(bang_id: int = 16, limit: int = 50):
     r = requests.get(
-        'http://kbangserver.kuwo.cn/ksong.s',
+        'https://kbangserver.kuwo.cn/ksong.s',
         params={'from': 'pc', 'fmt': 'json', 'pn': 0, 'rn': limit, 'type': 'bang', 'data': 'content', 'id': bang_id, 'show_copyright_off': 0, 'pcmp4': 1, 'isbang': 1},
-        headers=DEFAULT_HEADERS, timeout=10, verify=False,
+        headers=DEFAULT_HEADERS, timeout=(1.8, 2.6),
     )
     lst = r.json().get('musiclist') or []
     out = []
@@ -232,7 +232,7 @@ def _fetch_migu_chart(column_id: str = '27553319', limit: int = 50):
     r = requests.get(
         'https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querycontentbyId.do',
         params={'columnId': column_id, 'needAll': 0},
-        headers=DEFAULT_HEADERS, timeout=10, verify=False,
+        headers=DEFAULT_HEADERS, timeout=(1.8, 2.6),
     )
     contents = (r.json().get('columnInfo') or {}).get('contents') or []
     out = []
@@ -266,7 +266,7 @@ def _fetch_migu_chart(column_id: str = '27553319', limit: int = 50):
 def _fetch_apple_chart(limit: int = 50):
     r = requests.get(
         f'https://rss.marketingtools.apple.com/api/v2/cn/music/most-played/{limit}/songs.json',
-        headers=DEFAULT_HEADERS, timeout=10, verify=False,
+        headers=DEFAULT_HEADERS, timeout=(1.8, 2.6),
     )
     lst = (r.json().get('feed') or {}).get('results') or []
     out = []
@@ -361,6 +361,26 @@ def _platform_lists(raw_results, grouped, *, primary_only=False):
     return lists
 
 
+_CHART_POOL = ThreadPoolExecutor(max_workers=14, thread_name_prefix='attune-chart')
+_CHART_BUDGET = 4.6
+
+
+def _collect_charts(jobs):
+    """One deadline for the whole batch, with a stable order even on timeouts."""
+    pending = [_CHART_POOL.submit(fn) for _, _, _, fn in jobs]
+    done, slow = wait(pending, timeout=_CHART_BUDGET)
+    for task in slow:
+        task.cancel()
+    raw_results, platform_stats = {}, []
+    for (pid, label, weight, _), task in zip(jobs, pending):
+        items = []
+        if task in done and not task.cancelled() and not task.exception():
+            items = task.result() or []
+            raw_results[pid] = label, weight, items
+        platform_stats.append({'id':pid, 'label':label, 'count':len(items), 'ok':bool(items)})
+    return raw_results, platform_stats
+
+
 class ChartAggregator:
     def __init__(self, cache_path: str):
         self._cache_path = cache_path
@@ -368,6 +388,7 @@ class ChartAggregator:
         self._cache = self._load_cache()
         self._refresh_done = threading.Event()
         self._refresh_done.set()
+        self._retry_after = 0
 
     def _load_cache(self):
         if os.path.exists(self._cache_path):
@@ -388,72 +409,66 @@ class ChartAggregator:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self._cache_path)
 
-    def get_charts(self, force_refresh: bool = False):
-        today = datetime.now().strftime('%Y-%m-%d')
+    def get_charts(self, force_refresh: bool = False, *, wait_timeout=5.0):
+        # The launcher, search hints, daily feed and charts can all start at
+        # once on a fresh installation. They must share a single live query.
         with self._lock:
             cached = self._cache
-            has_full_100 = bool(cached and len(cached.get('top100') or []) >= 90)
-            if (not force_refresh and has_full_100 and 'platform_lists' in cached
-                    and cached.get('date') == today
-                    and (time.time() - cached.get('updated_at', 0)) < 12 * 3600):
-                return cached
-            # Stale-while-revalidate: if we already have cached charts, return immediately and refresh in background!
-            if not force_refresh and cached and (cached.get('top100') or cached.get('top50')):
-                if not getattr(self, '_bg_refreshing', False):
-                    self._bg_refreshing = True
-                    self._refresh_done.clear()
-                    threading.Thread(target=self._refresh_bg, daemon=True).start()
+            if not force_refresh:
+                if (cached and 'platform_lists' in cached
+                        and cached.get('date') == datetime.now().strftime('%Y-%m-%d')
+                        and time.time() - cached.get('updated_at', 0) < (
+                            12 * 3600 if len(cached.get('top100') or []) >= 90
+                            and all(x.get('ok') for x in cached.get('platform_stats') or []) else 600)):
+                    return cached
+                if time.monotonic() < self._retry_after:
+                    return dict(cached or {}, refresh_failed=True)
+            if self._refresh_done.is_set():
+                self._refresh_done.clear()
+                threading.Thread(target=self._refresh_bg, daemon=True).start()
+            if cached and not force_refresh:
                 return cached
 
-        fresh = self._aggregate_live()
+        finished = self._refresh_done.wait(timeout=wait_timeout)
         with self._lock:
-            if fresh.get('top50'):
-                self._cache = fresh
-                self._save_cache(fresh)
-                return self._cache
-            return dict(self._cache, refresh_failed=True) if self._cache else fresh
+            if not finished:
+                return dict(self._cache or {}, refresh_pending=True)
+            if self._retry_after:
+                return dict(self._cache or {}, refresh_failed=True)
+            return self._cache or {}
 
     def with_platform_lists(self, force_refresh=False):
         data = self.get_charts(force_refresh=force_refresh)
-        # Let a pending migration or stale refresh complete on the dedicated
-        # chart screen. Bootstrap and the recommendation feed stay nonblocking.
-        if not force_refresh:
-            self._refresh_done.wait(timeout=11)
+        # Only wait for a legacy composite-only cache to acquire source lists.
+        if not force_refresh and 'platform_lists' not in data and data.get('top100'):
+            self._refresh_done.wait(timeout=5.0)
             with self._lock:
                 return self._cache or data
         return data
 
     def _refresh_bg(self):
+        refreshed = False
         try:
             fresh = self._aggregate_live()
             if fresh.get('top50'):
                 with self._lock:
                     self._cache = fresh
+                    refreshed = True
+                try:
                     self._save_cache(fresh)
+                except OSError:
+                    pass  # A read-only cache should not discard valid results.
+                return
         except Exception:
             pass
         finally:
             with self._lock:
-                self._bg_refreshing = False
+                self._retry_after = 0 if refreshed else time.monotonic() + 20
                 self._refresh_done.set()
 
     def _aggregate_live(self):
-        raw_results = {}
-        platform_stats = []
-        with ThreadPoolExecutor(max_workers=len(CHART_JOBS)) as pool:
-            futs = {pool.submit(fn): (pid, label, weight) for pid, label, weight, fn in CHART_JOBS}
-            for fut in as_completed(futs):
-                pid, label, weight = futs[fut]
-                try:
-                    items = fut.result() or []
-                    raw_results[pid] = (label, weight, items)
-                    platform_stats.append({'id': pid, 'label': label, 'count': len(items), 'ok': len(items) > 0})
-                except Exception:
-                    platform_stats.append({'id': pid, 'label': label, 'count': 0, 'ok': False})
-
-        # Keep consistent order for stats display
+        raw_results, platform_stats = _collect_charts(CHART_JOBS)
         order_idx = {pid: i for i, (pid, _, _, _) in enumerate(CHART_JOBS)}
-        platform_stats.sort(key=lambda x: order_idx.get(x['id'], 99))
 
         grouped = {}
         for pid in sorted(raw_results, key=order_idx.get):
@@ -742,6 +757,41 @@ def _is_junk_rec_variant(song_name: str, singers: str = '', dur_str: str = '') -
     return False
 
 
+def qq_catalogue(keyword, limit, page=1):
+    payload = {
+        'req_1': {
+            'module': 'music.search.SearchCgiService',
+            'method': 'DoSearchForQQMusicDesktop',
+            'param': {'query': keyword, 'page_num': page, 'num_per_page': limit, 'search_type': 0},
+        }
+    }
+    headers = {**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'}
+    try:
+        response = requests.post('https://u.y.qq.com/cgi-bin/musicu.fcg',
+                                 json=payload, headers=headers, timeout=(1.4, 1.9))
+        result = response.json().get('req_1') or {}
+        songs = ((result.get('data') or {}).get('body') or {}).get('song') or {}
+        if not result.get('code') and songs.get('list'):
+            return songs['list']
+    except (requests.RequestException, ValueError, AttributeError):
+        pass
+    # Some networks receive HTTP 200 with a nonzero application code. The
+    # public suggestions endpoint carries real song IDs but has only one page.
+    if page != 1:
+        return []
+    hints = requests.get('https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg',
+                         params={'key':keyword, 'format':'json'}, headers=headers, timeout=(1.1, 1.6))
+    matches = ((hints.json().get('data') or {}).get('song') or {}).get('itemlist') or []
+    rows = []
+    for item in matches[:limit]:
+        if not item.get('mid') or not item.get('name'):
+            continue
+        artist = str(item.get('singer') or '')
+        rows.append({'id':item.get('id'), 'mid':item['mid'], 'name':item['name'],
+                     'singer':[{'name':name.strip()} for name in re.split(r'[/、,]', artist) if name.strip()]})
+    return rows
+
+
 def _fetch_artist_studio_catalog(artist_name: str, limit: int = 14) -> list:
     """Fast 30-min cached lookup of clean studio tracks for an artist (QQ Music primary + NetEase fallback)."""
     aname = (artist_name or '').strip()
@@ -759,20 +809,7 @@ def _fetch_artist_studio_catalog(artist_name: str, limit: int = 14) -> list:
 
     # 1. Try QQ Music studio search first
     try:
-        payload = {
-            'req_1': {
-                'module': 'music.search.SearchCgiService',
-                'method': 'DoSearchForQQMusicDesktop',
-                'param': {'query': aname, 'page_num': 1, 'num_per_page': limit + 8, 'search_type': 0},
-            }
-        }
-        r = requests.post(
-            'https://u.y.qq.com/cgi-bin/musicu.fcg',
-            json=payload,
-            headers={**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'},
-            timeout=2.6, verify=False,
-        )
-        songs = (((r.json().get('req_1') or {}).get('data') or {}).get('body') or {}).get('song', {}).get('list') or []
+        songs = qq_catalogue(aname, limit + 8)
         for s in songs:
             sname = (s.get('title') or s.get('name') or '').strip()
             singers = ' / '.join(x.get('name', '') for x in (s.get('singer') or []) if x.get('name')) or aname
@@ -816,7 +853,7 @@ def _fetch_artist_studio_catalog(artist_name: str, limit: int = 14) -> list:
                 'https://music.163.com/api/cloudsearch/pc',
                 data={'s': aname, 'type': 1, 'limit': limit + 6, 'offset': 0},
                 headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
-                timeout=2.6, verify=False,
+                timeout=(1.4, 1.9),
             )
             songs = (r.json().get('result') or {}).get('songs') or []
             for s in songs:
@@ -859,6 +896,28 @@ def _fetch_artist_studio_catalog(artist_name: str, limit: int = 14) -> list:
         with _ARTIST_CATALOG_LOCK:
             _ARTIST_CATALOG_CACHE[aname] = {'ts': now, 'items': list(items)}
     return items
+
+
+_ARTIST_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='attune-artist')
+_ARTIST_TASKS = {}
+_ARTIST_TASK_LOCK = threading.Lock()
+
+
+def _artist_batches(names, timeout):
+    # Reuse pending artist lookups when the feed opens during bootstrap.
+    # Never hold up delivery of the cached chart for a secondary catalogue.
+    with _ARTIST_TASK_LOCK:
+        for name, task in list(_ARTIST_TASKS.items()):
+            if task.done():
+                del _ARTIST_TASKS[name]
+        tasks = []
+        for name in names:
+            if name not in _ARTIST_TASKS and len(_ARTIST_TASKS) < 20:
+                _ARTIST_TASKS[name] = _ARTIST_POOL.submit(_fetch_artist_studio_catalog, name, 12)
+            if name in _ARTIST_TASKS:
+                tasks.append(_ARTIST_TASKS[name])
+    done, pending = wait(tasks, timeout=timeout)
+    return [t.result() or [] for t in tasks if t in done and not t.exception()], bool(pending)
 
 
 def compute_user_taste_matrix(
@@ -1035,6 +1094,7 @@ def build_daily_picks(
     local_tracks: list = None,
     commented_tracks: list = None,
     mode: str = 'balanced',
+    catalog_timeout: float = 2.0,
 ):
     today = datetime.now().strftime('%Y-%m-%d')
     mode = mode if mode in ('familiar', 'balanced', 'explore') else 'balanced'
@@ -1090,25 +1150,16 @@ def build_daily_picks(
     expanded_beloved = []
     expanded_neighbors = []
 
-    if artists_to_query:
-        with ThreadPoolExecutor(max_workers=min(6, len(artists_to_query))) as pool:
-            futs = {pool.submit(_fetch_artist_studio_catalog, aname, 12): aname for aname in artists_to_query}
-            try:
-                for fut in as_completed(futs, timeout=3.2):
-                    try:
-                        tracks = fut.result() or []
-                    except Exception:
-                        tracks = []
-                    for tr in tracks:
-                        if is_blocked(tr):
-                            continue
-                        ak = _clean_artist_for_key(tr.get('singers', ''))
-                        if ak in beloved_map:
-                            expanded_beloved.append(tr)
-                        elif ak in neighbor_map:
-                            expanded_neighbors.append(tr)
-            except Exception:
-                pass
+    batches, catalog_pending = _artist_batches(artists_to_query, catalog_timeout)
+    for tracks in batches:
+        for tr in tracks:
+            if is_blocked(tr):
+                continue
+            ak = _clean_artist_for_key(tr.get('singers', ''))
+            if ak in beloved_map:
+                expanded_beloved.append(tr)
+            elif ak in neighbor_map:
+                expanded_neighbors.append(tr)
 
     for tr in chart_pool:
         ak = _clean_artist_for_key(tr.get('singers', ''))
@@ -1236,6 +1287,7 @@ def build_daily_picks(
 
     return {
         'date': today,
+        'catalog_pending': catalog_pending,
         'seed': seed_offset,
         'mode': mode,
         'count': len(chosen),
@@ -2351,22 +2403,8 @@ def _fetch_cat_chart_jobs(cat_id: str):
 
 
 def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
-    raw_results = {}
-    platform_stats = []
-    if jobs:
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-            futs = {pool.submit(fn): (pid, label, weight) for pid, label, weight, fn in jobs}
-            for fut in as_completed(futs):
-                pid, label, weight = futs[fut]
-                try:
-                    items = fut.result() or []
-                    raw_results[pid] = (label, weight, items)
-                    platform_stats.append({'id': pid, 'label': label, 'count': len(items), 'ok': len(items) > 0})
-                except Exception:
-                    platform_stats.append({'id': pid, 'label': label, 'count': 0, 'ok': False})
-
+    raw_results, platform_stats = _collect_charts(jobs)
     order = {pid: i for i, (pid, *_rest) in enumerate(jobs)}
-    platform_stats.sort(key=lambda stat: order[stat['id']])
     grouped = {}
     for pid in sorted(raw_results, key=order.get):
         label, weight, items = raw_results[pid]
@@ -2529,13 +2567,12 @@ def get_category_charts(
         top_user_artists = [disp for _, disp, _, _ in beloved[:6]]
         top_neighbor_artists = [disp for _, disp, _, _ in neighbors[:5]]
         query_artists = list(dict.fromkeys(top_user_artists + top_neighbor_artists))[:10]
-        if query_artists:
-            with ThreadPoolExecutor(max_workers=min(6, len(query_artists))) as ex:
-                for batch in ex.map(lambda a: _fetch_artist_studio_catalog(a, 12), query_artists):
-                    for item in (batch or []):
-                        nk = item['norm_key']
-                        if nk not in disliked_keys and nk not in pool_map:
-                            pool_map[nk] = item
+        batches, _ = _artist_batches(query_artists, timeout=2.0)
+        for batch in batches:
+            for item in batch:
+                nk = item['norm_key']
+                if nk not in disliked_keys and nk not in pool_map:
+                    pool_map[nk] = item
 
         known_keys = matrix['known_track_keys']
         recent_keys = matrix['recent_keys']
@@ -3085,7 +3122,7 @@ def browse_plaza_playlists(platform: str = 'all', category: str = '全部', keyw
         buckets = []
         try:
             futures = [pool.submit(fn, cat, kw, per, page) for fn in jobs]
-            done, _ = wait(futures, timeout=10)
+            done, _ = wait(futures, timeout=3.5)
             for future in futures:
                 if future in done and not future.exception():
                     buckets.append(future.result() or [])

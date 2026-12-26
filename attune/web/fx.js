@@ -1,6 +1,10 @@
 'use strict';
 /** Attune · 知音 — Live effects, gallery and quote cards have isolated render state. */
 (function createRenderer(global, preview = false, banner = false) {
+  if (!preview && document.documentElement.hasAttribute('data-settings-window')) {
+    global.AttuneFX = {paintPreview: createRenderer(global, true)};
+    return;
+  }
   const FX_MODES = [
     { id: 'off',             name: '无场景',   desc: '保留壁纸和前景', stage: false, scifi: false },
     { id: 'warp_gate',       name: '曲速星门',   desc: '穿过层层空间舱门，蓝色光轨随节拍加速', stage: false, scifi: true },

@@ -143,6 +143,7 @@ public class AttuneNativePlugin extends Plugin {
                 if (lyricsOverlay == null && visible) {
                     lyricsOverlay = new FloatingLyrics(activity.getApplicationContext(),
                         state -> notifyListeners("desktopLyricsChanged", state, true));
+                    if (activity instanceof MainActivity) ((MainActivity) activity).lyricsOverlay = lyricsOverlay;
                 }
                 call.resolve(lyricsOverlay == null
                     ? new JSObject().put("ok", true).put("visible", false)
@@ -156,6 +157,8 @@ public class AttuneNativePlugin extends Plugin {
 
     private void removeOverlayInternal() {
         if (lyricsOverlay != null) {
+            Activity activity = getActivity();
+            if (activity instanceof MainActivity) ((MainActivity) activity).lyricsOverlay = null;
             lyricsOverlay.dismiss();
             lyricsOverlay = null;
         }
@@ -344,13 +347,7 @@ public class AttuneNativePlugin extends Plugin {
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setConnectTimeout(9000);
                     conn.setReadTimeout(22000);
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
-                    if (currentUrl.contains("migu.cn")) {
-                        conn.setRequestProperty("Referer", "https://h5.nf.migu.cn/");
-                    } else if (currentUrl.contains("kuwo.cn")) {
-                        conn.setRequestProperty("Referer", "http://www.kuwo.cn/");
-                    }
+                    AttuneAudioClient.configureMedia(conn);
                     code = conn.getResponseCode();
                     if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                         String loc = conn.getHeaderField("Location");
@@ -473,8 +470,7 @@ public class AttuneNativePlugin extends Plugin {
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setConnectTimeout(9000);
                     conn.setReadTimeout(20000);
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36");
+                    AttuneAudioClient.configureMedia(conn);
                     code = conn.getResponseCode();
                     if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                         String loc = conn.getHeaderField("Location");
@@ -607,10 +603,23 @@ public class AttuneNativePlugin extends Plugin {
     // STREAMINFO block can substantiate a FLAC sample rate and bit depth here.
     static void inspectAudioHeader(JSObject out, byte[] b, int length) {
         if (length < 4) return;
+        if (length >= 4096) {
+            try {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                digest.update(b, 0, 4096);
+                StringBuilder hex = new StringBuilder(64);
+                for (byte v : digest.digest()) {
+                    hex.append(Character.forDigit((v & 255) >> 4, 16));
+                    hex.append(Character.forDigit(v & 15, 16));
+                }
+                out.put("prefixDigest", hex.toString());
+            } catch (java.security.NoSuchAlgorithmException ignored) {}
+        }
         String magic = new String(b, 0, 4, StandardCharsets.US_ASCII);
         if (length > 10 && magic.startsWith("ID3")) {
             int size = 0;
             for (int i = 6; i < 10; i++) size = (size << 7) | (b[i] & 127);
+            out.put("tagBytes", size + 10);
             if (size + 14 > length) return;
             b = java.util.Arrays.copyOfRange(b, size + 10, length);
             length = b.length;
@@ -656,6 +665,12 @@ public class AttuneNativePlugin extends Plugin {
             out.put("channels", ((b[3] & 192) == 192) ? 1 : 2);
             int[] hz = {44100,48000,32000};
             out.put("sampleRate", hz[rate] / (version == 3 ? 1 : version == 2 ? 2 : 4));
+            String markers = new String(b, 4, Math.min(48, length) - 4, StandardCharsets.US_ASCII);
+            if (!markers.contains("Xing") && !markers.contains("Info") && !markers.contains("VBRI")) {
+                int[] rates = version == 3 ? new int[]{0,32,40,48,56,64,80,96,112,128,160,192,224,256,320}
+                                          : new int[]{0,8,16,24,32,40,48,56,64,80,96,112,128,144,160};
+                out.put("bitrateKbps", rates[idx]);
+            }
         }
     }
 
@@ -1003,12 +1018,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.11");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.12");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.11");
-            ret.put("versionCode", 30611);
+            ret.put("versionName", "3.6.12");
+            ret.put("versionCode", 30612);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1061,7 +1076,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.11");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.12");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

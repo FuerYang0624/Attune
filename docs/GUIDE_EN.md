@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 3.6.11**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 3.6.12**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -25,18 +25,18 @@ On Android, run 我的 → 设置 → 播放自检 to test the local decoder and
 
 ## Finding settings
 
-Click the sliders at the bottom left of the desktop window to open Preferences (偏好设置). The shortcut is <kbd>⌘</kbd> + <kbd>,</kbd> on macOS or <kbd>Ctrl</kbd> + <kbd>,</kbd> on Windows and Linux. Drag the title bar to move the panel or double-click to reset its position. Click 看效果 to hide the panel while previewing your changes. Click 继续调整 to resume where you left off. Press <kbd>Esc</kbd> to close the panel.
+Click the sliders at the bottom left of the desktop window to open Preferences (偏好设置). The shortcut is <kbd>⌘</kbd> + <kbd>,</kbd> on macOS or <kbd>Ctrl</kbd> + <kbd>,</kbd> on Windows and Linux. In the macOS, Windows and Linux clients you can resize Preferences or drag its title bar to another display. Changes appear in the main window. Browsers and unsupported hosts use the floating panel. Click 看效果 to hide it and 继续调整 to return.
 
 | Desktop tab | What you can change |
 | --- | --- |
-| 主题 | Solid palettes, glass, app icon and typeface |
-| 壁纸 | Local pictures, wallpaper gallery, blur and shading |
-| 特效 | Separate scenes and weather for the main interface and the player |
-| 歌词 | Floating lyrics, text layout and position lock in supported desktop clients |
-| 播放 | Automatic playback, streaming quality and downloads |
-| 同步 | Handoff, backups and cloud sync |
-| 音源 | Music service credentials and cookies |
-| 关于 | Shortcuts, version information and update checks |
+| 主题与界面 | Solid palettes, glass, app icon and typeface |
+| 壁纸与图库 | Local pictures, wallpaper gallery, blur and shading |
+| 背景与前景 | Separate scenes and weather for the main interface and the player |
+| 桌面歌词 | Floating lyrics, text layout and position lock in supported desktop clients |
+| 播放与曲库 | Automatic playback, streaming quality and downloads |
+| 设备与云同步 | Handoff, backups and cloud sync |
+| 音源与账号 | Music service credentials and cookies |
+| 快捷键与更新 | Shortcuts, version information and update checks |
 
 ### Resume playback and find the playing track
 
@@ -44,13 +44,13 @@ Installed clients resume the previous track by default. First launch uses recomm
 
 The locate button prioritizes the original playlist and falls back to the queue when the source is ambiguous. Temporary imports restore a window of up to 60 tracks.
 
-In the native macOS, Windows and Linux apps, choose 偏好设置 → 歌词 → 行数与排布 → 三行上移 to emphasize the current line between its neighbors. Hover over the floating lyrics to change alignment and line count. Scroll to adjust type size, or hold Shift while scrolling to change line spacing. Spacing ranges from −16 to 64 pt, with a minimum based on the visible shapes of the letters. Open the sliders to adjust the previous and next lines independently for size and opacity. On Android, select 三行 to show all three lines.
+In the native macOS, Windows and Linux apps, choose 偏好设置 → 桌面歌词 → 行数与排布 → 三行上移 to emphasize the current line between its neighbors. Hover over the floating lyrics to change alignment and line count. Scroll to adjust type size, or hold Shift while scrolling to change line spacing. Spacing ranges from −16 to 64 pt, with a minimum based on the visible shapes of the letters. Open the sliders to adjust the previous and next lines independently for size and opacity. On Android, select 三行 to show all three lines.
 
 Scroll over the volume slider or seek bar to change volume by 3% or skip five seconds. On macOS the quality menu shows the default output connection and its nominal sample rate separately from the file format.
 
 ### Checking for updates
 
-Choose 偏好设置 → 关于 → 检查更新 on desktop or 我的 → 设置 → 版本更新与关于 → 检查更新 on Android. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
+Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的 → 设置 → 版本更新与关于 → 检查更新 on Android. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
 
 In the update prompt, × dismisses the reminder for now. 跳过此版本 skips just this release. A manual check can still bring it back. If a check fails, retry later or visit [Releases](https://github.com/FuerYang0624/Attune/releases/latest).
 
@@ -62,7 +62,7 @@ In the update prompt, × dismisses the reminder for now. 跳过此版本 skips j
 
 ### Solid colors or glass
 
-Choose 偏好设置 → 主题 → 简约 on desktop or 我的 → 设置 → 主题与壁纸 → 简约 on mobile. The **16 solid palettes** form eight light and dark pairs. Each pair shares a small symbol. Use the light/dark button at the bottom left of the desktop app to switch within a pair.
+Choose 偏好设置 → 主题与界面 → 简约 on desktop or 我的 → 设置 → 主题与壁纸 → 简约 on mobile. The **16 solid palettes** form eight light and dark pairs. Each pair shares a small symbol. Use the light/dark button at the bottom left of the desktop app to switch within a pair.
 
 | Light | Dark | Light | Dark |
 | --- | --- | --- | --- |
@@ -71,28 +71,28 @@ Choose 偏好设置 → 主题 → 简约 on desktop or 我的 → 设置 → �
 | 青瓷 | 松绿 | 杏黄 | 琥珀 |
 | 雾蓝 | 暮靛 | 海盐 | 深湾 |
 
-Solid mode hides wallpaper and pauses effects in the main interface. To keep the library plain and add motion just to the player, enable 简约模式下也显示播放页特效 in the player effects panel. Select 玻璃 to restore your previous wallpaper and interface effects.
+On desktop, solid mode hides wallpaper and pauses effects in the main interface. To keep the library plain and add motion just to the player, enable 简约模式下也显示播放页特效 in the player effects panel. Select 玻璃 to restore your previous wallpaper and interface effects.
 
 Glass mode offers **20 desktop themes** including Follow System, plus **6 glass presets** with adjustable opacity, blur and highlights. Mobile offers **12 color schemes** and **3 glass presets** (轻透, 柔雾 and 静读).
 
 ### Separate effects for the app and player
 
-![Switch between app and player effects in the floating settings window. The preview uses offline sample data.](attune-effects.png)
+![Switch between app and player effects in the separate settings window. The preview uses offline sample data.](attune-effects.png)
 
 | View | Desktop | Phone |
 | --- | --- | --- |
-| Main interface | 偏好设置 → 特效 → 全局界面 for search, playlists and charts | 我的 → 设置 → 主题与壁纸 → 全局特效 for Discover and My Library |
-| Player | 偏好设置 → 特效 → 播放页 or the sparkle in the full-screen player | Tap the sparkle on the player or full-screen lyrics page |
+| Main interface | 偏好设置 → 背景与前景 → 全局界面 for search, playlists and charts | Theme and wallpaper only |
+| Player | 偏好设置 → 背景与前景 → 播放页 or the sparkle in the full-screen player | Switch between vinyl and cover art at the top left |
 
-Each view remembers its own scene, weather and intensity settings. Choosing 播放页 in desktop settings previews the player effects. Close settings to restore the main view, then click the cover in the bottom bar or press <kbd>F</kbd> to enter the full-screen player.
+Each desktop view remembers its own scene, weather and intensity settings. Choosing 播放页 in desktop settings previews the player effects. Close settings to restore the main view, then click the cover in the bottom bar or press <kbd>F</kbd> to enter the full-screen player.
 
 Combine **29 background scenes** with **6 foreground weather effects**. For example, select 无场景 and 窗前细雨 to see rain over your wallpaper while browsing. In the player, try 雪岭极光 with 流星过境 for shooting stars over a frozen lake. Other scenes include 千灯入夜, 蝶梦花溪, 云帆济海, 沙海驼铃 and 星穹列车. Choose 无前景 to see the scene alone.
 
-On phones, use the zoom button beside the cover to switch artwork sizes. Full-screen lyrics pause the scene while keeping the weather visible. Return to the player to resume the scene.
+The standalone mobile app skips scenes and weather. The record stops spinning when playback pauses, lyrics open or the app goes into the background.
 
 ### Wallpapers and icons
 
-On desktop, open 偏好设置 → 壁纸 → 打开图库 or select 本地图片 for a file on your computer. On mobile, go to 我的 → 设置 → 主题与壁纸 → 高清壁纸. Switch to 玻璃 to see the wallpaper if you are using solid colors.
+On desktop, open 偏好设置 → 壁纸与图库 → 打开图库 or select 本地图片 for a file on your computer. On mobile, go to 我的 → 设置 → 主题与壁纸 → 高清壁纸. Switch to 玻璃 to see the wallpaper if you are using solid colors.
 
 The gallery includes [18 offline photos](../attune/web/photos/catalog.json) and an [index of 78 online images](../attune/web/photos/online.json). Search in Chinese or English. Choose Wallhaven, Bing daily wallpapers, Core Builds or KDE Plasma, or switch to the separate open collection. Scroll near the end to load more or use the button. Filter by source, orientation or 4K+, save favorites and preview or download JPEG and PNG originals. Online favorites store metadata and need a connection to open the full image.
 
@@ -100,7 +100,7 @@ The gallery includes [18 offline photos](../attune/web/photos/catalog.json) and 
 - **Online search** sends your query to the selected providers, which can include Wallhaven, Wikimedia Commons and Openverse. Some Chinese names are looked up on Wikidata to find the English name. Originals must measure at least 1920 × 1080 in either orientation, up to 40 megapixels and 12 MiB. The 4K+ filter requires at least 3840 × 2160.
 - **Image rights** remain with their respective owners. The open collection includes images marked public domain, CC0, CC BY or CC BY-SA. Check the source record for permission before downloading, setting a personal wallpaper or sharing an image.
 
-The name 知音 comes from the story of Boya, whose friend Ziqi heard mountains and flowing water in his music. The [江上明月 icon collection](../design/icons/README.md) includes the default 雨过天青 design and 19 alternatives. Change icons under 偏好设置 → 主题 → 应用图标. The Mac app updates the Dock icon. On mobile, 应用内图标 changes the in-app symbol only.
+The name 知音 comes from the story of Boya, whose friend Ziqi heard mountains and flowing water in his music. The [江上明月 icon collection](../design/icons/README.md) includes the default 雨过天青 design and 19 alternatives. Change icons under 偏好设置 → 主题与界面 → 应用图标. The Mac app updates the Dock icon. On mobile, 应用内图标 changes the in-app symbol only.
 
 ## Search, discovery and handoff
 
@@ -133,11 +133,20 @@ Each entry shows the song title, original text, author, time you liked it and or
 
 ## Troubleshooting
 
+**Missing recommendations after installation?**
+
+Try 重试 on the player. On Android, 我的 → 设置 → 网络自检 uses a fixed public search to check each service individually. If every service fails, check the app’s network permissions. 播放自检 tests local decoding separately. Offline lists may come from the last successful refresh.
+
 **Why does Hi-Res sound similar to 极高?**
 
 1. Click the quality label on the left of the desktop player bar, or tap the label on the phone player. Compare the active file with your online preference (优先). Changing the preference leaves local files intact. 音源探测 describes a preliminary check. 播放流 describes the delivered stream and takes precedence if they differ. 当前低于所选档位 means this stream falls below your selected tier.
 2. Check the format, bit depth and sample rate. A verified lossless stream qualifies for Hi-Res at **24 bits and 48 kHz** or higher. 待确认 indicates missing evidence. 约 marks an estimate. Desktop details also identify provider claims (来源标注) and transcoding (转码). When a quality switch returns the same URL or FLAC audio identifier, or no version matches, the player explains why it kept the original stream. To try another source, click the service name on the right of the desktop player bar.
 3. Compare the same recording at matched loudness. On desktop, select 恢复原速 · 关闭均衡器和频谱联动 to return to normal speed and disable EQ and live spectrum processing. If prompted, change tracks or sources to return to system playback. The Mac app shows the output connection and sample rate separately. Use 打开音频 MIDI 设置 to check the device settings. Bluetooth may compress audio again, so try wired headphones or a compatible USB device for comparison.
+
+4. Select 只在当前版本内切换 to keep the same service and track ID. 本曲切换记录 shows the requested tiers, formats and outcomes until the next track or manual source change. It cannot guarantee the same master. Matching URLs or header prefixes are inconclusive. FLAC identifiers use the audio checksum declared in STREAMINFO.
+5. For verified lossless audio, the Mac app can offer 匹配音源 on compatible built-in, USB and HDMI outputs. Use normal speed and leave the app mixer first. Confirming changes the system output rate for other apps as well. It stays in effect after quitting. Restore it manually in Audio MIDI Setup. Matching rates alone cannot guarantee bit-perfect output.
+
+On desktop, HLS playback carries decoded samples in FLAC to avoid another lossy encode. This cannot recover information lost at the source. Downloads may still require conversion.
 
 Hi-Res describes file specifications. The master, output device and listening environment also influence what you hear.
 
@@ -185,7 +194,7 @@ py -3.12 -m venv .venv
 
 Open [http://127.0.0.1:5050](http://127.0.0.1:5050) in your browser. If the port is in use, append `--port 5080` to the launch command. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 
-Desktop combines a [Python server](../attune/server.py) with a [web interface](../attune/web/). The [standalone mobile app](../mobile/) uses Capacitor. After editing the desktop gallery or effects, run `python3 scripts/sync_gallery.py` to update the mobile assets. The [build workflow](../.github/workflows/release.yml) documents packaging for each platform.
+Desktop combines a [Python server](../attune/server.py) with a [web interface](../attune/web/). The [standalone mobile app](../mobile/) uses Capacitor. After editing the shared gallery, themes or components, run `python3 scripts/sync_gallery.py` to update the mobile assets. The [build workflow](../.github/workflows/release.yml) documents packaging for each platform.
 
 With Chrome and `playwright-core` installed, run `node scripts/check_effects.cjs` to test both layers, previews, preference migration and the off state without a network connection.
 

@@ -13,21 +13,19 @@
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=30611">
-<link rel="stylesheet" href="./liked-comments.css?v=30611">
+  <link rel="stylesheet" href="./review-like.css?v=30612">
+<link rel="stylesheet" href="./liked-comments.css?v=30612">
   <link rel="stylesheet" href="./gallery.css">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./surfaces.css">
+<link rel="stylesheet" href="./quality-compare.css">
 </head>
 <body data-active-tab="player">
   <!-- Ambient Background Layers: Dynamic Cover Color + Blurred Artwork + Optional User Wallpaper -->
   <div class="bg-scene" aria-hidden="true"></div>
   <div class="bg-cover-wash" id="bgCoverWash" aria-hidden="true"></div>
   <div class="bg-wallpaper" id="bgWallpaper" aria-hidden="true"></div>
-  <canvas id="fxCanvas" aria-hidden="true" hidden></canvas>
-  <canvas id="weatherCanvas" aria-hidden="true" hidden></canvas>
-
   <!-- Dismissible Auto-Update Top Pill -->
   <div class="upd-banner" id="mobUpdateBanner" hidden>
     <div class="upd-txt">
@@ -102,6 +100,7 @@
             <button type="button" class="h-pill" data-chart="cantonese">粤语经典</button>
           </div>
 
+          <p class="connection-hint" id="chartStatus" role="status" hidden></p>
           <div id="discoveryPicks" role="group" aria-label="今天先听" hidden></div>
           <ul class="track-list" id="chartList">
             <li class="empty-box"><span class="spin"></span>正在甄选今日推荐曲目…</li>
@@ -181,8 +180,9 @@
             <button type="button" class="sp-mode-btn" id="playerModeBtn" aria-haspopup="dialog" aria-controls="modeSelectModal" title="切换听歌模式">
             <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18M3 12h14M3 18.5h10"/></svg>
             </button>
-            <button type="button" class="sp-top-ico mob-fx-launch" id="playerFxBtn" aria-label="播放特效" aria-haspopup="dialog" aria-controls="mobFxSheet" hidden>
-              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c.8 6.1 2.5 8 8 8.5-5.5.7-7.1 2.4-8 8.5-.8-6.1-2.5-8-8-8.5C7.5 11.8 9.2 10.1 10 4ZM19 2.5v5m-2.5-2.5h5M19.5 16.5v4m-2-2h4"/></svg>
+            <button type="button" class="sp-top-ico" id="playerArtBtn" aria-controls="npArtBox" hidden>
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.3"/><circle cx="12" cy="12" r="3.3"/><path d="M5.7 11.8A6.4 6.4 0 0 1 11.8 5.7m6.5 6.5a6.4 6.4 0 0 1-6.1 6.1"/></svg>
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.6" cy="8.6" r="1.6"/><path d="m3.5 17 4.4-4a2 2 0 0 1 2.7 0l1.6 1.5 3.1-3.1a2 2 0 0 1 2.8 0l2.9 3"/></svg>
             </button>
           </div>
           <nav class="listen-pages" aria-label="播放页面"></nav>
@@ -207,13 +207,35 @@
               <button type="button" id="playbackRetry">重试</button>
               <button type="button" id="playbackSource">换源</button>
             </div>
-            <div class="sp-cover-box" id="npArtBox" role="button" tabindex="0" aria-label="展开全屏歌词">
-              <img src="./radios/night_drive.jpg" alt="">
+            <div class="sp-cover-box" id="recordDeck" data-art="vinyl">
+              <div id="npArtBox" role="button" tabindex="0" aria-label="展开全屏歌词">
+                <img src="./radios/night_drive.jpg" alt="">
+              </div>
+              <svg class="record-arm" viewBox="0 0 120 120" aria-hidden="true">
+                <defs>
+                  <linearGradient id="tonearm" x1="0" y1="0" x2="1" y2=".16">
+                    <stop stop-color="#6d6b6a"/><stop offset=".35" stop-color="#fffbef"/>
+                    <stop offset=".6" stop-color="#d4cebe"/><stop offset="1" stop-color="#686560"/>
+                  </linearGradient>
+                  <radialGradient id="pivot" cx=".35" cy=".26" r=".74">
+                    <stop stop-color="#fffae9"/><stop offset=".62" stop-color="#d0c8b8"/><stop offset="1" stop-color="#817f7b"/>
+                  </radialGradient>
+                </defs>
+                <circle cx="111" cy="9" r="7.6" fill="#0d0e15" stroke="#ffffff36" stroke-width=".55"/>
+                <g class="record-needle">
+                  <path d="M111 9v30q0 3-2 5l-8 8" fill="none" stroke="#201e20" stroke-width="3.4"/>
+                  <path d="M111 9v30q0 3-2 5l-8 8" fill="none" stroke="#b5afa2" stroke-width="2.9"/>
+                  <path d="M110.5 9v30q0 2.5-2 4.5l-8 8" fill="none" stroke="#fff8e6" stroke-width=".78"/>
+                  <g transform="translate(102 51) rotate(45)">
+                    <rect x="-2.45" y="-3" width="4.9" height="10.5" rx=".8" fill="#212125" stroke="#676666" stroke-width=".32"/>
+                    <rect x="-1.95" y="-2" width="3.9" height="6" rx=".45" fill="url(#tonearm)"/>
+                    <path d="M-1.3 5.7h2.6" stroke="#deb67e"/>
+                  </g>
+                </g>
+                <circle cx="111" cy="9" r="5.5" fill="url(#pivot)"/><circle cx="111" cy="9" r="3.8" fill="#26272b"/>
+                <circle cx="111" cy="9" r="2.9" fill="url(#pivot)"/>
+              </svg>
             </div>
-            <button type="button" id="mobFxCover" aria-label="放大封面" aria-controls="npArtBox" hidden>
-              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></svg>
-              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m4 0v6h6M4 14h6v6m4 0v-6h6"/></svg>
-            </button>
           </div>
           <div class="sp-swipe-hint" id="spSwipeHint" aria-label="右滑队列，上下滑切歌，左滑歌词和评论">
             <span><svg class="sf" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>右滑队列</span>
@@ -417,9 +439,6 @@
         <button type="button" class="fl-mini-play" id="flPlayBtn" aria-label="播放/暂停">
           <svg viewBox="0 0 24 24" width="18" height="18"><polygon points="8,5 19.5,12 8,19" fill="currentColor"/></svg>
         </button>
-        <button type="button" class="fo-icon-btn mob-fx-launch" id="flFxBtn" aria-label="播放特效" aria-haspopup="dialog" aria-controls="mobFxSheet" hidden>
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c.9 6.5 2.5 8.1 9 9-6.5.9-8.1 2.5-9 9-.9-6.5-2.5-8.1-9-9 6.5-.9 8.1-2.5 9-9ZM19 2v6m-3-3h6"/></svg>
-        </button>
         <button type="button" class="fo-icon-btn" id="flToolsBtn" aria-label="歌词调节">
           <svg class="sf-fill" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
         </button>
@@ -506,7 +525,7 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <h2>设置</h2>
-      <span class="ver-pill" data-ver-text>v3.6.11</span>
+      <span class="ver-pill" data-ver-text>v3.6.12</span>
     </header>
 
     <div class="spg-body">
@@ -519,6 +538,12 @@
           <button type="button" class="btn-ghost btn-sm" id="playbackTest">播放自检</button>
         </div>
       </div>
+      <details class="card net-test">
+        <summary>网络自检</summary>
+        <p>使用固定关键词查询四个平台的公开曲目。只检查搜索接口，不传个人歌单或播放记录，也不下载音频。</p>
+        <button type="button" id="testNetwork" class="btn-ghost btn-sm">开始检测</button>
+        <div id="connectionResult" role="status"></div>
+      </details>
       <button type="button" class="nav-entry-card" id="openSyncSubPageBtn">
         <div class="nec-icon">
           <svg class="sf" viewBox="0 0 24 24"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1 17.5h14.5"/><rect x="17" y="8.5" width="5" height="10.5" rx="1.3"/></svg>
@@ -542,7 +567,7 @@
         </div>
         <div class="set-row">
           <div><strong>位置锁定</strong>
-            <small id="mobDeskLrcLockDesc">锁定后触摸穿透，点边缘小锁解锁</small>
+            <small id="mobDeskLrcLockDesc">文字可穿透，轻点歌词右侧屏幕边缘显示小锁</small>
           </div>
           <button type="button" class="btn-ghost btn-sm" id="mobDeskLrcLock">
             <span id="mobDeskLrcLockLbl">未锁定</span>
@@ -674,10 +699,7 @@
           </div>
         </div>
         <div class="surface-choices" id="simplePalettes" role="group" aria-label="简约配色" hidden></div>
-        <p class="surface-note">已暂停全局背景。播放页特效可单独开启。</p>
-        <button type="button" class="mob-fx-launch" id="appFxBtn" aria-controls="mobFxSheet" aria-haspopup="dialog" hidden>
-          <span>全局特效</span><small>发现与我的</small><svg class="sf" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-        </button>
+        <p class="surface-note">简约模式会隐藏壁纸。切回玻璃可恢复之前的壁纸。</p>
         <div class="theme-grid" id="themeGridClassic">
           <button type="button" class="th-btn" data-th="jade_tide"><span class="th-dot" style="background:linear-gradient(135deg,#9fcabf,#fcf7ec)"></span>天青玉瓷</button>
           <button type="button" class="th-btn" data-th="silk_dawn"><span class="th-dot" style="background:linear-gradient(135deg,#e9b395,#ffeddf)"></span>杏花微雨</button>
@@ -723,7 +745,7 @@
 
       <!-- 5. Version Update, Coffee & Legal Disclaimer -->
       <div class="card">
-        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.11</small></div>
+        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.12</small></div>
         <div class="set-row">
           <div style="flex:1;min-width:0">
             <strong>自动提醒新版本</strong>
@@ -881,36 +903,6 @@
   <!-- ==================================================================== -->
   <!-- PLAYER MODE SELECTOR & MORE OPTIONS SHEETS                           -->
   <!-- ==================================================================== -->
-  <dialog id="mobFxSheet" aria-labelledby="mobFxTitle">
-    <div class="mob-fx-panel">
-      <header class="mob-fx-header">
-        <h3 id="mobFxTitle">播放特效</h3>
-        <button type="button" id="mobFxClear">全部关闭</button>
-        <button type="button" id="mobFxDone" autofocus>完成</button>
-      </header>
-      <div class="surface-hint"><span>纯色模式下，全局特效已暂停</span><button type="button" data-restore-glass>恢复玻璃</button></div>
-      <label class="phone-solid-option"><input id="mobPlayerSolid" type="checkbox">简约模式下也显示播放页特效</label>
-      <div class="mob-fx-layers" role="group" aria-label="特效图层">
-        <button type="button" data-fx-layer="scene">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M5 12C-7 25 28 11 22 7q-.9-.7-3.8-.6"/></svg>
-          <span>背景场景<small id="mobFxSceneName"></small></span>
-        </button>
-        <button type="button" data-fx-layer="weather">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 0 1 2-8 6 6 0 0 1 11 2 3.5 3.5 0 0 1 1 6M9 13l-2 5m7-5-3 8m7-5-1 3"/></svg>
-          <span>前景天气<small id="mobFxWeatherName"></small></span>
-        </button>
-      </div>
-      <small id="mobFxSceneTip" hidden>背景场景将在返回播放页后显示</small>
-      <div class="mob-fx-grid" id="mobFxGrid" role="group"></div>
-      <div class="mob-fx-levels" id="mobFxLevels" role="group" aria-labelledby="mobFxLevelTitle">
-        <span id="mobFxLevelTitle"></span>
-        <button type="button" data-fx-level="soft">轻柔</button>
-        <button type="button" data-fx-level="medium">适中</button>
-        <button type="button" data-fx-level="vivid">浓郁</button>
-      </div>
-    </div>
-  </dialog>
-
   <div class="glass-modal" id="modeSelectModal" role="dialog" aria-modal="true" aria-labelledby="modeSelectTitle" hidden>
     <div class="gm-backdrop" id="modeSelectBg"></div>
     <div class="gm-card">
@@ -1108,6 +1100,7 @@
         <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span><strong>无损音质</strong></span><small class="muted-sm">无损编码</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res</strong></span><small class="muted-sm">无损 ≥ 24 bit / 48 kHz</small></button>
       </div>
+  <div id="qualityCompare" hidden></div>
       <div class="gm-actions">
         <button type="button" class="btn-ghost btn-sm" id="mobPlayQualCancelBtn">关闭</button>
       </div>
@@ -1135,7 +1128,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.11</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.12</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1236,21 +1229,18 @@
   <div class="toast" id="toast"></div>
   <script src="./engine.js"></script>
   <script src="./icons/catalog.js"></script>
-  <script src="./space.js"></script>
-  <script src="./voyage.js"></script>
-  <script src="./weather.js"></script>
-  <script src="./fx.js"></script>
-  <script src="./updates.js"></script>
-  <script src="./launch.js?v=30611"></script>
-  <script src="./source-icons.js?v=30611"></script>
-  <script src="./like-store.js?v=30611"></script>
-<script src="./liked-comments.js?v=30611"></script>
-<script src="./review-like.js?v=30611"></script>
+  <script src="./quality-compare.js"></script>
+<script src="./updates.js"></script>
+  <script src="./launch.js?v=30612"></script>
+  <script src="./source-icons.js?v=30612"></script>
+  <script src="./like-store.js?v=30612"></script>
+<script src="./liked-comments.js?v=30612"></script>
+<script src="./review-like.js?v=30612"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
   <script src="./app.js"></script>
   <script src="./photos.js"></script>
   <script src="./photo_keywords.js"></script>
-  <script src="./gallery.js?v=30611"></script>
+  <script src="./gallery.js?v=30612"></script>
 </body>
 </html>

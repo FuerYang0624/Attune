@@ -84,11 +84,110 @@ const {launchApp}=require('./check_lyrics.cjs');
       scenario='upgrade';
       const upgraded=await E.resolvePlayable(item,{quality:'hires'});
       check(upgraded.quality==='hires' && upgraded.recording.qqMid==='fixture','compressed primary must not hide higher resolution original');
+      const locked=await E.resolvePlayable({...item,qqMid:'fixture'},{quality:'hires',matchTier:true,exactSource:true});
+      check(locked.quality==='high' && locked.recording.id==='netease_direct:234',
+        'locked comparison must not look up the alternate recording');
       scenario='offline';
       let failed=false;
       try { await E.unifiedSearch('Fixture'); } catch { failed=true; }
       check(failed,'network errors distinguished from an empty result');
+      // Repeat the same recording across three encodings. This test only
+      // returns synthetic headers, split across different transfer boundaries.
+      const history=[];
+      window.Capacitor={Plugins:{CapacitorHttp:{async request({url}) {
+        const params=new URL(url).searchParams;
+        const tier=params.get('br') || params.get('hash') || params.get('quality');
+        history.push(tier);
+        const address='https://offline.invalid/fixture/'+tier;
+        return {status:200,data:{url:address,data:{url:address}}};
+      }}}};
+      window.fetch=async url=>{
+        const tier=url.split('/').pop(), bytes=new Uint8Array(4096);
+        if (['740','999','sq','11'].includes(tier)) {
+          const hd=['999','11'].includes(tier), hz=hd?96000n:44100n;
+          bytes.set([102,76,97,67,128,0,0,34]);
+          new DataView(bytes.buffer).setBigUint64(18,(hz<<44n)|(1n<<41n)|((hd?23n:15n)<<36n)|(hz*196n));
+          bytes[26]=hd?1:2;
+        } else bytes.set([255,251,224,0]);
+        return new Response(new ReadableStream({start(controller) {
+          controller.enqueue(bytes.slice(0,130));
+          controller.enqueue(bytes.slice(130));
+          controller.close();
+        }}),{status:206,headers:{'Content-Range':'bytes 0-4095/7800000'}});
+      };
+      const lock=(t,quality)=>E.resolvePlayable(t,{quality,exactSource:true,matchTier:true});
+      const high=await lock(item,'high');
+      check(!history.length && high.url.includes('music.163.com/'),'verified direct link requires no third-party lookup');
+      const cd=await lock(high.recording,'lossless'), hd=await lock(cd.recording,'hires');
+      check(high.quality==='high' && high.bitrate===320 && !high.estimated && cd.quality==='lossless' &&
+        hd.quality==='hires' && cd.pcmTag!==hd.pcmTag && cd.prefixTag && cd.prefixTag!==hd.prefixTag,
+        'mobile decoder evidence for three tiers');
+      const kg=await lock({...song,source:'kugou',kugouHash:'base',kugou320Hash:'hq',kugouSqHash:'sq'},'high');
+      const sq=await lock(kg.recording,'lossless');
+      check(sq.recording.id===kg.recording.id && sq.prefixTag===cd.prefixTag,'same recording variants survive a re-resolution');
+      const qq=await lock({...song,source:'qq',qqMid:'fixture'},'hires');
+      check(qq.quality==='hires' && qq.prefixTag===hd.prefixTag &&
+        history.join(',')==='740,999,hq,sq,14,11','verified second result beats a silent downgrade');
     });
-    console.log('PASS late primary, same-source retry, slow imported-song match, late backup, fast match, offline errors');
+    await page.evaluate(async()=>{
+      const log=[];
+      const ok=data=>({status:200,data});
+      let faults=true;
+      const stalled=new Promise(()=>{});
+      const one={id:42,name:'Fixture',ar:[{name:'Artist'}],dt:192000,al:{name:'Album'}};
+      window.Capacitor={Plugins:{CapacitorHttp:{async request(req){
+        const {hostname:host,pathname:path,searchParams:params}=new URL(req.url);
+        log.push({host,path,params,req});
+        if (host==='music.163.com') {
+          if (faults) throw Error('java.net.UnknownHostException');
+          if (path.includes('playlist/list')) return stalled;
+          if (path.includes('playlist/detail')) {
+            if (!params.has('id') || params.get('id')!=='rank' || path.includes('/v6/')) return stalled;
+            return ok({playlist:{trackIds:[{id:43},{id:42}],tracks:[one]}});
+          }
+          if (path.includes('song/detail')) return ok({songs:[]});
+          if (path.includes('cloudsearch')) return ok({result:{songs:[one]}});
+          return {status:502,data:''};
+        }
+        if (host==='c.y.qq.com') {
+          if (path.includes('client_search')) return {status:500,data:''};
+          if (path.includes('smartbox')) return ok({data:{song:{itemlist:[{mid:'mid',id:9,name:'Song',singer:'Singer'}]}}});
+          if (path.includes('get_diss')) return ok({data:{list:Array.from({length:16},(_,i)=>({dissid:i+1,dissname:'Fixture'}))}});
+        }
+        if (host==='mobiles.kugou.com') {
+          if (path.includes('/rank/')) return ok({data:{info:Array.from({length:40},(_,i)=>({
+            hash:'hash'+i,songname:'Test'+i,singername:'A',duration:180,
+          }))}});
+          if (faults) throw Error('SSLHandshakeException');
+          return {status:502,data:''};
+        }
+        if (host==='songsearch.kugou.com') {
+          if (faults) throw Error('SSLHandshakeException');
+          return ok({data:{lists:[{FileHash:'test',SongName:'Fixture',SingerName:'Artist'}]}});
+        }
+        if (host==='www.kuwo.cn') return faults?stalled:ok({abslist:[{MUSICRID:'MUSIC_1',SONGNAME:'Song',ARTIST:'Example'}]});
+        throw Error('Unexpected network');
+      }}}};
+      const start=Date.now(), result=await E.checkConnectivity();
+      check(Date.now()-start<4900 && result.length===4,'bounded connectivity tests');
+      check(result[0].reason.includes('域名') && result[1].ok && result[2].reason.includes('证书') &&
+        result[3].reason==='超时','domain, TLS, fallback and timeout remain distinguishable');
+      faults=false;
+      const restored=await E.checkConnectivity();
+      check(restored.every(r=>r.ok && r.ms>=0),'connectivity checks do not blacklist failed hosts');
+      check(log.every(({req,params,host})=>req.url.startsWith('https://') && req.method==='GET' &&
+        ['music.163.com','c.y.qq.com','mobiles.kugou.com','songsearch.kugou.com','www.kuwo.cn'].includes(host) &&
+        [...params.values()].includes('test') && !req.data &&
+        !Object.keys(req.headers).some(k=>/authorization|cookie/i.test(k))),'diagnostics send only fixed, public requests');
+      const quick=(task,ms)=>Promise.race([task,new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);
+      const chart=await quick(E.fetchNetEasePlaylist('rank',100,true),2500);
+      check(chart?.tracks?.[0]?.rank===2,'same-provider chart fallback preserves published rank');
+      const taste=await quick(E.buildPersonalizedTop100(),2400);
+      check(taste?.length===40 && taste[0].source==='kugou','independent recommendation catalogue survives a slow primary');
+      const plaza=await quick(E.browseMobilePlaza(),1700);
+      check(plaza?.length===16 && plaza[0].platform==='qq' && !log.some(s=>s.host.includes('deezer')),
+        'domestic playlist results must not wait for an unavailable provider');
+    });
+    console.log('PASS retry, import, alternate recording, tier evidence, fixed metadata diagnostics, TLS/DNS/timeout, direct charts and discovery');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

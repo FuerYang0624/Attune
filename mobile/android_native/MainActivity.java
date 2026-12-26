@@ -3,6 +3,7 @@ package io.github.fueryang0624.attune;
 import android.os.Bundle;
 import android.os.Build;
 import android.graphics.Color;
+import android.view.MotionEvent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebView;
@@ -16,6 +17,15 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private Insets lastBars;
+    FloatingLyrics lyricsOverlay;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (lyricsOverlay != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            lyricsOverlay.onHostTouch(event.getRawX(), event.getRawY());
+        }
+        return super.dispatchTouchEvent(event);
+    }
 
     // Draw the cover tint under both system bars. Only the controls are inset.
     @SuppressWarnings("deprecation")

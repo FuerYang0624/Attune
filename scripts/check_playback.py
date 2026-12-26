@@ -1,6 +1,8 @@
 """Offline quality regression. Run with python scripts/check_playback.py in the project venv."""
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import wave
@@ -50,7 +52,18 @@ def check():
     for fake in (None, b'fLaC', b'MAC ', b'BAD' + bytes(128)):
         profile = aq.profile('flac', prefix=fake, size=120_000_000, duration=180, sample_rate=96000, bit_depth=24)
         assert not profile['verified_lossless'] and profile['quality_tier'] == 'unknown'
-    assert aq.for_record({'protocol':'HLS','ext':'flac'})['bitrate_kbps'] == 192
+    hls = aq.for_record({'protocol':'HLS','ext':'flac'})
+    assert hls['quality_basis'] == 'transcoded' and hls['ext'] == 'flac'
+    assert not hls['verified_lossless'] and hls['quality_tier'] == 'unknown' and not hls['bitrate_kbps']
+    # A VBR frame's bitrate is not the full recording's rate. Artwork should
+    # not turn a standard MP3 into a high-quality file either.
+    frames, length = 5000, 2_100_000
+    xing = large_mp3 + bytes(32) + b'Xing' + struct.pack('>III',3,frames,length)
+    vbr = aq.profile('mp3', prefix=xing)
+    assert vbr['bitrate_estimated'] and vbr['bitrate_kbps'] == 129 and vbr['quality_tier'] == 'standard'
+    art = b'ID3\x04\0\0\x01\0\0\0'
+    tagged = aq.profile('mp3', prefix=art, size=2_097_162+1_920_000, duration=120)
+    assert tagged['bitrate_kbps'] == 128 and tagged['quality_tier'] == 'standard'
     wav = aq.profile('wav', prefix=extensible_wave(24))
     assert wav['quality_tier'] == 'hires' and wav['bit_depth'] == 24 and wav['sample_rate'] == 96000
     assert aq.profile('wav', prefix=extensible_wave(16))['quality_tier'] == 'lossless'
@@ -187,6 +200,47 @@ def check():
     assert not app.REGISTRY.find_cached_by_tid(record['track_id']+'@@hires')[0]
     changed = resolve_alias()
     assert not changed['same_audio'] and not changed['same_stream'] and changed['sample_rate'] == 48000
+    assert changed['different_audio']
+    aq.remember_probe(url_b, flac(24,48000,120,9))
+    assert not app.REGISTRY.find_cached_by_tid(record['track_id']+'@@hires')[0]
+
+    def play(prefix, total=31_000_000):
+        tok, _ = app.REGISTRY.add_persisted(dict(record,download_url=url_b))
+        part = SplitResponse()
+        part.body = prefix.ljust(4096,b'\0')
+        part.headers = dict(part.headers, **{'Content-Range': f'bytes 0-4095/{total}'})
+        with patch.object(app.requests, 'get', return_value=part):
+            assert client.get('/api/stream/'+tok).data == part.body
+        return tok
+    def compare(tok, old):
+        proof = client.get('/api/stream/'+tok+'/quality?compare='+old).get_json()
+        assert not {'pcm_id','prefix_id','prefix_digest','download_url'}.intersection(proof)
+        return proof['same_audio'], proof['different_audio'], proof['same_prefix']
+    first_play = play(flac(24,48000,120,6))
+    assert compare(play(flac(24,48000,120,6)+b'different-tag'),first_play) == (True,False,False)
+    assert compare(play(flac(24,48000,120,8)),first_play) == (False,True,False)
+    assert compare(play(flac(24,48000,120,0)),first_play) == (False,False,False)
+    first_play = play(large_mp3)
+    assert compare(play(large_mp3),first_play) == (False,False,True)
+    assert compare(play(large_mp3,31_000_001),first_play) == (False,False,False)
+    assert compare(play(large_mp3),'expired') == (False,False,False)
+
+    # Same-ID fallbacks can silently supply a lower tier in the first reply.
+    # Check both the order of requests and the resulting measured format.
+    def fixture_lookup(url, **kwargs):
+        from unittest.mock import Mock
+        params = kwargs['params']
+        step = params.get('quality') or params['br']
+        stream = 'https://example.invalid/candidate/' + str(step)
+        aq.remember_probe(stream, {14:small_mp3,11:flac(24,96000),740:flac(16,44100),999:flac(24,96000)}[step])
+        return Mock(status_code=200,json=lambda:dict(url=stream,data=dict(url=stream)))
+    with patch.object(app.requests, 'get', side_effect=fixture_lookup) as gets, \
+            patch.object(app,'_probe_audio_info',return_value=(True,12_000_000)):
+        assert app._direct_qq_vkeys_url('fixture',quality='hires')['quality_tier'] == 'hires'
+        assert app._direct_netease_gdstudio_url('fixture','lossless')['quality_tier'] == 'lossless'
+        assert app._direct_netease_gdstudio_url('fixture','hires')['quality_tier'] == 'hires'
+        assert [call.kwargs['params'].get('quality') or call.kwargs['params']['br']
+                for call in gets.call_args_list] == [14,11,740,999]
 
     # A strong source match may outrank an MP3, but a live performance or
     # different edit in an HD container must not supersede the studio version.
@@ -202,6 +256,12 @@ def check():
             mocked.enter_context(patch.object(app, name, return_value=[]))
         alternates = mocked.enter_context(patch.object(app, '_direct_netease_turbo_records',
             return_value=[dict(studio, song_name='Test (Live)'), dict(studio, duration_sec=200)]))
+        locked_req = dict(track=record,track_id=record['track_id'],quality='hires',force_quality=True,exact_source=True)
+        locked = client.post('/api/resolve',json=locked_req)
+        assert locked.get_json()['quality_tier'] == 'standard' and not alternates.called
+        primary.return_value = None
+        assert client.post('/api/resolve',json=locked_req).status_code == 503 and not alternates.called
+        primary.return_value = direct_low
         assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'standard'
         alternates.return_value = [studio]
         assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'hires'
@@ -214,6 +274,35 @@ def check():
         test.writeframes(bytes(288000))
     item = app._scan_local_downloads()[0]
     assert item['sample_rate'] == 48000 and item['bit_depth'] == 24 and item['quality_tier'] == 'hires'
+    # A wrong extension must not pick an incompatible decoder. Check the
+    # suffix and out-of-range reads issued by some media elements.
+    mislabeled = Path(app.DOWNLOAD_DIR) / 'fixture.mp3'
+    mislabeled.write_bytes(flac(16,44100,120,9)+bytes(16384)+b'TAIL')
+    assert any(r['local_path']=='fixture.mp3' and r['quality_tier']=='lossless' for r in app._scan_local_downloads())
+    suffix = client.get('/api/downloads/stream/fixture.mp3',headers={'Range':'bytes=-4'})
+    assert suffix.status_code == 206 and suffix.mimetype == 'audio/flac' and suffix.data == b'TAIL'
+    suffix.close()
+    assert client.get('/api/downloads/stream/fixture.mp3',headers={'Range':'bytes=999999-'}).status_code == 416
+    if shutil.which('ffmpeg'):
+        # This synthetic HLS fixture and all segments stay on disk. Substitute
+        # the input path only; the stream runs through the shipping encoder.
+        ff = ['ffmpeg','-nostdin','-loglevel','error','-y']
+        index = str(Path(app.DOWNLOAD_DIR)/'signal.m3u8')
+        subprocess.run(ff+['-f','lavfi','-i','anoisesrc=d=1:c=pink:s=100:r=48000:a=0.1','-ac','2',
+                           '-c:a','aac','-b:a','160k','-f','hls','-hls_time','1',index],check=True)
+        tok, _ = app.REGISTRY.add_persisted(dict(record,protocol='HLS',download_url=url_a))
+        popen = subprocess.Popen
+        def fixture_hls(cmd, **kwargs):
+            assert cmd[cmd.index('-i')+1] == url_a
+            return popen([*ff,'-i',index]+cmd[cmd.index('-i')+2:], **kwargs)
+        with patch.object(subprocess,'Popen',side_effect=fixture_hls):
+            served = client.get('/api/stream/'+tok)
+            assert served.mimetype == 'audio/flac' and served.data.startswith(b'fLaC')
+            served.close()
+        pcm = ['-c:a','pcm_s24le','-f','s24le','pipe:1']
+        original = subprocess.check_output(ff+['-i',index]+pcm)
+        assert original and original == subprocess.check_output(ff+['-i','pipe:0']+pcm,input=served.data)
+        print('PASS synthesized HLS transport, 24-bit decoded samples match')
     print('PASS: formats, bitrate, split headers, Range, MIME changes, error documents, stable IDs, 4 tier switches, cache, FLAC identity, preview rejection, lossless choice, stream downgrade, 24-bit and extensible WAV')
 
 

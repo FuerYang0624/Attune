@@ -116,35 +116,62 @@ async function desktop(browser) {
 
 async function mobile(browser) {
   const page = await launchApp(browser,'mobile/www');
+  await page.evaluate(() => {
+    check(!window.AttuneFX && !document.querySelector('#fxCanvas,#weatherCanvas,#mobFxSheet,#appFxBtn'), 'no mobile scene renderers');
+    check($('#recordDeck').dataset.art==='vinyl' && $('#playerArtBtn').ariaLabel==='切换为静态封面','vinyl default');
+    $('#npDeskLrcLockBtn').hidden=false;
+  });
+  for (const [width,height] of [[280,580],[320,640],[375,800],[430,900],[740,350]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(() => {
+      const box = id=>$(id).getBoundingClientRect();
+      const left=box('#playerArtBtn'),nav=box('.listen-pages'),right=box('.sp-top-right');
+      check(left.width>0 && left.right<=nav.left+1 && nav.right<=right.left+1 && right.right<=innerWidth+1,'art switch fits toolbar');
+      const art=box('#npArtBox');
+      check(art.width>0 && Math.abs(art.width-art.height)<1,'round record');
+    });
+  }
   await page.setViewportSize({width:350,height:680});
   await page.evaluate(async () => {
-    const fx = AttuneFX;
-    check(fx.getScope()==='player','starts in player');
-    fx.setMode('moonlit_bay');
-    switchTab('library');
-    check(fx.getMode()==='off','legacy mobile FX stay in player');
-    openSettingsOverlay();
-    $('#appFxBtn').click();
-    check($('#settingsOverlay').hidden && $('#mobFxSheet').open,'live library preview');
-    $('#mobFxSheet [data-fx-id="ink_ripples"]').click();
-    $('#mobFxDone').click();
-    await new Promise(r=>setTimeout(r,80));
-    check(!$('#settingsOverlay').hidden, 'return from global FX to settings');
-    closeSettingsOverlay();
+    const style = () => getComputedStyle($('#npArtBox img'));
+    const spinning = () => style().animationName==='label-turn' && style().animationPlayState==='running';
+    check(!spinning(),'idle record');
+    syncPlayButtons(true);
+    check(spinning(),'playing');
+    const song = {song_name:'测试',singers:'知音',cover_url:'./radios/night_drive.jpg'};
+    updateNowPlayingUI(song);
+    const label = $('#npArtBox img');
+    updateNowPlayingUI({...song,_resolvedSource:'本地'});
+    check(label===$('#npArtBox img') && spinning(),'same art keeps its rotation');
+    syncPlayButtons(false);
+    check(!spinning(),'pause freezes the record');
+    syncPlayButtons(true);
+    $('#npArtBox').click();
+    check(listenPage===1 && !spinning(), 'art opens lyrics and stops hidden motion');
+    showListenPage(2);
+    check(!spinning(),'comments stop motion');
+    showListenPage(0);
+    check(spinning(),'motion resumes after returning to the record');
     switchTab('discover');
-    check(fx.getMode()==='ink_ripples' && !$('#fxCanvas').hidden, 'discovery scope');
+    check(!spinning(),'no offscreen motion');
     switchTab('player');
-    check(fx.getMode()==='moonlit_bay','player independent');
-    $('#playerFxBtn').click();
-    $('#mobFxClear').click();
-    $('#mobFxDone').click();
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    check(!spinning(),'background tab');
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    check(spinning(),'foreground');
   });
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.locator('#npArtBox img').evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.click('#playerArtBtn');
+  assert.equal(await page.locator('#npArtBox img').evaluate(el=>getComputedStyle(el).animationName),'none');
   await page.reload();
-  assert.deepEqual(await page.evaluate(()=>{
-    const before = AttuneFX.getMode();
-    switchTab('library');
-    return [before,AttuneFX.getMode()];
-  }),['off','ink_ripples']);
+  assert.equal(await page.locator('#recordDeck').getAttribute('data-art'),'cover');
+  await page.getByRole('button',{name:'切换为黑胶唱片'}).click();
+  await page.reload();
+  assert.equal(await page.locator('#recordDeck').getAttribute('data-art'),'vinyl');
   await page.close();
 }
 
@@ -152,6 +179,6 @@ async function mobile(browser) {
   const browser=await chromium.launch({channel:'chrome', args:['--disable-background-networking']});
   try {
     await desktop(browser); await mobile(browser);
-    console.log('PASS live preferences at 7 widths, desktop and mobile effects isolation, solid opt-in, close and reload');
+    console.log('PASS live preferences at 7 widths, desktop FX isolation, mobile cover/vinyl motion, solid opt-in, close and reload');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e); process.exitCode=1;});

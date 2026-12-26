@@ -53,6 +53,13 @@ def _check_assets(wait_for_health):
                               ("timeline", "app"), ("search-flow", "app"), ("photo_keywords", "gallery")):
             if html.index(f"/static/{dep}.js") > html.index(f"/static/{consumer}.js"):
                 raise RuntimeError(f"{dep}.js must be loaded before {consumer}.js")
+        if "/static/preferences-window.js" not in assets:
+            raise RuntimeError("Missing settings window bridge")
+        with client.get("/static/preferences.html") as settings:
+            page = settings.get_data(as_text=True)
+            if settings.status_code != 200 or "data-settings-window" not in page or "app.js" in page:
+                raise RuntimeError("Invalid standalone preferences page")
+            assets.update("/static/" + item for item in re.findall(r'(?:src|href)="[.]/([^"?]+)', page))
         assets.update(icon["preview"] for icon in ICON_CATALOG)
         with client.get("/static/photos/catalog.json") as catalog:
             photos = catalog.get_json()

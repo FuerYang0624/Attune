@@ -10,11 +10,12 @@ const read = (dir, file) => fs.readFileSync(path.join(root, dir, file), 'utf8');
 
 async function check() {
   for (const file of scripts) {
-    assert.equal(read('attune/web', file), read('mobile/www', file), 'Run python3 scripts/sync_gallery.py');
+    assert.ok(!fs.existsSync(path.join(root, 'mobile/www', file)), 'desktop renderer in mobile bundle: '+file);
   }
   for (const dir of ['attune/web', 'mobile/www']) {
     const tags = read(dir, 'index.html').match(/<script[^>]*src="[^"]+"/g);
-    assert.deepEqual(tags.map(tag => tag.split('/').pop().split(/[?"]/)[0]).filter(file => scripts.includes(file)), scripts);
+    assert.deepEqual(tags.map(tag => tag.split('/').pop().split(/[?"]/)[0]).filter(file => scripts.includes(file)),
+      dir === 'mobile/www' ? [] : scripts);
   }
 
   const browser = await chromium.launch({channel: 'chrome', args: ['--disable-background-networking']});

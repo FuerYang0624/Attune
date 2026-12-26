@@ -2777,8 +2777,8 @@ html.is-mini-player #npSourceSwitchBtn{display:none!important}
 .pqp-spectrum{display:flex;align-items:center;gap:6px;padding:9px 6px 2px;border-top:1px solid var(--line);font-size:12px;cursor:pointer}
 .pqp-spectrum input{accent-color:var(--accent);margin:0}
 .pqp-spectrum span{font-size:11px;color:var(--muted);margin-left:auto}
-#audioSetupBtn:not([hidden]){display:block;color:var(--accent);padding:6px 0 1px;font:inherit;font-weight:600}
-#audioSetupBtn:hover{text-decoration:underline;text-underline-offset:3px}
+:is(#audioSetupBtn,#matchRateBtn):not([hidden]){display:block;color:var(--accent);padding:6px 0 1px;font:inherit;font-weight:600}
+:is(#audioSetupBtn,#matchRateBtn):hover{text-decoration:underline;text-underline-offset:3px}
 .pqp-item{
   display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7.5px 9px;border-radius:9px;
   text-align:left;background:transparent;border:1px solid transparent;transition:all .12s;

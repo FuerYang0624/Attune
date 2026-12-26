@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / "mobile/www"
+DESKTOP_ONLY = ("space.js", "voyage.js", "weather.js", "fx.js", "moments.js", "moments.css")
 APP_ID = json.loads((ROOT / "mobile/capacitor.config.json").read_text())["appId"]
 
 
@@ -27,14 +28,15 @@ def check_web():
     for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:
         if not (WWW / name).stat().st_size:
             raise ValueError(f"Empty mobile asset: {name}")
-    moments = [f"assets/moments/{key}.svg" for key in ("moonlake", "emberpine", "jadewater", "aurora")]
-    for module in ("source-icons.js", *moments, "surfaces.js", "surfaces.css", "moments.js", "moments.css", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
+    for module in ("quality-compare.js", "quality-compare.css", "source-icons.js", "surfaces.js", "surfaces.css", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
         if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
             raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
-    for dep in ("space", "voyage", "weather"):
-        if assets.index(f"{dep}.js") >= assets.index("fx.js"):
-            raise ValueError(f"Load {dep}.js before fx.js")
-    for dep in ("source-icons", "fx", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
+    for name in DESKTOP_ONLY:
+        if name in assets or (WWW / name).exists():
+            raise ValueError(f"Desktop-only renderer in phone bundle: {name}")
+    if 'id="playerArtBtn"' not in html or 'id="recordDeck"' not in html:
+        raise ValueError("Missing mobile player artwork switch")
+    for dep in ("source-icons", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
         if assets.index(f"{dep}.js") >= assets.index("app.js"):
             raise ValueError(f"Load {dep}.js before app.js")
     for path in sorted(WWW.rglob("*.js")):
@@ -49,12 +51,15 @@ def check_apk(apk):
         config = json.loads(bundle.read("assets/capacitor.config.json"))
         if config["appId"] != APP_ID or config.get("server", {}).get("url"):
             raise ValueError("APK must use the bundled Attune frontend")
+        for name in DESKTOP_ONLY:
+            if "assets/public/" + name in bundle.namelist():
+                raise ValueError(f"Stale desktop renderer in APK: {name}")
         for path in WWW.rglob("*"):
             if path.is_file() and not path.name.startswith("."):
                 asset = "assets/public/" + path.relative_to(WWW).as_posix()
                 if bundle.read(asset) != path.read_bytes():
                     raise ValueError(f"APK payload differs from this build: {asset}")
-    print("APK contains the current mobile UI, effects, icons and offline images")
+    print("APK contains the current mobile UI, artwork switch, icons and offline images")
 
 
 def adb(*args):
@@ -101,8 +106,10 @@ def check_boot(apk):
     status = adb("shell", "am", "start", "-W", "-S", "-n", f"{APP_ID}/.MainActivity")
     if "Status: ok" not in status:
         raise RuntimeError(status)
-    # The effects switch starts hidden and appears only after JS initialization.
-    wait_for_control("播放特效")
+    # The control acquires its accessible name after the player has booted.
+    tap("切换为静态封面")
+    tap("切换为黑胶唱片")
+    wait_for_control("切换为静态封面")
     tap("发现")
     wait_for_control("每日精选")
     print("Installed APK, cold launch and navigation to Discover OK")
@@ -114,10 +121,17 @@ def check_boot(apk):
     tap("开启")
     tap("拖动调整位置，点击设置", suffix=True, overlay=True)
     tap("锁定", overlay=True)
-    tap("解锁桌面歌词，可拖动把手", overlay=True)
+    # Do not poll the accessibility tree for the short-lived icon. Its
+    # 1.4 s reveal can expire before uiautomator finishes dumping windows.
+    edge = "显示桌面歌词解锁按钮"
+    tap(edge, overlay=True)
+    time.sleep(1.8)
+    left, top, right, bottom = wait_for_control(edge, overlay=True)
+    x, y = (left + right) // 2, (top + bottom) // 2
+    adb("shell", f"input tap {x} {y}; sleep 0.2; input tap {x} {y}")
     tap("关闭桌面歌词", overlay=True)
     wait_for_control("开启")
-    print("Floating lyric controls, lock, independent unlock and close OK")
+    print("Floating lyric controls, lock, auto-hide, edge reveal, unlock and close OK")
 
 
 if __name__ == "__main__":

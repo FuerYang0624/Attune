@@ -117,7 +117,10 @@ class Lyrics(QWidget):
         glyph(self.unlock, "lock")
         self.unlock.setToolTip("解锁悬浮歌词")
         self.unlock.clicked.connect(lambda: self.set_option("locked", False))
-        self.unlock_check = QTimer(self, interval=130)
+        self.lyric_rects = []
+        self.locked_cursor = None
+        self.unlock_deadline = 0
+        self.unlock_check = QTimer(self, interval=90)
         self.unlock_check.timeout.connect(self.watch_lock)
         self.timer = QTimer(self, interval=33)
         self.timer.timeout.connect(self.tick)
@@ -234,6 +237,8 @@ class Lyrics(QWidget):
             self.setWindowFlag(Qt.WindowTransparentForInput, s["locked"])
             self.hover = False
         self.unlock.hide()
+        self.locked_cursor = QCursor.pos()
+        self.unlock_deadline = 0
         if s["locked"] and s["visible"]:
             self.unlock_check.start()
         else:
@@ -345,11 +350,21 @@ class Lyrics(QWidget):
             self.pause.start()
 
     def watch_lock(self):
-        pos = QCursor.pos()
-        if self.isVisible() and self.geometry().contains(pos):
+        self.reveal_lock(QCursor.pos(), time.monotonic())
+
+    def reveal_lock(self, pos, now):
+        local = self.mapFromGlobal(pos)
+        moved = self.locked_cursor != pos
+        self.locked_cursor = pos
+        if not self.isVisible() or not self.s["locked"]:
+            self.unlock.hide()
+            return
+        over_button = self.unlock.isVisible() and self.unlock.geometry().adjusted(-3, -3, 3, 3).contains(pos)
+        if over_button or (moved and any(r.contains(local) for r in self.lyric_rects)):
+            self.unlock_deadline = now + 1.05
             self.unlock.move(self.x() + self.width()//2 - 14, self.y()+5)
             self.unlock.show()
-        else:
+        elif now >= self.unlock_deadline or not self.rect().contains(local):
             self.unlock.hide()
 
     def mousePressEvent(self, event):
@@ -447,6 +462,8 @@ class Lyrics(QWidget):
         def gap(a, b):
             return max(a[3] + b[3] + 2, cadence * (a[2] + b[2]) / 2 + s["lineSpacing"])
 
+        self.lyric_rects.clear()
+
         def draw(r, center, alpha, role):
             path, rect, k, _ = r
             p.save()
@@ -458,6 +475,8 @@ class Lyrics(QWidget):
                      "center":area.center().x() - k * rect.center().x()}[s["alignment"]]
                 p.translate(x, center - k * rect.center().y())
             p.scale(k, k)
+            if alpha > .005 and not path.isEmpty():
+                self.lyric_rects.append(p.transform().mapRect(rect).adjusted(-4, -4, 4, 4))
             p.strokePath(path, QPen(QColor(0, 0, 0, 215), outline, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.fillPath(path, QColor("#fbfbff"))
             if role <= 0:
@@ -546,6 +565,15 @@ def smoke_test(root):
             assert p.bar.width() <= p.width()
     p.receive(dict(type="toggleDesktopLyricsLock"))
     assert p.windowFlags() & Qt.WindowTransparentForInput
+    app.processEvents()
+    p.grab()
+    p.reveal_lock(p.mapToGlobal(QPoint(2, 2)), 0)
+    assert not p.unlock.isVisible()
+    point = p.mapToGlobal(p.lyric_rects[0].center().toPoint())
+    p.reveal_lock(point, 1)
+    assert p.unlock.isVisible()
+    p.reveal_lock(point, 2.3)
+    assert not p.unlock.isVisible()
     p.receive(dict(type="toggleDesktopLyricsLock"))
     assert not (p.windowFlags() & Qt.WindowTransparentForInput)
     p.receive(dict(type="toggleDesktopLyrics"))

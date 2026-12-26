@@ -262,6 +262,7 @@ final class TitlebarDragView: NSView {
 
 @MainActor
 final class KaraokeLyricCanvasView: NSView {
+    private(set) var lyricRects: [CGRect] = []
     var mainText: String = "Attune · 知音" { didSet { needsDisplay = true } }
     var subText: String = "选择一首歌开始播放" { didSet { needsDisplay = true } }
     var palette: LyricPalette = kStaticLyricPalettes[0] { didSet { needsDisplay = true } }
@@ -360,6 +361,7 @@ final class KaraokeLyricCanvasView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        lyricRects.removeAll(keepingCapacity: true)
         NSColor.clear.setFill()
         dirtyRect.fill()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -406,6 +408,10 @@ final class KaraokeLyricCanvasView: NSView {
         func draw(_ r: Run, _ y: CGFloat, _ scale: CGFloat, _ alpha: CGFloat, _ role: Int) {
             guard alpha > 0.005 else { return }
             let x = textAlign == "left" ? r.ink.minX : textAlign == "right" ? r.ink.maxX : r.ink.midX
+            if CTLineGetGlyphCount(r.line) > 0 {
+                lyricRects.append(CGRect(x: anchor + (r.ink.minX - x) * scale, y: y - r.ink.height * scale / 2,
+                                         width: r.ink.width * scale, height: r.ink.height * scale))
+            }
             ctx.saveGState()
             defer { ctx.restoreGState() }
             ctx.translateBy(x: anchor, y: y)
@@ -516,6 +522,7 @@ final class KaraokeLyricCanvasView: NSView {
             mainCenterX = bounds.width * 0.50
         }
         let colRect = NSRect(x: mainCenterX - vFontSize * 0.72, y: startY - totalH + stepY, width: vFontSize * 1.44, height: totalH + 8)
+        if !chars.isEmpty { lyricRects.append(colRect) }
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -583,6 +590,7 @@ final class KaraokeLyricCanvasView: NSView {
                 let s = String(ch)
                 let cy = startY - CGFloat(idx) * subStep
                 let r = NSRect(x: subCenterX - subFont.pointSize * 0.72, y: cy, width: subFont.pointSize * 1.44, height: subStep + 4)
+                lyricRects.append(r)
                 (s as NSString).draw(in: r, withAttributes: [
                     .font: subFont, .paragraphStyle: paragraph,
                     .foregroundColor: NSColor.black.withAlphaComponent(sm.strokeAlpha),
@@ -657,7 +665,7 @@ final class DesktopUnlockChipPanel: NSPanel {
         // Sit cleanly at top-center just above the text with zero overlap!
         let origin = NSPoint(
             x: round(lyricsFrame.midX - frame.width / 2),
-            y: round(lyricsFrame.maxY - 22)
+            y: round(lyricsFrame.maxY - frame.height - 5)
         )
         setFrameOrigin(origin)
         if !isVisible {
@@ -673,7 +681,7 @@ final class DesktopUnlockChipPanel: NSPanel {
     func hideSmoothly() {
         guard isVisible else { return }
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.16
+            ctx.duration = 0.075
             animator().alphaValue = 0.0
         }, completionHandler: { [weak self] in
             Task { @MainActor in
@@ -766,7 +774,8 @@ final class DesktopLyricsPanel: NSPanel {
     private var karaokeTimer: Timer?
     private var pauseFadeTimer: Timer?
     private var unlockWatchTimer: Timer?
-    private var lockedHoverTicks: Int = 0
+    private var lockedCursor: NSPoint?
+    private var unlockDeadline: TimeInterval = 0
 
     init() {
         let initialRect = NSRect(x: 0, y: 0, width: 780, height: 114)
@@ -1403,14 +1412,16 @@ final class DesktopLyricsPanel: NSPanel {
     private func refreshUnlockWatcher() {
         let shouldWatch = isVisible && isLocked
         if shouldWatch && unlockWatchTimer == nil {
-            lockedHoverTicks = 0
-            unlockWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: true) { [weak self] _ in
+            lockedCursor = NSEvent.mouseLocation
+            unlockDeadline = 0
+            unlockWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.checkLockedCursorHover() }
             }
         } else if !shouldWatch {
             unlockWatchTimer?.invalidate()
             unlockWatchTimer = nil
-            lockedHoverTicks = 0
+            lockedCursor = nil
+            unlockDeadline = 0
             unlockChip.hideSmoothly()
         }
     }
@@ -1421,15 +1432,17 @@ final class DesktopLyricsPanel: NSPanel {
             return
         }
         let mouse = NSEvent.mouseLocation
-        let hoverRect = frame.insetBy(dx: 16, dy: -6)
-        let chipRect = unlockChip.isVisible ? unlockChip.frame.insetBy(dx: -14, dy: -14) : .zero
-        if hoverRect.contains(mouse) || chipRect.contains(mouse) {
-            lockedHoverTicks += 1
-            if lockedHoverTicks >= 2 && !unlockChip.isVisible {
-                unlockChip.showNear(frame)
-            }
-        } else {
-            lockedHoverTicks = 0
+        // Reuse the actual ink rectangles. A stationary cursor, a new line
+        // under the cursor and empty parts of the overlay cannot reopen it.
+        let moved = lockedCursor != mouse
+        lockedCursor = mouse
+        let point = canvasView.convert(convertPoint(fromScreen: mouse), from: nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        let overChip = unlockChip.isVisible && unlockChip.frame.insetBy(dx: -3, dy: -3).contains(mouse)
+        if overChip || (moved && canvasView.lyricRects.contains { $0.insetBy(dx: -4, dy: -4).contains(point) }) {
+            unlockDeadline = now + 1.05
+            if !unlockChip.isVisible { unlockChip.showNear(frame) }
+        } else if now >= unlockDeadline || !frame.insetBy(dx: -4, dy: -12).contains(mouse) {
             if unlockChip.isVisible { unlockChip.hideSmoothly() }
         }
     }
@@ -1876,7 +1889,31 @@ private enum PlaybackOutput {
         case kAudioDeviceTransportTypeVirtual: route = "虚拟设备"
         default: route = ""
         }
-        return ["rate": Int(rate.rounded()), "route": route, "rates": availableRates(id)]
+        return ["id": id, "rate": Int(rate.rounded()), "route": route, "rates": availableRates(id)]
+    }
+
+    // A nominal rate belongs to a system device, not a media element. Re-read
+    // both the default device and its rate after the native consent sheet.
+    static func canMatch(id: AudioDeviceID, from: Int, to: Int) -> Bool {
+        let data = snapshot()
+        guard id != kAudioObjectUnknown, data["id"] as? AudioDeviceID == id,
+              data["rate"] as? Int == from, from != to,
+              let route = data["route"] as? String, ["USB", "内建", "HDMI"].contains(route),
+              [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000].contains(to),
+              let rates = data["rates"] as? [[Double]],
+              rates.contains(where: { $0[0] <= Double(to) && Double(to) <= $0[1] }) else { return false }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var writable = DarwinBoolean(false)
+        return AudioObjectIsPropertySettable(id, &address, &writable) == noErr && writable.boolValue
+    }
+
+    static func match(id: AudioDeviceID, from: Int, to: Int) -> Bool {
+        guard canMatch(id: id, from: from, to: to) else { return false }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var rate = Float64(to)
+        return AudioObjectSetPropertyData(id, &address, 0, nil, UInt32(MemoryLayout<Float64>.size), &rate) == noErr
     }
 }
 
@@ -1889,6 +1926,8 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var topEdgeDragView: TitlebarDragView!
     private var playerVibrancyHeight: NSLayoutConstraint!
     private var webView: WKWebView!
+    private var preferencesWindow: NSWindow?
+    private var preferencesView: WKWebView?
     private var lyricsPanel: DesktopLyricsPanel!
     private var statusItem: NSStatusItem!
     private var statusPopover: NSPopover!
@@ -1965,12 +2004,13 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if isQuitting { return true }
+        if isQuitting || sender === preferencesWindow { return true }
         sender.orderOut(nil)
         return false
     }
 
     func windowDidMove(_ notification: Notification) {
+        guard notification.object as? NSWindow === mainWindow else { return }
         if isMiniMode { saveMiniOrigin() }
     }
 
@@ -2052,6 +2092,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "attune")
+        config.userContentController.add(self, name: "attune_preferences")
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 
         webView = WKWebView(frame: container.bounds, configuration: config)
@@ -2653,6 +2694,8 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             mainWindow.appearance = NSAppearance(named: .aqua)
             mainWindow.backgroundColor = NSColor.white
         }
+        preferencesWindow?.appearance = mainWindow.appearance
+        preferencesWindow?.backgroundColor = mainWindow.backgroundColor
         sidebarVibrancy.isHidden = !nativeGlass || isMiniMode
         playerVibrancy.isHidden = !isMiniMode || !nativeGlass
     }
@@ -2724,7 +2767,11 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
     @objc private func menuShowMainWindow() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) } }
     @objc private func menuFocusSearch() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("focusSearch") }
-    @objc private func menuOpenPrefs() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("openPrefs") }
+    @objc private func menuOpenPrefs() {
+        if preferencesWindow?.isVisible == true { showPreferencesWindow(); return }
+        if isMiniMode { setMiniPlayerMode(false) }
+        sendNativeActionToJS("openPrefs")
+    }
     @objc private func menuCheckUpdate() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("checkUpdate") }
     @objc private func menuReloadWeb() {
         guard let url = URL(string: "\(baseURLString)/") else { return }
@@ -2793,7 +2840,103 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
     }
 
+    // The settings document has a separate JS world, a private WebKit store,
+    // and one narrow channel. It never receives the player/native command API.
+    private var preferencesURL: String { baseURLString + "/static/preferences.html" }
+
+    private func showPreferencesWindow() {
+        if let window = preferencesWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let url = URL(string: preferencesURL) else { return }
+        let screen = mainWindow.screen ?? NSScreen.main
+        let area = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1240, height: 790)
+        let size = NSSize(width: min(984, area.width - 48), height: min(770, area.height - 72))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        window.title = "偏好设置 · 知音"
+        window.contentMinSize = NSSize(width: 670, height: 485)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenAuxiliary]
+        window.appearance = mainWindow.appearance
+        window.backgroundColor = mainWindow.backgroundColor
+        window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+        window.setFrameAutosaveName("AttuneSettingsFrame")
+        // A saved position may have belonged to a disconnected display.
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(window.frame).width >= 130 &&
+                                               $0.visibleFrame.intersection(window.frame).height >= 70 }) {
+            window.setFrame(window.constrainFrameRect(window.frame, to: screen), display: false)
+        }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(self, name: "attune_panel")
+        let page = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: configuration)
+        page.uiDelegate = self
+        page.navigationDelegate = self
+        page.autoresizingMask = [.width, .height]
+        window.contentView = page
+        window.delegate = self
+        preferencesWindow = window
+        preferencesView = page
+        // A backend with the optional access gate needs only its local,
+        // HTTP-only session. Never copy the rest of the player's web data.
+        Task { @MainActor [weak self, weak page] in
+            guard let self, let page else { return }
+            let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+            if let access = cookies.first(where: {
+                $0.domain == "127.0.0.1" && $0.name == "soundtrack_key" && $0.isHTTPOnly
+            }) {
+                await page.configuration.websiteDataStore.httpCookieStore.setCookie(access)
+            }
+            guard page === preferencesView else { return }
+            page.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === preferencesWindow else { return }
+        preferencesView?.configuration.userContentController.removeScriptMessageHandler(forName: "attune_panel")
+        preferencesView = nil
+        preferencesWindow = nil
+        if !isQuitting { evalJS("window.AttuneSettings?.receive({kind:'closed'})") }
+    }
+
+    private func preferencesMessage(_ message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              let body = message.body as? [String: Any], let kind = body["kind"] as? String,
+              let source = message.frameInfo.request.url?.absoluteString else { return }
+        let target: WKWebView
+        if message.name == "attune_preferences" {
+            guard message.webView === webView, source == baseURLString + "/" else { return }
+            switch kind {
+            case "show": showPreferencesWindow(); return
+            case "hide": preferencesWindow?.orderOut(nil); showMainWindow(); return
+            case "close": preferencesWindow?.close(); return
+            case "view", "note":
+                guard let page = preferencesView, page.url?.absoluteString == preferencesURL else { return }
+                target = page
+            default: return
+            }
+        } else {
+            guard message.webView === preferencesView, source == preferencesURL,
+                  webView.url?.absoluteString == baseURLString + "/",
+                  ["ready", "peek", "dismiss", "wallpaper", "import", "control"].contains(kind) else { return }
+            target = webView
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: body),
+              let json = String(data: data, encoding: .utf8) else { return }
+        target.evaluateJavaScript("window.AttuneSettings?.receive(\(json))", completionHandler: nil)
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if ["attune_preferences","attune_panel"].contains(message.name) {
+            preferencesMessage(message)
+            return
+        }
         guard message.name == "attune", let body = message.body as? [String: Any],
               let type = body["type"] as? String else { return }
 
@@ -2804,6 +2947,37 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             let utility = URL(fileURLWithPath: "/System/Applications/Utilities/Audio MIDI Setup.app")
             if !NSWorkspace.shared.open(utility) {
                 evalJS("window.__attuneNativeAction?.('audioSetupUnavailable')")
+            }
+        case "matchPlaybackRate":
+            guard message.frameInfo.isMainFrame, message.webView === webView,
+                  message.frameInfo.request.url?.absoluteString.hasPrefix(baseURLString + "/") == true,
+                  mainWindow.attachedSheet == nil,
+                  let id = (body["id"] as? NSNumber)?.uint32Value,
+                  let from = body["from"] as? Int, let to = body["to"] as? Int else { return }
+            guard PlaybackOutput.canMatch(id: id, from: from, to: to) else {
+                evalJS("window.__attuneNativeAction?.('rateMatchResult', {ok:false})")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "将系统输出改为 \(to) Hz？"
+            alert.informativeText = "当前为 \(from) Hz。切换时可能短暂静音，其他应用也会受影响。切歌或退出后仍会保留此设置，可在「音频 MIDI 设置」中改回。"
+            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: "更改采样率")
+            alert.beginSheetModal(for: mainWindow) { [weak self] response in
+                guard response == .alertSecondButtonReturn else { return }
+                Task { @MainActor [weak self] in
+                    let ok = await Task.detached(priority: .userInitiated) {
+                        guard PlaybackOutput.match(id: id, from: from, to: to) else { return false }
+                        for _ in 0..<10 {
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                            let actual = PlaybackOutput.snapshot()
+                            guard actual["id"] as? AudioDeviceID == id else { return false }
+                            if actual["rate"] as? Int == to { return true }
+                        }
+                        return false
+                    }.value
+                    self?.evalJS("window.__attuneNativeAction?.('rateMatchResult', {ok:\(ok), rate:\(to)})")
+                }
             }
         case "playbackOutput":
             guard message.frameInfo.isMainFrame, message.webView === webView else { return }
@@ -2958,6 +3132,13 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.allow); return }
+        if webView === preferencesView && url.absoluteString != preferencesURL {
+            if navigationAction.navigationType == .linkActivated && url.scheme == "https" && url.host == "github.com" {
+                NSWorkspace.shared.open(url)
+            }
+            decisionHandler(.cancel)
+            return
+        }
         if url.scheme == "http" || url.scheme == "https" {
             let host = url.host ?? ""
             if host != "127.0.0.1" && host != "localhost" {
@@ -3039,7 +3220,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = parameters.allowsDirectories
         panel.canChooseFiles = true
-        panel.beginSheetModal(for: mainWindow) { resp in completionHandler(resp == .OK ? panel.urls : nil) }
+        panel.beginSheetModal(for: webView.window ?? mainWindow) { resp in completionHandler(resp == .OK ? panel.urls : nil) }
     }
 }
 

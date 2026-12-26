@@ -127,8 +127,10 @@ def _open_window(url):
                                        min_size=(960, 640), text_select=True)
         if sys.platform in ("win32", "linux"):
             from lyrics_bridge import register_lyrics
+            from preferences_bridge import register_preferences
 
             register_lyrics(window, url)
+            register_preferences(window, url)
         if sys.platform == "win32":
             from windows_wallpaper import register_wallpaper
 

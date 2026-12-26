@@ -47,6 +47,8 @@ final class FloatingLyrics {
         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
     private static final String[] COLORS = {"#66D9E8","#FBBF24","#34D399","#FB7185","#A78BFA","#FFFFFF"};
     private static final String[] NAMES = {"冰蓝","鎏金","薄荷","樱粉","星紫","纯白"};
+    private static final String REVEAL = "显示桌面歌词解锁按钮";
+    private static final int EDGE_DP = 16, UNLOCK_MS = 1400;
     // All percentages are independent. Retain the original indices for offset and subScale.
     private static final String[] FIELDS = {"字号","行距","下句大小","偏移","上句大小","上句可见度","下句可见度"};
     private static final int[] MIN = {14,-12,55,-20,55,10,10}, MAX = {28,42,100,20,100,100,100};
@@ -70,7 +72,9 @@ final class FloatingLyrics {
     private final Rect safe = new Rect();
     private final float density;
     private final int slop;
-    private boolean visible, expanded, locked, dragging, attached, hasHandle;
+    private boolean visible, expanded, locked, dragging, attached, hasHandle, unlockShown;
+    private final int[] lineOrigin = new int[2];
+    private final Runnable concealUnlock = () -> showUnlock(false);
     private boolean doubleLine = true;
     private boolean tripleLine;
     private int lineIndex = -1;
@@ -93,7 +97,7 @@ final class FloatingLyrics {
         anchorY = prefs.getFloat("y_fraction", -1f);
         handleY = prefs.getFloat("unlock_fraction", -1f);
         barParams = params(WRAP_CONTENT, WRAP_CONTENT);
-        handleParams = params(dp(40), dp(44));
+        handleParams = params(dp(EDGE_DP), dp(44));
 
         bar = new LinearLayout(context) {
             @Override protected void onConfigurationChanged(Configuration config) {
@@ -192,12 +196,14 @@ final class FloatingLyrics {
         button(actions, "收起", () -> { expanded = false; render(); });
         button(actions, "关闭", () -> { dismiss(); changed(); }).setContentDescription("关闭桌面歌词");
 
-        // Only this small independent window accepts input while locked.
+        // The text stays touch-through. Only a narrow target on the right
+        // edge can receive a tap when another application is in front.
         handle = new View(context) {
             final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas canvas) {
-                canvas.translate(getWidth()/2f, getHeight()/2f);
-                canvas.scale(density, density);
+                if (!unlockShown) return;
+                canvas.translate(getWidth()-dp(16), getHeight()/2f);
+                canvas.scale(.84f * density, .84f * density);
                 ink.setStyle(Paint.Style.FILL);
                 ink.setColor(isPressed() ? 0xF2384456 : 0xD9202733);
                 canvas.drawCircle(0, 0, 16, ink);
@@ -211,9 +217,36 @@ final class FloatingLyrics {
                 canvas.drawLine(0, 2, 0, 5, ink);
             }
         };
-        handle.setContentDescription("解锁桌面歌词，可拖动把手");
-        handle.setOnClickListener(v -> { locked = false; expanded = true; changed(); autoCollapse(); });
+        handle.setContentDescription(REVEAL);
+        handle.setOnClickListener(v -> {
+            if (!unlockShown) { showUnlock(true); return; }
+            locked = false; expanded = true; changed(); autoCollapse();
+        });
         handle.setOnTouchListener(drag(true));
+    }
+
+    // Only the host Activity's own touches are available here. Do not use an
+    // outside-touch listener, or give the locked lyrics an input surface.
+    void onHostTouch(float x, float y) {
+        if (!locked || !visible || !attached || !hasHandle || dragging) return;
+        lines.getLocationOnScreen(lineOrigin);
+        if (x >= lineOrigin[0] && x < lineOrigin[0] + lines.getWidth()
+                && y >= lineOrigin[1] && y < lineOrigin[1] + lines.getHeight()) showUnlock(true);
+    }
+
+    private void showUnlock(boolean show) {
+        if (!hasHandle || !locked || !visible) return;
+        handle.removeCallbacks(concealUnlock);
+        if (show != unlockShown) {
+            unlockShown = show;
+            handle.setContentDescription(show ? "解锁桌面歌词，可拖动把手" : REVEAL);
+            handleParams.width = dp(show ? 40 : EDGE_DP);
+            handleParams.x = safe.right - handleParams.width;
+            handle.invalidate();
+            try { wm.updateViewLayout(handle, handleParams); }
+            catch (RuntimeException failure) { detachHandle(); return; }
+        }
+        if (show) handle.postDelayed(concealUnlock, UNLOCK_MS);
     }
 
     JSObject update(JSObject data) {
@@ -351,7 +384,8 @@ final class FloatingLyrics {
             int width = Math.min(dp(520), Math.max(dp(272), Math.round(safe.width() * .9f)));
             barParams.width = Math.min(width, safe.width());
             grip.setVisibility(locked ? View.GONE : View.VISIBLE);
-            lines.setContentDescription(first.getText() + "，拖动调整位置，点击" + (expanded ? "收起" : "设置"));
+            lines.setContentDescription(first.getText() + (locked ? "，歌词已锁定"
+                : "，拖动调整位置，点击" + (expanded ? "收起" : "设置")));
             int gap = dp(values[1]);
             first.setTextSize(TypedValue.COMPLEX_UNIT_SP, values[0]);
             first.setTextColor(Color.parseColor(color));
@@ -398,8 +432,7 @@ final class FloatingLyrics {
             else { wm.addView(bar, barParams); attached = true; }
             if (locked) {
                 handleParams.x = safe.right - handleParams.width;
-                int preferred = barParams.y + barParams.height + dp(4);
-                if (preferred + handleParams.height > safe.bottom) preferred = barParams.y - handleParams.height;
+                int preferred = barParams.y + (barParams.height - handleParams.height) / 2;
                 if (!dragging) {
                     handleParams.y = handleY < 0 ? clamp(preferred, safe.top, safe.bottom - handleParams.height)
                         : safe.top + Math.round(handleY * (safe.height() - handleParams.height));
@@ -443,6 +476,7 @@ final class FloatingLyrics {
             @Override public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        if (isHandle) handle.removeCallbacks(concealUnlock);
                         downX = event.getRawX(); downY = event.getRawY();
                         x = params.x; y = params.y; dragging = false;
                         v.setPressed(true);
@@ -450,6 +484,7 @@ final class FloatingLyrics {
                     case MotionEvent.ACTION_MOVE:
                         float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
                         if (!dragging && Math.hypot(dx,dy) <= slop) return true;
+                        if (isHandle && !unlockShown) { v.setPressed(false); return true; }
                         dragging = true;
                         if (!isHandle) params.x = clamp(x + Math.round(dx), safe.left, safe.right - params.width);
                         params.y = clamp(y + Math.round(dy), safe.top, safe.bottom - params.height);
@@ -458,6 +493,7 @@ final class FloatingLyrics {
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        boolean tapped = v.isPressed() && event.getActionMasked() == MotionEvent.ACTION_UP;
                         v.setPressed(false);
                         if (dragging) {
                             // Anchor the lyric text, independently of the open controls.
@@ -471,8 +507,9 @@ final class FloatingLyrics {
                                 anchorY = fraction;
                                 prefs.edit().putFloat("x_fraction", anchorX).putFloat("y_fraction", anchorY).apply();
                             }
-                        } else if (event.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
+                        } else if (tapped) v.performClick();
                         dragging = false;
+                        if (isHandle && unlockShown) showUnlock(true);
                         return true;
                     default: return true;
                 }
@@ -493,6 +530,11 @@ final class FloatingLyrics {
     }
     private void detachHandle() {
         if (!hasHandle) return;
+        handle.removeCallbacks(concealUnlock);
+        unlockShown = false;
+        handleParams.width = dp(EDGE_DP);
+        handle.setContentDescription(REVEAL);
+        handle.invalidate();
         try { wm.removeViewImmediate(handle); } catch (RuntimeException ignored) {}
         hasHandle = false;
     }

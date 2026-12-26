@@ -32,7 +32,7 @@ final class AttuneAudioClient extends BridgeWebViewClient {
     private final Map<String, String> routes = new LinkedHashMap<>();
     private final Map<String, JSObject> formats = new HashMap<>();
     private static final String TEST = "silent-wav";
-    private static final String AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36";
+    private static final String AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36";
 
     AttuneAudioClient(Bridge bridge) {
         super(bridge);
@@ -82,7 +82,6 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             int got = in.read(head, len, head.length - len);
             if (got <= 0) break;
             len += got;
-            if (len >= 128 && !(head[0] == 'I' && head[1] == 'D' && head[2] == '3')) break;
         }
         in.reset();
         if (documentBody(head, len)) throw new IOException("Expected audio, received an error document");
@@ -113,15 +112,30 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         return url;
     }
 
+    // Never change DNS, choose fixed IPs or install a permissive TLS verifier.
+    // Rebuild headers after each redirect instead of matching text in a URL.
+    static void configureMedia(HttpURLConnection c) {
+        c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("User-Agent", AGENT);
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("Accept", "audio/*, application/octet-stream, */*;q=0.8");
+        String host = c.getURL().getHost().toLowerCase(Locale.ROOT);
+        if (host.equals("migu.cn") || host.endsWith(".migu.cn"))
+            c.setRequestProperty("Referer", "https://h5.nf.migu.cn/");
+        else if (host.equals("kuwo.cn") || host.endsWith(".kuwo.cn"))
+            c.setRequestProperty("Referer", "https://www.kuwo.cn/");
+    }
+
     static HttpURLConnection connect(String address, String range, boolean probe) throws IOException {
         URL u = checkUrl(address);
+        long deadline = System.nanoTime() + (probe ? 3600L : 11000L) * 1000000L;
         for (int n = 0; n < 5; n++) {
+            int left = (int) ((deadline - System.nanoTime()) / 1000000L);
+            if (left <= 0) throw new java.net.SocketTimeoutException("Audio request timed out");
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
-            c.setConnectTimeout(probe ? 2500 : 4000);
-            c.setReadTimeout(probe ? 3000 : 7500);
-            c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("User-Agent", AGENT);
-            c.setRequestProperty("Accept-Encoding", "identity");
+            c.setConnectTimeout(Math.min(left, probe ? 2200 : 4000));
+            c.setReadTimeout(probe ? Math.min(left,3000) : 7500);
+            configureMedia(c);
             if (range != null) c.setRequestProperty("Range", range);
             try {
                 int code = c.getResponseCode();

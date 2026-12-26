@@ -22,7 +22,7 @@ In his [*First Ode to the Red Cliff*](https://zh.wikisource.org/zh-hans/前赤�
 
 ## Listening with Attune
 
-**Find the recording you remember.** Search for songs and playlists across sources. Compare the artist, album and running time before choosing a version. The source selector is on the right of the desktop player. The quality menu on the left distinguishes the requested tier from the stream Attune actually receives. It shows the format, bit depth and sample rate when available, with system output information on Mac.
+**Find the recording you remember.** Search for songs and playlists across sources. Compare the artist, album and running time before choosing a version. The source selector is on the right of the desktop player. The quality menu on the left distinguishes the requested tier from the stream Attune actually receives. It shows the format, bit depth and sample rate when available, with system output information on Mac. Select 只在当前版本内切换 to stay on the same provider and track ID. Open 本曲切换记录 to review the file formats and any failed switches.
 
 **Keep a collection in place.** Point Attune at a music folder on a local drive or mounted NAS. Import public playlist links together and retry individual imports. These links bring in track listings, so playback still depends on access to each recording. When you start a song from a playlist, you can jump back to its place in the list.
 

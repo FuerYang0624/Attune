@@ -40,16 +40,19 @@ async function exercise(phone) {
   }
   wall.style.backgroundImage = 'url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")';
   root.style.setProperty('--cover-rgb', '10,220,237');
-  fx.setMode('warp_gate');
-  fx.setWeather(fx.WEATHER[1].id);
-  const saved = () => [root.dataset.glass, wall.style.backgroundImage, fg(), fx.getWeather(), fx.getMode(),
+  if (phone) check(!fx && !document.querySelector('#fxCanvas,#weatherCanvas'), 'mobile uses artwork only');
+  else {
+    fx.setMode('warp_gate');
+    fx.setWeather(fx.WEATHER[1].id);
+  }
+  const saved = () => [root.dataset.glass, wall.style.backgroundImage, fg(), fx?.getWeather(), fx?.getMode(),
     localStorage.getItem('attune_glass_opacity'), localStorage.getItem('attune_ui_polarity'),
     localStorage.getItem(phone ? 'attune_mob_theme' : 'musebox_theme_v2')].join(';');
   const before = saved();
   const layers = Array.from(document.querySelectorAll('#fxCanvas,#weatherCanvas'));
   const running = () => layers.length === 2 && layers.every(c => !c.hidden && c.width > 1);
   await tick();
-  check(running(), 'saved scene and foreground are active');
+  if (!phone) check(running(), 'saved scene and foreground are active');
   const pairs = [
     [['paper','#ffffff'], ['ink','#101011']],
     [['linen','#f8f3e8'], ['umber','#211a18']],
@@ -91,7 +94,7 @@ async function exercise(phone) {
     check(contrast(level('on'),level('accent'))>=4.5, variant+' button contrast');
     check(style('[data-surface-sample='+variant+']').color===style('[data-surface-choice='+variant+']').color, 'preview matches chosen accent');
     if (!phone) check(getComputedStyle(document.querySelector('.brand-sun'),'::before').maskImage===emblem(variant), 'wordmark follows palette');
-    check(layers.every(c => c.hidden && c.width === 1), 'canvas memory released');
+    if (!phone) check(layers.every(c => c.hidden && c.width === 1), 'canvas memory released');
     check(getComputedStyle(wall).display === 'none', 'wallpaper hidden');
     check(style(phone ? '#themeGridClassic' : '.glass-studio-row').display === 'none', 'glass-only controls hidden');
     check(saved() === before, 'colors, wallpaper and effects retained');
@@ -99,7 +102,7 @@ async function exercise(phone) {
       check(button.getAttribute('aria-pressed') === String(button.dataset.surfaceChoice === variant), 'choice state');
       check(button.scrollWidth <= button.clientWidth + 1, 'choice label fits');
     }
-    const controls = phone ? ['#settingsOverlay', '.discover-head', '.mob-fx-panel', '#queueSheet .queue-panel'] :
+    const controls = phone ? ['#settingsOverlay', '.discover-head', '#queueSheet .queue-panel'] :
       ['#sidebar', '#homeEraCard', '#player', '#prefsModal .modal', '#lyricsCol', '#immersiveOverlay'];
     for (const control of [...controls, 'dialog.ag']) {
       check(style(control).backdropFilter === 'none', 'no blur ' + control);
@@ -125,9 +128,10 @@ async function exercise(phone) {
     }
     row.style.width = original;
   }
-  document.querySelector('[data-restore-glass]').click();
+  if (phone) choose('glass');
+  else document.querySelector('[data-restore-glass]').click();
   await tick();
-  check(running() && getComputedStyle(wall).display !== 'none', 'restored saved effects and wallpaper');
+  check((phone ? !window.AttuneFX : running()) && getComputedStyle(wall).display !== 'none', 'restored saved effects and wallpaper');
   check(!AttuneSurface.flat && root.dataset.theme === 'iris' && saved() === before, 'original palette restored');
   if (!phone) {
     check(document.querySelector('[data-theme-filter=dark]').getAttribute('aria-pressed')==='true'
@@ -159,7 +163,7 @@ async function exercise(phone) {
       await page.evaluate(()=>document.querySelector('[data-surface-recall]').click());
       assert.equal(await page.locator('html').getAttribute('data-surface'),'wisteria');
       await page.close();
-      console.log('PASS',phone ? 'phone' : 'desktop','16 solid palettes, contrast, emblems, day/night pairs, restored glass, FX suspension, controls and reload');
+      console.log('PASS',phone ? 'phone (no FX)' : 'desktop (FX suspension)','16 solid palettes, contrast, emblems, day/night pairs, restored glass, controls and reload');
     }
   } finally { await browser.close(); }
 })().catch(e => {console.error(e);process.exitCode=1;});

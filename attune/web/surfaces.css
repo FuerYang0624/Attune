@@ -67,7 +67,6 @@ html[data-surface] .surface-hint {
   flex:none; color:var(--text); font-size:12px; font-weight:650;
   min-height:30px; padding-inline:10px; border-radius:7px; border:1px solid var(--line-2);
 }
-#mobFxSheet .surface-hint button { min-height:38px }
 html[data-surface] .surface-note { display:block; margin:0; color:var(--muted); font-size:12px; line-height:1.6 }
 /* The settings inspector is narrower than the application window. */
 @container surface-panel (max-width:625px) {
