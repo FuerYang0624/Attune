@@ -29,6 +29,12 @@ async function run(browser,platform) {
         : new Response('<a href="/FuerYang0624/Attune/releases/tag/v8.3.0-beta">beta</a>');
       const result=await E.checkAppUpdate('8.1.0');
       check(result.hasUpdate && result.latestVersion==='8.1.1','ignore prereleases');
+      const assets = [{ name:'Attune-Android.apk', browser_download_url:'https://github.com/FuerYang0624/Attune/releases/download/v8.2.0/Attune-Android.apk' }];
+      window.fetch=async url=>url.includes('/version.json') ? Response.json({version:'8.3.0'}) :
+        url.includes('api.github.com') ? Response.json({tag_name:'v8.2.0',assets}) : new Response('');
+      check((await E.checkAppUpdate('8.1.0')).latestVersion==='8.2.0','manifest ahead of stable release');
+      assets.length = 0;
+      if(platform==='android') check(!(await E.checkAppUpdate('8.1.0')).hasUpdate,'APK still building');
       E.checkAppUpdate=async()=>{
         ++count;
         return {ok:!!version,hasUpdate:version!=='none',latestVersion:version,notes};

@@ -19,13 +19,15 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.6.4</string>
+    <string>3.6.9</string>
     <key>CFBundleVersion</key>
-    <string>364</string>
+    <string>369</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.music</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>用于读取你选择的网络曲库、播放歌曲和歌词，以及保存下载的音乐。</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

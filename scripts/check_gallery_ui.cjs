@@ -17,8 +17,13 @@ async function check() {
       const url=route.request().url();
       if (url===host) return route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
         <link rel="stylesheet" href="/gallery.css">
-        <body><script>window.attuneGalleryFixture=[[],[]];</script>
+        <body><script>window.attuneGalleryFixture=[[{id:'golden_sea',title:'测试',width:1920,height:1080,
+          category:'测试',license:'PD',source:'https://gallery.invalid/source'}],[]];</script>
         <script src="/photo_keywords.js"></script><script src="/gallery.js"></script>`});
+      if (url===host+'photos/golden_sea.jpg') {
+        requests.push(url);
+        return route.fulfill({contentType:'image/jpeg',body:readFileSync(resolve(__dirname,'../attune/web/photos/golden_sea.jpg'))});
+      }
       if (['gallery.js','photo_keywords.js','gallery.css'].some(file=>url===host+file)) {
         return route.fulfill({contentType:url.endsWith('.css')?'text/css':'text/javascript',
           body:readFileSync(resolve(__dirname,'../attune/web',url.slice(host.length)))});
@@ -78,8 +83,51 @@ async function check() {
     await page.click('[data-tab=stars]');
     assert.equal(await cards.count(),1);
     assert.ok(!requests.some(u=>u.includes('invalid.example')||u.includes('snowy')));
+    await page.click('[data-close]');
+    const preview=async expected=>{
+      await cards.first().click();
+      await page.waitForSelector('[data-apply]:enabled');
+      assert.equal(await page.textContent('[data-apply]'),expected);
+      assert.ok(await page.locator('.ag-actions').evaluate(node=>node.scrollWidth<=node.clientWidth));
+    };
+    await page.evaluate(()=>{
+      window.feedback=[];
+      window.toast=msg=>feedback.push(msg);
+      window.attuneApplyPhoto=async()=>feedback.push('wallpaper');
+      window.pickQuote=()=>AttuneGallery.open({onQuotePhoto:async(blob,meta)=>{
+        if (!(blob instanceof Blob) || !blob.size || blob.type!=='image/jpeg' || meta.id!=='golden_sea')
+          throw Error('unexpected callback data');
+        if (!window.cached) { window.cached=blob; throw Error('fixture retry'); }
+        if (blob!==window.cached) throw Error('reloaded original');
+        feedback.push('quote');
+      }});
+      return pickQuote();
+    });
+    await preview('用作一言配图');
+    await page.click('[data-back]');
+    await preview('用作一言配图');
+    const before=requests.length;
+    await page.click('[data-apply]');
+    assert.equal(await page.textContent('.ag-status'),'fixture retry');
+    assert.ok(await page.isVisible('dialog.ag'));
+    await page.click('[data-apply]');
+    assert.ok(!await page.isVisible('dialog.ag'));
+    assert.equal(requests.length,before);
+    assert.deepEqual(await page.evaluate(()=>feedback),['quote','已设为一言配图']);
+    await page.evaluate(()=>pickQuote());
+    await preview('用作一言配图');
+    await page.evaluate(()=>{
+      AttuneGallery.back();
+      AttuneGallery.back();
+      const button=document.createElement('button');
+      button.onclick=AttuneGallery.open;
+      button.click();
+    });
+    await preview('设为应用壁纸');
+    await page.click('[data-apply]');
+    assert.deepEqual(await page.evaluate(()=>feedback),['quote','已设为一言配图','wallpaper','已设为应用壁纸']);
     assert.deepEqual(errors,[]);
-    console.log('Gallery sources, mirror, validation, scroll, pagination, favorites and mobile layout passed.');
+    console.log('Gallery sources, pagination, favorites, mobile layout, quote picker, retry and cancellation passed.');
   } finally { await browser.close(); }
 }
 check().catch(e=>{console.error(e);process.exitCode=1;});

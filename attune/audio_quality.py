@@ -30,7 +30,12 @@ def inspect_header(buf):
         info = {'ext': 'flac'}
         if len(buf) >= 42 and buf[4] & 127 == 0 and buf[5:8] == b'\0\0"':
             packed = int.from_bytes(buf[18:26], 'big')
-            info.update(sample_rate=packed >> 44, bit_depth=((packed >> 36) & 31) + 1)
+            info.update(sample_rate=packed >> 44, bit_depth=((packed >> 36) & 31) + 1,
+                        channels=((packed >> 41) & 7) + 1, frames=packed & ((1 << 36) - 1))
+            # STREAMINFO's optional decoded-sample identifier survives retagging.
+            # Only use nonzero, complete identifiers, privately, for equality.
+            if info['frames'] and any(buf[26:42]):
+                info['pcm_id'] = buf[18:42]
         return info
     def le(pos, size=2):
         return int.from_bytes(buf[pos:pos + size], 'little')
@@ -38,12 +43,38 @@ def inspect_header(buf):
         info = {'ext': 'ape'}
         start = le(8, 4)
         if le(4) >= 3980 and 52 <= start <= len(buf) - 24:
-            info.update(sample_rate=le(start + 20, 4), bit_depth=le(start + 16))
+            info.update(sample_rate=le(start + 20, 4), bit_depth=le(start + 16), channels=le(start + 18))
         return info
     if buf.startswith(b'RIFF') and buf[8:12] == b'WAVE':
-        if buf[12:16] == b'fmt ' and le(20) in (1, 3) and len(buf) >= 36:
-            return dict(ext='wav', sample_rate=le(24, 4), bit_depth=le(34))
-        return {'ext': 'wav'}
+        # Broadcast WAV files can have JUNK, LIST or bext before fmt. Each
+        # chunk is padded to an even boundary. Stay inside the bounded prefix.
+        info = {'ext': 'wav'}
+        pos = 12
+        while pos + 8 <= len(buf):
+            size = le(pos + 4, 4)
+            start = pos + 8
+            if buf[pos:pos + 4] != b'fmt ':
+                pos = start + size + (size & 1)
+                continue
+            if size < 16 or start + 16 > len(buf):
+                break
+            fmt = le(start)
+            channels, rate = le(start + 2), le(start + 4, 4)
+            width = bits = le(start + 14)
+            if fmt == 0xfffe:  # WAVE_FORMAT_EXTENSIBLE
+                if size < 40 or start + 40 > len(buf) or not 22 <= le(start + 16) <= size - 18:
+                    break
+                # Check the complete KSDATAFORMAT subtype GUID. A container
+                # can hold e.g. 16 valid bits of PCM in a 32-bit sample slot.
+                if buf[start + 28:start + 40] != bytes.fromhex('00001000800000aa00389b71'):
+                    break
+                fmt, bits = le(start + 24, 4), le(start + 18)
+            if (fmt in (1, 3) and channels and 0 < bits <= width <= 64 and width % 8 == 0
+                    and (fmt == 1 or bits == width and bits in (32, 64))
+                    and le(start + 12) == channels * width // 8):
+                info.update(sample_rate=rate, bit_depth=bits, channels=channels)
+            break
+        return info
     if buf.startswith(b'OggS'):
         return {'ext': 'ogg'}
     if buf[4:8] == b'ftyp':
@@ -55,13 +86,18 @@ def inspect_header(buf):
             rate = (44100,48000,32000)[sr] // {0:4,2:2,3:1}[version]
             # The first frame of a VBR file can carry a dummy rate.
             br = 0 if b'Xing' in buf[:48] or b'VBRI' in buf[:48] else rates[idx]
-            return dict(ext='mp3', sample_rate=rate, bitrate_kbps=br)
+            return dict(ext='mp3', sample_rate=rate, bitrate_kbps=br, channels=1 if buf[3] >> 6 == 3 else 2)
     return {}
 
 
 def _recent_probe(url):
     when, metrics = _probes.get(url, (0, {}))
     return metrics if time.monotonic() - when < _PROBE_TTL else {}
+
+
+def pcm_identity(url, prefix=None):
+    with _lock:
+        return (inspect_header(prefix) if prefix else _recent_probe(url)).get('pcm_id')
 
 
 def remember_probe(url, prefix, bitrate=0):
@@ -84,6 +120,9 @@ def profile(ext='', url='', bitrate=0, size=0, duration=0, sample_rate=0, bit_de
     ext = str(measured.get('ext') or ext or '').lower().lstrip('.')
     hz = _number(measured.get('sample_rate') or (sample_rate if local else 0))
     bits = _number(measured.get('bit_depth') or (bit_depth if local else 0))
+    channels = _number(measured.get('channels'))
+    seconds = measured.get('frames', 0) / hz if hz else 0
+    estimated = False
     if not 8000 <= hz <= 768000 or not 4 <= bits <= 64:
         bits = 0
         if not 8000 <= hz <= 768000:
@@ -101,28 +140,37 @@ def profile(ext='', url='', bitrate=0, size=0, duration=0, sample_rate=0, bit_de
     if lossless:
         # Conservative Hi-Res label. Never infer bit depth from the size or the request.
         tier = 'hires' if bits >= 24 and hz >= 48000 else 'lossless'
+        # Do not carry over an advertised MP3 bitrate from a previous source.
+        # A lossless container's average compressed rate is not its PCM rate.
+        if not local:
+            br = 0
+        length = seconds or _number(duration)
+        if not br and _number(size) and length:
+            br = round(_number(size) * 8 / length / 1000)
+            estimated = True
     elif ext in ('flac', 'ape', 'wav', 'alac'):
         tier = 'unknown'
     else:
         if not measured.get('bitrate_kbps') and not local:
-            if br:
-                basis = 'declared'
-            elif _number(size) and _number(duration):
+            if _number(size) and _number(duration):
                 br = round(_number(size) * 8 / _number(duration) / 1000)
                 # Unreliable source duration or an implausibly large tag is not a bitrate.
-                if br > 350 and ext == 'mp3':
+                if (br > 350 and ext == 'mp3') or br > 600:
                     br = 0
                 else:
                     basis = 'estimate'
-        tier = 'unknown' if not br else ('high' if br >= 240 else 'standard')
+            elif br:
+                basis = 'declared'
+        tier = 'unknown' if not br or basis == 'declared' else ('high' if br >= 240 else 'standard')
     label = {'standard':'标准', 'high':'高品质', 'lossless':'无损格式', 'hires':'Hi-Res', 'unknown':'待确认'}[tier]
     return dict(ext=ext, lossless=lossless, verified_lossless=lossless, quality_tier=tier, quality_label=label,
-                sample_rate=hz, bit_depth=bits, bitrate_kbps=br, quality_basis=basis)
+                sample_rate=hz, bit_depth=bits, channels=channels, stream_duration=round(seconds, 3),
+                bitrate_kbps=br, bitrate_estimated=estimated or basis == 'estimate', quality_basis=basis)
 
 
 def for_record(rec, url='', prefix=None):
     if (rec.get('protocol') or '').upper() == 'HLS':
-        return dict(profile('mp3', bitrate=192), quality_basis='transcoded')
+        return dict(profile('mp3', bitrate=192), quality_basis='transcoded', quality_tier='standard', quality_label='标准')
     return profile(rec.get('ext'), url or rec.get('download_url'), bitrate=rec.get('bitrate'), size=rec.get('file_size_bytes'),
                    duration=rec.get('duration_sec'), prefix=prefix)
 
@@ -138,4 +186,7 @@ def preference(candidate, requested):
     tier = candidate.get('quality_tier')
     if tier not in _TIERS:
         return -5
+    if requested == 'lossless' and tier == 'hires':
+        # A higher-resolution lossless recording beats any compressed fallback.
+        return -0.5
     return -abs(_TIERS.index(tier) - _TIERS.index(requested))

@@ -71,6 +71,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AttuneNativePlugin.class);
         super.onCreate(savedInstanceState);
         if (getBridge() != null) {
+            getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
             getBridge().setWebViewClient(new AttuneAudioClient(getBridge()));
             configureBars();
         }

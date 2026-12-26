@@ -94,9 +94,17 @@ def _fetch_netease_chart(playlist_id: str, platform_id: str, platform_label: str
         headers={**DEFAULT_HEADERS, 'Referer': 'https://music.163.com/'},
         timeout=10, verify=False,
     )
-    tracks = (r.json().get('playlist') or {}).get('tracks') or []
+    playlist = r.json().get('playlist') or {}
+    tracks = playlist.get('tracks') or []
+    # Metadata for a restricted song can be missing from tracks. Keep its
+    # position reserved instead of promoting the following songs by one.
+    positions = {str(t.get('id')): n for n, t in enumerate(playlist.get('trackIds') or [], 1)
+                 if isinstance(t, dict) and t.get('id')}
     out = []
     for idx, t in enumerate(tracks[:limit], 1):
+        idx = positions.get(str(t.get('id')), idx)
+        if idx > limit:
+            continue
         name = (t.get('name') or '').strip()
         if not name:
             continue
@@ -318,11 +326,48 @@ def _merge_chart_metadata(record, candidate):
             record[key] = candidate[key]
 
 
+def _platform_lists(raw_results, grouped, *, primary_only=False):
+    """Keep the original recording and order, even outside the aggregate 100.
+
+    New releases, soaring and hot charts from a provider are independent.
+    Never replace a missing hot chart with the same provider's auxiliary list.
+    """
+    lists = {}
+    for pid, (label, _, items) in raw_results.items():
+        base = pid.split('_')[0]
+        if not items or (primary_only and base != pid):
+            continue
+        rows = []
+        for item in sorted(items, key=lambda t: t['rank']):
+            key = make_norm_key(item['song_name'], item['singers'])
+            merged = grouped[key]
+            # A title-based id would collide with the composite chart in the
+            # resolver cache and silently reuse a different platform/version.
+            identity = item.get('identifier') or key
+            rows.append({
+                **item,
+                'track_id': f'chart:{base}:{identity}',
+                'platform_id': pid,
+                'aggregate_rank': merged.get('rank') if merged.get('rank', 101) <= 100 else None,
+                'platform_label': label,
+                'platforms': merged['platforms'],
+                'platform_count': merged['platform_count'],
+                'norm_key': key,
+                'source': label,
+                'source_label': f"{label} 第{item['rank']}名",
+                'needs_resolve': True,
+            })
+        lists[pid] = rows
+    return lists
+
+
 class ChartAggregator:
     def __init__(self, cache_path: str):
         self._cache_path = cache_path
         self._lock = threading.Lock()
         self._cache = self._load_cache()
+        self._refresh_done = threading.Event()
+        self._refresh_done.set()
 
     def _load_cache(self):
         if os.path.exists(self._cache_path):
@@ -348,7 +393,7 @@ class ChartAggregator:
         with self._lock:
             cached = self._cache
             has_full_100 = bool(cached and len(cached.get('top100') or []) >= 90)
-            if (not force_refresh and has_full_100
+            if (not force_refresh and has_full_100 and 'platform_lists' in cached
                     and cached.get('date') == today
                     and (time.time() - cached.get('updated_at', 0)) < 12 * 3600):
                 return cached
@@ -356,6 +401,7 @@ class ChartAggregator:
             if not force_refresh and cached and (cached.get('top100') or cached.get('top50')):
                 if not getattr(self, '_bg_refreshing', False):
                     self._bg_refreshing = True
+                    self._refresh_done.clear()
                     threading.Thread(target=self._refresh_bg, daemon=True).start()
                 return cached
 
@@ -365,7 +411,17 @@ class ChartAggregator:
                 self._cache = fresh
                 self._save_cache(fresh)
                 return self._cache
-            return self._cache or fresh
+            return dict(self._cache, refresh_failed=True) if self._cache else fresh
+
+    def with_platform_lists(self, force_refresh=False):
+        data = self.get_charts(force_refresh=force_refresh)
+        # Let a pending migration or stale refresh complete on the dedicated
+        # chart screen. Bootstrap and the recommendation feed stay nonblocking.
+        if not force_refresh:
+            self._refresh_done.wait(timeout=11)
+            with self._lock:
+                return self._cache or data
+        return data
 
     def _refresh_bg(self):
         try:
@@ -379,6 +435,7 @@ class ChartAggregator:
         finally:
             with self._lock:
                 self._bg_refreshing = False
+                self._refresh_done.set()
 
     def _aggregate_live(self):
         raw_results = {}
@@ -399,7 +456,8 @@ class ChartAggregator:
         platform_stats.sort(key=lambda x: order_idx.get(x['id'], 99))
 
         grouped = {}
-        for pid, (label, weight, items) in raw_results.items():
+        for pid in sorted(raw_results, key=order_idx.get):
+            label, weight, items = raw_results[pid]
             base_platform = pid.split('_')[0]
             for item in items:
                 key = make_norm_key(item['song_name'], item['singers'])
@@ -434,7 +492,7 @@ class ChartAggregator:
                 rec['platforms'].append({
                     'id': pid,
                     'base': base_platform,
-                    'label': item['platform_label'],
+                    'label': label,
                     'rank': rank,
                     'soaring': bool(item.get('soaring')),
                 })
@@ -471,7 +529,8 @@ class ChartAggregator:
             'updated_at': int(time.time()),
             'updated_str': datetime.now().strftime('%Y-%m-%d %H:%M'),
             'platform_stats': platform_stats,
-            'active_platforms': sum(1 for s in platform_stats if s['ok']),
+            'platform_lists': _platform_lists(raw_results, grouped, primary_only=True),
+            'active_platforms': len({s['id'].split('_')[0] for s in platform_stats if s['ok']}),
             'total_candidates': len(all_ranked),
             'top100': top100,
             'top50': top50,
@@ -2306,8 +2365,11 @@ def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
                 except Exception:
                     platform_stats.append({'id': pid, 'label': label, 'count': 0, 'ok': False})
 
+    order = {pid: i for i, (pid, *_rest) in enumerate(jobs)}
+    platform_stats.sort(key=lambda stat: order[stat['id']])
     grouped = {}
-    for pid, (label, weight, items) in raw_results.items():
+    for pid in sorted(raw_results, key=order.get):
+        label, weight, items = raw_results[pid]
         base_platform = pid.split('_')[0]
         for item in items:
             key = make_norm_key(item['song_name'], item['singers'])
@@ -2340,7 +2402,7 @@ def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
             rec['platforms'].append({
                 'id': pid,
                 'base': base_platform,
-                'label': item['platform_label'],
+                'label': label,
                 'rank': rank,
                 'soaring': bool(item.get('soaring')),
             })
@@ -2399,7 +2461,7 @@ def _aggregate_custom_jobs(jobs, fallback_keyword: str = ''):
         rec['file_size'] = ''
         rec['lossless'] = False
         rec['needs_resolve'] = True
-    return all_ranked[:100], platform_stats
+    return all_ranked[:100], platform_stats, _platform_lists(raw_results, grouped)
 
 
 _CAT_FALLBACK_KEYWORDS = {
@@ -2437,6 +2499,7 @@ def get_category_charts(
             'categories': CHART_CATEGORIES,
             'tracks': tracks,
             'platform_stats': charts_data.get('platform_stats', []),
+            'platform_lists': charts_data.get('platform_lists', {}),
             'updated_str': charts_data.get('updated_str', ''),
         }
 
@@ -2537,7 +2600,7 @@ def get_category_charts(
             return hit['data']
 
     jobs = _fetch_cat_chart_jobs(cat)
-    tracks, pstats = _aggregate_custom_jobs(jobs, fallback_keyword=_CAT_FALLBACK_KEYWORDS.get(cat, meta['label']))
+    tracks, pstats, platform_lists = _aggregate_custom_jobs(jobs, fallback_keyword=_CAT_FALLBACK_KEYWORDS.get(cat, meta['label']))
     res = {
         'category': cat,
         'category_label': meta['label'],
@@ -2545,8 +2608,11 @@ def get_category_charts(
         'categories': CHART_CATEGORIES,
         'tracks': tracks,
         'platform_stats': pstats,
+        'platform_lists': platform_lists,
         'updated_str': datetime.now().strftime('%Y-%m-%d %H:%M'),
     }
+    if not tracks and hit:
+        return dict(hit['data'], refresh_failed=True)
     if tracks:
         with _CAT_CHART_LOCK:
             _CAT_CHART_CACHE[cat] = {'ts': time.time(), 'data': res}

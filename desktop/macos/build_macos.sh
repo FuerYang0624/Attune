@@ -62,27 +62,46 @@ echo "[2/6] Building standalone embedded backend engine (attune-backend) via PyI
 )
 
 echo "[3/6] Compiling native Swift 6 binary (+ Cocoa, WebKit, MediaPlayer)..."
-swiftc -O -framework Cocoa -framework WebKit -framework MediaPlayer \
+# Use the minimum required by this package, not the OS of the build machine.
+# Precompiled Python wheels may target a newer OS than the Swift sources.
+ARCH="$(uname -m)"
+MIN_OS="$("$PY_BIN" - "$MAC_DIR/Info.plist" "$DIST_DIR/attune-backend" "$ARCH" <<'PY'
+from pathlib import Path
+import plistlib, re, subprocess, sys
+
+plist, root, arch = sys.argv[1:]
+root = Path(root)
+versions = [plistlib.loads(Path(plist).read_bytes())["LSMinimumSystemVersion"]]
+binaries = [root / "attune-backend", *(p for p in root.rglob("*") if p.suffix in (".so", ".dylib") and p.is_file())]
+output = subprocess.check_output(["otool", "-arch", arch, "-l", *binaries], text=True)
+versions.extend(re.findall(r"^\s*minos\s+([0-9.]+)", output, re.MULTILINE))
+versions.extend(re.findall(r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([0-9.]+)", output))
+print(max(versions, key=lambda v: tuple(map(int, v.split(".")))))
+PY
+)"
+echo "Targeting macOS $MIN_OS on $ARCH"
+swiftc -O -target "$ARCH-apple-macosx$MIN_OS" -framework Cocoa -framework WebKit -framework MediaPlayer \
   "$MAC_DIR/Attune.swift" -o "$BUILD_APP/Contents/MacOS/Attune"
 
 echo "[4/6] Assembling self-contained app bundle (embedded backend + Dock icons)..."
 cp "$MAC_DIR/Info.plist" "$BUILD_APP/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$MIN_OS" "$BUILD_APP/Contents/Info.plist"
 cp "$MAC_DIR/AppIcon.icns" "$BUILD_APP/Contents/Resources/AppIcon.icns"
 cp "$MAC_DIR/icons/"*.png "$BUILD_APP/Contents/Resources/icons/"
 cp -R "$DIST_DIR/attune-backend/"* "$BUILD_APP/Contents/Resources/backend/"
 
-echo "[5/6] Ad-hoc codesigning embedded Mach-O binaries & app bundle..."
-find "$BUILD_APP/Contents/Resources/backend" -type f \( -name "*.dylib" -o -name "*.so" -o -name "attune-backend" \) -print0 | \
-  xargs -0 -n 1 codesign --force --sign - 2>/dev/null || true
-codesign --force --deep --sign - "$BUILD_APP"
-codesign --verify --deep --strict "$BUILD_APP"
+echo "[5/6] Signing and checking the native app and embedded backend..."
+# PyInstaller signs the bundled libraries. Fail if an embedded signature is invalid.
+find "$BUILD_APP/Contents/Resources/backend" -type f \
+  \( -name "*.dylib" -o -name "*.so" \) -print0 | \
+  xargs -0 -n 32 codesign --verify --strict
 
 if [ "${ATTUNE_SKIP_INSTALL:-${LYRA_SKIP_INSTALL:-0}}" != "1" ]; then
-  mkdir -p "$(dirname "$INSTALL_APP")"
-  rm -rf "$INSTALL_APP" "$HOME/Applications/Lyra.app"
-  cp -R "$BUILD_APP" "$INSTALL_APP"
+  "$PY_BIN" "$REPO_ROOT/attune/macos_signing.py" "$BUILD_APP" "$INSTALL_APP"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL_APP" || true
   echo "Installed standalone native app -> $INSTALL_APP"
+else
+  "$PY_BIN" "$REPO_ROOT/attune/macos_signing.py" "$BUILD_APP"
 fi
 
 echo "[6/6] Creating distributable self-contained DMG -> $DMG_PATH ..."

@@ -3,6 +3,7 @@ import ImageIO
 import Cocoa
 import WebKit
 import MediaPlayer
+import CoreAudio
 import Darwin
 
 // ============================================================================
@@ -16,8 +17,8 @@ import Darwin
 //   - Three Native Modes: Full Window · Floating Mini Player (⌘⇧M) · Pure Cinema Immersive
 //   - macOS Hardware Media Keys & Control Center Now Playing with Artwork
 //   - Pro Borderless Desktop Lyrics Studio:
-//       * 4 Layouts: Horizontal Single / Double + Vertical Single / Double
-//       * Adjustable Line/Column Spacing (2–28pt) & Secondary Line Relative Scale (50–100%)
+//       * 5 Layouts: Horizontal Single / Double / Rolling + Vertical Single / Double
+//       * Adaptive tight spacing & separate previous/next size and opacity
 //       * 30fps Karaoke sweep (horizontal L->R AND vertical T->B!)
 //       * 4 Font Families (System/Serif/Rounded/Kaiti), Weight, Alignment, Size
 //       * 8 Color Palettes (incl. Follow Cover!), 3 Stroke Levels, Opacity, Auto-Fade
@@ -69,9 +70,12 @@ private enum PrefKey {
     static let lyricsOriginY  = "AttuneDesktopLyricsOriginY"
     static let lyricsHasPos   = "AttuneDesktopLyricsHasCustomOrigin"
     static let lyricsPosV2    = "AttuneDesktopLyricsPosRaisedV2"
-    static let lyricsLayout   = "AttuneDesktopLyricsLayout"      // h_double | h_single | v_single | v_double
-    static let lyricsSpacing  = "AttuneDesktopLyricsLineSpacing" // 2..28 pt
+    static let lyricsLayout   = "AttuneDesktopLyricsLayout"      // h_double | h_single | h_triple | v_single | v_double
+    static let lyricsSpacing  = "AttuneDesktopLyricsLineSpacing" // -16..64 pt, bounded by glyph ink
     static let lyricsSubScale = "AttuneDesktopLyricsSubScale"    // 0.50..1.00
+    static let lyricsPrevScale = "AttuneDesktopLyricsPrevScale"
+    static let lyricsPrevOpacity = "AttuneDesktopLyricsPrevOpacity"
+    static let lyricsNextOpacity = "AttuneDesktopLyricsNextOpacity"
     static let lyricsFontFam  = "AttuneDesktopLyricsFontFamily"  // system | serif | rounded | kaiti
     static let lyricsWeight   = "AttuneDesktopLyricsFontWeight"  // regular | medium | bold
     static let lyricsAlign    = "AttuneDesktopLyricsAlign"       // center | left | right
@@ -129,6 +133,7 @@ private func normalizeLyricLayout(_ raw: String) -> String {
     switch raw {
     case "double", "h_double":   return "h_double"
     case "single", "h_single":   return "h_single"
+    case "h_triple":             return "h_triple"
     case "v_single":             return "v_single"
     case "vertical", "v_double": return "v_double"
     default:                     return "h_double"
@@ -253,16 +258,19 @@ final class TitlebarDragView: NSView {
     }
 }
 
-// MARK: - Pro Borderless Karaoke Lyric Canvas (Horizontal 1/2-Line + Vertical Poetic!)
+// MARK: - Borderless karaoke lyric canvas
 
 @MainActor
 final class KaraokeLyricCanvasView: NSView {
     var mainText: String = "Attune · 知音" { didSet { needsDisplay = true } }
     var subText: String = "选择一首歌开始播放" { didSet { needsDisplay = true } }
     var palette: LyricPalette = kStaticLyricPalettes[0] { didSet { needsDisplay = true } }
-    var layoutMode: String = "h_double" { didSet { needsDisplay = true } }    // h_double | h_single | v_single | v_double
-    var lineSpacing: CGFloat = 10 { didSet { needsDisplay = true } }          // 0..64 pt
+    var layoutMode: String = "h_double" { didSet { finishRoll(); needsDisplay = true } }
+    var lineSpacing: CGFloat = 2 { didSet { needsDisplay = true } }          // -16..64 pt
     var subScale: CGFloat = 0.62 { didSet { needsDisplay = true } }           // 0.50..1.00
+    var prevScale: CGFloat = 0.62 { didSet { needsDisplay = true } }
+    var prevOpacity: CGFloat = 0.75 { didSet { needsDisplay = true } }
+    var nextOpacity: CGFloat = 0.88 { didSet { needsDisplay = true } }
     var fontFamily: String = "system" { didSet { needsDisplay = true } }      // system | serif | rounded | kaiti
     var fontWeight: String = "bold" { didSet { needsDisplay = true } }        // regular | medium | bold
     var textAlign: String = "center" { didSet { needsDisplay = true } }       // center | left | right
@@ -272,6 +280,45 @@ final class KaraokeLyricCanvasView: NSView {
     var progress: CGFloat = 1.0 { didSet { needsDisplay = true } }
 
     override var isOpaque: Bool { false }
+
+    // Keep adjacent lines separate from the second line, which can be a translation.
+    private var previousText = ""
+    private var nextText = ""
+    private var departingText = ""
+    private var rollStart: TimeInterval?
+    private var rollFraction: CGFloat = 1
+    var isRolling: Bool { rollStart != nil }
+
+    func setLines(previous: String, main: String, sub: String, next: String, advance: Bool) {
+        if advance && layoutMode == "h_triple" && previous == mainText && main == nextText &&
+            !main.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            departingText = previousText
+            rollStart = ProcessInfo.processInfo.systemUptime
+            rollFraction = 0
+        } else if previous != previousText || main != mainText || next != nextText {
+            finishRoll()
+        }
+        previousText = previous
+        mainText = main
+        subText = sub
+        nextText = next
+    }
+
+    func advanceRoll() {
+        guard let start = rollStart else { return }
+        let u = CGFloat(min(1, max(0, (ProcessInfo.processInfo.systemUptime - start) / 0.32)))
+        if u >= 1 { finishRoll(); return }
+        rollFraction = u * u * (3 - 2 * u)
+        needsDisplay = true
+    }
+
+    func finishRoll() {
+        guard isRolling else { return }
+        rollStart = nil
+        departingText = ""
+        rollFraction = 1
+        needsDisplay = true
+    }
 
     private func resolveFont(size: CGFloat, isSub: Bool) -> NSFont {
         let weight: NSFont.Weight
@@ -322,91 +369,119 @@ final class KaraokeLyricCanvasView: NSView {
             return
         }
 
-        let mainFont = resolveFont(size: fontSize, isSub: false)
-        let clampedScale = min(1.0, max(0.50, subScale))
-        let subFontSize = max(12.0, round(fontSize * clampedScale))
-        let subFont = resolveFont(size: subFontSize, isSub: clampedScale < 0.94)
-
-        let showSub = (layoutMode == "h_double") && !subText.isEmpty
-        let mainH = ceil(mainFont.ascender - mainFont.descender) + 6
-        let subH = ceil(subFont.ascender - subFont.descender) + 6
-        let availTop = bounds.height - 34
-        let availBottom: CGFloat = 8
-        let availH = max(44, availTop - availBottom)
-
-        if showSub {
-            let totalH = mainH + lineSpacing + subH
-            let subY = availBottom + max(0, (availH - totalH) * 0.45)
-            let mainY = subY + subH + lineSpacing
-            drawHorizontalLine(ctx: ctx, text: mainText, font: mainFont, y: mainY, maxWidth: bounds.width - 40, useKaraoke: karaokeEnabled, fillProgress: progress, isPrimary: true)
-            drawHorizontalLine(ctx: ctx, text: subText, font: subFont, y: subY, maxWidth: bounds.width - 48, useKaraoke: false, fillProgress: 0, isPrimary: false)
-        } else {
-            let mainY = availBottom + max(0, (availH - mainH) * 0.48)
-            drawHorizontalLine(ctx: ctx, text: mainText, font: mainFont, y: mainY, maxWidth: bounds.width - 40, useKaraoke: karaokeEnabled, fillProgress: progress, isPrimary: true)
-        }
+        drawHorizontalLyrics(ctx)
     }
 
-    private func drawHorizontalLine(
-        ctx: CGContext, text: String, font: NSFont, y: CGFloat,
-        maxWidth: CGFloat, useKaraoke: Bool, fillProgress: CGFloat, isPrimary: Bool
-    ) {
-        let paragraph = NSMutableParagraphStyle()
-        switch textAlign {
-        case "left":  paragraph.alignment = .left
-        case "right": paragraph.alignment = .right
-        default:      paragraph.alignment = .center
+    // The slider adjusts leading, not a raw baseline offset. Use Core Text ink bounds
+    // (including fallback fonts), so even a negative setting cannot cross the next row.
+    private struct Run {
+        let line: CTLine
+        let ink: CGRect
+        let fit: CGFloat
+        let outline: CGFloat
+        var halfHeight: CGFloat { ink.height / 2 + outline }
+    }
+
+    private func drawHorizontalLyrics(_ ctx: CGContext) {
+        let area = NSRect(x: 20, y: 8, width: bounds.width - 40, height: bounds.height - 50)
+        guard area.width > 12, area.height > 0 else { return }
+        let font = resolveFont(size: fontSize, isSub: false)
+        let m = strokeMetrics(isPrimary: true)
+        let outline = max(0.6, -m.strokeW * fontSize / 200)
+        let anchor = textAlign == "left" ? area.minX : textAlign == "right" ? area.maxX : area.midX
+        let cadence = ceil(fontSize * 1.4) + 4
+        let u = rollFraction
+        func run(_ text: String) -> Run {
+            let flat = text.components(separatedBy: .newlines).joined(separator: " ")
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: flat, attributes: [
+                .font: font, kCTForegroundColorFromContextAttributeName as NSAttributedString.Key: true
+            ]))
+            var ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            if ink.isNull || ink.isEmpty { ink = CGRect(x: 0, y: 0, width: 1, height: fontSize) }
+            return Run(line: line, ink: ink, fit: min(1, (area.width - 8) / ink.width), outline: outline)
         }
-        paragraph.lineBreakMode = .byTruncatingTail
-
-        let measured = (text as NSString).size(withAttributes: [.font: font, .paragraphStyle: paragraph])
-        let drawWidth = min(ceil(measured.width) + 12, maxWidth)
-        let drawHeight = ceil(measured.height) + 6
-
-        let drawX: CGFloat
-        switch textAlign {
-        case "left":  drawX = 20
-        case "right": drawX = bounds.width - drawWidth - 20
-        default:      drawX = floor((bounds.width - drawWidth) / 2.0)
+        func spacing(_ a: Run, _ sa: CGFloat, _ b: Run, _ sb: CGFloat) -> CGFloat {
+            max(a.halfHeight * sa + b.halfHeight * sb + 1.5, cadence * (sa + sb) / 2 + lineSpacing)
         }
-        let drawRect = NSRect(x: drawX, y: floor(y), width: drawWidth, height: drawHeight)
-        let m = strokeMetrics(isPrimary: isPrimary)
-
-        // Pass 1: Crisp outline + soft shadow
-        ctx.saveGState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(m.shadowAlpha)
-        shadow.shadowOffset = NSSize(width: 0, height: -1.5)
-        shadow.shadowBlurRadius = m.blur
-        let haloAttrs: [NSAttributedString.Key: Any] = [
-            .font: font, .paragraphStyle: paragraph,
-            .foregroundColor: NSColor.black.withAlphaComponent(m.strokeAlpha),
-            .strokeColor: NSColor.black.withAlphaComponent(m.strokeAlpha),
-            .strokeWidth: m.strokeW, .shadow: shadow,
-        ]
-        (text as NSString).draw(in: drawRect, withAttributes: haloAttrs)
-        ctx.restoreGState()
-
-        // Pass 2: Base fill
-        let baseFill: NSColor = !isPrimary ? palette.subColor : (useKaraoke ? palette.unsungColor : palette.startColor)
-        (text as NSString).draw(in: drawRect, withAttributes: [.font: font, .paragraphStyle: paragraph, .foregroundColor: baseFill])
-
-        // Pass 3: Horizontal Karaoke L->R gradient sweep
-        let clampedP = min(1.0, max(0.0, fillProgress))
-        if isPrimary && (useKaraoke ? clampedP > 0.005 : true) {
-            let sweepW = useKaraoke ? (drawRect.width * clampedP) : drawRect.width
-            let clipRect = NSRect(x: drawRect.minX, y: drawRect.minY - 4, width: sweepW, height: drawRect.height + 8)
+        func draw(_ r: Run, _ y: CGFloat, _ scale: CGFloat, _ alpha: CGFloat, _ role: Int) {
+            guard alpha > 0.005 else { return }
+            let x = textAlign == "left" ? r.ink.minX : textAlign == "right" ? r.ink.maxX : r.ink.midX
             ctx.saveGState()
-            ctx.clip(to: clipRect)
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            (text as NSString).draw(in: drawRect, withAttributes: [.font: font, .paragraphStyle: paragraph, .foregroundColor: NSColor.white])
-            ctx.setBlendMode(.sourceIn)
-            let cs = CGColorSpaceCreateDeviceRGB()
-            if let grad = CGGradient(colorsSpace: cs, colors: [palette.startColor.cgColor, palette.endColor.cgColor] as CFArray, locations: [0, 1]) {
-                ctx.drawLinearGradient(grad, start: CGPoint(x: drawRect.minX, y: drawRect.midY), end: CGPoint(x: drawRect.maxX, y: drawRect.midY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            defer { ctx.restoreGState() }
+            ctx.translateBy(x: anchor, y: y)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -x, y: -r.ink.midY)
+            ctx.setAlpha(alpha)
+            if alpha < 1 { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
+            ctx.textMatrix = .identity
+            ctx.textPosition = .zero
+            ctx.setLineWidth(2 * r.outline)
+            ctx.setLineJoin(.round)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(m.strokeAlpha).cgColor)
+            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: m.blur,
+                          color: NSColor.black.withAlphaComponent(m.shadowAlpha).cgColor)
+            ctx.setTextDrawingMode(.fillStroke)
+            ctx.setFillColor(NSColor.black.withAlphaComponent(m.strokeAlpha).cgColor)
+            CTLineDraw(r.line, ctx)
+            ctx.setShadow(offset: .zero, blur: 0)
+            ctx.setTextDrawingMode(.fill)
+            ctx.textPosition = .zero
+            ctx.setFillColor((role > 0 ? palette.subColor.withAlphaComponent(1) : palette.unsungColor).cgColor)
+            CTLineDraw(r.line, ctx)
+            let fraction = role < 0 || !karaokeEnabled ? CGFloat(1) : max(0, min(1, progress))
+            if role <= 0 && fraction > 0 {
+                // A mixed Chinese/Latin run may contain several fallback fonts. Clip the
+                // whole line as a single alpha mask instead of intersecting font runs.
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: r.ink.minX, y: r.ink.minY - 1,
+                                    width: fraction * r.ink.width, height: r.ink.height + 2))
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                ctx.textPosition = .zero
+                ctx.setFillColor(NSColor.white.cgColor)
+                CTLineDraw(r.line, ctx)
+                ctx.setBlendMode(.sourceIn)
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                    colors: [palette.startColor.cgColor, palette.endColor.cgColor] as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(gradient, start: CGPoint(x: r.ink.minX, y: 0),
+                                           end: CGPoint(x: r.ink.maxX, y: 0), options: [])
+                }
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
             }
-            ctx.endTransparencyLayer()
-            ctx.restoreGState()
+            if alpha < 1 { ctx.endTransparencyLayer() }
         }
+        let main = run(mainText)
+        let mid = area.midY
+        if layoutMode != "h_triple" {
+            if layoutMode == "h_double" && !subText.isEmpty {
+                let sub = run(subText)
+                let small = min(sub.fit, subScale)
+                let distance = spacing(main, main.fit, sub, small)
+                let center = mid + (distance + sub.halfHeight * small - main.halfHeight * main.fit) / 2
+                draw(main, center, main.fit, 1, 0)
+                draw(sub, center - distance, small, nextOpacity, 1)
+            } else { draw(main, mid, main.fit, 1, 0) }
+            return
+        }
+        // Centre the current line in a fixed band even with asymmetric side sizes.
+        let prev = run(previousText), next = run(nextText)
+        let a = min(prevScale, prev.fit), b = min(subScale, next.fit)
+        let initial = min(subScale, main.fit)
+        let rise = spacing(prev, a, main, main.fit)
+        let fall = spacing(prev, prev.fit, main, initial)
+        let top = mid + rise * u, bottom = mid - fall * (1 - u)
+        let upperSize = prev.fit * (1 - u) + a * u
+        let lowerSize = initial * (1 - u) + main.fit * u
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to: area.insetBy(dx: -10, dy: -2))
+        if u < 1 && !departingText.isEmpty {
+            let old = run(departingText), oldSize = min(prevScale, old.fit)
+            draw(old, top + spacing(old, oldSize, prev, upperSize), oldSize, prevOpacity * (1 - u), -1)
+        }
+        draw(prev, top, upperSize, 1 - (1 - prevOpacity) * u, -1)
+        draw(main, bottom, lowerSize, nextOpacity + (1 - nextOpacity) * u, 0)
+        draw(next, bottom - spacing(main, lowerSize, next, b), b, nextOpacity * u, 1)
     }
 
     private func drawVerticalLyrics(ctx: CGContext, showSecondColumn: Bool) {
@@ -428,7 +503,7 @@ final class KaraokeLyricCanvasView: NSView {
         let hasSub = showSecondColumn && !subText.isEmpty
         let mainColW = vFontSize * 1.24
         let subColW = subVSize * 1.24
-        let colGap = max(4, lineSpacing)
+        let colGap = max(1 - 0.08 * (vFontSize + subVSize), lineSpacing)
         let mainCenterX: CGFloat
         let subCenterX: CGFloat
         if hasSub {
@@ -493,6 +568,10 @@ final class KaraokeLyricCanvasView: NSView {
 
         // Secondary vertical column on the left side (v_double)
         if hasSub {
+            ctx.saveGState()
+            defer { ctx.endTransparencyLayer(); ctx.restoreGState() }
+            ctx.setAlpha(nextOpacity)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
             let subChars = Array(subText.prefix(24))
             let subStep = min(subFont.pointSize * 1.18, availH / CGFloat(max(1, subChars.count)))
             let sm = strokeMetrics(isPrimary: false)
@@ -511,7 +590,7 @@ final class KaraokeLyricCanvasView: NSView {
                     .strokeWidth: sm.strokeW, .shadow: subShadow,
                 ])
                 (s as NSString).draw(in: r, withAttributes: [
-                    .font: subFont, .paragraphStyle: paragraph, .foregroundColor: palette.subColor,
+                    .font: subFont, .paragraphStyle: paragraph, .foregroundColor: palette.subColor.withAlphaComponent(1),
                 ])
             }
         }
@@ -612,6 +691,25 @@ final class DesktopUnlockChipPanel: NSPanel {
 // MARK: - Pro Borderless Desktop Lyrics Panel
 
 @MainActor
+final class LyricSlider: NSSlider {
+    let reading = NSTextField(labelWithString: "")
+    private var delta: CGFloat = 0
+    func syncLabel() {
+        reading.stringValue = String(Int(doubleValue.rounded())) + (tag <= 1 ? " pt" : "%")
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard isEnabled, event.momentumPhase.isEmpty else { return }
+        let d = event.scrollingDeltaY
+        if delta * d < 0 || event.phase == .began { delta = 0 }
+        delta += event.hasPreciseScrollingDeltas ? d / 18 : d
+        guard abs(delta) >= 1 else { return }
+        doubleValue = doubleValue.rounded() + (delta > 0 ? 1 : -1)
+        delta = 0
+        sendAction(action, to: target)
+    }
+}
+
+@MainActor
 final class DesktopLyricsPanel: NSPanel {
     var onAction: ((String) -> Void)?
     var onStateChanged: (() -> Void)?
@@ -624,6 +722,11 @@ final class DesktopLyricsPanel: NSPanel {
     private let playPauseBtn = NSButton()
     private let layoutBtn = NSButton()
     private let colorDotBtn = NSButton()
+    private let alignBtn = NSButton()
+    private let linesBtn = NSButton()
+    private let controlsBtn = NSButton()
+    private let quickPanel = NSPopover()
+    private var wheelDelta: CGFloat = 0
     private let karaokeBtn = NSButton()
     private let settingsBtn = NSButton()
     private let lockBtn = NSButton()
@@ -637,8 +740,11 @@ final class DesktopLyricsPanel: NSPanel {
 
     private(set) var isLocked: Bool = false
     private(set) var layoutMode: String = "h_double"
-    private(set) var lineSpacing: CGFloat = 10
+    private(set) var lineSpacing: CGFloat = 2
     private(set) var subScale: CGFloat = 0.62
+    private(set) var prevScale: CGFloat = 0.62
+    private(set) var prevOpacity: CGFloat = 0.75
+    private(set) var nextOpacity: CGFloat = 0.88
     private(set) var fontFamily: String = "system"
     private(set) var fontWeight: String = "bold"
     private(set) var textAlign: String = "center"
@@ -698,10 +804,17 @@ final class DesktopLyricsPanel: NSPanel {
     private func loadSavedPrefs() {
         let ud = UserDefaults.standard
         layoutMode = normalizeLyricLayout(ud.string(forKey: PrefKey.lyricsLayout) ?? "h_double")
-        let savedSpacing = ud.object(forKey: PrefKey.lyricsSpacing) == nil ? 10.0 : ud.double(forKey: PrefKey.lyricsSpacing)
-        lineSpacing = CGFloat(min(64.0, max(0.0, savedSpacing)))
+        let savedSpacing = ud.object(forKey: PrefKey.lyricsSpacing) == nil ? 2.0 : ud.double(forKey: PrefKey.lyricsSpacing)
+        lineSpacing = CGFloat(min(64.0, max(-16.0, savedSpacing)))
         let savedSub = ud.object(forKey: PrefKey.lyricsSubScale) == nil ? 0.62 : ud.double(forKey: PrefKey.lyricsSubScale)
         subScale = CGFloat(min(1.0, max(0.50, savedSub)))
+        func ratio(_ key: String, _ minimum: CGFloat, _ fallback: CGFloat) -> CGFloat {
+            guard ud.object(forKey: key) != nil else { return fallback }
+            return min(1, max(minimum, CGFloat(ud.double(forKey: key))))
+        }
+        prevScale = ratio(PrefKey.lyricsPrevScale, 0.5, subScale)
+        prevOpacity = ratio(PrefKey.lyricsPrevOpacity, 0.10, 0.75)
+        nextOpacity = ratio(PrefKey.lyricsNextOpacity, 0.10, 0.88)
         fontFamily = ud.string(forKey: PrefKey.lyricsFontFam) ?? "system"
         fontWeight = ud.string(forKey: PrefKey.lyricsWeight) ?? "bold"
         textAlign = ud.string(forKey: PrefKey.lyricsAlign) ?? "center"
@@ -745,6 +858,9 @@ final class DesktopLyricsPanel: NSPanel {
         canvasView.layoutMode = layoutMode
         canvasView.lineSpacing = lineSpacing
         canvasView.subScale = subScale
+        canvasView.prevScale = prevScale
+        canvasView.prevOpacity = prevOpacity
+        canvasView.nextOpacity = nextOpacity
         canvasView.fontFamily = fontFamily
         canvasView.fontWeight = fontWeight
         canvasView.textAlign = textAlign
@@ -759,7 +875,8 @@ final class DesktopLyricsPanel: NSPanel {
         toolbarPill.state = .active
         toolbarPill.appearance = NSAppearance(named: .darkAqua)
         toolbarPill.wantsLayer = true
-        toolbarPill.layer?.cornerRadius = 13
+        toolbarPill.layer?.cornerRadius = 15
+        toolbarPill.layer?.backgroundColor = NSColor(calibratedWhite: 0.09, alpha: 0.68).cgColor
         toolbarPill.layer?.masksToBounds = true
         toolbarPill.layer?.borderWidth = 0.8
         toolbarPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
@@ -770,7 +887,10 @@ final class DesktopLyricsPanel: NSPanel {
         let prevBtn   = makeIconBtn("backward.fill", tip: "上一首", action: #selector(handlePrev))
         configureIconBtn(playPauseBtn, symbol: "play.fill", tip: "播放 / 暂停", action: #selector(handlePlayPause))
         let nextBtn   = makeIconBtn("forward.fill", tip: "下一首", action: #selector(handleNext))
-        configureIconBtn(layoutBtn, symbol: "rectangle.split.1x2", tip: "切换排布（横/竖 · 单/双行）", action: #selector(handleCycleLayout))
+        configureIconBtn(layoutBtn, symbol: "rectangle.split.1x2", tip: "切换排布（横排、三行上移、竖排）", action: #selector(handleCycleLayout))
+        configureIconBtn(alignBtn, symbol: "text.aligncenter", tip: "对齐", action: #selector(handleAlignment))
+        configureIconBtn(linesBtn, symbol: "2.square", tip: "行数", action: #selector(handleLineCount))
+        configureIconBtn(controlsBtn, symbol: "slider.horizontal.3", tip: "字号、行距和透明度", action: #selector(handleQuickPanel))
         configureIconBtn(colorDotBtn, symbol: "paintpalette.fill", tip: "切换歌词配色", action: #selector(handleCycleColor))
         let fontDec   = makeTextBtn("A-", tip: "缩小字号", width: 20, action: #selector(handleFontDec))
         let fontInc   = makeTextBtn("A+", tip: "放大字号", width: 20, action: #selector(handleFontInc))
@@ -780,12 +900,13 @@ final class DesktopLyricsPanel: NSPanel {
         configureIconBtn(hideBtn, symbol: "xmark", tip: "隐藏桌面歌词", action: #selector(handleHideLyrics))
 
         controlsStack.orientation = .horizontal
-        controlsStack.spacing = 3
+        controlsStack.spacing = 4
         controlsStack.alignment = .centerY
         controlsStack.translatesAutoresizingMaskIntoConstraints = false
         [
             prevBtn, playPauseBtn, nextBtn, makeSep(),
-            layoutBtn, colorDotBtn, fontDec, fontInc, karaokeBtn, settingsBtn, makeSep(),
+            linesBtn, alignBtn, layoutBtn, makeSep(),
+            colorDotBtn, fontDec, fontInc, controlsBtn, karaokeBtn, settingsBtn, makeSep(),
             lockBtn, hideBtn,
         ].forEach { controlsStack.addArrangedSubview($0) }
         toolbarPill.addSubview(controlsStack)
@@ -793,7 +914,7 @@ final class DesktopLyricsPanel: NSPanel {
         NSLayoutConstraint.activate([
             toolbarPill.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 5),
             toolbarPill.centerXAnchor.constraint(equalTo: rootView.centerXAnchor),
-            toolbarPill.heightAnchor.constraint(equalToConstant: 26),
+            toolbarPill.heightAnchor.constraint(equalToConstant: 32),
 
             controlsStack.leadingAnchor.constraint(equalTo: toolbarPill.leadingAnchor, constant: 7),
             controlsStack.trailingAnchor.constraint(equalTo: toolbarPill.trailingAnchor, constant: -7),
@@ -831,8 +952,8 @@ final class DesktopLyricsPanel: NSPanel {
         btn.action = action
         btn.toolTip = tip
         btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.widthAnchor.constraint(equalToConstant: 21).isActive = true
-        btn.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        btn.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
     }
 
     private func makeTextBtn(_ label: String, tip: String, width: CGFloat, action: Selector) -> NSButton {
@@ -848,7 +969,7 @@ final class DesktopLyricsPanel: NSPanel {
         btn.toolTip = tip
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.widthAnchor.constraint(equalToConstant: width).isActive = true
-        btn.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
         return btn
     }
 
@@ -858,24 +979,26 @@ final class DesktopLyricsPanel: NSPanel {
         colorDotBtn.toolTip = "切换歌词配色（当前：\(pal.name)）"
         karaokeBtn.contentTintColor = karaokeEnabled ? pal.previewDot : NSColor.white.withAlphaComponent(0.45)
 
-        let laySym: String
-        let layName: String
-        switch layoutMode {
-        case "h_single": laySym = "minus"; layName = "横向单行"
-        case "v_single": laySym = "rectangle.portrait"; layName = "竖向单行"
-        case "v_double": laySym = "rectangle.split.2x1"; layName = "竖向双行"
-        default:         laySym = "rectangle.split.1x2"; layName = "横向双行"
+        let count = layoutMode.hasSuffix("single") ? 1 : layoutMode == "h_triple" ? 3 : 2
+        let align = ["left":"居左", "right":"居右"][textAlign] ?? "居中"
+        func symbol(_ btn: NSButton, _ name: String, _ tip: String) {
+            btn.image = NSImage(systemSymbolName: name, accessibilityDescription: tip)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+            btn.toolTip = tip
+            btn.setAccessibilityLabel(tip)
         }
-        layoutBtn.image = NSImage(systemSymbolName: laySym, accessibilityDescription: layName)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .medium))
-        layoutBtn.toolTip = "排布模式：\(layName)（点击切换）"
+        symbol(linesBtn, "\(count).square", "当前 \(count) 行 · 点选行数")
+        symbol(alignBtn, "text.align\(textAlign)", "当前\(align) · 点选对齐")
+        symbol(layoutBtn, "rectangle.portrait.rotate", "横排或竖排")
+        symbol(controlsBtn, "slider.horizontal.3", "快速调节 · 滚轮调字号，Shift + 滚轮调间距")
+        linesBtn.contentTintColor = pal.previewDot
 
         // In compact vertical strip keep essential buttons neatly inside width
         let isVert = isVerticalLyricLayout(layoutMode)
         let verticalKeep: Set<ObjectIdentifier> = [
             ObjectIdentifier(playPauseBtn),
             ObjectIdentifier(layoutBtn),
-            ObjectIdentifier(settingsBtn),
+            ObjectIdentifier(controlsBtn),
             ObjectIdentifier(lockBtn),
             ObjectIdentifier(hideBtn),
         ]
@@ -891,17 +1014,25 @@ final class DesktopLyricsPanel: NSPanel {
     private func targetSizeForLayout() -> NSSize {
         switch layoutMode {
         case "h_single":
-            return NSSize(width: 800, height: max(86, ceil(lyricFontSize * 1.45) + 46))
+            return NSSize(width: 800, height: max(86, ceil(lyricFontSize * 1.45) + 54))
+        case "h_triple":
+            let visibleWidth = (screen ?? NSScreen.main)?.visibleFrame.width ?? 1280
+            let width = min(1100, visibleWidth - 8, max(800, floor(visibleWidth * 0.68)))
+            let lineH = ceil(lyricFontSize * 1.4) + 4
+            let side = max(prevScale, subScale)
+            let safeStride = max(lineH * (1 + side) / 2 + lineSpacing, lyricFontSize * 0.64 * (1 + side) + 2)
+            let height = ceil(2 * safeStride + lineH * side) + 56
+            return NSSize(width: width, height: height)
         case "v_single":
             let vSz = min(34, max(18, lyricFontSize * 0.88))
-            return NSSize(width: max(132, ceil(vSz * 2.2) + 48), height: 540)
+            return NSSize(width: max(158, ceil(vSz * 2.2) + 48), height: 540)
         case "v_double":
             let vSz = min(34, max(18, lyricFontSize * 0.88))
             let subSz = max(12, round(vSz * subScale))
             return NSSize(width: max(164, ceil(vSz * 1.35 + subSz * 1.35 + lineSpacing) + 60), height: 540)
         default: // h_double
             let subSz = max(12, round(lyricFontSize * subScale))
-            return NSSize(width: 800, height: max(116, ceil(lyricFontSize * 1.38 + subSz * 1.38 + lineSpacing) + 52))
+            return NSSize(width: 800, height: ceil((lyricFontSize + subSz) * 1.42 + max(-4, lineSpacing)) + 62)
         }
     }
 
@@ -909,7 +1040,7 @@ final class DesktopLyricsPanel: NSPanel {
         let newSize = targetSizeForLayout()
         var nextOrigin = NSPoint(
             x: round(frame.midX - newSize.width / 2),
-            y: round(frame.midY - newSize.height / 2)
+            y: (isHovered || quickPanel.isShown) && !animated ? frame.maxY - newSize.height : round(frame.midY - newSize.height / 2)
         )
         nextOrigin = clampedOrigin(nextOrigin, size: newSize)
         setFrame(NSRect(origin: nextOrigin, size: newSize), display: true, animate: animated)
@@ -967,6 +1098,7 @@ final class DesktopLyricsPanel: NSPanel {
         guard !isLocked, dragStartScreenPoint != nil else { return }
         dragStartScreenPoint = nil
         dragStartOrigin = nil
+        if layoutMode == "h_triple" { applyLayoutFrameSize(animated: false) }
         saveCurrentPosition()
     }
 
@@ -980,9 +1112,17 @@ final class DesktopLyricsPanel: NSPanel {
         }
     }
 
-    func updateLyric(main: String, sub: String, playing: Bool, lineStart: Double?, lineEnd: Double?, currentTime: Double?, rate: Double?) {
-        canvasView.mainText = main.isEmpty ? "Attune · 知音" : main
-        canvasView.subText = sub
+    func updateLyric(previous: String, main: String, sub: String, next: String, playing: Bool,
+                     lineStart: Double?, lineEnd: Double?, currentTime: Double?, rate: Double?) {
+        // A seek, a new track or a source change must repaint immediately. Repeated
+        // progress messages for one line must not restart its transition.
+        let clock = anchorAudioTime + Date().timeIntervalSince(anchorWallTime) * playbackRate
+        let continuous = isPlaying && playing && isVisible && self.lineEnd > self.lineStart &&
+            currentTime.map { abs($0 - clock) < 0.55 } == true
+        let advance = continuous && (lineStart ?? 0) > self.lineStart
+        if !continuous { canvasView.finishRoll() }
+        canvasView.setLines(previous: previous, main: main.isEmpty ? "Attune · 知音" : main,
+                            sub: sub, next: next, advance: advance)
         isPlaying = playing
         if playing { hasEverPlayed = true }
         playbackRate = rate ?? 1.0
@@ -1022,7 +1162,7 @@ final class DesktopLyricsPanel: NSPanel {
     private func schedulePauseFadeIfNeeded() {
         pauseFadeTimer?.invalidate()
         pauseFadeTimer = nil
-        guard isVisible, autoFadeOnPause, hasEverPlayed, !isPlaying, !isHovered else { return }
+        guard isVisible, autoFadeOnPause, hasEverPlayed, !isPlaying, !isHovered, !quickPanel.isShown else { return }
         pauseFadeTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let s = self, s.isVisible, s.autoFadeOnPause, !s.isPlaying, !s.isHovered else { return }
@@ -1053,10 +1193,18 @@ final class DesktopLyricsPanel: NSPanel {
     }
 
     private func refreshKaraokeTimer() {
-        let shouldRun = isVisible && isPlaying && karaokeEnabled && lineEnd > lineStart + 0.15
+        let shouldRun = isVisible && isPlaying &&
+            (canvasView.isRolling || (karaokeEnabled && lineEnd > lineStart + 0.15))
         if shouldRun && karaokeTimer == nil {
             karaokeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.updateKaraokeProgressNow() }
+                Task { @MainActor in
+                    guard let panel = self else { return }
+                    if panel.canvasView.isRolling {
+                        panel.canvasView.advanceRoll()
+                        if !panel.canvasView.isRolling { panel.refreshKaraokeTimer() }
+                    }
+                    panel.updateKaraokeProgressNow()
+                }
             }
         } else if !shouldRun {
             karaokeTimer?.invalidate()
@@ -1069,6 +1217,7 @@ final class DesktopLyricsPanel: NSPanel {
     func setLayout(_ mode: String) {
         layoutMode = normalizeLyricLayout(mode)
         canvasView.layoutMode = layoutMode
+        refreshKaraokeTimer()
         UserDefaults.standard.set(layoutMode, forKey: PrefKey.lyricsLayout)
         applyLayoutFrameSize(animated: true)
         if isVisible { alphaValue = lyricOpacity }
@@ -1076,7 +1225,7 @@ final class DesktopLyricsPanel: NSPanel {
     }
 
     func setLineSpacing(_ spacing: CGFloat) {
-        lineSpacing = min(64, max(0, spacing))
+        lineSpacing = min(64, max(-16, spacing))
         canvasView.lineSpacing = lineSpacing
         UserDefaults.standard.set(Double(lineSpacing), forKey: PrefKey.lyricsSpacing)
         applyLayoutFrameSize(animated: false)
@@ -1090,6 +1239,30 @@ final class DesktopLyricsPanel: NSPanel {
         canvasView.subScale = subScale
         UserDefaults.standard.set(Double(subScale), forKey: PrefKey.lyricsSubScale)
         applyLayoutFrameSize(animated: false)
+        if isVisible { alphaValue = lyricOpacity }
+        onStateChanged?()
+    }
+
+    func setNeighbor(_ key: String, _ percent: CGFloat) {
+        let ratio = min(1, max(key == "prevScale" ? 0.50 : 0.10, percent / 100))
+        let pref: String
+        switch key {
+        case "prevScale":
+            prevScale = ratio
+            canvasView.prevScale = ratio
+            pref = PrefKey.lyricsPrevScale
+            applyLayoutFrameSize(animated: false)
+        case "prevOpacity":
+            prevOpacity = ratio
+            canvasView.prevOpacity = ratio
+            pref = PrefKey.lyricsPrevOpacity
+        case "nextOpacity":
+            nextOpacity = ratio
+            canvasView.nextOpacity = ratio
+            pref = PrefKey.lyricsNextOpacity
+        default: return
+        }
+        UserDefaults.standard.set(Double(ratio), forKey: pref)
         if isVisible { alphaValue = lyricOpacity }
         onStateChanged?()
     }
@@ -1117,6 +1290,7 @@ final class DesktopLyricsPanel: NSPanel {
         textAlign = valid.contains(align) ? align : "center"
         canvasView.textAlign = textAlign
         UserDefaults.standard.set(textAlign, forKey: PrefKey.lyricsAlign)
+        syncToolbarVisuals()
         if isVisible { alphaValue = lyricOpacity }
         onStateChanged?()
     }
@@ -1198,7 +1372,9 @@ final class DesktopLyricsPanel: NSPanel {
             schedulePauseFadeIfNeeded()
         } else {
             pauseFadeTimer?.invalidate()
+            canvasView.finishRoll()
             ignoresMouseEvents = true
+            quickPanel.close()
             orderOut(nil)
             unlockChip.hideSmoothly()
         }
@@ -1211,6 +1387,8 @@ final class DesktopLyricsPanel: NSPanel {
         isLocked = locked
         ignoresMouseEvents = locked
         if locked {
+            quickPanel.close()
+            isHovered = false
             hoverBackdrop.alphaValue = 0.0
             toolbarPill.alphaValue = 0.0
         } else {
@@ -1301,7 +1479,8 @@ final class DesktopLyricsPanel: NSPanel {
         for scr in NSScreen.screens {
             if scr.visibleFrame.intersects(rect) {
                 let vf = scr.visibleFrame
-                let cx = min(max(point.x, vf.minX - 40), vf.maxX - size.width + 40)
+                let overflow: CGFloat = layoutMode == "h_triple" ? 0 : 40
+                let cx = min(max(point.x, vf.minX - overflow), vf.maxX - size.width + overflow)
                 let cy = min(max(point.y, vf.minY + 4), vf.maxY - size.height - 4)
                 return NSPoint(x: cx, y: cy)
             }
@@ -1314,10 +1493,96 @@ final class DesktopLyricsPanel: NSPanel {
     @objc private func handlePlayPause() { onAction?("togglePlay") }
     @objc private func handleNext() { onAction?("next") }
     @objc private func handleOpenLyricsSettings() { onAction?("openDesktopLyricsPrefs") }
+    private func choose(_ from: NSButton, _ choices: [(String, String)]) {
+        let menu = NSMenu()
+        for (key, title) in choices {
+            let item = menu.addItem(withTitle: title, action: #selector(selectStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = key
+            item.state = [layoutMode, textAlign].contains(key) ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: from.bounds.minY - 4), in: from)
+    }
+    @objc private func selectStyle(_ item: NSMenuItem) {
+        guard let key = item.representedObject as? String else { return }
+        if ["left", "center", "right"].contains(key) { setAlignment(key) }
+        else { setLayout(key) }
+    }
+    @objc private func handleAlignment() {
+        choose(alignBtn, [("left","居左"), ("center","居中"), ("right","居右")])
+    }
+    @objc private func handleLineCount() {
+        choose(linesBtn, [("h_single","单行"), ("h_double","双行"), ("h_triple","三行上移")])
+    }
     @objc private func handleCycleLayout() {
-        let order = ["h_double", "h_single", "v_double", "v_single"]
-        let next = order[((order.firstIndex(of: layoutMode) ?? 0) + 1) % order.count]
-        setLayout(next)
+        choose(layoutBtn, [("h_single","横向单行"), ("h_double","横向双行"), ("h_triple","三行上移"),
+                           ("v_single","竖向单列"), ("v_double","竖向双列")])
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard !isLocked, event.momentumPhase.isEmpty, !event.modifierFlags.contains(.control) else { return }
+        let shifted = event.modifierFlags.contains(.shift)
+        let dy = event.scrollingDeltaY
+        let delta = shifted && dy == 0 ? event.scrollingDeltaX : dy
+        guard delta != 0 else { return }
+        if event.phase == .began || wheelDelta * delta < 0 { wheelDelta = 0 }
+        wheelDelta += event.hasPreciseScrollingDeltas ? delta / 28 : (delta > 0 ? 1 : -1)
+        guard abs(wheelDelta) >= 1 else { return }
+        let step: CGFloat = wheelDelta > 0 ? 1 : -1
+        wheelDelta = 0
+        if shifted { setLineSpacing(lineSpacing + step) }
+        else { adjustFontSize(delta: step) }
+    }
+    @objc private func handleQuickPanel() {
+        if quickPanel.isShown { quickPanel.close(); return }
+        var rows: [(String, CGFloat, CGFloat, CGFloat)] = [
+            ("主句字号", lyricFontSize, 18, 44),
+            ("行列间距", lineSpacing, -16, 64),
+            ("上句字号", prevScale * 100, 50, 100),
+            ("上句不透明度", prevOpacity * 100, 10, 100),
+            ("下句字号", subScale * 100, 50, 100),
+            ("下句不透明度", nextOpacity * 100, 10, 100),
+        ]
+        rows.append(("整体不透明度", lyricOpacity * 100, 40, 100))
+        let vc = NSViewController()
+        let height = CGFloat(rows.count * 30 + 22)
+        vc.view = NSView(frame: NSRect(x: 0, y: 0, width: 294, height: height))
+        for (i, row) in rows.enumerated() {
+            let label = NSTextField(labelWithString: row.0)
+            let slider = LyricSlider(value: Double(row.1), minValue: Double(row.2), maxValue: Double(row.3),
+                                    target: self, action: #selector(slideQuick(_:)))
+            let y = height - CGFloat(i + 1) * 30 - 6
+            label.font = .systemFont(ofSize: 12, weight: .medium)
+            label.frame = NSRect(x: 14, y: y, width: 80, height: 18)
+            slider.frame = NSRect(x: 98, y: y, width: 134, height: 20)
+            slider.tag = i
+            slider.isContinuous = true
+            slider.setAccessibilityLabel(row.0)
+            slider.reading.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            slider.reading.alignment = .right
+            slider.reading.frame = NSRect(x: 233, y: y, width: 46, height: 18)
+            slider.syncLabel()
+            let active = i == 0 || i == 6 || (i == 1 || i >= 4 ? !layoutMode.hasSuffix("single") : layoutMode == "h_triple")
+            slider.isEnabled = active
+            label.textColor = active ? .labelColor : .secondaryLabelColor
+            [label, slider, slider.reading].forEach { vc.view.addSubview($0) }
+        }
+        quickPanel.behavior = .transient
+        quickPanel.contentViewController = vc
+        quickPanel.show(relativeTo: controlsBtn.bounds, of: controlsBtn, preferredEdge: .maxY)
+    }
+    @objc private func slideQuick(_ slider: LyricSlider) {
+        slider.syncLabel()
+        let value = CGFloat(slider.doubleValue.rounded())
+        switch slider.tag {
+        case 0: setFontSize(value)
+        case 1: setLineSpacing(value)
+        case 2: setNeighbor("prevScale", value)
+        case 3: setNeighbor("prevOpacity", value)
+        case 4: setSubScale(value)
+        case 5: setNeighbor("nextOpacity", value)
+        case 6: setOpacity(value / 100)
+        default: break
+        }
     }
     @objc private func handleCycleColor() {
         let idx = kStaticLyricPalettes.firstIndex { $0.id == colorId } ?? 0
@@ -1558,6 +1823,61 @@ private final class StatusBarCardController: NSViewController {
     @objc private func tapShowWin() { onAction?("showMainWindow") }
     @objc private func tapPrefs() { onAction?("openPrefs") }
     @objc private func tapQuit() { onAction?("quitApp") }
+}
+
+// Read the default output only while the quality popover is open. The nominal
+// device rate is independent of the file format and the Bluetooth link codec.
+private enum PlaybackOutput {
+    // Some interfaces expose a few discrete rates, others continuous ranges.
+    // Preserve those gaps instead of treating the highest rate as universal.
+    private static func availableRates(_ id: AudioDeviceID) -> [[Double]] {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyAvailableNominalSampleRates,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var bytes: UInt32 = 0
+        let stride = UInt32(MemoryLayout<AudioValueRange>.stride)
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &bytes) == noErr,
+              bytes > 0, bytes % stride == 0, bytes / stride <= 512 else { return [] }
+        var ranges = [AudioValueRange](repeating: .init(mMinimum: 0, mMaximum: 0), count: Int(bytes / stride))
+        let status = ranges.withUnsafeMutableBytes { buffer in
+            AudioObjectGetPropertyData(id, &address, 0, nil, &bytes, buffer.baseAddress!)
+        }
+        guard status == noErr else { return [] }
+        return ranges.prefix(Int(bytes / stride)).compactMap { range in
+            guard range.mMinimum.isFinite, range.mMaximum.isFinite,
+                  range.mMinimum > 0, range.mMinimum <= range.mMaximum else { return nil }
+            return [range.mMinimum, range.mMaximum]
+        }
+    }
+
+    static func snapshot() -> [String: Any] {
+        func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                     _ initial: T) -> T? {
+            var address = AudioObjectPropertyAddress(mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var result = initial
+            var size = UInt32(MemoryLayout<T>.size)
+            let status = withUnsafeMutableBytes(of: &result) { bytes in
+                AudioObjectGetPropertyData(object, &address, 0, nil, &size, bytes.baseAddress!)
+            }
+            return status == noErr && size == MemoryLayout<T>.size ? result : nil
+        }
+        guard let id = read(AudioObjectID(kAudioObjectSystemObject),
+                            kAudioHardwarePropertyDefaultOutputDevice, AudioDeviceID(0)),
+              id != kAudioObjectUnknown,
+              let rate = read(id, kAudioDevicePropertyNominalSampleRate, Float64(0)),
+              rate.isFinite && rate > 0 else { return [:] }
+        let route: String
+        switch read(id, kAudioDevicePropertyTransportType, UInt32(0)) {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: route = "蓝牙"
+        case kAudioDeviceTransportTypeBuiltIn: route = "内建"
+        case kAudioDeviceTransportTypeUSB: route = "USB"
+        case kAudioDeviceTransportTypeAirPlay: route = "AirPlay"
+        case kAudioDeviceTransportTypeHDMI: route = "HDMI"
+        case kAudioDeviceTransportTypeVirtual: route = "虚拟设备"
+        default: route = ""
+        }
+        return ["rate": Int(rate.rounded()), "route": route, "rates": availableRates(id)]
+    }
 }
 
 @MainActor
@@ -2082,13 +2402,13 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     // MARK: - Backend Engine Lifecycle
 
     private func loadBootSplashHTML() {
-        let darkThemes: Set<String> = ["dark", "cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold", "lagoon", "iris"]
+        let darkThemes: Set<String> = ["solid_dark", "dark", "cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold", "lagoon", "iris"]
         let isDark = darkThemes.contains(currentThemeSetting) || (currentThemeSetting == "system" && systemPrefersDark())
         let lightMap: [String: String] = [
             "jade_tide": "#E5F4EE", "silk_dawn": "#FFF2E7", "paper": "#FAF7F2", "mist_blue": "#F0F6FF", "sakura_glass": "#FFF4F7",
             "mint_dew": "#EFFAF6", "lavender_frost": "#F5F3FF",
         ]
-        let bg = isDark ? "#1C1C1E" : (lightMap[currentThemeSetting] ?? "#FFFFFF")
+        let bg = currentThemeSetting == "solid_dark" ? "#101011" : (isDark ? "#1C1C1E" : (lightMap[currentThemeSetting] ?? "#FFFFFF"))
         let fg = isDark ? "#F2F2F7" : "#1D1D1F"
         let sub = isDark ? "#8E8E93" : "#6E6E73"
         let html = """
@@ -2283,6 +2603,15 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
         if await isBackendHealthy() {
             if let url = URL(string: "\(baseURLString)/") {
+                // The resolved port can differ from the default. Restrict this launch
+                // flag to the local player's top-level document, before app.js runs.
+                if CommandLine.arguments.contains("--no-autoplay") {
+                    let source = "if (location.origin === '\(baseURLString)' && location.pathname === '/') window.__attuneQuietLaunch = true;"
+                    let controller = webView.configuration.userContentController
+                    if !controller.userScripts.contains(where: { $0.source == source }) {
+                        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                    }
+                }
                 webView.load(URLRequest(url: url))
             }
         } else {
@@ -2308,6 +2637,9 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             mainWindow.backgroundColor = dark
                 ? NSColor(calibratedRed: 0.110, green: 0.110, blue: 0.118, alpha: 1.0)
                 : NSColor.white
+        } else if theme == "solid_dark" {
+            mainWindow.appearance = NSAppearance(named: .darkAqua)
+            mainWindow.backgroundColor = NSColor(srgbRed: 16.0/255, green: 16.0/255, blue: 17.0/255, alpha: 1)
         } else if theme == "dark" || darkScenic.contains(theme) {
             mainWindow.appearance = NSAppearance(named: .darkAqua)
             mainWindow.backgroundColor = NSColor(calibratedRed: 0.110, green: 0.110, blue: 0.118, alpha: 1.0)
@@ -2359,7 +2691,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func syncLyricsStateEverywhere() {
         syncLyricsMenuStates()
         let payload = """
-        {visible:\(lyricsPanel.isVisible),locked:\(lyricsPanel.isLocked),layout:'\(lyricsPanel.layoutMode)',lineSpacing:\(Int(round(lyricsPanel.lineSpacing))),subScale:\(Int(round(lyricsPanel.subScale * 100))),fontFamily:'\(lyricsPanel.fontFamily)',fontWeight:'\(lyricsPanel.fontWeight)',alignment:'\(lyricsPanel.textAlign)',strokeLevel:'\(lyricsPanel.strokeLevel)',color:'\(lyricsPanel.colorId)',karaoke:\(lyricsPanel.karaokeEnabled),autoFade:\(lyricsPanel.autoFadeOnPause),fontSize:\(Int(lyricsPanel.lyricFontSize)),opacity:\(Int(round(lyricsPanel.lyricOpacity * 100))),appIcon:'\(currentIconId)'}
+        {visible:\(lyricsPanel.isVisible),locked:\(lyricsPanel.isLocked),layout:'\(lyricsPanel.layoutMode)',lineSpacing:\(Int(round(lyricsPanel.lineSpacing))),subScale:\(Int(round(lyricsPanel.subScale * 100))),prevScale:\(Int(round(lyricsPanel.prevScale * 100))),prevOpacity:\(Int(round(lyricsPanel.prevOpacity * 100))),nextOpacity:\(Int(round(lyricsPanel.nextOpacity * 100))),fontFamily:'\(lyricsPanel.fontFamily)',fontWeight:'\(lyricsPanel.fontWeight)',alignment:'\(lyricsPanel.textAlign)',strokeLevel:'\(lyricsPanel.strokeLevel)',color:'\(lyricsPanel.colorId)',karaoke:\(lyricsPanel.karaokeEnabled),autoFade:\(lyricsPanel.autoFadeOnPause),fontSize:\(Int(lyricsPanel.lyricFontSize)),opacity:\(Int(round(lyricsPanel.lyricOpacity * 100))),appIcon:'\(currentIconId)'}
         """
         evalJS("window.__attuneNativeAction && window.__attuneNativeAction('desktopLyricsState', \(payload))")
     }
@@ -2394,7 +2726,11 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     @objc private func menuFocusSearch() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("focusSearch") }
     @objc private func menuOpenPrefs() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("openPrefs") }
     @objc private func menuCheckUpdate() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("checkUpdate") }
-    @objc private func menuReloadWeb() { if let url = URL(string: "\(baseURLString)/") { webView.load(URLRequest(url: url)) } }
+    @objc private func menuReloadWeb() {
+        guard let url = URL(string: "\(baseURLString)/") else { return }
+        if webView.url == url { webView.reload() }
+        else { webView.load(URLRequest(url: url)) }
+    }
     @objc private func menuQuitApp() { isQuitting = true; NSApp.terminate(nil) }
 
     // MARK: - WKScriptMessageHandler (JS -> Native Swift)
@@ -2462,6 +2798,22 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
               let type = body["type"] as? String else { return }
 
         switch type {
+        case "openAudioSetup":
+            guard message.frameInfo.isMainFrame, message.webView === webView,
+                  message.frameInfo.request.url?.absoluteString.hasPrefix(baseURLString + "/") == true else { return }
+            let utility = URL(fileURLWithPath: "/System/Applications/Utilities/Audio MIDI Setup.app")
+            if !NSWorkspace.shared.open(utility) {
+                evalJS("window.__attuneNativeAction?.('audioSetupUnavailable')")
+            }
+        case "playbackOutput":
+            guard message.frameInfo.isMainFrame, message.webView === webView else { return }
+            Task { @MainActor [weak self] in
+                let data = await Task.detached(priority: .utility) {
+                    try? JSONSerialization.data(withJSONObject: PlaybackOutput.snapshot())
+                }.value
+                guard let data, let json = String(data: data, encoding: .utf8) else { return }
+                self?.evalJS("window.__attuneNativeAction?.('playbackOutput', \(json))")
+            }
         case "titlebar":
             guard message.frameInfo.isMainFrame, message.webView === webView,
                   let width = body["width"] as? Double, width > 0,
@@ -2499,6 +2851,8 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         case "lyric":
             let main = body["main"] as? String ?? ""
             let sub = body["sub"] as? String ?? ""
+            let previous = body["previous"] as? String ?? ""
+            let next = body["next"] as? String ?? sub
             let title = body["title"] as? String ?? ""
             let artist = body["artist"] as? String ?? ""
             let album = body["album"] as? String ?? ""
@@ -2511,7 +2865,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             let coverUrl = body["coverUrl"] as? String ?? ""
 
             lyricsPanel.updateLyric(
-                main: main, sub: sub, playing: playing,
+                previous: previous, main: main, sub: sub, next: next, playing: playing,
                 lineStart: lineStart, lineEnd: lineEnd, currentTime: currentTime, rate: rate
             )
             updateNowPlayingInfo(
@@ -2539,6 +2893,10 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             if let sp = body["lineSpacing"] as? Double { lyricsPanel.setLineSpacing(CGFloat(sp)) }
         case "setDesktopLyricsSubScale":
             if let sc = body["subScale"] as? Double { lyricsPanel.setSubScale(CGFloat(sc)) }
+        case "setDesktopLyricsNeighbor":
+            if let key = body["key"] as? String, let value = body["value"] as? Double {
+                lyricsPanel.setNeighbor(key, CGFloat(value))
+            }
         case "setDesktopLyricsFontFamily":
             if let f = body["fontFamily"] as? String { lyricsPanel.setFontFamily(f) }
         case "setDesktopLyricsFontWeight":

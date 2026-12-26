@@ -27,13 +27,14 @@ def check_web():
     for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:
         if not (WWW / name).stat().st_size:
             raise ValueError(f"Empty mobile asset: {name}")
-    for module in ("space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
+    moments = [f"assets/moments/{key}.svg" for key in ("moonlake", "emberpine", "jadewater", "aurora")]
+    for module in ("source-icons.js", *moments, "surfaces.js", "surfaces.css", "moments.js", "moments.css", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
         if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
             raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
     for dep in ("space", "voyage", "weather"):
         if assets.index(f"{dep}.js") >= assets.index("fx.js"):
             raise ValueError(f"Load {dep}.js before fx.js")
-    for dep in ("fx", "engine", "years", "timeline", "search-flow", "icons/catalog", "updates", "review-like"):
+    for dep in ("source-icons", "fx", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
         if assets.index(f"{dep}.js") >= assets.index("app.js"):
             raise ValueError(f"Load {dep}.js before app.js")
     for path in sorted(WWW.rglob("*.js")):
@@ -103,7 +104,7 @@ def check_boot(apk):
     # The effects switch starts hidden and appears only after JS initialization.
     wait_for_control("播放特效")
     tap("发现")
-    wait_for_control("音乐时光机")
+    wait_for_control("每日精选")
     print("Installed APK, cold launch and navigation to Discover OK")
     tap("我的")
     tap("设置")

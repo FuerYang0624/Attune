@@ -1,0 +1,138 @@
+/* The illustrated card has one continuous edge, with a scrim behind the text only. */
+#attuneQuoteCard #quoteScene {
+  background-size:cover;
+  background-position:75% 50%;
+  background-repeat:no-repeat;
+  overflow:hidden;pointer-events:none
+}
+#attuneQuoteCard :is(#heroSceneBtn,#pocketNextQuote) {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  font:inherit;font-size:12px;font-weight:550;line-height:1.2;
+  min-height:34px;padding:0 12px;border-radius:24px;
+  background:#0b142bb3;border:1px solid #ffffff45;color:#fff;
+  cursor:pointer;white-space:nowrap;z-index:1
+}
+#attuneQuoteCard #heroSceneBtn {position:absolute;right:14px;bottom:14px}
+#attuneQuoteCard :is(#heroSceneBtn,#pocketNextQuote):is(:hover,:focus-visible) {color:#142138;background:#fff}
+#attuneQuoteCard :is(#heroSceneBtn,#pocketNextQuote) svg {width:16px;height:16px;stroke:currentColor;stroke-width:1.65;fill:none}
+@container landing (min-width:541px) {
+  #attuneQuoteCard::before {background:linear-gradient(94deg,#0a142cf7 4%,#0a142cca 38%,#09142da6 54%,transparent 74%)}
+  html #attuneQuoteCard.light-scene::before {background:linear-gradient(94deg,#f6f8fefc 4%,#f5f8ffe8 39%,#f9f9ffcc 54%,transparent 74%)}
+}
+@container landing (max-width:540px) {
+  #attuneQuoteCard #heroSceneBtn {bottom:auto;top:10px;right:10px}
+}
+#attuneQuoteCard.pocket-quote {
+  position:relative;isolation:isolate;overflow:hidden;display:grid;gap:5px;text-align:left;
+  border-radius:19px;padding:15px 16px 8px;background:#131c34;color:white;margin-bottom:14px;
+}
+.pocket-quote #quoteScene,.pocket-quote::before {position:absolute;inset:-1px;z-index:-2}
+.pocket-quote::before {content:"";background:linear-gradient(90deg,#071329f0 2%,#071329b0 59%,#07132933 94%);z-index:-1}
+#attuneQuoteCard.pocket-quote.light-scene {color:#13223b}
+.pocket-quote.light-scene::before {background:linear-gradient(90deg,#f5f8fffa 2%,#f5f8ffdb 58%,#f5f8ff36)}
+.pocket-quote header {font-size:12px;letter-spacing:.14em;font-weight:600}
+.pocket-quote #aqZh {font:600 18px/1.42 "Songti SC","Noto Serif CJK SC",serif;margin:5px 0 0;max-width:85%;text-wrap:balance}
+.pocket-quote #aqEn {font:italic 14px/1.32 Georgia,serif;max-width:78%;margin:0 0 2px}
+#attuneQuoteCard.pocket-quote #heroSceneBtn {right:10px;bottom:8px;min-height:42px}
+#attuneQuoteCard.pocket-quote #pocketNextQuote {min-height:42px;padding:0 6px;margin-left:-6px;justify-self:start;background:none;border:0;color:inherit}
+#momentPicker {
+  --card-ground:#182033;--card-ink:#f6f8ff;--card-muted:#c1cbe2;--card-tint:#ffffff14;
+  color:var(--card-ink);background:var(--card-ground);padding:22px;
+  width:min(calc(100vw - 24px),570px);box-sizing:border-box;
+  margin:auto;max-height:86vh;overscroll-behavior:contain;border:1px solid var(--card-tint);
+  border-radius:24px;box-shadow:0 24px 64px #020b2040;overflow:auto
+}
+#momentPicker.light-scene {--card-ground:#f8f9fd;--card-ink:#152038;--card-muted:#465573;--card-tint:#19274810}
+#momentPicker::backdrop {background:#06102685}
+#momentPicker header,#momentPicker footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+#momentPicker h2 {margin:0;font:inherit;font-size:18px;letter-spacing:.02em;font-weight:650}
+#momentPicker p {max-width:260px;margin:5px 0 0;font-size:12px;line-height:1.55;color:var(--card-muted)}
+#momentPicker button {font:inherit;color:inherit;cursor:pointer;border:none;box-sizing:border-box;touch-action:manipulation}
+#momentPicker button:focus-visible {outline:2px solid var(--card-ink);outline-offset:3px}
+#momentPicker .motion-options {background:var(--card-tint);padding:3px;display:flex;border-radius:14px}
+#momentPicker .motion-options button,#momentPicker footer button {padding:0 16px;font-size:14px;min-height:38px;font-weight:550;border-radius:11px;background:none}
+#momentPicker .motion-options [aria-pressed=true],#momentPicker footer button {background:var(--card-ink);color:var(--card-ground)}
+#momentPicker footer {justify-content:space-between}
+#momentPicker output {color:var(--card-muted);font-size:13px}
+#momentPicker footer button {min-width:88px}
+#momentPicker .moment-choices {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px -5px 14px;padding:5px;overflow-y:auto;max-height:46vh;overscroll-behavior:contain}
+#momentPicker [data-choice] {
+  position:relative;display:block;overflow:hidden;min-width:0;aspect-ratio:1.95;
+  padding:0;background:#0f1930;color:white;border-radius:14px;text-align:left
+}
+#momentPicker [data-choice] :is(img,canvas) {width:100%;height:100%;display:block;object-fit:cover;object-position:84% 50%}
+#momentPicker [data-choice] span {
+  position:absolute;inset:auto 0 0;padding:24px 13px 10px;display:flex;align-items:center;justify-content:space-between;
+  background:linear-gradient(transparent,#09152cdf);font-size:14px;font-weight:600;letter-spacing:.05em;
+}
+#momentPicker [data-choice] small {font-size:11px;font-weight:450}
+#momentPicker [data-live=no] small {display:none}
+#momentPicker [data-choice] svg {
+  opacity:0;position:absolute;top:10px;right:10px;width:23px;height:23px;border-radius:50%;
+  fill:none;stroke:#13263d;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;background:#fff
+}
+#momentPicker [data-choice][aria-pressed=true] svg {opacity:1}
+#momentPicker [data-choice][aria-pressed=true] {outline:2px solid var(--card-ink);outline-offset:2px}
+#momentPicker [data-choice]:hover img {filter:brightness(1.08)}
+@media (max-width:560px) {
+  #momentPicker {padding:16px}
+  #momentPicker header {align-items:start;flex-direction:column}
+  #momentPicker [data-choice] {aspect-ratio:1.25}
+  #momentPicker [data-choice] span {font-size:13px;padding:28px 8px 9px;letter-spacing:0}
+  #momentPicker .motion-options {width:100%}
+  #momentPicker .motion-options button {flex:1}
+  #momentPicker .motion-options button,#momentPicker footer button {min-height:44px}
+}
+@media (max-width:380px) {#momentPicker [data-choice] small {display:none}}
+/* Each scene uses at most three small composited layers. No canvas or audio callbacks. */
+#quoteScene>* {display:none}
+@media (prefers-reduced-motion:no-preference) {
+  .moment-live #quoteScene>* {display:block;position:absolute}
+  #quoteScene:is([data-picture=jadewater],[data-group=photos]) i {
+    top:51%;right:0;width:38%;height:21%;opacity:0;
+    background:radial-gradient(ellipse,#f7fff5a8,transparent 71%);animation:mist-bank 18s ease-in-out infinite
+  }
+  #quoteScene:is([data-picture=jadewater],[data-group=photos]) i:nth-child(2) {right:17%;top:42%;animation-delay:-8s}
+  #quoteScene:is([data-picture=jadewater],[data-group=photos]) i:last-child {top:68%;animation-delay:-13s;animation-duration:27s}
+  #quoteScene .returning-birds {
+    width:10%;top:29%;right:0;fill:#48211d;stroke:#48211d;stroke-width:1.45;
+    opacity:0;animation:homeward 24s linear infinite
+  }
+  #quoteScene[data-picture=moonlake] i {
+    top:5%;right:15%;width:11%;height:2px;opacity:0;border-radius:50%;
+    background:linear-gradient(90deg,white,#e2fffe50 18%,transparent);animation:sky-trace 10s linear infinite
+  }
+  #quoteScene[data-picture=moonlake] i:nth-child(2) {right:4%;top:22%;animation-delay:-3.7s}
+  #quoteScene[data-picture=moonlake] i:last-child {right:29%;top:9%;animation-delay:-8.1s;animation-duration:17s}
+  #quoteScene[data-picture=aurora] i {
+    right:-4%;width:59%;height:100%;color:#f0fffc;opacity:0;
+    background:radial-gradient(circle at 35% 10%,currentColor 1px,transparent 2px) 0 0/85px 76px,
+      radial-gradient(circle at 61% 67%,currentColor 1px,transparent 1.5px) 0 0/128px 89px;
+    animation:mountain-snow 14s linear infinite
+  }
+  #quoteScene[data-picture=aurora] i:nth-child(2) {right:4%;animation-delay:-6s;animation-duration:11s}
+  #quoteScene[data-picture=aurora] i:last-child {animation-delay:-10s;animation-duration:18s}
+  @keyframes mist-bank {0%{transform:translateX(50%)} 45%{opacity:.87} 100%{transform:translateX(-45%)}}
+  @keyframes homeward {0%{transform:translate(110%,45%)} 18%,73%{opacity:.93} 48%{transform:translate(-130%,-7%)} 100%{transform:translate(-414%,65%)}}
+  @keyframes sky-trace {0%{transform:rotate(-22deg) translateX(60%)} 3%{opacity:.94} 14%,100%{transform:rotate(-22deg) translateX(-102%);opacity:0}}
+  @keyframes mountain-snow {0%{transform:translate(6%,-100%)} 45%{opacity:.63} 100%{transform:translate(-16%,100%)}}
+}
+body:is(.immersive-active,.dock-resizing) #quoteScene>* {animation-play-state:paused!important}
+#momentPicker nav {display:flex;align-items:center;gap:16px;margin-top:15px;border-bottom:1px solid var(--card-tint)}
+#momentPicker nav button {position:relative;background:none;color:var(--card-muted);font-size:14px;min-height:42px;font-weight:540;padding:0 4px}
+#momentPicker nav button[aria-pressed=true] {color:var(--card-ink);font-weight:650}
+#momentPicker nav button[aria-pressed=true]::after {content:"";position:absolute;bottom:-1px;left:5px;right:5px;height:3px;border-radius:2px;background:currentColor}
+#momentPicker nav [data-gallery] {margin-left:auto;font-size:13px}
+#momentPicker [data-kind=photos] img {object-position:50%}
+#momentPicker [data-kind=fx] canvas {object-position:50%}
+#momentPicker .moment-choices[data-kind=fx] {grid-template-columns:repeat(3,minmax(0,1fr))}
+#momentPicker .moment-choices[data-kind=fx] [data-choice] {aspect-ratio:1.65}
+#momentPicker [data-kind=fx] span {font-size:13px}
+#attuneQuoteCard #quoteScene[data-group=photos] {background-position:50%}
+#quoteScene canvas {display:block;position:absolute;inset:0;width:100%;height:100%;background:#111a31}
+.light-scene #quoteScene canvas {background:#e1ebfc}
+@media(max-width:560px){
+  #momentPicker .moment-choices[data-kind=fx] {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #momentPicker nav {gap:9px}
+  #momentPicker nav [data-gallery] {font-size:12px;padding:0}
+}

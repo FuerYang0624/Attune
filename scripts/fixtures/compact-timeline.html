@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8">
+<!-- Compact layout contract for shared timeline tests. Not part of the phone app. -->
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./timeline.css">
+<section id="yearDeck" class="year-deck" aria-label="音乐时光机" hidden>
+            <header>
+              <h3>音乐时光机</h3>
+              <button type="button" id="refreshYears">
+                <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
+                换一批
+              </button>
+            </header>
+            <button type="button" id="yearOpen" aria-haspopup="dialog" aria-controls="yearChart" aria-label="浏览完整年榜">
+              <span class="sleeve-label">ATTUNE <span>·</span> 年度唱片</span>
+              <time id="sleeveDate"></time>
+              <span class="sleeve-link">查看年榜 <span id="eraCount"></span><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span>
+            </button>
+            <div id="yearRail" role="group" aria-label="左右滑动选择上榜年份"></div>
+            <div id="yearTracks" role="group" aria-label="上榜歌曲，可左右滑动"></div>
+            <footer>
+              <span id="yearCredit">Hit FM</span>
+              <label class="year-order"><select id="yearOrder" aria-label="时光机排序"><option value="mix">综合</option><option value="rank">原榜</option><option value="taste">偏好</option></select></label>
+              <button type="button" id="playYear">连播这一年</button>
+            </footer>
+          </section>
+<script src="./timeline.js"></script>
+<script src="./years.js"></script>

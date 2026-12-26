@@ -38,14 +38,11 @@
   -webkit-backdrop-filter:none;
 }
 /* Only the card clips the scene. Overdraw one CSS pixel so fractional WebKit
-   layer bounds cannot reveal a strip of the photo under a live canvas. */
+   layer bounds cannot reveal a strip along the edge of the illustration. */
 #quoteScene, #attuneQuoteCard::after, #attuneQuoteCard::before {
   position:absolute; inset:-1px; pointer-events:none;
 }
 #quoteScene { width:calc(100% + 2px); height:calc(100% + 2px); z-index:-2; background:#111a31 }
-#attuneQuoteCard:has(#quoteScene[hidden])::after {
-  content:""; z-index:-2; background:var(--scene-art) center 48% / cover no-repeat;
-}
 #attuneQuoteCard::before {
   background:linear-gradient(92deg,rgba(7,13,29,.93),rgba(9,15,34,.74) 33%,rgba(6,11,24,.42) 53%,transparent 71%);
   z-index:-1;
@@ -63,7 +60,6 @@
 #attuneQuoteCard .aq-zh { font-size:clamp(21px,2.45cqw,30px); letter-spacing:.035em; line-height:1.42; color:white; margin-top:3px }
 #attuneQuoteCard .aq-en { font:italic 14px/1.35 Georgia,serif; opacity:1; color:#f1f2f8 }
 #attuneQuoteCard .aq-cite { color:#e2e5ec; opacity:1; font-size:11.5px }
-#attuneQuoteCard .aq-acts { margin-top:6px; gap:7px }
 #attuneQuoteCard .aq-btn {
   min-height:29px; padding:5px 10px; color:white; background:rgba(21,27,45,.65); border:1px solid rgba(255,255,255,.23);
   font-size:12px; border-radius:30px; gap:5px;
@@ -103,17 +99,41 @@
 .era-step .sf { width:18px; height:18px }
 /* Use the width remaining after the user opens the side panels. */
 #viewSearch .search-top-row,#viewSearch .results-wrap #placeholder {
-  width:100%; margin-inline:auto; max-width:clamp(1080px,min(79vw,124vh),1272px);
+  width:100%; margin-inline:auto; max-width:clamp(1080px,min(84vw,138vh),1690px);
 }
 #viewSearch:has(#placeholder[hidden]) .search-top-row {max-width:none}
 @media(min-width:881px) {
   #viewSearch .search-stage-top,#viewSearch .results-wrap,#stageNavBar {padding-inline:clamp(20px,2.1cqw,44px)}
-  #viewSearch .results-wrap #placeholder {padding-top:5px;gap:clamp(12px,1.15cqw,21px)}
 }
 @container stage (max-width:600px) {
   #viewSearch .search-stage-top,#viewSearch .results-wrap,#stageNavBar {padding-inline:12px}
 }
 @media(min-width:721px) {
+  #searchResultsWrap:has(#placeholder:not([hidden])) {padding-bottom:0}
+  #viewSearch .results-wrap #placeholder {
+    min-height:100%;
+    padding-block:5px 0;
+    gap:clamp(10px,min(1.18cqw,1.25vh),21px);
+  }
+  /* Distribute spare height only. Wrapped text keeps its intrinsic size. */
+  #placeholder #attuneQuoteCard {flex:5 0 auto;min-height:clamp(184px,min(18.25cqw,19.2vh),270px)}
+  #placeholder #homeEraCard {flex:2 0 auto;align-content:space-evenly;gap:clamp(6px,.81vh,14px)}
+  #placeholder .attune-bento-grid {flex:3 0 auto}
+  #placeholder #homeEraCard,#placeholder .attune-bento-grid .attune-tile {
+    padding-block:clamp(11px,min(1.45cqw,1.32vh),24px);
+  }
+  #homeTrendList {grid-auto-rows:1fr}
+  #homeTrendList .hm-art {width:clamp(39px,min(3.8cqw,4.3vh),58px)}
+  #homeTrendList .hm-art .hm-cov {width:100%;height:100%}
+  @container stage (max-width:520px) {
+    #viewSearch .search-top-row {gap:7px}
+    #viewSearch #searchForm {gap:5px}
+    #viewSearch #searchScope button {min-width:44px}
+    #viewSearch #allSourcesBtn {width:46px;height:46px;padding:0;justify-content:center}
+    #allSourcesBtn :is(span,.chev) {display:none}
+    #allSourcesBtn .sf {width:17px;height:17px}
+  }
+
   /* A narrow center column keeps its controls. The dock scrolls independently. */
   .dock-columns.has-open {
     max-width:max(258px,calc(100vw - var(--sidebar-w) - 458px));
@@ -127,18 +147,25 @@
 #attuneQuoteCard .aq-zh {font-size:clamp(21px,2.1cqw,36px)}
 #attuneQuoteCard .aq-en {font-size:clamp(14px,1.13cqw,18px)}
 #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot) {max-width:none}
-#attuneQuoteCard .aq-acts {display:flex;gap:6px}
+#attuneQuoteCard .aq-acts {display:flex;gap:6px;margin-top:auto;padding-top:9px}
+#attuneQuoteCard .aq-top {margin-top:auto}
+@container landing (min-width:541px) {
+  #placeholder #attuneQuoteCard {padding-bottom:14px}
+  #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot) {width:64%;max-width:45em}
+}
 #attuneQuoteCard .aq-btn {display:inline-flex;align-items:center;justify-content:center;gap:0;min-width:34px;min-height:34px;padding:6px 8px}
 #attuneQuoteCard .aq-btn span {margin-left:6px}
 #attuneQuoteCard .aq-btn .sf {width:16px;height:16px;stroke-width:1.65;flex:none}
 @media(hover:hover) and (pointer:fine) {
-  #attuneQuoteCard .aq-btn span {
+  #placeholder #attuneQuoteCard #heroSceneBtn {gap:0;padding-inline:9px;min-width:34px}
+  #attuneQuoteCard #heroSceneBtn svg {flex:none}
+  #attuneQuoteCard :is(.aq-btn,#heroSceneBtn) span {
     margin-left:0;white-space:nowrap;max-width:0;overflow:hidden;opacity:0;
     transition:max-width .24s,opacity .18s,margin-left .24s;
   }
-  #attuneQuoteCard:is(:hover,:focus-within) .aq-btn span {max-width:130px;opacity:1;margin-left:6px}
+  #attuneQuoteCard:is(:hover,:focus-within) :is(.aq-btn,#heroSceneBtn) span {max-width:130px;opacity:1;margin-left:6px}
 }
-html #attuneQuoteCard.light-scene #quoteScene {background:#d1e3f7}
+html #attuneQuoteCard.light-scene #quoteScene {background-color:#d1e3f7}
 html #attuneQuoteCard.light-scene {background-color:#e7ebf6;color:#18223a}
 html #attuneQuoteCard.light-scene::before {
   background:linear-gradient(99deg,#f6f8fef7 4%,#f5f8ffdf 34%,#f9f9ffc7 48%,transparent 71%);
@@ -182,7 +209,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
 #homeEraTabs button[aria-pressed=true]::after {width:3px;height:17px;border-radius:5px;left:calc(50% - 1.5px);box-shadow:0 0 11px currentColor}
 #placeholder .attune-bento-grid {gap:inherit;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 #placeholder .at-head {align-items:center;justify-content:start;gap:9px}
-#homeTrendPlayAllBtn,#homeCmtNextBtn {margin-left:auto}
+#homeTrendPlayAllBtn {margin-left:auto}
 .home-action {display:grid;place-items:center;width:30px}
 .home-action .sf {width:15px;height:15px}
 #homeTrendList {grid-template-columns:repeat(2,minmax(0,1fr));align-content:space-between;column-gap:12px;row-gap:6px}
@@ -193,24 +220,26 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
 .hm-art .hm-cov {width:100%;height:100%}
 .hm-art .hm-play {position:absolute;inset:0;width:100%;height:100%;border-radius:0;opacity:0}
 #homeTrendList .hm-item:is(:focus-visible,:hover) .hm-play {opacity:1;background:#03092061;color:white}
-#homeCommentCard {isolation:isolate;overflow:hidden;position:relative;background-image:radial-gradient(ellipse farthest-side at 95% 100%,var(--accent-soft),transparent)}
-.hc-quote{display:flex;align-items:flex-start;gap:10px;flex:1;min-width:0;padding:7px 2px 4px}
-.hc-quote>span {font:64px/.92 Georgia,serif;color:var(--accent);opacity:.58;flex:none}
-#homeCmtText {font:560 clamp(17px,1.44cqw,22px)/1.75 Georgia,"Songti SC","STSong","Noto Serif CJK SC",serif;letter-spacing:.028em;
-  align-self:center;white-space:pre-line;text-wrap:pretty;color:var(--text);margin:0;overflow:auto;max-height:7em;overflow-wrap:anywhere;flex:1}
-#homeCmtText.hc-long {font-size:14px;line-height:1.7}
-#homeCmtFoot {padding-top:12px;border-top:1px solid var(--line);display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted)}
-#homeCmtPlayBtn {display:flex;align-items:center;min-width:0;gap:10px;text-align:left;color:var(--text);max-width:58%}
+#homeCommentCard {isolation:isolate;overflow:hidden;position:relative}
+#homeCommentCard .review-heading {gap:10px}
+.hc-quote {display:flex;align-items:center;flex:1 0 auto;min-width:0;padding:1px 0 3px}
+#homeCmtText {font-size:clamp(16px,1.37cqw,19px);width:100%}
+#homeCmtText.hc-long {font-size:clamp(14.5px,1.23cqw,16.5px)}
+#homeCmtFoot {padding-top:11px;border-top:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between}
+#homeCmtPlayBtn {display:flex;align-items:center;min-width:0;gap:11px;text-align:left;color:var(--text);border-radius:10px}
 #homeCmtPlayBtn:hover {color:var(--accent)}
 #homeCmtPlayBtn span {min-width:0}
-#homeCmtCover {width:40px;height:40px;object-fit:cover;border-radius:8px}
-#homeCmtPlayBtn svg {width:15px;flex:none}
-#homeCmtPlayBtn strong,#homeCmtPlayBtn small,#homeCmtUser {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#homeCmtSong {font-size:14px;font-weight:600}
-#homeCmtArtist {font-size:12px;margin-top:2px;color:var(--muted)}
-#homeCmtUser {margin-left:auto;min-width:0}
+#homeCmtPlayBtn strong,#homeCmtPlayBtn small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#homeCmtSong {font-size:14px;font-weight:560;line-height:1.4}
+#homeCmtArtist {font-size:12px;margin-top:2px;color:var(--muted);line-height:1.4}
+/* An open long review should not spread six tracks across a screenful of space. */
+#placeholder .attune-bento-grid:has(.review-more[aria-expanded=true]) {align-items:start}
+@container landing (min-width:1150px) {
+  @media (max-height:1170px) {
+    #homeTrendList{grid-template-columns:repeat(3,minmax(0,1fr));align-content:space-around}
+  }
+}
 @container landing (min-width:1500px) {
-  #homeTrendList{grid-template-columns:repeat(3,minmax(0,1fr));align-content:space-around}
   #homeTrendList .hm-meta strong{font-size:15px}
 }
 @container landing (max-width:790px) {#placeholder .attune-bento-grid{grid-template-columns:1fr}}
@@ -224,7 +253,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
   .era-step{width:22px}
   #homeCmtFoot{gap:8px}
   #attuneQuoteCard {padding:90px 14px 16px}
-  /* Fade to solid before the short mobile canvas ends at 54%. */
+  /* Fade to solid before the short mobile landscape ends at 54%. */
   #attuneQuoteCard::before {background:linear-gradient(transparent,#091027d9 38%,#10162c 53%)}
   html #attuneQuoteCard.light-scene::before {background:linear-gradient(transparent,#f1f5ffe0 38%,#f1f5ff 53%)}
   #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot){width:100%}
@@ -239,7 +268,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
   #homeTrendList {grid-template-columns:1fr}
   #homeGenre{max-width:85px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 }
-@media(prefers-reduced-motion:reduce){#attuneQuoteCard .aq-pulse span{animation:none} #attuneQuoteCard .aq-btn span{transition:none}}
+@media(prefers-reduced-motion:reduce){#attuneQuoteCard .aq-pulse span{animation:none} #attuneQuoteCard :is(.aq-btn,#heroSceneBtn) span{transition:none}}
 
 /* LAN and iOS home-screen mode. Closed side panes must not consume vertical space. */
 .phone-stage-tabs,#phoneStageModes {display:none}
@@ -261,7 +290,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
   .player {bottom:calc(71px + env(safe-area-inset-bottom))}
   .player .np-mini-act,.player .np-badge,.player .np-qual-badge {display:none!important}
   .player .np-meta {min-width:0}
-  #searchResultsWrap,.discover-bento {padding-bottom:calc(154px + env(safe-area-inset-bottom))}
+  #searchResultsWrap {padding-bottom:calc(154px + env(safe-area-inset-bottom))}
   #sideDock.has-open .dock-col.open {width:100%!important;max-width:none;min-width:0;height:100%;padding-bottom:env(safe-area-inset-bottom)}
   #sideDock.has-open {height:100%;padding:0;width:100%!important}
   #immersiveOverlay .immersive-inner {

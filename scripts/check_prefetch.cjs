@@ -92,6 +92,14 @@ async function verify(mobile) {
   check(sorted(requests.slice(-3))==='A3,C3,L3','timeline focuses current card and reuses both neighbours');
   check(!playback && sorted(streams)===(mobile?'':'4'),'timeline stays silent');
 
+  if (!mobile) {
+    const local={...tracks[0], is_local:true, local_path:'local/song.flac', identifier:'local', track_id:'local:fixture'};
+    const beforeLocal=requests.filter(r=>r.startsWith('L')).length;
+    warmer.schedule([tracks[3],local],0);
+    await waitFor(()=>requests.includes('Clocal') && !active);
+    check(requests.filter(r=>r.startsWith('L')).length===beforeLocal,'no volume lyric reads for unplayed neighbours');
+  }
+
   const store=AttuneTimeline.memo(2,30,Boolean);
   let release;
   const stale = store.read('slot',()=>new Promise(resolve=>{release=resolve;}));
@@ -132,6 +140,16 @@ async function verify(mobile) {
   try {
     for (const mobile of [false,true]) {
       const page=await launchApp(browser,mobile?'mobile/www':'attune/web');
+      if (mobile) {
+        const fixture=require('node:fs').readFileSync(require('node:path').join(__dirname,'fixtures/compact-timeline.html'),'utf8');
+        await page.addStyleTag({path:require('node:path').join(__dirname,'../attune/web/timeline.css')});
+        await page.evaluate(markup=>{
+          check(!document.querySelector('#yearDeck'),'annual browsing removed from phone');
+          const tpl=document.createElement('template');
+          tpl.innerHTML=markup;
+          document.body.append(tpl.content.querySelector('#yearDeck'));
+        },fixture);
+      }
       await page.evaluate(verify,mobile);
       await page.close();
       console.log('PASS',mobile?'mobile':'desktop','metadata queue, source isolation, throttling and silent timeline');

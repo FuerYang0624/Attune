@@ -133,7 +133,17 @@ COMMENT_LIKES_FILE = os.path.join(DATA_DIR, 'comment_likes.json')
 WALLPAPER_FILE = os.path.join(DATA_DIR, 'wallpaper.img')
 WALLPAPER_META_FILE = os.path.join(DATA_DIR, 'wallpaper.json')
 
-os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+def _mac_volume_path(path):
+    """Classify by name only. Even stat/realpath can ask macOS for volume access."""
+    if sys.platform != 'darwin' or not path:
+        return False
+    path = '/' + os.path.abspath(os.path.expanduser(path)).strip('/').casefold() + '/'
+    return path.startswith(('/volumes/', '/system/volumes/data/volumes/', '/network/'))
+
+
+if not _mac_volume_path(DOWNLOAD_DIR):
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(COVER_CACHE_DIR, exist_ok=True)
 
@@ -635,7 +645,9 @@ class TrackRegistry:
         }
         payload['file_size_bytes'] = entry['file_size_bytes']
         raw = entry.get('downloaded_contents')
-        payload.update(aq.for_record(payload, entry['download_url'], raw if isinstance(raw, (bytes, bytearray)) else None))
+        prefix = raw if isinstance(raw, (bytes, bytearray)) else None
+        payload.update(aq.for_record(payload, entry['download_url'], prefix))
+        entry['pcm_id'] = aq.pcm_identity(entry['download_url'], prefix)
         entry['ext'] = payload['ext']
         with self._lock:
             self._tracks[token] = entry
@@ -655,6 +667,7 @@ class TrackRegistry:
             'source': record.get('source_id', ''),
             'payload': payload,
             'download_url': record.get('download_url', ''),
+            'pcm_id': aq.pcm_identity(record.get('download_url')),
             'downloaded_contents': None,
             'protocol': (record.get('protocol') or 'HTTP').upper(),
             'ext': payload['ext'] or 'mp3',
@@ -688,13 +701,14 @@ class TrackRegistry:
                 payload['file_size_bytes'] = entry['file_size_bytes'] = total
             # A WebKit range sniff can be only a handful of bytes. Wait for
             # STREAMINFO / the APE descriptor before replacing a valid probe.
-            metrics = aq.for_record(payload, prefix=prefix)
-            if len(prefix) < 128 and not metrics['lossless'] and not metrics['bitrate_kbps']:
+            metrics = aq.for_record(dict(payload, file_size_bytes=total), prefix=prefix)
+            if len(prefix) < 128 and not metrics['lossless'] and not aq.inspect_header(prefix).get('bitrate_kbps'):
                 return
             # A CDN may substitute a different stream under the same URL.
             # The actual response must win on the next cache lookup as well.
             aq.remember_probe(entry.get('download_url'), prefix)
-            entry.update(payload=dict(payload, **metrics), ext=metrics['ext'], stream_metrics=metrics)
+            entry.update(payload=dict(payload, **metrics), ext=metrics['ext'], stream_metrics=metrics,
+                         pcm_id=aq.pcm_identity(None, prefix))
 
     def find_cached_by_tid(self, track_id):
         with self._lock:
@@ -713,6 +727,14 @@ class TrackRegistry:
             )
             if not has_playable:
                 return None, None
+            # Different tokens can refer to a URL whose content has changed.
+            # A newer observation must invalidate stale siblings in other tiers.
+            if not entry.get('downloaded_contents'):
+                fresh = aq.for_record(entry['payload'], entry['download_url'])
+                old = entry['payload']
+                if (fresh['quality_basis'] == 'header' and
+                        any(fresh.get(k) != old.get(k) for k in ('ext','sample_rate','bit_depth','quality_tier'))):
+                    return None, None
             return tok, dict(entry['payload'])
 
     def to_persisted(self, token):
@@ -1289,6 +1311,25 @@ def _parse_dur_sec(val):
     return 0
 
 
+def _media_start(chunks):
+    """Keep the initial chunks for replay. A transport boundary may split a format header."""
+    head = bytearray()
+    for chunk in chunks:
+        head.extend(chunk)
+        # There may be a metadata block before the first frame.
+        if len(head) >= 4096 or (len(head) >= 128 and not head.startswith((b'ID3', b'RIFF'))):
+            break
+    return bytes(head)
+
+
+def _non_audio_response(headers, prefix=b''):
+    mime = (headers.get('Content-Type') or '').partition(';')[0].strip().lower()
+    if mime.startswith(('text/', 'image/')) or mime.endswith(('json', 'xml', 'html')):
+        return True
+    # Some services return a 200 application/octet-stream error document.
+    return prefix.lstrip().removeprefix(b'\xef\xbb\xbf').lstrip().startswith((b'<', b'{', b'['))
+
+
 def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2):
     '''Verify a candidate audio stream is a genuine full track; returns (ok, total_bytes).'''
     if not url or not str(url).startswith('http'):
@@ -1301,15 +1342,14 @@ def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2):
         with requests.get(url, headers=hdrs, timeout=timeout, allow_redirects=True, stream=True) as r:
             if r.status_code not in (200, 206):
                 return False, 0
-            ct = (r.headers.get('Content-Type') or '').lower()
-            if ct.startswith(('text/', 'image/', 'application/json')):
+            if _non_audio_response(r.headers):
                 return False, 0
             cr = r.headers.get('Content-Range', '').partition('/')[2]
             total = int(cr) if cr.isdigit() else int(r.headers.get('Content-Length') or 0) if r.status_code == 200 else 0
             if 0 < total < min_bytes:
                 return False, total
-            prefix = next(r.iter_content(chunk_size=4096), b'')
-            if not prefix or prefix.lstrip().startswith((b'<!', b'<html', b'{')):
+            prefix = _media_start(r.iter_content(chunk_size=4096))[:4096]
+            if len(prefix) < 4 or _non_audio_response(r.headers, prefix):
                 return False, total
             aq.remember_probe(url, prefix)
             return True, total
@@ -2798,20 +2838,28 @@ def smart_resolve_track(record, quality='high', force_quality=False):
     q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
     tid = re.sub(r'(?:@@(?:standard|high|lossless|hires))+$', '', record.get('track_id') or '')
     cache_tid = f'{tid}@@{q_tier}' if tid else ''
+    target_dur = _parse_dur_sec(record.get('duration_sec') or record.get('duration') or 0)
+
+    def full_length(candidate):
+        # The catalog may describe a full track while STREAMINFO describes a
+        # preview or different edit. File size alone cannot identify previews.
+        actual = candidate.get('stream_duration') or 0
+        return not (target_dur > 30 and actual and abs(target_dur - actual) > 12)
+
     if cache_tid and not force_quality:
         cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
-        if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier:
+        if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier and full_length(cached_payload):
             return cached_tok, cached_payload
 
     with _lock_for_tid(cache_tid or uuid.uuid4().hex):
         if cache_tid and not force_quality:
             cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
-            if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier:
+            if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier and full_length(cached_payload):
                 return cached_tok, cached_payload
 
         # Reuse only when the recorded format actually matches this request.
         if (not force_quality and record.get('download_url')
-                and aq.for_record(record)['quality_tier'] == q_tier
+                and (stored := aq.for_record(record))['quality_tier'] == q_tier and full_length(stored)
                 and _url_looks_alive(record.get('download_url'), record.get('headers'), record.get('cookies'))):
             return REGISTRY.add_persisted(dict(record, track_id=tid), cache_id=cache_tid)
 
@@ -2823,7 +2871,6 @@ def smart_resolve_track(record, quality='high', force_quality=False):
         ident = str(record.get('identifier') or '').strip()
         if '::' in ident:
             ident = ''
-        target_dur = _parse_dur_sec(record.get('duration_sec') or record.get('duration') or 0)
         primary_artist = re.split(r'[/,&、，]', singers)[0].strip() if singers and singers not in ('未知艺人', '本地音乐') else ''
         keyword = f'{song_name} {primary_artist}'.strip() if primary_artist else song_name
         want_ll = q_tier in ('lossless', 'hires')
@@ -2872,7 +2919,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                     'lyric': record.get('lyric') or '',
                 }
                 direct_cand.update(aq.for_record(direct_cand))
-                return [(1000, direct_cand)]
+                return [(1000, direct_cand)] if full_length(direct_cand) else []
             return []
 
         direct_job = None
@@ -2889,6 +2936,13 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                 pass
 
         def _score_rec(rec):
+            # A better container must not turn a studio track into a live,
+            # instrumental or sped-up version. Manual alternatives are separate.
+            candidate_duration = _parse_dur_sec(rec.get('duration_sec') or rec.get('duration') or 0)
+            if _lyric_versions(rec.get('song_name')) != _lyric_versions(song_name):
+                return -999
+            if target_dur > 30 and candidate_duration and abs(candidate_duration - target_dur) > 12:
+                return -999
             return _studio_version_score(
                 rec.get('song_name', ''),
                 rec.get('singers', ''),
@@ -2938,7 +2992,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                 try:
                     for score, candidate in future.result():
                         candidate = dict(candidate, **aq.for_record(candidate))
-                        if best is None or rank((score, candidate)) > rank(best):
+                        if full_length(candidate) and (best is None or rank((score, candidate)) > rank(best)):
                             best = score, candidate
                 except Exception:
                     continue
@@ -2977,7 +3031,7 @@ def smart_resolve_track(record, quality='high', force_quality=False):
                         'lyric': '',
                     }
                     msc = _score_rec(mrec)
-                    if msc >= 55:
+                    if msc >= 55 and full_length(aq.for_record(mrec)):
                         best = (msc, mrec)
             except Exception:
                 pass
@@ -3027,50 +3081,6 @@ def _safe_name(name):
     s = re.sub(r'[\\/:*?"<>|]+', ' ', s)
     s = re.sub(r'\s+', ' ', s).strip().strip('.')
     return s[:120] or 'track'
-
-
-def _clean_macos_appledouble_junk(root_dir: str):
-    """Remove macOS AppleDouble '._*' metadata stub files (magic 0x00051607) on external/NAS volumes."""
-    if not root_dir or not os.path.isdir(root_dir):
-        return
-    if sys.platform == 'darwin':
-        if os.path.isfile('/usr/bin/xattr'):
-            try:
-                subprocess.run(['/usr/bin/xattr', '-cr', root_dir], timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
-        if os.path.isfile('/usr/sbin/dot_clean'):
-            try:
-                subprocess.run(['/usr/sbin/dot_clean', '-m', root_dir], timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
-    def _try_remove_appledouble(fp: str):
-        try:
-            sz = os.path.getsize(fp)
-            if sz <= 65536:
-                with open(fp, 'rb') as f:
-                    hdr = f.read(4)
-                if hdr == b'\x00\x05\x16\x07' or sz == 4096:
-                    os.remove(fp)
-        except Exception:
-            pass
-
-    base_name = os.path.basename(root_dir.rstrip(os.sep))
-    parent_dir = os.path.dirname(root_dir.rstrip(os.sep))
-    if base_name and parent_dir and parent_dir.startswith('/Volumes/'):
-        sibling_stub = os.path.join(parent_dir, '._' + base_name)
-        if os.path.isfile(sibling_stub):
-            _try_remove_appledouble(sibling_stub)
-
-    try:
-        for dirpath, dirnames, filenames in os.walk(root_dir):
-            dirnames[:] = [d for d in dirnames if not d.startswith('.') and d not in {'@eaDir', '#recycle', '$RECYCLE.BIN', 'System Volume Information'}]
-            for fn in filenames:
-                if not fn.startswith('._'):
-                    continue
-                _try_remove_appledouble(os.path.join(dirpath, fn))
-    except Exception:
-        pass
 
 
 def _set_dl(download_id, **fields):
@@ -3288,9 +3298,11 @@ def api_check_update():
     cur = __version__
     plat = sys.platform
     fname = 'Attune-macOS-arm64.dmg' if plat == 'darwin' else ('Attune-Windows-x64.zip' if plat.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
-    plat_key = 'macos_urls' if plat == 'darwin' else ('windows_urls' if plat.startswith('win') else 'linux_urls')
-    # Query multiple real-time sources in parallel and ALWAYS pick the highest SemVer so stale CDNs never shadow new releases!
-    candidates = []  # list of (ver_tuple, latest, notes, release_url, dl_url)
+    # Main can be ahead of binary releases while the platform builds run.
+    # Treat mirrors as a fallback, and use their notes for matching tags only.
+    candidates = []
+    published = []
+    incomplete = set()
 
     def _from_gh_redirect():
         try:
@@ -3304,7 +3316,7 @@ def api_check_update():
             m = re.search(r'/tag/v?([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})/?$', loc)
             if m:
                 v = m.group(1)
-                return (_parse_ver_tuple(v), v, '', f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', f'https://github.com/FuerYang0624/Attune/releases/download/v{v}/{fname}')
+                return (_parse_ver_tuple(v), v, '')
         except Exception:
             pass
         return None
@@ -3316,9 +3328,9 @@ def api_check_update():
                 vj = r.json()
                 v = str(vj.get('version') or '').lstrip('vV').strip()
                 if re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', v):
-                    c_urls = vj.get(plat_key) or []
-                    dl = str(c_urls[0]) if (isinstance(c_urls, list) and c_urls) else ''
-                    return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420], vj.get('release_url') or f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', dl)
+                    if vj.get('draft') or vj.get('prerelease'):
+                        return None
+                    return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420])
         except Exception:
             pass
         return None
@@ -3334,13 +3346,13 @@ def api_check_update():
                 d = r.json()
                 v = str(d.get('tag_name') or '').lstrip('vV').strip()
                 if re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', v) and not d.get('prerelease') and not d.get('draft'):
-                    want = '.dmg' if plat == 'darwin' else ('.zip' if plat.startswith('win') else '.tar.gz')
-                    dl = ''
-                    for a in (d.get('assets') or []):
-                        if str(a.get('name') or '').endswith(want) and a.get('browser_download_url'):
-                            dl = a['browser_download_url']
-                            break
-                    return (_parse_ver_tuple(v), v, str(d.get('body') or '')[:420], d.get('html_url') or f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', dl)
+                    assets = d.get('assets')
+                    if isinstance(assets, list) and not any(
+                        a.get('name') == fname and a.get('state', 'uploaded') == 'uploaded'
+                        for a in assets if isinstance(a, dict)
+                    ):
+                        return (_parse_ver_tuple(v), v, None)
+                    return (_parse_ver_tuple(v), v, str(d.get('body') or '')[:420])
         except Exception:
             pass
         return None
@@ -3354,35 +3366,32 @@ def api_check_update():
         lambda: _from_manifest(f'https://cdn.jsdelivr.net/gh/FuerYang0624/Attune@main/version.json?t={ts}'),
     ]
     with ThreadPoolExecutor(max_workers=len(probes)) as pool:
-        futs = [pool.submit(fn) for fn in probes]
-        try:
-            for fut in as_completed(futs, timeout=5.5):
-                try:
-                    res = fut.result()
-                    if res:
-                        candidates.append(res)
-                except Exception:
+        tasks = {pool.submit(fn): fn for fn in probes}
+        for future in as_completed(tasks):
+            try:
+                result = future.result()
+            except Exception:
+                continue
+            if not result:
+                continue
+            if tasks[future] in (_from_gh_redirect, _from_gh_api):
+                published.append(result[0])
+                if result[2] is None:
+                    incomplete.add(result[0])
                     continue
-        except Exception:
-            for fut in futs:
-                if fut.done():
-                    try:
-                        res = fut.result()
-                        if res:
-                            candidates.append(res)
-                    except Exception:
-                        pass
+            candidates.append(result)
 
+    if published:
+        newest = max(published)
+        candidates = [c for c in candidates if c[0] == newest and c[0] not in incomplete]
+        if newest in incomplete:
+            return jsonify({'ok': False, 'current_version': cur, 'has_update': False,
+                            'message': '当前平台的安装包尚未发布，请稍后再试'})
     if not candidates:
         return jsonify({'ok': False, 'current_version': cur, 'has_update': False, 'message': '检查更新超时，请稍后再试'})
 
     candidates.sort(key=lambda x: (x[0], 1 if x[2] else 0), reverse=True)
-    best_t, latest, notes, release_url, manifest_dl = candidates[0]
-    if not notes:
-        for c in candidates:
-            if c[0] == best_t and c[2]:
-                notes = c[2]
-                break
+    best_t, latest, notes = candidates[0]
     direct_gh = f'https://github.com/FuerYang0624/Attune/releases/download/v{latest}/{fname}'
     # Do not propagate arbitrary links provided by a third-party manifest.
     release_url = f'https://github.com/FuerYang0624/Attune/releases/tag/v{latest}'
@@ -3434,6 +3443,13 @@ def _set_update_job(state, progress=0, message='', version=None):
 def _detect_macos_app_target():
     user_app = os.path.expanduser('~/Applications/Attune.app')
     sys_app = '/Applications/Attune.app'
+    if getattr(sys, 'frozen', False):
+        suffix = '/Contents/Resources/backend/attune-backend'
+        path = os.path.abspath(sys.executable)
+        for target in (user_app, sys_app):
+            if path == target + suffix and os.access(os.path.dirname(target), os.W_OK):
+                return target
+        raise ValueError('请从有写入权限的应用程序目录启动 Attune 后更新')
     if os.path.isdir(user_app):
         return user_app
     if os.path.isdir(sys_app) and os.access('/Applications', os.W_OK):
@@ -3441,92 +3457,46 @@ def _detect_macos_app_target():
     return user_app
 
 
-def _run_macos_self_update(urls, version):
+def _install_macos_release(urls, version):
     import tempfile
-    dmg_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.dmg')
-    mnt_dir = tempfile.mkdtemp(prefix='attune_upd_mnt_')
-    mounted = False
-    try:
-        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Attune v{version}…', version)
-        downloaded = False
-        last_err = '下载通道不可达'
-        for idx, url in enumerate(urls):
-            try:
-                _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx + 1}/{len(urls)}）…')
-                with requests.get(url, headers={'User-Agent': 'Attune-Updater/2.5'}, stream=True, timeout=(10, 120), allow_redirects=True) as r:
-                    if r.status_code != 200:
-                        last_err = f'HTTP {r.status_code}'
-                        continue
-                    total = int(r.headers.get('Content-Length') or 0)
-                    got = 0
-                    with open(dmg_path, 'wb') as f:
-                        for chunk in r.iter_content(chunk_size=131072):
-                            if not chunk:
-                                continue
-                            f.write(chunk)
-                            got += len(chunk)
-                            if total > 0:
-                                pct = 5 + int((got / total) * 75)
-                                mb_got = got / (1024 * 1024)
-                                mb_tot = total / (1024 * 1024)
-                                _set_update_job('downloading', pct, f'正在下载 v{version} · {mb_got:.1f} / {mb_tot:.1f} MB')
-                    if got < 80_000:
-                        last_err = '安装包文件过小'
-                        continue
-                    downloaded = True
-                    break
-            except Exception as e:
-                last_err = str(e)[:80]
-                continue
+    from pathlib import Path
+    from attune import macos_signing as signing
 
-        if not downloaded:
-            _set_update_job('error', 0, f'自动下载失败（{last_err}），可点击右侧链接手动下载 DMG')
-            return
-
-        _set_update_job('installing', 84, '下载完成，正在校验并挂载安装包…')
-        res = subprocess.run(
-            ['hdiutil', 'attach', dmg_path, '-nobrowse', '-readonly', '-mountpoint', mnt_dir],
-            capture_output=True, text=True, timeout=45,
-        )
-        if res.returncode != 0:
-            _set_update_job('error', 0, '挂载 DMG 失败，请改用浏览器手动打开下载')
-            return
-        mounted = True
-
-        src_app = os.path.join(mnt_dir, 'Attune.app')
-        if not os.path.isdir(src_app):
-            apps = [os.path.join(mnt_dir, n) for n in os.listdir(mnt_dir) if n.endswith('.app')]
-            if not apps:
-                _set_update_job('error', 0, '安装包内未找到 Attune.app')
-                return
-            src_app = apps[0]
-
-        target_app = _detect_macos_app_target()
-        os.makedirs(os.path.dirname(target_app), exist_ok=True)
-        stage_app = target_app + '.updating'
-        backup_app = target_app + '.prev'
-        _set_update_job('installing', 91, f'正在安装新版到 {os.path.basename(os.path.dirname(target_app))}/Attune.app…')
-        shutil.rmtree(stage_app, ignore_errors=True)
-        shutil.rmtree(backup_app, ignore_errors=True)
-        cp_res = subprocess.run(['ditto', src_app, stage_app], capture_output=True, text=True, timeout=60)
-        if cp_res.returncode != 0:
-            _set_update_job('error', 0, '复制新版应用失败，请检查应用目录权限')
-            return
-
-        if os.path.exists(target_app):
-            os.rename(target_app, backup_app)
-        os.rename(stage_app, target_app)
-        shutil.rmtree(backup_app, ignore_errors=True)
-
-        # Cleanly unmount and clear temp DMG
-        subprocess.run(['hdiutil', 'detach', mnt_dir, '-quiet'], capture_output=True, timeout=20)
-        mounted = False
-        shutil.rmtree(mnt_dir, ignore_errors=True)
+    target = Path(_detect_macos_app_target())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _set_update_job('downloading', 3, f'正在核对 Attune v{version} 的官方发布信息…', version)
+    digest = signing.release_digest(version)
+    with tempfile.TemporaryDirectory(prefix='attune-dmg-') as download:
+        dmg = Path(download) / signing.DMG
+        ok, error = _download_update_archive(urls, dmg, version)
+        if not ok:
+            raise ValueError(f'自动下载失败（{error}）')
+        _set_update_job('installing', 83, '正在比对 GitHub 安装包摘要…')
+        signing.verify_download(dmg, digest)
+        mount = Path(download) / 'mounted'
+        mount.mkdir()
+        subprocess.run(['/usr/bin/hdiutil', 'attach', dmg, '-nobrowse', '-readonly',
+                        '-mountpoint', mount], capture_output=True, check=True, timeout=45)
         try:
-            os.remove(dmg_path)
-        except Exception:
-            pass
+            source = mount / 'Attune.app'
+            signing.check_layout(source, version)
+            _set_update_job('installing', 89, '正在检查新版程序和签名…')
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix='.attune-update-') as folder:
+                stage = Path(folder) / 'Attune.app'
+                subprocess.run(['/usr/bin/ditto', source, stage], capture_output=True,
+                               check=True, timeout=90)
+                signing.prepare_update(stage, target, version)
+                _set_update_job('installing', 97, '正在安装已验证的新版…')
+                signing.replace_app(stage, target)
+        finally:
+            subprocess.run(['/usr/bin/hdiutil', 'detach', mount, '-quiet', '-force'],
+                           capture_output=True, timeout=30)
+    return str(target)
 
+
+def _run_macos_self_update(urls, version):
+    try:
+        target_app = _install_macos_release(urls, version)
         _set_update_job('restarting', 100, f'Attune v{version} 安装完成，正在自动重启…')
         # Relaunch updated Attune.app after allowing the UI poll to observe "restarting"
         relaunch_cmd = (
@@ -3543,13 +3513,6 @@ def _run_macos_self_update(urls, version):
         )
     except Exception as e:
         _set_update_job('error', 0, f'更新过程出错：{str(e)[:90]}')
-    finally:
-        if mounted:
-            try:
-                subprocess.run(['hdiutil', 'detach', mnt_dir, '-force', '-quiet'], capture_output=True, timeout=15)
-            except Exception:
-                pass
-        shutil.rmtree(mnt_dir, ignore_errors=True)
 
 
 def _download_update_archive(urls, dest_path, version):
@@ -3848,6 +3811,10 @@ def _pick_home_hot_comment(force_new=False, previous=''):
             pick = random.choice(hots[:6])
             item = {
                 'song_name': song, 'singers': artist,
+                'id': pick.get('id') or '',
+                'platform_id': pick.get('platform_id') or '',
+                'platform_label': pick.get('platform_label') or '',
+                'time_str': pick.get('time_str') or '',
                 'user': pick.get('user') or '乐迷',
                 'avatar': pick.get('avatar') or '',
                 'content': pick.get('content') or '',
@@ -3942,11 +3909,17 @@ def api_bootstrap():
     favs = PLAYLISTS.get_favorite_tracks()
     hist = HISTORY.list()
     taste_snap = TASTE.snapshot()
+    local_items = _background_downloads()
     picks = build_daily_picks(
         charts_data, favorite_tracks=favs, history_tracks=hist,
-        seed_offset=0, taste_profile=taste_snap, target_count=20,
+        seed_offset=0, taste_profile=taste_snap, target_count=24,
+        mode=request.args.get('mode', 'balanced'),
+        playlist_tracks=_collect_all_user_playlist_tracks(),
+        local_tracks=local_items, commented_tracks=USER_COMMENTS.list_all(),
     )
     META_CACHE.put_many(picks.get('tracks') or [])
+    META_CACHE.put_many(picks.get('rediscover') or [])
+    picks['rediscover'] = [PLAYLISTS._public_track(t) for t in picks.get('rediscover', [])]
     picks['updated_str'] = charts_data.get('updated_str', '')
     picks['active_platforms'] = charts_data.get('active_platforms', 0)
 
@@ -3967,7 +3940,6 @@ def api_bootstrap():
         ai_vocal_caps = vocal_ai.runtime_capabilities()
     except Exception:
         ai_vocal_caps = {'available': False}
-    local_items = _scan_local_downloads()
     local_key_counts = {}
     for it in local_items:
         k = it.get('dl_key') or ''
@@ -3996,6 +3968,7 @@ def api_bootstrap():
             'playlists_count': len(pls),
             'history_count': len(hist),
             'local_count': len(local_items),
+            'local_scan_pending': _volume_scan_pending(),
             'my_comments_count': USER_COMMENTS.total_count(),
             'sources_count': len(SUPPORTED_SOURCES),
             'top_artists': top_artists,
@@ -4037,12 +4010,13 @@ def api_stats():
         {'name': k, 'score': v}
         for k, v in sorted(artist_counts.items(), key=lambda kv: -kv[1])[:6]
     ]
-    local_count = len(_scan_local_downloads())
+    local_count = len(_background_downloads())
     return jsonify({
         'favorites_count': len(favs),
         'playlists_count': len(pls),
         'history_count': len(hist),
         'local_count': local_count,
+        'local_scan_pending': _volume_scan_pending(),
         'my_comments_count': USER_COMMENTS.total_count(),
         'sources_count': len(SUPPORTED_SOURCES),
         'top_artists': top_artists,
@@ -4846,15 +4820,34 @@ _GARBAGE_ID3_ARTIST_RE = re.compile(
 )
 
 
+# Only a foreground library operation may populate this process-local snapshot.
+# Keep the root and its rows together so an old directory never supplies a new one.
+_volume_index = ('', ())
+
+
+def _volume_scan_pending():
+    path = SETTINGS.get_configured_download_dir() or DEFAULT_DOWNLOAD_DIR
+    return _mac_volume_path(path) and _volume_index[0] != path
+
+
+def _background_downloads():
+    path = SETTINGS.get_configured_download_dir() or DEFAULT_DOWNLOAD_DIR
+    if not _mac_volume_path(path):
+        return _scan_local_downloads()
+    root, rows = _volume_index
+    return [dict(row) for row in rows] if root == path else []
+
+
 def _scan_local_downloads():
+    global _volume_index
     AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.ape'}
     SKIP_DIRS = {'@eadir', '#recycle', '$recycle.bin', 'system volume information', 'comments'}
-    root_real = os.path.realpath(get_active_download_dir())
+    active_dir = get_active_download_dir()
+    root_real = os.path.realpath(active_dir)
     items = []
     if not os.path.isdir(root_real):
+        _volume_index = ('', ())
         return items
-    if root_real.startswith('/Volumes/'):
-        _clean_macos_appledouble_junk(root_real)
     for dirpath, dirnames, filenames in os.walk(root_real):
         dirnames[:] = [
             d for d in dirnames
@@ -4940,6 +4933,10 @@ def _scan_local_downloads():
                 'mtime': mtime,
             })
     items.sort(key=lambda x: -x['mtime'])
+    if _mac_volume_path(active_dir):
+        _volume_index = (active_dir, tuple(dict(item) for item in items))
+    else:
+        _volume_index = ('', ())
     return items
 
 
@@ -4978,21 +4975,21 @@ def _detect_storage_candidates() -> list:
         {'label': 'Attune 默认目录', 'path': DEFAULT_DOWNLOAD_DIR, 'kind': 'default'},
         {'label': '系统音乐文件夹', 'path': os.path.expanduser('~/Music/Attune'), 'kind': 'music'},
     ]
-    if sys.platform == 'darwin' and os.path.isdir('/Volumes'):
+    if sys.platform == 'darwin':
         skip_prefixes = ('Macintosh HD', 'Preboot', 'Recovery', 'VM', 'Update', 'com.apple.', 'Time Machine')
         try:
+            # List mount names from the local parent only. Do not stat each share.
             for name in sorted(os.listdir('/Volumes')):
-                if not name or name.startswith('.') or any(name.startswith(p) for p in skip_prefixes):
+                if name.startswith(('.',) + skip_prefixes):
                     continue
                 vpath = os.path.join('/Volumes', name)
-                if os.path.isdir(vpath) and not os.path.islink(vpath):
-                    cands.append({
-                        'label': f'外接磁盘 / NAS：{name}',
-                        'path': os.path.join(vpath, 'AttuneMusic'),
-                        'volume_root': vpath,
-                        'kind': 'nas',
-                    })
-        except Exception:
+                cands.append({
+                    'label': f'外接磁盘 / NAS：{name}',
+                    'path': os.path.join(vpath, 'AttuneMusic'),
+                    'volume_root': vpath,
+                    'kind': 'nas',
+                })
+        except OSError:
             pass
     return cands
 
@@ -5106,9 +5103,6 @@ def _migrate_download_library(src_dir: str, dst_dir: str, mode: str = 'move') ->
             _MIGRATE_PROGRESS['active'] = False
             _MIGRATE_PROGRESS['current'] = ''
 
-    if dst_real.startswith('/Volumes/'):
-        _clean_macos_appledouble_junk(dst_real)
-
     if mode == 'move':
         for dirpath, dirnames, filenames in os.walk(src_real, topdown=False):
             if os.path.realpath(dirpath) == src_real:
@@ -5127,19 +5121,20 @@ def _migrate_download_library(src_dir: str, dst_dir: str, mode: str = 'move') ->
 def api_downloads_dir():
     if request.method == 'GET':
         cfg_dir = SETTINGS.get_configured_download_dir()
-        active_dir = get_active_download_dir()
-        mounted, unmounted_vol = _check_macos_volume_mounted(cfg_dir) if cfg_dir else (True, '')
-        tracks = _scan_local_downloads()
+        active_dir = cfg_dir or DEFAULT_DOWNLOAD_DIR
+        deferred = _mac_volume_path(active_dir)
+        tracks = _background_downloads()
         total_bytes = sum(int(t.get('size_bytes') or 0) for t in tracks)
-        usage = _get_disk_usage_info(active_dir)
+        usage = {'free_gb': None, 'total_gb': None} if deferred else _get_disk_usage_info(active_dir)
         return jsonify({
             'ok': True,
             'dir': active_dir,
             'configured_dir': cfg_dir or DEFAULT_DOWNLOAD_DIR,
             'default_dir': DEFAULT_DOWNLOAD_DIR,
             'is_custom': bool(cfg_dir),
-            'nas_unmounted': not mounted,
-            'unmounted_volume': unmounted_vol,
+            'volume_deferred': deferred,
+            'nas_unmounted': None if deferred else False,
+            'unmounted_volume': '',
             'track_count': len(tracks),
             'total_size_mb': round(total_bytes / 1048576, 2),
             'free_gb': usage['free_gb'],
@@ -5163,7 +5158,6 @@ def api_downloads_dir():
             'error': f'未检测到已挂载的存储卷 {unmounted_vol}，请先在访达中连接你的 NAS 或插入外接硬盘后再试',
         }), 400
 
-    prev_dir = get_active_download_dir()
     try:
         os.makedirs(target_dir, exist_ok=True)
         probe_file = os.path.join(target_dir, f'.attune_write_test_{uuid.uuid4().hex[:6]}')
@@ -5174,8 +5168,8 @@ def api_downloads_dir():
         return jsonify({'ok': False, 'error': f'目标目录不可写（请检查文件夹或 NAS 读写权限）：{err}'}), 400
 
     mig_stats = {'migrated': 0, 'skipped': 0, 'bytes': 0, 'errors': []}
-    if migrate_mode in ('move', 'copy') and os.path.realpath(prev_dir) != os.path.realpath(target_dir):
-        mig_stats = _migrate_download_library(prev_dir, target_dir, mode=migrate_mode)
+    if migrate_mode in ('move', 'copy'):
+        mig_stats = _migrate_download_library(get_active_download_dir(), target_dir, mode=migrate_mode)
 
     saved_dir = SETTINGS.set_download_dir(target_dir)
     after_tracks = _scan_local_downloads()
@@ -5383,24 +5377,34 @@ def api_downloads_deduplicate():
 
 
 def _collect_all_user_playlist_tracks() -> list:
-    out = []
-    try:
-        for pl in PLAYLISTS.list_all():
-            if pl.get('system'):
-                continue
-            full = PLAYLISTS.get(pl['id'])
-            if full and full.get('tracks'):
-                out.extend(full['tracks'])
-    except Exception:
-        pass
-    return out
+    # One snapshot of public metadata. Favorites are already weighted separately.
+    return [
+        track
+        for playlist in PLAYLISTS.list_playlists(include_tracks=True)
+        if not playlist.get('system') and playlist.get('id') != PLAYLISTS.FAV_ID
+        for track in playlist['tracks']
+    ]
 
 
 @app.route('/api/charts')
 def api_charts():
     refresh = request.args.get('refresh') in ('1', 'true', 'yes')
     category = (request.args.get('category') or 'all').strip().lower()
-    data = CHARTS.get_charts(force_refresh=refresh)
+    include_lists = request.args.get('platforms') == '1'
+    # Only the chart page needs the individual source lists. Hot searches,
+    # home cards and boot requests keep the smaller composite response.
+    get_charts = CHARTS.with_platform_lists if include_lists and category == 'all' else CHARTS.get_charts
+    data = get_charts(force_refresh=refresh and category in ('all', 'personalized'))
+
+    def source_fields(result):
+        if not include_lists:
+            return {}
+        lists = result.get('platform_lists')
+        if lists:
+            for rows in lists.values():
+                META_CACHE.put_many(rows)
+        return {'platform_lists': lists, 'refresh_failed': bool(result.get('refresh_failed'))}
+
     META_CACHE.put_many(data.get('top100') or data.get('top50') or [])
     META_CACHE.put_many(data.get('extra_pool') or [])
     if category != 'all':
@@ -5412,7 +5416,7 @@ def api_charts():
             taste_profile=TASTE.snapshot(),
             force_refresh=refresh,
             playlist_tracks=_collect_all_user_playlist_tracks() if category == 'personalized' else None,
-            local_tracks=_scan_local_downloads() if category == 'personalized' else None,
+            local_tracks=_background_downloads() if category == 'personalized' else None,
             commented_tracks=USER_COMMENTS.list_all() if category == 'personalized' else None,
         )
         META_CACHE.put_many(cat_res.get('tracks') or [])
@@ -5420,7 +5424,8 @@ def api_charts():
             'date': data.get('date'),
             'updated_at': data.get('updated_at'),
             'updated_str': cat_res.get('updated_str') or data.get('updated_str'),
-            'platform_stats': cat_res.get('platform_stats') or data.get('platform_stats', []),
+            **source_fields(cat_res),
+            'platform_stats': cat_res.get('platform_stats', []),
             'active_platforms': data.get('active_platforms', 0),
             'total_candidates': len(cat_res.get('tracks') or []),
             'category': cat_res['category'],
@@ -5435,6 +5440,7 @@ def api_charts():
         'date': data.get('date'),
         'updated_at': data.get('updated_at'),
         'updated_str': data.get('updated_str'),
+        **source_fields(data),
         'platform_stats': data.get('platform_stats', []),
         'active_platforms': data.get('active_platforms', 0),
         'total_candidates': data.get('total_candidates', 0),
@@ -5466,12 +5472,13 @@ def api_daily():
         taste_profile=TASTE.snapshot(),
         target_count=24,
         playlist_tracks=_collect_all_user_playlist_tracks(),
-        local_tracks=_scan_local_downloads(),
+        local_tracks=_background_downloads(),
         commented_tracks=USER_COMMENTS.list_all(),
         mode=mode,
     )
     META_CACHE.put_many(picks.get('tracks') or [])
     META_CACHE.put_many(picks.get('rediscover') or [])
+    picks['rediscover'] = [PLAYLISTS._public_track(t) for t in picks.get('rediscover', [])]
     picks['updated_str'] = charts_data.get('updated_str', '')
     picks['active_platforms'] = charts_data.get('active_platforms', 0)
     return jsonify(picks)
@@ -5531,7 +5538,7 @@ def api_report():
     events = snap.get('play_events') or []
     hist = HISTORY.list()
     favs = PLAYLISTS.get_favorite_tracks()
-    local_dl = _scan_local_downloads()
+    local_dl = _background_downloads()
     cur_month = datetime.now().strftime('%Y-%m')
 
     # Merge completed events with history fallback so the report is rich even on day 1
@@ -5850,7 +5857,7 @@ def _enrich_user_comments(items):
         if hk and hk not in hist_by_key:
             hist_by_key[hk] = h
     local_by_key = {}
-    for loc in _scan_local_downloads():
+    for loc in _background_downloads():
         lk = make_norm_key(loc.get('song_name', ''), loc.get('singers', ''))
         if lk and lk not in local_by_key:
             local_by_key[lk] = loc
@@ -5943,7 +5950,9 @@ def api_comments():
     base = dict(COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier))
     base['user_comments'] = _enrich_user_comments(USER_COMMENTS.get_for_song(song, artist))
     base['total_mine_count'] = USER_COMMENTS.total_count()
-    base['liked_ids'] = USER_COMMENTS.get_liked_ids()
+    # Only the desktop can import its historic, machine-local comment IDs.
+    base['liked_ids'] = USER_COMMENTS.get_liked_ids() if request.remote_addr in (
+        '127.0.0.1', '::1', '::ffff:127.0.0.1') else []
     return jsonify(base)
 
 
@@ -5980,6 +5989,8 @@ def api_comments_user_delete(cid):
 
 @app.route('/api/comments/like', methods=['POST'])
 def api_comments_like():
+    if request.remote_addr not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+        return jsonify({'ok': False, 'error': '请在当前设备本地点赞'}), 403
     data = request.get_json(force=True, silent=True) or {}
     cid = (data.get('comment_id') or data.get('id') or '').strip()
     if not cid:
@@ -6546,13 +6557,14 @@ def api_resolve():
     force_quality = bool(data.get('force_quality') or data.get('force_refresh'))
     previous = data.get('track') if isinstance(data.get('track'), dict) else {}
     record = REGISTRY.to_persisted(previous.get('token')) if previous.get('token') else None
-    previous_url = (record or {}).get('download_url')
     if record and record.get('track_id') != track_id:
         # A manually selected alternative retains the original queue identity.
         if previous.get('_manualSource') and previous.get('track_id') == track_id:
             record['track_id'] = track_id
         else:
             record = None
+    previous_url = (record or {}).get('download_url')
+    previous_pcm = (REGISTRY.get(previous['token']) or {}).get('pcm_id') if record else None
     record = record or (_find_any_record(track_id, pid=pid) if track_id else None)
     if not record and isinstance(data.get('track'), dict):
         record = data['track']
@@ -6562,8 +6574,16 @@ def api_resolve():
     tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality)
     if not tok or not payload:
         return jsonify({'error': '当前曲目暂无法解析播放链接，请换源或重试'}), 503
-    live_url = (REGISTRY.get(tok) or {}).get('download_url')
-    return jsonify(dict(payload, requested_quality=quality, same_stream=bool(previous_url and previous_url == live_url)))
+    entry = REGISTRY.get(tok) or {}
+    current_pcm = entry.get('pcm_id')
+    comparable = bool(previous_pcm and current_pcm)
+    # A stable URL may serve a new format. Conversely two different CDN URLs
+    # can carry identical FLAC samples. Never return the private ID to clients.
+    changed = (previous_pcm != current_pcm if comparable else
+               any(record.get(k) and payload.get(k) and record[k] != payload[k]
+                   for k in ('ext', 'sample_rate', 'bit_depth', 'channels', 'quality_tier')))
+    return jsonify(dict(payload, requested_quality=quality, same_audio=comparable and not changed,
+                        same_stream=bool(previous_url and previous_url == entry.get('download_url') and not changed)))
 
 
 # ---------------------------------------------------------------------------
@@ -6644,18 +6664,36 @@ def api_stream(token):
         })
 
     upstream_headers = dict(entry['headers'])
+    upstream_headers['Accept-Encoding'] = 'identity'
     if range_header:
         upstream_headers['Range'] = range_header
 
     try:
         up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
                           stream=True, timeout=(5, 18), verify=False)
-        if up.status_code >= 400:
+        if up.status_code not in (200, 206) or _non_audio_response(up.headers):
             up.close()
             return f'upstream status {up.status_code}', 502
     except Exception as err:
         return f'upstream error: {err}', 502
 
+    # Resolve the decoder MIME from the same response as the audio bytes.
+    # A stale FLAC type on a substituted MP3 can fail before playback starts.
+    chunks = iter(up.iter_content(chunk_size=16 * 1024))
+    head = b''
+    cr = up.headers.get('Content-Range', '')
+    if up.status_code == 200 or cr.lower().startswith('bytes 0-'):
+        try:
+            head = _media_start(chunks)
+        except requests.RequestException:
+            up.close()
+            return 'audio stream unavailable', 502
+        if not head or _non_audio_response(up.headers, head):
+            up.close()
+            return 'invalid audio stream', 502
+        total = cr.partition('/')[2] if cr else up.headers.get('Content-Length', '')
+        REGISTRY.observe_stream(token, head[:4096], int(total) if total.isdigit() else 0)
+        ext = aq.inspect_header(head).get('ext') or ext
     resp_headers = {
         'Content-Type': RESULT_EXT_TO_MIME.get(ext, up.headers.get('Content-Type', 'audio/mpeg')),
         'Accept-Ranges': 'bytes',
@@ -6667,15 +6705,9 @@ def api_stream(token):
 
     def generate():
         try:
-            cr = up.headers.get('Content-Range', '')
-            start = (up.status_code == 200 or cr.startswith('bytes 0-'))
-            total = cr.partition('/')[2] if cr else up.headers.get('Content-Length', '')
-            for chunk in up.iter_content(chunk_size=16 * 1024):
-                if chunk:
-                    if start and len(chunk) >= 4:
-                        start = False
-                        REGISTRY.observe_stream(token, chunk[:4096], int(total) if total.isdigit() else 0)
-                    yield chunk
+            if head:
+                yield head
+            yield from chunks
         finally:
             up.close()
 

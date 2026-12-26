@@ -13,7 +13,12 @@ Attune (知音) is built as an independent cross-platform desktop/mobile workspa
 6. **pywebview** — <https://github.com/r0x0r/pywebview> (BSD-3-Clause License, optional Windows/Linux native window shell)
 7. **qrcode-generator 2.0.4** — [Kazuhiko Arase](https://github.com/kazuhikoarase/qrcode-generator), [MIT License](attune/web/vendor/qrcode.LICENSE.txt). Encodes the local pairing address on the desktop.
 8. **jsQR 1.4.0** — [cozmo](https://github.com/cozmo/jsQR), [Apache License 2.0](mobile/www/vendor/jsQR-LICENSE.txt). Offline QR recognition for mobile WebViews.
+9. **PySide6 and Qt 6** — [Qt for Python](https://www.qt.io/qt-for-python). Windows and Linux use PySide6 for the floating lyric window. Linux also uses Qt WebEngine for the player. See the licenses distributed with the corresponding Qt modules and PySide6 packages.
 
+
+## Music service identifiers
+
+Service names and trademarks belong to their respective owners. Attune uses its own illustrated symbols to distinguish sources. These labels and drawings do not imply affiliation or endorsement.
 
 ## Wallpaper gallery
 

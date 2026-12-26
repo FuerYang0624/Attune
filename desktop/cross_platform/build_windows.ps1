@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
 Set-Location -LiteralPath $RepoRoot
 
-python -m pip install -r requirements.txt "pywebview>=6.2.1,<7" pywin32 "pyinstaller>=6.10,<7"
+python -m pip install -r requirements.txt "pywebview>=6.2.1,<7" "PySide6-Essentials>=6.7,<6.10" pywin32 "pyinstaller>=6.10,<7"
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 
 # Give the single EXE a native Windows version, including when downloaded under
@@ -38,6 +38,7 @@ python -m PyInstaller --noconfirm --clean --windowed --onefile --noupx `
   --paths "$RepoRoot" `
   --add-data "$RepoRoot\attune\web;attune/web" `
   --hidden-import "attune.server" `
+  --exclude-module "webview.platforms.qt" `
   --hidden-import "win32timezone" `
   --collect-submodules "attune" `
   --collect-data "webview" `

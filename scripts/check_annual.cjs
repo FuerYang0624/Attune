@@ -42,7 +42,7 @@ function mount({mobile,offline}) {
 async function verify(browser,mobile) {
   const dir = path.resolve(__dirname,'..',mobile?'mobile/www':'attune/web');
   const page = await browser.newPage({serviceWorkers:'block',viewport:{width:mobile?390:1100,height:800}});
-  const html = fs.readFileSync(path.join(dir,'index.html'),'utf8');
+  const html = fs.readFileSync(mobile ? path.join(__dirname,'fixtures/compact-timeline.html') : path.join(dir,'index.html'),'utf8');
   const start = html.indexOf(mobile?'<section id="yearDeck"':'<section id="homeEraCard"');
   assert.ok(start>=0);
   const body = html.slice(start,html.indexOf('</section>',start)+10);
@@ -87,7 +87,7 @@ async function verify(browser,mobile) {
   assert.equal(await page.inputValue('#chartYear'),String(year));
   assert.equal(await page.evaluate(()=>test.calls),0);
   assert.equal(await page.evaluate(()=>AttuneYears[test.year].length),100);
-  console.log('PASS',mobile?'mobile':'desktop','unpublished, invalid, duplicate, rollover, offline and selection retention');
+  console.log('PASS',mobile?'compact fixture':'desktop','unpublished, invalid, duplicate, rollover, offline and selection retention');
   await page.close();
 }
 

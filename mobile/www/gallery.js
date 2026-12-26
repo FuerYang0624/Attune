@@ -459,6 +459,12 @@
   const img = el('.ag-stage img'), status = el('.ag-status');
   let tab='local', topic='', remote=null, pending, loading, selected, selectedBlob, previewUrl;
   let visible=[], cardFocus, busy=false;
+  let onQuotePhoto=null;
+  function setQuoteTarget(callback) {
+    onQuotePhoto=typeof callback==='function' ? callback : null;
+    el('[data-apply]').textContent=onQuotePhoto ? '用作一言配图' :
+      window.AttuneSurface?.flat ? '恢复玻璃并应用' : '设为应用壁纸';
+  }
   const liked = p => stars.some(x => x.id === p.id);
   function star(button, p) {
     button.setAttribute('aria-pressed',String(liked(p)));
@@ -774,9 +780,15 @@
     const label=status.textContent;
     try {
       if (type==='apply') {
-        await window.attuneApplyPhoto(blob,p);
+        const choose=onQuotePhoto;
+        if (choose) {
+          if (await choose(blob,p)===false) return;
+        } else {
+          await window.attuneApplyPhoto(blob,p);
+          window.AttuneSurface?.select('glass');
+        }
         dlg.close();
-        window.toast?.('已设为应用壁纸');
+        window.toast?.(choose ? '已设为一言配图' : '已设为应用壁纸');
       } else {
         const desktop=type==='desktop';
         let result;
@@ -842,7 +854,11 @@
   el('[data-next]').onclick=()=>move(1);
   for (const type of ['save','desktop','apply']) el('[data-'+type+']').onclick=()=>action(type);
   dlg.addEventListener('cancel',e=>{ e.preventDefault(); back(); });
-  dlg.addEventListener('close',()=>{ if (!dlg.open) { stopSearch(); release(); grid.replaceChildren(); } });
+  dlg.addEventListener('close',()=>{
+    if (dlg.open) return;
+    setQuoteTarget(null);
+    stopSearch(); release(); grid.replaceChildren();
+  });
   dlg.addEventListener('keydown',e=>{
     e.stopPropagation();
     if (e.isComposing) return;
@@ -861,8 +877,11 @@
   },{passive:true});
   window.AttuneGallery={
     back, isOpen:()=>dlg.open,
-    async open() {
-      if (dlg.open) return;
+    async open(options) {
+      if (dlg.open || busy) return;
+      // A same-tick reopen can precede the previous dialog's queued close event.
+      stopSearch(); release();
+      setQuoteTarget(options?.onQuotePhoto);
       tab='local';topic='';input.value='';filter.value='all';provider.value='all';uhd.setAttribute('aria-pressed','false');
       img.classList.remove('ag-cover');
       el('.ag-preview').hidden=el('[data-back]').hidden=true;

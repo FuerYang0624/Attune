@@ -8,15 +8,17 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Attune">
   <title>Attune · 知音</title>
+  <script src="./surfaces.js"></script>
   <link rel="icon" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css">
+  <link rel="stylesheet" href="./review-like.css?v=369">
+<link rel="stylesheet" href="./liked-comments.css?v=369">
   <link rel="stylesheet" href="./gallery.css">
   <link rel="stylesheet" href="./search-flow.css">
-<link rel="stylesheet" href="./timeline.css?v=360-chart">
 <link rel="stylesheet" href="./support.css">
+  <link rel="stylesheet" href="./surfaces.css">
 </head>
 <body data-active-tab="player">
   <!-- Ambient Background Layers: Dynamic Cover Color + Blurred Artwork + Optional User Wallpaper -->
@@ -42,6 +44,7 @@
 
   <!-- In-App Horizontal Floating Lyrics Fallback (iOS / Web; Native WindowManager Overlay used on Android) -->
   <div class="inapp-desklrc" id="inAppDeskLrc" hidden>
+    <div class="idl-l2" id="idl0" hidden></div>
     <div class="idl-l1" id="idl1">Attune · 知音</div>
     <div class="idl-l2" id="idl2">高山流水 · 音懂你心</div>
   </div>
@@ -57,23 +60,20 @@
     <!-- ENTRY 1 (LEFT): 发现 — Simplified Dual Search + Daily Recs + Plaza -->
     <!-- ================================================================== -->
     <main class="tab-view" id="viewDiscover">
-      <div class="discover-top-bar">
-        <form class="soda-search-pill" id="searchForm" autocomplete="off">
-          <div class="scope-switch" id="searchScopeTabs" role="group" aria-label="搜索类型">
-            <button type="button" class="active" data-sscope="songs" aria-pressed="true">歌曲</button>
-            <button type="button" data-sscope="playlists" aria-pressed="false">歌单</button>
-          </div>
+      <header class="discover-head">
+        <nav id="discoverSecTabs" aria-label="发现分类">
+          <button type="button" data-dsec="rec" class="active" aria-pressed="true">推荐</button>
+          <button type="button" data-dsec="songs" data-sscope="songs" aria-pressed="false">歌曲</button>
+          <button type="button" data-dsec="plaza" data-sscope="playlists" aria-pressed="false">歌单</button>
+        </nav>
+        <form class="soda-search-pill" id="searchForm" autocomplete="off" role="search">
           <input id="searchInput" type="search" placeholder="歌曲或歌手" aria-label="搜索歌曲或歌手" enterkeyhint="search" autocomplete="off">
           <button type="button" class="s-clear" id="searchClearBtn" hidden aria-label="清除">
             <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
           <button type="submit" class="search-submit" aria-label="搜索"><svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></button>
         </form>
-        <button type="button" class="top-circle-btn" id="discoverScanBtn" title="扫一扫同步电脑" aria-label="扫一扫同步电脑">
-          <svg class="sf" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M5 12h14"/></svg>
-        </button>
-      </div>
-
+      </header>
       <!-- Discover Home Area (Shown when not actively viewing search results) -->
       <div id="discoverHomeArea">
         <!-- Recent Search Chips (Compact, shown only if non-empty) -->
@@ -82,62 +82,9 @@
           <button type="button" class="text-link-sm" id="clearHistBtn">清空</button>
         </div>
 
-        <!-- Qishui-Inspired Underlined Section Switcher: 为你推荐 | 歌单馆 -->
-        <div class="soda-subtabs" id="discoverSecTabs">
-            <button type="button" class="soda-subtab active" data-dsec="rec">发现此刻</button>
-          <button type="button" class="soda-subtab" data-dsec="plaza">歌单馆</button>
-        </div>
-
-        <!-- Section A: 为你推荐 (Atmospheric 2-Column Mood Cards + Daily Picks & Top Charts) -->
         <div id="dsecRec">
-          <section id="yearDeck" class="year-deck" aria-label="音乐时光机" hidden>
-            <header>
-              <h3>音乐时光机</h3>
-              <button type="button" id="yearOpen" aria-haspopup="dialog" aria-label="浏览完整年榜">年榜 <span id="eraCount"></span><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-              <button type="button" id="refreshYears">
-                <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
-                换一批
-              </button>
-            </header>
-            <div id="yearRail" role="group" aria-label="左右滑动选择上榜年份"></div>
-            <div id="yearTracks" role="group" aria-label="上榜歌曲，可左右滑动"></div>
-            <footer>
-              <span id="yearCredit">Hit FM</span>
-              <label class="year-order"><select id="yearOrder" aria-label="时光机排序"><option value="mix">综合</option><option value="rank">原榜</option><option value="taste">偏好</option></select></label>
-              <button type="button" id="playYear">连播这一年</button>
-            </footer>
-          </section>
-          <div class="soda-mood-grid" id="sodaMoodGrid"></div>
-
-          <section class="moment" aria-labelledby="momentTitle">
-            <header class="sec-bar">
-              <h3 id="momentTitle">此刻热听</h3>
-              <span class="muted-sm" id="momentStyle"></span>
-              <button type="button" id="momentNext" class="text-link-sm" aria-label="更换热听风格">换风格</button>
-            </header>
-            <div class="moment-tracks" id="momentTracks" aria-label="左右滑动浏览热听曲目"></div>
-            <article class="moment-review" id="momentReview" hidden>
-              <header>
-                <strong>灵魂热评</strong>
-                <span id="momentByline"></span>
-                <button type="button" class="text-link-sm" id="momentAnother">换一条</button>
-              </header>
-              <blockquote id="momentQuote"></blockquote>
-              <div class="review-footer">
-                <button type="button" class="moment-listen" id="momentListen">
-                  <svg class="sf-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 20 12 7 20Z"/></svg>
-                  <span></span>
-                </button>
-                <button type="button" id="momentLike" class="review-heart" aria-label="仅在本机点赞" aria-pressed="false">
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5a5.6 5.6 0 0 0-8 0 5.6 5.6 0 0 0-8 8l8 8 8-8a5.6 5.6 0 0 0 0-8Z"/></svg>
-                  <span></span>
-                </button>
-              </div>
-            </article>
-          </section>
-
           <div class="sec-bar">
-            <h3>每日精选</h3>
+            <h3 id="discoverListTitle">每日精选</h3>
             <div style="display:flex;gap:8px;align-items:center">
               <button type="button" class="text-link-sm" id="chartRefreshBtn">换一批</button>
               <button type="button" class="pill-action-btn" id="discoverPlayAllBtn">
@@ -147,8 +94,7 @@
             </div>
           </div>
 
-          <div class="h-pills" id="chartTabs">
-            <button type="button" class="h-pill active" data-chart="taste">为你推荐</button>
+          <div class="h-pills" id="chartTabs" hidden>
             <button type="button" class="h-pill" data-chart="hot">热榜 Top 100</button>
             <button type="button" class="h-pill" data-chart="new">华语新歌</button>
             <button type="button" class="h-pill" data-chart="classic">经典老歌</button>
@@ -156,6 +102,7 @@
             <button type="button" class="h-pill" data-chart="cantonese">粤语经典</button>
           </div>
 
+          <div id="discoveryPicks" role="group" aria-label="今天先听" hidden></div>
           <ul class="track-list" id="chartList">
             <li class="empty-box"><span class="spin"></span>正在甄选今日推荐曲目…</li>
           </ul>
@@ -224,25 +171,28 @@
     </main>
 
     <!-- ================================================================== -->
-    <!-- ENTRY 2 (CENTER · DEFAULT HOME): Qishui Immersive Vertical Player  -->
+    <!-- Playback, lyrics and comments -->
     <!-- ================================================================== -->
     <main class="tab-view active" id="viewPlayer">
       <div class="soda-player-shell" id="playerSwipeStage">
-        <!-- Top Bar: Mode Switcher on Left · Desktop Lyrics + Magnifying Glass Search on Right -->
+        <!-- Playback channel, page navigation and tools -->
         <header class="sp-topbar">
-          <button type="button" class="sp-mode-btn" id="playerModeBtn" aria-haspopup="dialog" aria-controls="modeSelectModal" title="切换听歌模式">
+          <div class="sp-top-left">
+            <button type="button" class="sp-mode-btn" id="playerModeBtn" aria-haspopup="dialog" aria-controls="modeSelectModal" title="切换听歌模式">
             <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18M3 12h14M3 18.5h10"/></svg>
-            <span id="playerModeLbl">知音推荐</span>
-            <svg class="sf chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="sp-top-right" role="group" aria-label="播放页工具">
+            </button>
             <button type="button" class="sp-top-ico mob-fx-launch" id="playerFxBtn" aria-label="播放特效" aria-haspopup="dialog" aria-controls="mobFxSheet" hidden>
               <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c.8 6.1 2.5 8 8 8.5-5.5.7-7.1 2.4-8 8.5-.8-6.1-2.5-8-8-8.5C7.5 11.8 9.2 10.1 10 4ZM19 2.5v5m-2.5-2.5h5M19.5 16.5v4m-2-2h4"/></svg>
             </button>
+          </div>
+          <nav class="listen-pages" aria-label="播放页面"></nav>
+          <div class="sp-top-right" role="group" aria-label="播放页工具">
             <button type="button" class="sp-top-ico" id="npDeskLrcLockBtn" hidden title="锁定 / 解锁桌面悬浮歌词">
               <svg class="sf" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>
             </button>
-            <button type="button" class="sp-lrc-pill" id="npDeskLrcBtn" aria-label="桌面歌词" title="开关横排桌面悬浮歌词">词</button>
+            <button type="button" class="sp-lrc-pill" id="npDeskLrcBtn" aria-label="桌面歌词" title="开关横排桌面悬浮歌词">
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="4"/><path d="M6 11h3m3 0h6M6 15h7m3 0h2"/></svg>
+            </button>
             <button type="button" class="sp-top-ico" id="playerSearchBtn" aria-label="搜索音乐" title="搜索歌曲或歌单">
               <svg class="sf" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.25"/><path d="m16 16 5 5"/></svg>
             </button>
@@ -265,10 +215,10 @@
               <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m4 0v6h6M4 14h6v6m4 0v-6h6"/></svg>
             </button>
           </div>
-          <div class="sp-swipe-hint" id="spSwipeHint" aria-label="右滑选模式，上下滑切歌，左滑看歌词">
-            <span><svg class="sf" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>右滑选模式</span>
+          <div class="sp-swipe-hint" id="spSwipeHint" aria-label="右滑队列，上下滑切歌，左滑歌词和评论">
+            <span><svg class="sf" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>右滑队列</span>
             <span><svg class="sf" viewBox="0 0 24 24"><path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/></svg>上下切歌</span>
-            <span><svg class="sf" viewBox="0 0 24 24"><path d="M21 12H3m6-6-6 6 6 6"/></svg>左滑看词</span>
+            <span><svg class="sf" viewBox="0 0 24 24"><path d="M21 12H3m6-6-6 6 6 6"/></svg>左滑歌词</span>
           </div>
           <div class="sp-live-lyrics" id="npLiveLrc" role="button" tabindex="0" aria-label="展开全屏歌词">
             <div class="sp-l1" id="npLrc1">Attune · 知音</div>
@@ -286,7 +236,7 @@
               <button type="button" class="sp-artist-btn" id="npArtist">—</button>
               <button type="button" class="sp-badge" id="npPlayQualBtn" title="切换在线播放音质">音质</button>
               <button type="button" class="sp-badge src" id="npSwitchSrcBtn" title="切换平台音源">
-                <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 3.5 4 7l3.5 3.5M4 7h12a4 4 0 0 1 4 4m-3.5 2.5L20 17l-3.5 3.5M20 17H8a4 4 0 0 1-4-4"/></svg>
+                <span id="npSourceEmblem" aria-hidden="true"><svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 3.5 4 7l3.5 3.5M4 7h12a4 4 0 0 1 4 4m-3.5 2.5L20 17l-3.5 3.5M20 17H8a4 4 0 0 1-4-4"/></svg></span>
                 <span id="npSwitchSrcLbl">音源</span>
               </button>
             </div>
@@ -346,11 +296,8 @@
             <button type="button" class="top-circle-btn" id="mineSearchBtn" aria-label="搜索">
               <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
             </button>
-            <button type="button" class="top-circle-btn accent-ring" id="mineScanBtn" aria-label="扫一扫同步电脑" title="扫一扫同步 Mac / Windows 电脑">
-              <svg class="sf" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M5 12h14"/></svg>
-            </button>
             <button type="button" class="top-circle-btn" id="mineSettingsBtn" aria-label="设置" title="设置与多端同步">
-              <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>设置
             </button>
           </div>
         </div>
@@ -368,6 +315,10 @@
         </div>
       </section>
 
+      <button id="navLikedComments" type="button" aria-haspopup="dialog">
+        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.25 11.2a9 9 0 0 1-9.3 8.8 11 11 0 0 1-3.8-.7l-5.1 1.6 1.4-4.7A8 8 0 0 1 2.75 11.2a9.3 8.8 0 0 1 18.5 0Z"/><path d="M12 15.4 8.6 12a2.35 2.35 0 0 1 3.4-3.25A2.35 2.35 0 0 1 15.4 12Z" fill="currentColor" stroke-width=".65"/></svg><span>赞过的评论</span><span id="navLikedCount">0</span>
+        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
       <!-- Qishui-Inspired Underlined Library Tabs: 歌单 | 收藏 | 下载 | 历史播放 | 我的评论 -->
       <div class="soda-subtabs mine-tabs" id="libTabs">
         <button type="button" class="soda-subtab active" data-lib="playlists">歌单</button>
@@ -451,13 +402,13 @@
   </nav>
 
   <!-- ==================================================================== -->
-  <!-- FULL-SCREEN LYRICS OVERLAY (Image 3 1:1 Qishui Style!)               -->
+  <!-- Synchronized lyrics -->
   <!-- ==================================================================== -->
-  <section class="full-overlay" id="fullLyricsOverlay" hidden>
+  <section class="full-overlay" id="fullLyricsOverlay" aria-label="歌词" hidden>
     <div class="fo-ambient" id="flAmbientBg"></div>
     <div class="fo-inner">
       <header class="fl-top">
-        <button type="button" class="fo-icon-btn" id="flCloseBtn" aria-label="返回">
+        <button type="button" class="fo-icon-btn" id="flCloseBtn" aria-label="返回播放">
           <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
         <div class="fl-song-chip">
@@ -478,6 +429,7 @@
         </button>
       </header>
 
+      <nav class="listen-pages" aria-label="播放页面"></nav>
       <div class="fl-tools-strip" id="flToolsStrip" hidden>
         <button type="button" id="lrcSizeDown">字号 -</button>
         <button type="button" id="lrcSizeUp">字号 +</button>
@@ -513,10 +465,10 @@
   <!-- ==================================================================== -->
   <!-- FULL-SCREEN COMMENTS OVERLAY (Tap Comment Icon -> Full-Screen Page)  -->
   <!-- ==================================================================== -->
-  <section class="full-overlay dark-glass" id="fullCommentsOverlay" hidden>
+  <section class="full-overlay dark-glass" id="fullCommentsOverlay" aria-label="评论" hidden>
     <div class="fo-inner">
       <header class="fc-top">
-        <button type="button" class="fo-icon-btn" id="fcCloseBtn" aria-label="返回">
+        <button type="button" class="fo-icon-btn" id="fcCloseBtn" aria-label="返回歌词">
           <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
         <div class="fc-head-txt">
@@ -526,6 +478,7 @@
         <button type="button" class="btn-ghost btn-sm" id="npCmtReload">刷新</button>
       </header>
 
+      <nav class="listen-pages" aria-label="播放页面"></nav>
       <div class="np-cmt-plats" id="npCmtPlats">
         <button type="button" class="active" data-mcplat="all">全网热评</button>
         <button type="button" data-mcplat="netease">网易云</button>
@@ -539,7 +492,7 @@
 
       <form class="np-cmt-composer" id="npCmtComposerForm" autocomplete="off">
         <div class="np-cmt-inp-wrap">
-          <input type="text" id="npCmtComposerInput" maxlength="300" placeholder="写下此刻听歌感悟，自动记入「我的评论」…">
+          <input type="text" id="npCmtComposerInput" maxlength="300" placeholder="写下感受，存入「我的评论」">
           <button type="submit" class="np-cmt-send" aria-label="发送">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2" fill="currentColor" fill-opacity=".18"/></svg>
           </button>
@@ -557,7 +510,7 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <h2>设置</h2>
-      <span class="ver-pill" data-ver-text>v3.6.4</span>
+      <span class="ver-pill" data-ver-text>v3.6.9</span>
     </header>
 
     <div class="spg-body">
@@ -584,44 +537,66 @@
       <!-- 2. Horizontal Mobile Floating Desktop Lyrics -->
       <div class="card" id="mobDeskLrcCard">
         <div class="card-head">
-          <h2>横排桌面悬浮歌词</h2>
-          <small id="mobDeskLrcHint">切出应用也能悬浮看词</small>
+          <h2>桌面歌词</h2>
+          <small id="mobDeskLrcHint">轻点歌词即可调整</small>
         </div>
         <div class="set-row">
-          <div>
-            <strong>开启横排悬浮歌词</strong>
-            <small id="mobDeskLrcState">首次开启需授予系统悬浮窗权限</small>
-          </div>
+          <div><strong>悬浮显示</strong><small id="mobDeskLrcState"></small></div>
           <button type="button" class="btn-primary btn-sm" id="mobDeskLrcToggle">开启</button>
         </div>
         <div class="set-row">
-          <div><strong>行数排版</strong></div>
-          <div class="seg-mini" id="mobDeskLrcMode">
-            <button type="button" class="active" data-mlrc-mode="double">双行</button>
-            <button type="button" data-mlrc-mode="single">单行</button>
-          </div>
-        </div>
-        <div class="set-row">
-          <div>
-            <strong>位置锁定与触摸穿透</strong>
-            <small id="mobDeskLrcLockDesc">拖动歌词移动，轻点调样式。锁定后点边缘小锁解锁</small>
+          <div><strong>位置锁定</strong>
+            <small id="mobDeskLrcLockDesc">锁定后触摸穿透，点边缘小锁解锁</small>
           </div>
           <button type="button" class="btn-ghost btn-sm" id="mobDeskLrcLock">
             <span id="mobDeskLrcLockLbl">未锁定</span>
           </button>
         </div>
-        <div class="set-row">
-          <div><strong>字号（<span id="mobDeskLrcSizeVal">19</span>sp）</strong></div>
-          <input type="range" id="mobDeskLrcSize" min="14" max="28" step="1" value="19" class="set-slider">
+        <div id="mobDeskSample" aria-label="歌词排版预览">
+          <div id="samplePrev">远山渐入夜</div>
+          <div id="sampleMain">高山流水遇知音</div>
+          <div id="sampleNext">听风穿过松林</div>
         </div>
         <div class="set-row">
-          <div><strong>次行比例（<span id="mobDeskLrcSubVal">82</span>%）</strong></div>
-          <input type="range" id="mobDeskLrcSubScale" min="65" max="100" step="1" value="82" class="set-slider">
+          <strong>行数</strong>
+          <div class="seg-mini" id="mobDeskLrcMode">
+            <button type="button" data-mlrc-mode="single">单行</button>
+            <button type="button" class="active" data-mlrc-mode="double">双行</button>
+            <button type="button" data-mlrc-mode="triple">三行</button>
+          </div>
         </div>
         <div class="set-row">
-          <div><strong>两行间距（<span id="mobDeskLrcGapVal">5</span>dp）</strong></div>
-          <input type="range" id="mobDeskLrcGap" min="0" max="42" step="1" value="5" class="set-slider">
+          <strong>对齐</strong>
+          <div class="seg-mini" id="mobDeskAlign">
+            <button type="button" data-align="left">居左</button>
+            <button type="button" data-align="center">居中</button>
+            <button type="button" data-align="right">居右</button>
+          </div>
         </div>
+        <label class="set-row lrc-range" data-neighbour="">
+          <strong>主行字号<small><span id="mobDeskLrcSizeVal">19</span>sp</small></strong>
+          <input type="range" aria-label="主行字号" id="mobDeskLrcSize" min="14" max="28" step="1" value="19" class="set-slider">
+        </label>
+        <label class="set-row lrc-range" data-neighbour="next">
+          <strong>行距<small><span id="mobDeskLrcGapVal">2</span>dp</small></strong>
+          <input type="range" aria-label="行距" id="mobDeskLrcGap" min="-12" max="42" step="1" value="2" class="set-slider">
+        </label>
+        <label class="set-row lrc-range" data-neighbour="prev">
+          <strong>上句大小<small><span id="mobDeskLrcPrevScaleVal">75</span>%</small></strong>
+          <input type="range" aria-label="上句大小" id="mobDeskLrcPrevScale" min="55" max="100" step="1" value="75" class="set-slider">
+        </label>
+        <label class="set-row lrc-range" data-neighbour="prev">
+          <strong>上句不透明度<small><span id="mobDeskLrcPrevOpacityVal">72</span>%</small></strong>
+          <input type="range" aria-label="上句不透明度" id="mobDeskLrcPrevOpacity" min="10" max="100" step="1" value="72" class="set-slider">
+        </label>
+        <label class="set-row lrc-range" data-neighbour="next">
+          <strong>下句大小<small><span id="mobDeskLrcSubVal">82</span>%</small></strong>
+          <input type="range" aria-label="下句大小" id="mobDeskLrcSubScale" min="55" max="100" step="1" value="82" class="set-slider">
+        </label>
+        <label class="set-row lrc-range" data-neighbour="next">
+          <strong>下句不透明度<small><span id="mobDeskLrcNextOpacityVal">88</span>%</small></strong>
+          <input type="range" aria-label="下句不透明度" id="mobDeskLrcNextOpacity" min="10" max="100" step="1" value="88" class="set-slider">
+        </label>
         <div class="set-row">
           <div><strong>高亮配色</strong></div>
           <div class="swatch-row" id="mobDeskLrcColors">
@@ -638,6 +613,10 @@
       <!-- 3. Audio Quality, Download & Playback Speed -->
       <div class="card" id="mobileAudioSettings">
         <div class="card-head"><h2>播放与下载</h2><small>网易云、QQ音乐优先</small></div>
+        <div class="set-row">
+          <div><strong>启动时自动播放</strong><small>从上次听到的位置继续</small></div>
+          <input type="checkbox" role="switch" id="launchPlay" aria-label="启动时自动播放">
+        </div>
         <div class="set-row">
           <div><strong>在线播放音质</strong></div>
           <div class="seg-mini" id="mobPlayQualSeg">
@@ -691,7 +670,18 @@
       </details>
 
       <div class="card">
-        <div class="card-head"><h2>主题与壁纸</h2><small>外观设置</small></div>
+        <div class="card-head surface-row">
+          <h2>主题与壁纸</h2>
+          <div class="surface-modes" role="group" aria-label="界面风格">
+            <button type="button" data-surface-choice="glass">玻璃</button>
+            <button type="button" data-surface-recall aria-controls="simplePalettes">简约<i aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <div class="surface-choices" id="simplePalettes" role="group" aria-label="简约配色" hidden></div>
+        <p class="surface-note">已暂停全局背景。播放页特效可单独开启。</p>
+        <button type="button" class="mob-fx-launch" id="appFxBtn" aria-controls="mobFxSheet" aria-haspopup="dialog" hidden>
+          <span>全局特效</span><small>发现与我的</small><svg class="sf" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
         <div class="theme-grid" id="themeGridClassic">
           <button type="button" class="th-btn" data-th="jade_tide"><span class="th-dot" style="background:linear-gradient(135deg,#9fcabf,#fcf7ec)"></span>天青玉瓷</button>
           <button type="button" class="th-btn" data-th="silk_dawn"><span class="th-dot" style="background:linear-gradient(135deg,#e9b395,#ffeddf)"></span>杏花微雨</button>
@@ -737,7 +727,7 @@
 
       <!-- 5. Version Update, Coffee & Legal Disclaimer -->
       <div class="card">
-        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.4</small></div>
+        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.9</small></div>
         <div class="set-row">
           <div style="flex:1;min-width:0">
             <strong>自动提醒新版本</strong>
@@ -902,6 +892,8 @@
         <button type="button" id="mobFxClear">全部关闭</button>
         <button type="button" id="mobFxDone" autofocus>完成</button>
       </header>
+      <div class="surface-hint"><span>纯色模式下，全局特效已暂停</span><button type="button" data-restore-glass>恢复玻璃</button></div>
+      <label class="phone-solid-option"><input id="mobPlayerSolid" type="checkbox">简约模式下也显示播放页特效</label>
       <div class="mob-fx-layers" role="group" aria-label="特效图层">
         <button type="button" data-fx-layer="scene">
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M5 12C-7 25 28 11 22 7q-.9-.7-3.8-.6"/></svg>
@@ -979,7 +971,7 @@
   </div>
 
   <!-- QUEUE BOTTOM DRAWER -->
-  <div class="queue-sheet" id="queueSheet" aria-hidden="true">
+  <div class="queue-sheet" id="queueSheet" inert aria-hidden="true">
     <div class="queue-backdrop" id="queueBackdrop"></div>
     <div class="queue-panel">
       <div class="queue-head">
@@ -1113,12 +1105,12 @@
         <strong id="mobLiveQuality">播放后显示实际音频信息</strong>
         <small id="mobQualityHint"></small>
       </div>
-      <p>选择优先音质。切换时若未找到对应版本，将保留当前音频。</p>
+      <p>规格来自音源，系统和耳机输出可能不同。切换失败时保留原音频。</p>
       <div class="pick-pl-list">
         <button type="button" class="pick-pl-item" data-pick-pq="standard"><span><strong>标准音质</strong> · 128kbps</span><small class="muted-sm">省流</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="high"><span><strong>极高音质</strong> · 320kbps</span><small class="muted-sm">推荐</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span><strong>无损音质</strong></span><small class="muted-sm">无损编码</small></button>
-        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res</strong></span><small class="muted-sm">高解析</small></button>
+        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res</strong></span><small class="muted-sm">无损 ≥ 24 bit / 48 kHz</small></button>
       </div>
       <div class="gm-actions">
         <button type="button" class="btn-ghost btn-sm" id="mobPlayQualCancelBtn">关闭</button>
@@ -1147,7 +1139,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.4</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.9</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1161,7 +1153,7 @@
             <path class="steam" d="M17 15c3-3-3-4 0-7"/>
             <path class="steam" d="M23 15c3-3-3-5 0-8"/>
             <path d="M29 19h2.8a4.4 4.4 0 0 1 0 8H28M10 18h19v5a9.5 9.5 0 0 1-19 0ZM9 34h23"/>
-            <path fill="#d99855" stroke="none" d="M19.5 29c-1.3-1-5-3.6-4.3-6 .6-2 3-2.2 4.3-.6 1.3-1.6 3.7-1.4 4.3.6.7 2.4-3 5-4.3 6"/>
+            <path fill="#d99855" stroke="none" d="M19.5 29c-1.3-1-5-3.6-4.3-6 .6-2 3-2.2 4.3-.6 1.3-1.6 3.7-1.4 4.3.6.9 2.4-3 5-4.3 6"/>
           </svg>
           <span>请作者喝杯咖啡<small class="open-codes">点击展开微信和支付宝赞赏码</small><small class="close-codes">感谢支持，点击收起赞赏码</small></span>
           <svg class="coffee-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
@@ -1253,13 +1245,16 @@
   <script src="./weather.js"></script>
   <script src="./fx.js"></script>
   <script src="./updates.js"></script>
-  <script src="./review-like.js"></script>
+  <script src="./launch.js?v=369"></script>
+  <script src="./source-icons.js?v=369"></script>
+  <script src="./like-store.js?v=369"></script>
+<script src="./liked-comments.js?v=369"></script>
+<script src="./review-like.js?v=369"></script>
   <script src="./timeline.js"></script>
-  <script src="./years.js"></script>
   <script src="./search-flow.js"></script>
   <script src="./app.js"></script>
   <script src="./photos.js"></script>
   <script src="./photo_keywords.js"></script>
-  <script src="./gallery.js"></script>
+  <script src="./gallery.js?v=369"></script>
 </body>
 </html>

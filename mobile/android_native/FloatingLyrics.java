@@ -47,10 +47,14 @@ final class FloatingLyrics {
         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
     private static final String[] COLORS = {"#66D9E8","#FBBF24","#34D399","#FB7185","#A78BFA","#FFFFFF"};
     private static final String[] NAMES = {"冰蓝","鎏金","薄荷","樱粉","星紫","纯白"};
-    private static final String[] FIELDS = {"字号","行距","副行","偏移"};
-    // Main size in sp, gap in dp, second line size in %, offset in half-seconds.
-    private static final int[] MIN = {14, 0, 65, -20}, MAX = {28, 42, 100, 20};
-    private final int[] values = {19, 5, 82, 0};
+    // All percentages are independent. Retain the original indices for offset and subScale.
+    private static final String[] FIELDS = {"字号","行距","下句大小","偏移","上句大小","上句可见度","下句可见度"};
+    private static final int[] MIN = {14,-12,55,-20,55,10,10}, MAX = {28,42,100,20,100,100,100};
+    private static final int[] DEFAULTS = {19,2,82,0,75,72,88};
+    private final int[] values = DEFAULTS.clone();
+    private final LinearLayout neighbours;
+    private final TextView alignment;
+    private String align = "center";
     private final Context context;
     private final Listener listener;
     private final SharedPreferences prefs;
@@ -59,7 +63,7 @@ final class FloatingLyrics {
     private final LinearLayout bar, lines;
     private final View grip, handle;
     private final ScrollView settings;
-    private final TextView first, second, mode, number;
+    private final TextView previous, first, second, mode, number;
     private final TextView[] tabs = new TextView[FIELDS.length];
     private final TextView[] palette = new TextView[COLORS.length];
     private final SeekBar slider;
@@ -68,6 +72,8 @@ final class FloatingLyrics {
     private final int slop;
     private boolean visible, expanded, locked, dragging, attached, hasHandle;
     private boolean doubleLine = true;
+    private boolean tripleLine;
+    private int lineIndex = -1;
     private int field;
     private float anchorX, anchorY, handleY;
     private String color = COLORS[0], recordingKey = "";
@@ -114,10 +120,11 @@ final class FloatingLyrics {
         grip = new View(context);
         grip.setBackground(pill(0x88FFFFFF, 2));
         lines.addView(grip, dp(28), dp(3));
+        previous = label("", 16);
         first = label("", 19);
         first.setTypeface(Typeface.DEFAULT_BOLD);
         second = label("", 16);
-        for (TextView text : new TextView[]{first, second}) {
+        for (TextView text : new TextView[]{previous, first, second}) {
             text.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
             text.setEllipsize(TextUtils.TruncateAt.END);
             text.setMaxLines(1);
@@ -135,11 +142,18 @@ final class FloatingLyrics {
         bar.addView(settings, MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout selectors = row(panel);
-        for (int i=0; i<FIELDS.length; i++) {
-            final int id = i;
-            tabs[i] = button(selectors, FIELDS[i], () -> { field = id; renderControls(); });
+        for (int id : new int[]{0,1,3}) {
+            tabs[id] = button(selectors, FIELDS[id], () -> { field = id; renderControls(); });
         }
-
+        alignment = button(selectors, "", () -> {
+            align = align.equals("center") ? "right" : align.equals("right") ? "left" : "center";
+            changed();
+        });
+        neighbours = row(panel);
+        for (int id : new int[]{4,5,2,6}) {
+            tabs[id] = button(neighbours, FIELDS[id], () -> { field = id; renderControls(); });
+            tabs[id].setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        }
         LinearLayout adjust = row(panel);
         stepButton(adjust, -1);
         slider = new SeekBar(context);
@@ -154,7 +168,7 @@ final class FloatingLyrics {
         number = label("", 13);
         number.setTypeface(Typeface.DEFAULT_BOLD);
         number.setContentDescription("点击恢复默认值");
-        number.setOnClickListener(v -> changeValue(new int[]{19,5,82,0}[field]));
+        number.setOnClickListener(v -> changeValue(DEFAULTS[field]));
         adjust.addView(number, dp(58), dp(44));
         stepButton(adjust, 1);
 
@@ -168,7 +182,12 @@ final class FloatingLyrics {
             palette[i] = swatch;
         }
         LinearLayout actions = row(panel);
-        mode = button(actions, "", () -> { doubleLine = !doubleLine; changed(); });
+        mode = button(actions, "", () -> {
+            boolean wasTriple = tripleLine;
+            tripleLine = doubleLine && !wasTriple;
+            doubleLine = !wasTriple;
+            changed();
+        });
         button(actions, "锁定", () -> { locked = true; expanded = false; changed(); });
         button(actions, "收起", () -> { expanded = false; render(); });
         button(actions, "关闭", () -> { dismiss(); changed(); }).setContentDescription("关闭桌面歌词");
@@ -210,31 +229,55 @@ final class FloatingLyrics {
             visible = true;
             locked = data.optBoolean("locked", false);
             if (locked) expanded = false;
-            doubleLine = data.optBoolean("doubleLine", true);
+            tripleLine = data.optBoolean("tripleLine", false);
+            doubleLine = tripleLine || data.optBoolean("doubleLine", true);
             color = data.optString("color", COLORS[0]);
             if (!color.matches("#[a-fA-F0-9]{6}")) color = COLORS[0];
             values[0] = clamp(data.optInt("fontSize", 19), MIN[0], MAX[0]);
-            values[1] = clamp(data.optInt("lineSpacing", 5), MIN[1], MAX[1]);
-            values[2] = clamp((int)Math.round(data.optDouble("subScale", .82) * 100), MIN[2], MAX[2]);
+            values[1] = clamp(data.optInt("lineSpacing", DEFAULTS[1]), MIN[1], MAX[1]);
+            for (int id : new int[]{2,4,5,6}) {
+                String key = id == 2 ? "subScale" : id == 4 ? "prevScale" : id == 5 ? "prevOpacity" : "nextOpacity";
+                values[id] = clamp((int)Math.round(data.optDouble(key, DEFAULTS[id]/100.0)*100), MIN[id], MAX[id]);
+            }
+            align = data.optString("align", "center");
+            if (!align.equals("left") && !align.equals("right")) align = "center";
         }
         if (visible) {
             String key = data.optString("recordingKey", "");
+            int index = data.optInt("lineIndex", -1);
+            String prior = data.optString("previous", "");
+            boolean advance = attached && tripleLine && !dragging && !expanded &&
+                index > 0 && index == lineIndex + 1 && recordingKey.equals(key) &&
+                !prior.isEmpty() && prior.contentEquals(first.getText());
+            lineIndex = index;
             if (incoming >= revision || !recordingKey.equals(key)) {
                 recordingKey = key;
                 values[3] = clamp((int)Math.round(data.optDouble("offsetSeconds", 0) * 2), MIN[3], MAX[3]);
             }
             String line = data.optString("line1", "");
+            previous.setText(prior);
             first.setText(line.isEmpty() ? "Attune · 知音" : line);
             second.setText(data.optString("line2", ""));
             render();
+            if (advance && visible) {
+                for (TextView row : new TextView[]{previous, first, second}) {
+                    row.animate().cancel();
+                    row.setTranslationY(Math.max(dp(7), row.getLineHeight() * .68f));
+                    row.animate().translationY(0f).setDuration(240)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+                }
+            }
         }
         return snapshot().put("ok", visible);
     }
 
     private JSObject snapshot() {
         return new JSObject().put("visible", visible).put("locked", locked)
-            .put("doubleLine", doubleLine).put("fontSize", values[0]).put("lineSpacing", values[1])
+            .put("doubleLine", doubleLine).put("tripleLine", tripleLine)
+            .put("fontSize", values[0]).put("lineSpacing", values[1])
             .put("subScale", values[2] / 100.0).put("offsetSeconds", values[3] / 2.0)
+            .put("prevScale", values[4]/100.0).put("prevOpacity", values[5]/100.0)
+            .put("nextOpacity", values[6]/100.0).put("align", align)
             .put("recordingKey", recordingKey).put("color", color).put("revision", revision);
     }
 
@@ -247,7 +290,6 @@ final class FloatingLyrics {
         int next = clamp(value, MIN[field], MAX[field]);
         if (next == values[field]) return;
         values[field] = next;
-        if (field == 1 || field == 2) doubleLine = true;
         changed();
     }
 
@@ -260,6 +302,13 @@ final class FloatingLyrics {
     }
 
     private void renderControls() {
+        neighbours.setVisibility(doubleLine ? View.VISIBLE : View.GONE);
+        alignment.setText(align.equals("left") ? "居左" : align.equals("right") ? "居右" : "居中");
+        alignment.setContentDescription("对齐方式，当前" + alignment.getText() + "，轻点切换");
+        tabs[4].setVisibility(tripleLine ? View.VISIBLE : View.GONE);
+        tabs[5].setVisibility(tripleLine ? View.VISIBLE : View.GONE);
+        tabs[1].setVisibility(doubleLine ? View.VISIBLE : View.GONE);
+        if ((!doubleLine && field != 3) || (!tripleLine && (field == 4 || field == 5))) field = 0;
         for (int i=0; i<tabs.length; i++) {
             tabs[i].setSelected(i == field);
             tabs[i].setBackground(i == field ? pill(0x303DA9E8, 11) : null);
@@ -274,10 +323,26 @@ final class FloatingLyrics {
         slider.setProgress(values[field] - MIN[field]);
         slider.setContentDescription(field == 3 ? "歌词提前为正，延后为负" : FIELDS[field]);
         String current = field == 3 ? String.format(Locale.ROOT, "%+.1fs", values[3] / 2.0)
-            : values[field] + new String[]{"sp", "dp", "%"}[field];
+            : values[field] + (field == 0 ? "sp" : field == 1 ? "dp" : "%");
         number.setText(current);
         number.setContentDescription(FIELDS[field] + current + "，点击恢复默认值");
-        mode.setText(doubleLine ? "单行" : "双行");
+        mode.setText(tripleLine ? "单行" : doubleLine ? "三行" : "双行");
+        mode.setContentDescription("切换到" + mode.getText() + "歌词");
+    }
+
+    // At a negative gap only consume the empty leading between two glyph runs.
+    // Include an ideograph and descender so sparse punctuation does not shift the window.
+    private int leading(TextView v, boolean below) {
+        Paint paint = v.getPaint();
+        Rect box = new Rect();
+        String text = "国gÉ" + v.getText();
+        paint.getTextBounds(text, 0, text.length(), box);
+        Paint.FontMetricsInt fm = paint.getFontMetricsInt();
+        return Math.max(0, below ? fm.bottom-box.bottom : box.top-fm.top);
+    }
+    private int safeGap(TextView upper, TextView lower, int gap) {
+        if (gap >= 0) return gap;
+        return Math.max(gap, Math.min(0, dp(1)-leading(upper,true)-leading(lower,false)));
     }
 
     private void render() {
@@ -287,11 +352,24 @@ final class FloatingLyrics {
             barParams.width = Math.min(width, safe.width());
             grip.setVisibility(locked ? View.GONE : View.VISIBLE);
             lines.setContentDescription(first.getText() + "，拖动调整位置，点击" + (expanded ? "收起" : "设置"));
+            int gap = dp(values[1]);
             first.setTextSize(TypedValue.COMPLEX_UNIT_SP, values[0]);
             first.setTextColor(Color.parseColor(color));
-            second.setVisibility(doubleLine && second.length() > 0 ? View.VISIBLE : View.GONE);
-            second.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(11f, values[0] * values[2] / 100f));
-            second.setPadding(0, dp(values[1]), 0, 0);
+            int gravity = align.equals("left") ? Gravity.LEFT : align.equals("right") ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL;
+            first.setGravity(gravity | Gravity.CENTER_VERTICAL);
+            previous.setGravity(first.getGravity());
+            second.setGravity(first.getGravity());
+            previous.setVisibility(tripleLine ? View.VISIBLE : View.GONE);
+            previous.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10f, values[0]*values[4]/100f));
+            previous.setAlpha(values[5]/100f);
+            second.setVisibility(tripleLine || (doubleLine && second.length() > 0) ? View.VISIBLE : View.GONE);
+            second.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10f, values[0]*values[2]/100f));
+            second.setAlpha(values[6]/100f);
+            LinearLayout.LayoutParams above = (LinearLayout.LayoutParams)previous.getLayoutParams();
+            LinearLayout.LayoutParams below = (LinearLayout.LayoutParams)second.getLayoutParams();
+            above.bottomMargin = safeGap(previous, first, gap);
+            below.topMargin = safeGap(first, second, gap);
+            lines.requestLayout();
             settings.setVisibility(expanded ? View.VISIBLE : View.GONE);
             if (expanded) renderControls();
             bar.setBackground(locked ? null : pill(expanded ? 0xF51B222E : 0x70202936, 18));
@@ -300,7 +378,7 @@ final class FloatingLyrics {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int textHeight = lines.getMeasuredHeight() + dp(10);
             int room = Math.max(0, safe.height() - textHeight);
-            int controlsHeight = expanded ? Math.min(dp(176), room) : 0;
+            int controlsHeight = expanded ? Math.min(dp(doubleLine ? 220 : 176), room) : 0;
             settings.getLayoutParams().height = controlsHeight;
             barParams.height = Math.min(safe.height(), textHeight + controlsHeight);
             barParams.flags = FLAGS | (locked ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0);
@@ -441,6 +519,10 @@ final class FloatingLyrics {
     }
     private TextView button(LinearLayout row, String text, Runnable onClick) {
         TextView b = label(text, 14);
+        b.setMaxLines(1);
+        if (Build.VERSION.SDK_INT >= 26 && !text.isEmpty()) {
+            b.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,TypedValue.COMPLEX_UNIT_SP);
+        }
         b.setOnClickListener(v -> { onClick.run(); autoCollapse(); });
         row.addView(b, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         return b;

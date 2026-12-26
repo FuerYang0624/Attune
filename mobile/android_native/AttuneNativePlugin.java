@@ -605,7 +605,7 @@ public class AttuneNativePlugin extends Plugin {
 
     // Read the format header in the existing range request. Only a FLAC
     // STREAMINFO block can substantiate a FLAC sample rate and bit depth here.
-    private static void inspectAudioHeader(JSObject out, byte[] b, int length) {
+    static void inspectAudioHeader(JSObject out, byte[] b, int length) {
         if (length < 4) return;
         String magic = new String(b, 0, 4, StandardCharsets.US_ASCII);
         if (length > 10 && magic.startsWith("ID3")) {
@@ -624,6 +624,19 @@ public class AttuneNativePlugin extends Plugin {
             if (sampleRate >= 8000 && sampleRate <= 768000 && bitDepth >= 4) {
                 out.put("sampleRate", sampleRate);
                 out.put("bitDepth", bitDepth);
+                out.put("channels", 1 + ((b[20] & 14) >> 1));
+                long frames = java.nio.ByteBuffer.wrap(b).getLong(18) & 0xfffffffffL;
+                out.put("frames", frames);
+                if (frames > 0) {
+                    StringBuilder tag = new StringBuilder(32);
+                    boolean present = false;
+                    for (int i = 26; i < 42; i++) {
+                        present |= b[i] != 0;
+                        tag.append(Character.forDigit((b[i] & 255) >> 4, 16));
+                        tag.append(Character.forDigit(b[i] & 15, 16));
+                    }
+                    if (present) out.put("pcmTag", tag.toString());
+                }
             }
         } else if ("MAC ".equals(magic)) {
             out.put("codec", "ape");
@@ -633,12 +646,14 @@ public class AttuneNativePlugin extends Plugin {
             if (bytes.getShort(4) < 3980 || start < 52 || start > length - 24) return;
             out.put("sampleRate", bytes.getInt(start + 20));
             out.put("bitDepth", (int) bytes.getShort(start + 16));
+            out.put("channels", (int) bytes.getShort(start + 18));
         } else if (length >= 8 && "ftyp".equals(new String(b, 4, 4, StandardCharsets.US_ASCII))) {
             out.put("codec", "m4a");
         } else if ((b[0] & 255) == 255 && (b[1] & 0xe6) == 0xe2) {
             int version = (b[1] >> 3) & 3, rate = (b[2] >> 2) & 3, idx = (b[2] >> 4) & 15;
             if (version == 1 || rate == 3 || idx == 0 || idx == 15) return;
             out.put("codec", "mp3");
+            out.put("channels", ((b[3] & 192) == 192) ? 1 : 2);
             int[] hz = {44100,48000,32000};
             out.put("sampleRate", hz[rate] / (version == 3 ? 1 : version == 2 ? 2 : 4));
         }
@@ -667,6 +682,14 @@ public class AttuneNativePlugin extends Plugin {
         } catch (Exception e) {
             call.reject("音频通道不可用");
         }
+    }
+
+    @PluginMethod
+    public void audioRouteFormat(PluginCall call) {
+        if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
+            AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
+            call.resolve(client.format(call.getString("url", "")));
+        } else call.resolve(new JSObject());
     }
 
     @PluginMethod
@@ -699,7 +722,7 @@ public class AttuneNativePlugin extends Plugin {
                         if (cl > 32) totalBytes = cl;
                     }
                 }
-                boolean ok = (code == 200 || code == 206) && !ct.startsWith("text/") && !ct.startsWith("image/") && !ct.contains("json");
+                boolean ok = (code == 200 || code == 206) && !AttuneAudioClient.documentType(ct);
                 JSObject ret = new JSObject();
                 ret.put("ok", ok);
                 ret.put("status", code);
@@ -715,7 +738,7 @@ public class AttuneNativePlugin extends Plugin {
                             if (n <= 0) break;
                             got += n;
                         }
-                        if (got < 4 || header[0] == '<' || header[0] == '{') ret.put("ok", false);
+                        if (got < 4 || AttuneAudioClient.documentBody(header, got)) ret.put("ok", false);
                         else inspectAudioHeader(ret, header, got);
                     }
                 }
@@ -980,12 +1003,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.4");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.9");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.4");
-            ret.put("versionCode", 30604);
+            ret.put("versionName", "3.6.9");
+            ret.put("versionCode", 30609);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1038,7 +1061,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.4");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.9");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

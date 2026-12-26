@@ -123,8 +123,12 @@ def _open_window(url):
                 # Legacy Internet Explorer cannot run Attune's JavaScript.
                 raise RuntimeError("WebView2 unavailable")
 
-        window = webview.create_window("Attune · 知音", url, width=1240, height=790,
+        window = webview.create_window("Attune · 知音", url + "?desktop=1", width=1240, height=790,
                                        min_size=(960, 640), text_select=True)
+        if sys.platform in ("win32", "linux"):
+            from lyrics_bridge import register_lyrics
+
+            register_lyrics(window, url)
         if sys.platform == "win32":
             from windows_wallpaper import register_wallpaper
 
@@ -133,6 +137,9 @@ def _open_window(url):
         if WINDOWS_APP:
             profile = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Attune" / "WebView"
             webview.start(private_mode=False, storage_path=str(profile))
+        elif sys.platform == "linux":
+            profile = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "Attune" / "WebView"
+            webview.start(gui="qt", private_mode=False, storage_path=str(profile))
         else:
             webview.start()
     except Exception:

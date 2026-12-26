@@ -6,16 +6,11 @@ async function exercise({mobile, reloaded}) {
   const track = {song_name:'fixture', singers:'test'};
   const pair = [0,1].map(i=>({user:'anon',content:'test '+i,liked:51,liked_count:51,id:'ne:'+i}));
   if (mobile) {
-    activeTab = 'discover';
-    E.fetchNetEasePlaylist = async()=>({tracks:[track]});
-    E.fetchNetEaseComments = async()=>({hot:pair});
-    $('#momentNext').click();
-    await flush();
-    // Normalize the starting item across half-hour boundaries.
-    if ($('#momentQuote').textContent!==pair[0].content) $('#momentAnother').click();
-    check(!$('#momentReview').hidden,'fixture review loaded');
+    mobCmtData={hot:pair};
+    renderMobComments(track);
+    check(!$('#momentReview'),'no featured review on mobile');
   } else renderHomeComment({...track,...pair[0],id:null});
-  const button=$(mobile?'#momentLike':'#homeCmtLike');
+  let button=$(mobile?'[data-mlike]':'#homeCmtLike');
   let sent=0;
   window.fetch=async()=>{++sent;return Response.json({});};
   navigator.sendBeacon=()=>{++sent;return false;};
@@ -25,7 +20,11 @@ async function exercise({mobile, reloaded}) {
     check(button.title.includes('本机'),'local-only label');
   };
   const display=index=>{
-    if (mobile) $('#momentAnother').click();
+    if (mobile) {
+      mobCmtData={hot:[pair[index]]};
+      renderMobComments(track);
+      button=$('[data-mlike]');
+    }
     else renderHomeComment({...track,...pair[index],id:null});
   };
   state(reloaded);

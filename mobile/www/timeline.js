@@ -36,15 +36,16 @@
   }
   const cache = memo(128, 1800000, Boolean);
   const clean = s => String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  function phoneArtwork(track) {
+  function phoneArtwork(track, current) {
     const key = track.song_name + ' ' + String(track.singers || '').split(/[/+&、]/)[0].trim();
-    return cache.read(key, () => findArtwork(track,key));
+    return cache.read(key, () => findArtwork(track,key,current));
   }
-  async function findArtwork(track, key) {
+  async function findArtwork(track, key, current) {
     const E = window.AttuneEngine;
     const artist = clean(track.singers);
     const title = clean(track.song_name);
     for (const lookup of [E.searchQQDirect, E.searchKuwo]) {
+      if (current && !current()) return '';
       if (!lookup) continue;
       const rows = await lookup(key, 6).catch(() => []);
       const match = rows.find(t => {
@@ -59,6 +60,10 @@
     }
     return '';
   }
+  function coverOnly(url,mobile) {
+    if (!url || /\.(?:m4a|mp3|flac|ape|ogg|opus|wav|aac|m3u8)(?:[?#]|$)/i.test(url)) return false;
+    return mobile ? /^https?:\/\//i.test(url) : /^\/(?:api\/cover(?:\/|-url\?)|static\/)/.test(url);
+  }
 
   // No player methods, stream URLs or audio elements enter this work queue.
   // Active work keeps its slot when the user skips so rapid skips cannot
@@ -68,8 +73,7 @@
     async function sleeve(track, current) {
       const url = mobile ? track.cover_url || await phoneArtwork(track) : artwork(track);
       if (!url || !current() || !canPrefetch() || !ready()) return;
-      if (mobile ? !/^https?:\/\//i.test(url) || /\.(?:m4a|mp3|flac|ape|ogg|wav)(?:[?#]|$)/i.test(url)
-          : !/^\/(?:api\/cover(?:\/|-url\?)|static\/)/.test(url)) return;
+      if (!coverOnly(url,mobile)) return;
       await covers.read(url, async () => {
         const image = new Image();
         image.decoding = 'async';
@@ -113,6 +117,9 @@
       }
       pump();
     }
+    // The dial receives schedule from both wrappers. Speculative artwork has
+    // lower priority than the playing track and any pending queue metadata.
+    schedule.idle = () => !active && ready();
     return {schedule, cancel:()=>{ lanes.queue=[]; lanes.chart=[]; }};
   }
 
@@ -316,6 +323,101 @@
     years.forEach(y => $('chartYear').appendChild(new Option(y+' 年',y)));
     const waiting = new Set();
     const cards = new WeakMap();
+    // Keep a small number of decoded sleeves, not entire years. Moving a
+    // detached Image into the new strip also works with no-store cover URLs.
+    const decoded = new Map();
+    const artKey = t => JSON.stringify([t.song_name,t.singers]);
+    function cached(track) {
+      const key=artKey(track), hit=decoded.get(key);
+      if (hit && hit.expires>Date.now()) return hit;
+      if (hit) decoded.delete(key);
+    }
+    function remember(track, image, url) {
+      const key=artKey(track);
+      decoded.delete(key);
+      decoded.set(key,{image,url,expires:Date.now()+900000});
+      if (decoded.size>(mobile ? 18 : 36)) decoded.delete(decoded.keys().next().value);
+    }
+    function reuse(track,node) {
+      const hit=cached(track);
+      if (!hit) return false;
+      track.cover_url=hit.url;
+      if (hit.image.isConnected) return false;
+      node.append(hit.image);
+      return true;
+    }
+    async function decode(url,task) {
+      const img = new Image();
+      img.decoding='async';
+      img.alt='';
+      img.referrerPolicy='no-referrer';
+      img.fetchPriority='low';
+      if (task) task.image=img;
+      const timeout=setTimeout(()=>img.removeAttribute('src'),task ? 6500 : 12500);
+      try {
+        img.src=url;
+        await img.decode();
+        return img;
+      } finally { clearTimeout(timeout); }
+    }
+    function yearTracks(y) {
+      return ordered(catalog[y].map(([song_name,singers],i) => {
+        const common = {song_name,singers,chartRank:i+1};
+        return mobile ? {...common,id:'hitfm-'+y+'-'+(i+1), source:'hitfm'} :
+          {...common,track_id:'hitfm:chart:'+y+':'+(i+1), needs_resolve:true};
+      }),sort.value,profile);
+    }
+
+    let ahead, aheadTimer, idleHandle, inFlight, directionHint=1;
+    const canWarm=()=>canPrefetch() && (visible || popup.open);
+    const free=()=>!active && !timer && !waiting.size && !checking && !swiping &&
+      !rail.hasAttribute('data-gliding') && !list.hasAttribute('data-gliding') &&
+      (!prefetch?.idle || prefetch.idle());
+    function wake(delay=780) {
+      clearTimeout(aheadTimer);
+      if (idleHandle) window.cancelIdleCallback?.(idleHandle);
+      idleHandle=0;
+      if (!canWarm() || (inFlight && inFlight.generation!==generation)) {
+        inFlight?.image?.removeAttribute('src');
+      }
+      if (!canWarm() || inFlight || ahead?.length===0) return;
+      aheadTimer=setTimeout(()=>{
+        if (window.requestIdleCallback) idleHandle=requestIdleCallback(warmNext);
+        else warmNext();
+      },delay);
+    }
+    function warmNext() {
+      idleHandle=0;
+      if (!canWarm() || inFlight) return;
+      if (!free()) { wake(1200); return; }
+      if (!ahead) {
+        const neighbours=[index+directionHint,index-directionHint].filter(i=>years[i]).map(i=>yearTracks(years[i]));
+        const size=Math.min(mobile ? 3 : 5,Math.ceil(list.clientWidth/(cardStep()||1)));
+        ahead=[];
+        for (let i=0;i<size;i++) for (const year of neighbours) ahead.push(year[i]);
+      }
+      while (ahead.length && cached(ahead[0])) ahead.shift();
+      if (!ahead.length) return;
+      const track=ahead.shift();
+      const task=inFlight={generation,key:artKey(track)};
+      const valid=()=>task.generation===generation && canWarm() && free();
+      task.done=(async()=>{
+        const url=mobile ? await phoneArtwork(track,valid) : artwork(track);
+        if (!valid() || !coverOnly(url,mobile)) return;
+        const img=await decode(url,task);
+        if (valid()) remember(track,img,url);
+      })().catch(()=>{}).finally(()=>{
+        inFlight=null;
+        wake(task.generation===generation ? 320 : 780);
+      });
+    }
+    const resume=()=>wake();
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
+    window.addEventListener('offline',resume);
+    navigator.connection?.addEventListener?.('change',resume);
+    list.addEventListener('scroll',resume,{passive:true});
+    rail.addEventListener('scroll',resume,{passive:true});
     let dwell, interest=0;
     function leave() { clearTimeout(dwell); interest++; }
     function hover(btn, i) {
@@ -334,18 +436,19 @@
       const gen = generation;
       active++;
       try {
+        // A year change may coincide with the phone's first provider lookup.
+        // Let it settle so an interrupted lookup can still fall back normally.
+        if (inFlight?.key===artKey(track)) {
+          await inFlight.done;
+          if (gen!==generation || !node.isConnected || reuse(track,node)) return;
+        }
         const url = track.cover_url || (mobile ? await phoneArtwork(track) : artwork(track));
         if (!url || gen !== generation || !node.isConnected) return;
-        const img = new Image();
-        img.decoding = 'async';
-        img.alt = '';
-        img.referrerPolicy = 'no-referrer';
-        img.fetchPriority = 'low';
-        img.src = url;
-        await img.decode();
+        const img=await decode(url);
         if (gen !== generation || !node.isConnected) return;
         node.append(img);
         track.cover_url = url;
+        remember(track,img,url);
       } catch { /* Keep a readable typographic sleeve when the album is unavailable. */ }
       finally { active--; pump(); }
     }
@@ -379,7 +482,7 @@
       btn.children[2].textContent = track.singers;
       btn.children[3].textContent = String(track.chartRank).padStart(2,'0');
       cards.set(art,track);
-      observer.observe(art);
+      if (!reuse(track,art)) observer.observe(art);
       btn.onpointerenter = e => { if (e.pointerType==='mouse') hover(btn,i); };
       btn.onpointerleave = e => { if (e.pointerType==='mouse') leave(); };
       btn.onfocus = () => hover(btn,i);
@@ -445,16 +548,14 @@
     function render(direction=0) {
       const y = years[index];
       generation++;
+      ahead=null;
+      directionHint=direction || 1;
+      wake();
       observer.disconnect();
       waiting.clear();
       clearTimeout(timer);
       timer = setTimeout(() => { timer = null; pump(); }, 185);
-      const data = catalog[y].map(([song_name,singers],i) => {
-        const common = {song_name,singers,chartRank:i+1};
-        return mobile ? {...common,id:'hitfm-'+y+'-'+(i+1), source:'hitfm'} :
-          {...common,track_id:'hitfm:chart:'+y+':'+(i+1), needs_resolve:true};
-      });
-      tracks = ordered(data,sort.value,profile);
+      tracks = yearTracks(y);
       list.replaceChildren(...tracks.map((track,i)=>trackButton(track,i,false)));
       trackMotion.to(0,true);
       if (!reduced.matches && direction && !popup.open) {
@@ -493,6 +594,7 @@
     function openChart() {
       query.value='';
       popup.showModal();
+      wake();
       updateChart();
       checkAnnual();
       if (!mobile) query.focus();
@@ -516,6 +618,7 @@
       if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) popup.close();
     });
     popup.addEventListener('close',()=>{
+      wake();
       for (const node of rows.querySelectorAll('.year-art')) {
         observer.unobserve(node);
         waiting.delete(node);
@@ -586,6 +689,7 @@
     };
     new IntersectionObserver(([entry])=>{
       visible = entry.isIntersecting;
+      wake();
       if (visible) setTimeout(()=>checkAnnual(),1200);
     }).observe(rail);
     document.addEventListener('visibilitychange',()=>checkAnnual());

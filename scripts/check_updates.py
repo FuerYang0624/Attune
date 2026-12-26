@@ -44,6 +44,17 @@ def check():
                     worker.assert_not_called()
         manifest.update(version='87.0.1-beta', tag_name='v87.0.1', prerelease=True)
         assert not client.get('/api/check-update').get_json()['has_update']
+    # The branch may advance before the Actions build publishes all binaries.
+    manifest.update(version='88.0.0', prerelease=False)
+    stable = dict(tag_name='v87.0.1', assets=[{'name': 'Attune-Windows-x64.zip'}])
+    def fetch_release(url, **kwargs):
+        if 'api.github.com/' in url:
+            return SimpleNamespace(headers={}, status_code=200, json=lambda: stable)
+        return response
+    with patch.object(server.requests, 'get', side_effect=fetch_release), patch.object(server, 'sys', SimpleNamespace(platform='win32')):
+        assert client.get('/api/check-update').get_json()['latest_version'] == '87.0.1'
+        stable['assets'].clear()
+        assert not client.get('/api/check-update').get_json()['has_update']
     folder = Path.home() / 'Downloads'
     first = folder / f'Attune-v{version}-Linux'
     first.mkdir(parents=True)

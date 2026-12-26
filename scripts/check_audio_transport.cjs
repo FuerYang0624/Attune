@@ -37,14 +37,20 @@ function installBridge(bytes) {
   const native = {
     async probeAudioUrl({url}) {
       test.probes.push(url);
+      if (test.mode === 'downgrade') return {ok:true,codec:'flac',bitDepth:24,sampleRate:96000,finalUrl:url};
       return {ok:true, codec:'wav', contentType:'audio/wav', sampleRate:16000, bitDepth:16,
         totalBytes:bytes, finalUrl:url};
+    },
+    async audioRouteFormat() {
+      if (test.mode === 'downgrade') return {codec:'wav',contentType:'audio/wav',
+        sampleRate:16000,bitDepth:16,totalBytes:bytes};
+      return {};
     },
     async openAudioRoute({url,diagnostic}) {
       test.routes.push(diagnostic ? 'diagnostic' : url);
       if (diagnostic) return {url:file('diagnostic')};
       if (test.mode === 'reject') throw new Error('bridge unavailable');
-      return {url:file(test.mode === 'native' ? 'native' : 'fail/native')};
+      return {url:file(['native','downgrade'].includes(test.mode) ? 'native' : 'fail/native')};
     },
   };
   // Keep the actual engine resolver and stub only the provider's JSON response.
@@ -75,10 +81,43 @@ async function checkStarted(page, name) {
   }, name);
 }
 
+// A MediaElementAudioSourceNode permanently captures its element. Navigate
+// between real silent WAVs and check that the replacement keeps its clock.
+async function checkDirectDesktop(browser) {
+  const page = await launchApp(browser, 'attune/web');
+  await page.route('https://offline.invalid/api/downloads/stream/**', respond);
+  await page.evaluate(() => {
+    playQueue = ['one','two'].map(id => ({song_name:id, singers:'Fixture', track_id:id,
+      is_local:true, local_path:id+'.wav', duration_sec:2, ext:'wav'}));
+    audio.volume=.38;
+    window.AttuneFX.setMode('warp_gate');
+    return playAtIndex(0);
+  });
+  await page.waitForFunction(() => audio.currentTime > .08, null, {timeout:4000});
+  await page.evaluate(() => {
+    check(!audioCtx && !audio.paused,'initial system playback');
+    window.firstMedia = audio;
+    $('#liveSpectrum').click();
+    check(audioCtx && spectrumTap && !audio.paused,'enable analysis while playing');
+    $('#playOriginalBtn').click();
+    check(audio === window.firstMedia && !audio.paused && !spectrumTap,'remain on same recording until next source');
+    return playAtIndex(1,.25);
+  });
+  await page.waitForFunction(() => audio.currentTime > .32, null, {timeout:4000});
+  await page.evaluate(() => {
+    check(audio !== window.firstMedia && !audioCtx && !audio.error && !audio.paused,'restored system playback');
+    check(audio.currentSrc.endsWith('/two.wav') && queueIndex===1 && audio.volume===.38,'next item, seek and volume');
+    audio.pause();
+  });
+  await page.close();
+  console.log('PASS desktop system playback, opt-in mixer, uninterrupted bypass and next track on a fresh media element');
+}
+
 (async () => {
   const browser = await chromium.launch({channel:'chrome',
     args:['--disable-background-networking','--autoplay-policy=no-user-gesture-required']});
   try {
+    await checkDirectDesktop(browser);
     const page = await launchApp(browser, 'mobile/www');
     await page.setViewportSize({width:390, height:844});
     await page.route('https://offline.invalid/test-audio/**', respond);
@@ -106,6 +145,13 @@ async function checkStarted(page, name) {
     }
     assert.equal(await page.evaluate(() => testAudio.routes.length),3);
     console.log('PASS real media clock, native route, direct fallback on bridge rejection and HTTP error');
+
+    await start('downgrade');
+    await checkStarted(page,'native');
+    assert.ok(await page.evaluate(() => currentStream.observed && currentStream.codec==='wav' &&
+      currentStream.bitDepth===16 && !currentStream.verifiedLossless && currentStream.quality!=='hires' &&
+      !$('#npPlayQualBtn').classList.contains('is-hires')));
+    console.log('PASS actual route overrides stale 24-bit probe');
 
     await start('fail');
     await page.evaluate(() => {

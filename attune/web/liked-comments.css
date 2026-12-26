@@ -1,0 +1,141 @@
+#likedCommentsDialog {
+  --lc-bg:var(--surface-strong,var(--menu-bg,#191c2a));
+  --lc-gutter:clamp(18px,3vw,32px);
+  --lc-muted:var(--muted);
+  --lc-muted:color-mix(in srgb,var(--text) 67%,var(--lc-bg));
+  --lc-tint:color-mix(in srgb,var(--text) 4.5%,transparent);
+  position:fixed;inset:0;margin:auto;padding:0;
+  width:min(814px,94vw);height:min(880px,89vh);max-width:none;max-height:none;
+  overflow:hidden;border:1px solid var(--line-2);border-radius:25px;
+  background:radial-gradient(ellipse at 3% 0,var(--accent-soft),transparent 38%),var(--lc-bg);
+  color:var(--text);box-shadow:0 22px 100px #050c2038,0 4px 14px #050c2017;
+  font:inherit;font-size:14px;text-align:left;-webkit-app-region:no-drag;
+}
+#likedCommentsDialog,#likedCommentsDialog *{box-sizing:border-box}
+#likedCommentsDialog[open]{display:flex;flex-direction:column}
+#likedCommentsDialog:not([open]),#likedCommentsDialog [hidden],#likedCommentsDialog .lc-error:empty{display:none!important}
+#likedCommentsDialog::backdrop{background:#0b10285c;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#likedCommentsDialog :is(header,footer){position:static;background:none;border:none}
+#likedCommentsDialog :is(button,input,select){font:inherit;color:inherit;background:transparent;cursor:pointer;border:none;margin:0;padding:0;letter-spacing:normal}
+#likedCommentsDialog button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;border-radius:11px}
+#likedCommentsDialog button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#likedCommentsDialog svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#likedCommentsDialog :is(.lc-unlike,.lc-heading i,.lc-play,.lc-empty) svg{stroke:none;fill:currentColor}
+#likedCommentsDialog :is(.lc-heading,.lc-tools,.lc-tools label,.lc-top,.lc-author,footer){display:flex;align-items:center;gap:10px;min-width:0}
+#likedCommentsDialog header{padding:21px var(--lc-gutter) 17px;flex:none;border-bottom:1px solid var(--line)}
+#likedCommentsDialog h2{margin:0;color:inherit;font-size:21px;line-height:1.3;letter-spacing:.015em;font-weight:660}
+#likedCommentsDialog :is(.lc-count,.lc-author time,.lc-liked,small){font-size:12px;color:var(--lc-muted);font-variant-numeric:tabular-nums}
+#likedCommentsDialog :is(.lc-heading i,.lc-empty i,.lc-art){display:grid;place-items:center;flex:none}
+#likedCommentsDialog .lc-heading i{color:var(--love,#ec5777)}
+#likedCommentsDialog .lc-heading svg{width:23px;height:23px}
+#likedCommentsDialog :is(.lc-close,.lc-unlike){margin-left:auto;width:36px;height:36px;color:var(--lc-muted);border-radius:50%}
+#likedCommentsDialog .lc-close{margin-right:-5px;background:var(--lc-tint)}
+#likedCommentsDialog .lc-close svg{width:18px;height:18px}
+#likedCommentsDialog .lc-tools{margin-top:16px}
+#likedCommentsDialog .lc-tools label{
+  position:relative;flex:1;min-height:42px;padding:0 13px;
+  color:var(--lc-muted);background:var(--lc-tint);border:1px solid var(--line);border-radius:13px;
+}
+#likedCommentsDialog .lc-tools label:focus-within{border-color:var(--accent)}
+#likedCommentsDialog :is(input,select){outline:none;min-width:0;min-height:40px;color:var(--text);font-size:14px}
+#likedCommentsDialog input{flex:1;cursor:text;user-select:text;-webkit-user-select:text;border-radius:0}
+#likedCommentsDialog input::placeholder{color:var(--lc-muted);opacity:.94}
+#likedCommentsDialog label.lc-sort{padding:0;flex:none}
+#likedCommentsDialog select{padding:0 33px 0 14px;appearance:none;-webkit-appearance:none;font-weight:550;font-size:13px}
+#likedCommentsDialog option{background:Canvas;color:CanvasText}
+#likedCommentsDialog .lc-sort svg{position:absolute;right:11px;width:16px;height:16px;pointer-events:none}
+#likedCommentsDialog .lc-scroll{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:4px var(--lc-gutter) 24px;outline:none;scroll-padding-top:15px;
+}
+#likedCommentsDialog article{position:relative;margin:0;padding:17px 0 20px}
+#likedCommentsDialog article+article{border-top:1px solid var(--line-2)}
+#likedCommentsDialog .lc-author{flex-wrap:wrap;column-gap:9px;row-gap:4px}
+#likedCommentsDialog .lc-author strong{font-size:14px;font-weight:620;overflow-wrap:anywhere}
+#likedCommentsDialog .lc-platform{font-size:11px;color:var(--accent);padding:3px 7px;line-height:1.35;background:var(--accent-soft);border-radius:6px;overflow-wrap:anywhere}
+#likedCommentsDialog .lc-unlike{color:var(--love,#ec5777);margin-right:-6px}
+#likedCommentsDialog .lc-unlike:disabled{opacity:.45}
+#likedCommentsDialog blockquote{
+  margin:5px 0 0;padding:0;border:0;font:inherit;font-size:16px;line-height:1.8;color:var(--text);
+  overflow-wrap:anywhere;white-space:pre-wrap;-webkit-user-select:text;user-select:text;cursor:text;
+}
+#likedCommentsDialog blockquote:not(.lc-full){display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#likedCommentsDialog .lc-toggle{color:var(--accent);min-height:30px;font-size:13px}
+#likedCommentsDialog footer{margin-top:14px;gap:10px}
+#likedCommentsDialog .lc-art{position:relative;width:40px;height:40px;border-radius:10px;overflow:hidden;color:var(--accent);background:var(--accent-soft)}
+#likedCommentsDialog .lc-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#likedCommentsDialog .lc-track{min-width:0;flex:1;line-height:1.4}
+#likedCommentsDialog .lc-track :is(strong,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#likedCommentsDialog .lc-track strong{font-size:14px;font-weight:590}
+#likedCommentsDialog .lc-track small{margin-top:2px}
+#likedCommentsDialog .lc-liked{flex:none;margin-right:6px}
+#likedCommentsDialog .lc-play{
+  min-height:36px;padding-inline:14px;font-size:13px;font-weight:590;
+  color:var(--accent);background:var(--accent-soft);border-radius:18px;font-variant-numeric:tabular-nums;
+}
+#likedCommentsDialog .lc-play svg{width:14px;height:14px}
+#likedCommentsDialog .lc-more,#likedCommentsDialog .lc-empty button{
+  display:flex;margin:8px auto 0;min-height:40px;font-size:14px;padding-inline:18px;background:var(--lc-tint);color:var(--accent);
+}
+#likedCommentsDialog .lc-empty{min-height:72%;display:grid;justify-items:center;align-content:center;gap:10px;text-align:center}
+#likedCommentsDialog .lc-empty i{color:var(--love,#ec5777);width:58px;height:58px;border-radius:21px;background:var(--lc-tint);margin-bottom:6px}
+#likedCommentsDialog .lc-empty svg{width:30px;height:30px}
+#likedCommentsDialog .lc-empty strong{font-size:17px}
+#likedCommentsDialog .lc-empty p{margin:0;line-height:1.55;color:var(--lc-muted)}
+#likedCommentsDialog .lc-error{padding:10px var(--lc-gutter);color:var(--danger,var(--love));font-size:13px}
+@media (hover:hover) {
+  #likedCommentsDialog button:hover{background:var(--lc-tint)}
+  #likedCommentsDialog .lc-play:hover{background:var(--accent);color:var(--on-accent,var(--btn-ink,#fff))}
+}
+@media (max-width:620px), (max-height:480px) {
+  #likedCommentsDialog{
+    --lc-gutter:max(16px,var(--native-side,0px));
+    width:100vw;height:100vh;height:100dvh;max-height:100%;border:0;border-radius:0;
+    padding-top:var(--safe-t,env(safe-area-inset-top,0px));
+  }
+  #likedCommentsDialog header{padding-block:8px 12px}
+  #likedCommentsDialog .lc-heading{gap:7px}
+  #likedCommentsDialog h2{font-size:18px}
+  #likedCommentsDialog .lc-heading i svg{width:21px;height:21px}
+  #likedCommentsDialog .lc-tools{gap:7px;margin-top:9px}
+  #likedCommentsDialog .lc-tools label:first-child{gap:7px;padding-inline:10px}
+  #likedCommentsDialog input{font-size:16px}
+  #likedCommentsDialog input::placeholder{font-size:13px}
+  #likedCommentsDialog select{font-size:12px;padding-inline:10px 26px}
+  #likedCommentsDialog .lc-sort svg{right:7px}
+  #likedCommentsDialog .lc-scroll{padding-bottom:calc(16px + var(--safe-b,env(safe-area-inset-bottom,0px)))}
+  #likedCommentsDialog .lc-author{gap:5px 9px}
+  #likedCommentsDialog .lc-author time{width:100%;font-size:11px}
+  #likedCommentsDialog :is(.lc-close,.lc-unlike){width:44px;height:44px;margin-right:-9px;background:transparent}
+  #likedCommentsDialog :is(.lc-unlike,.lc-close) svg{width:20px;height:20px}
+  #likedCommentsDialog article{padding-block:10px 15px}
+  #likedCommentsDialog blockquote{font-size:15px;line-height:1.75}
+  #likedCommentsDialog .lc-toggle{min-height:38px}
+  #likedCommentsDialog footer{flex-wrap:wrap;gap:8px;margin-top:10px}
+  #likedCommentsDialog .lc-liked{order:1;flex-basis:100%;font-size:11px;margin:0}
+  #likedCommentsDialog .lc-play{min-height:42px;border-radius:21px;padding-inline:12px}
+}
+@media (max-height:420px) {
+  #likedCommentsDialog header{display:flex;gap:12px;align-items:center}
+  #likedCommentsDialog .lc-heading{order:2}
+  #likedCommentsDialog .lc-heading :not(.lc-close,.lc-close svg,.lc-close path){display:none}
+  #likedCommentsDialog .lc-tools{margin:0;flex:1}
+}
+
+/* Desktop library entry and the reachable shortcut on compact web screens. */
+#navLikedComments .sf {stroke-linecap:round;stroke-linejoin:round}
+#navLikedComments .nav-count {font-variant-numeric:tabular-nums}
+body:has(#likedCommentsDialog[open]) #navLikedComments {background:var(--accent-soft);color:var(--accent)}
+.review-archive-link {display:none}
+@media(max-width:720px){
+  #homeCommentCard .review-archive-link {display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:42px;color:var(--accent);font:inherit;font-size:13px;background:none;border:none}
+}
+#viewLibrary #navLikedComments {
+  display:flex;align-items:center;gap:10px;margin:0 0 13px;width:100%;padding:0 14px;
+  min-height:52px;border-radius:16px;background:var(--accent-soft);color:var(--text);
+  font-weight:550;font-size:15px;text-align:left
+}
+#viewLibrary #navLikedComments:active {opacity:.75}
+#viewLibrary #navLikedComments .sf {width:20px;height:20px;stroke-width:1.6;color:var(--accent)}
+#viewLibrary #navLikedCount {margin-left:auto;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+#viewLibrary #navLikedComments .sf:last-child {width:15px;color:var(--muted)}

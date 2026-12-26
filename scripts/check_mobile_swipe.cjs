@@ -1,0 +1,80 @@
+// Chromium touch delivery, default scrolling and Android back. No media/network.
+const {chromium}=require('playwright-core');
+const {launchApp}=require('./check_lyrics.cjs');
+const assert=require('node:assert/strict');
+async function setup(){
+  const tracks=Array.from({length:250},(_,i)=>({song_name:'曲目 '+i,singers:'测试',id:String(i)}));
+  E.fetchAllComments=async()=>({hot:tracks.slice(0,30).map(t=>({id:'c'+t.id,content:'测试评论 '+t.id,user:'听众',liked:3}))});
+  queue=tracks; qIdx=156; updateNowPlayingUI(curTrack());
+  $('#npDeskLrcLockBtn').hidden=false;
+  window.selections=[];
+  playAt=index=>selections.push(index);
+  $('#npLrcScroll').innerHTML='<div class="np-lrc-line">测试</div>'.repeat(80);
+}
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
+  try {
+    const p=await launchApp(browser,'mobile/www');
+    p.setDefaultTimeout(3000);
+    const cdp=await p.context().newCDPSession(p);
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    await p.evaluate(setup);
+    const slide=async(x,y,u,v)=>{
+      const emit=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+      await emit('touchStart',[{x,y}]);
+      for(let i=1;i<=5;i++) await emit('touchMove',[{x:x+(u-x)*i/5,y:y+(v-y)*i/5}]);
+      await emit('touchEnd',[]);
+      await p.waitForTimeout(260);
+    };
+    for(const width of [320,360,375,390,420,480]) {
+      await p.setViewportSize({width,height:720});
+      await p.evaluate(()=>{
+        const buttons=$$('.sp-topbar button').filter(b=>b.offsetWidth);
+        check(buttons.length===8,'all top controls including lock');
+        let edge=0;
+        for (const b of buttons) {
+          const r=b.getBoundingClientRect();
+          check(edge<=r.left+.1 && r.right<=innerWidth+.1,'top overlap '+innerWidth+' '+b.id);
+          check(b.scrollWidth<=b.clientWidth+1,'wrapped label');
+          edge=r.right;
+        }
+      });
+    }
+    await p.setViewportSize({width:360,height:742});
+    const page=async n=>assert.equal(await p.evaluate(()=>listenPage),n);
+    const left=()=>slide(270,274,80,274);
+    const right=()=>slide(80,274,270,274);
+    await left();await page(1);
+    await slide(150,420,150,245);await page(1);
+    assert.ok(await p.evaluate(()=>$('#npLrcScroll').scrollTop>0));
+    await left();await page(2);
+    assert.match(await p.textContent('#npCmtMeta'),/30 条/);
+    await slide(150,465,150,215);await page(2);
+    assert.ok(await p.evaluate(()=>$('#npCmtList').scrollTop>0));
+    await right();await page(1);
+    await right();await page(0);
+    await right();await page(0);
+    await p.evaluate(()=>{
+      const list=$('#queueList'), r=list.querySelector('.playing').getBoundingClientRect();
+      check($('#queueSheet').classList.contains('open') && $('#modeSelectModal').hidden,'queue');
+      check(r.top>=list.getBoundingClientRect().top && r.bottom<=list.getBoundingClientRect().bottom,'current song in view');
+      check(list.querySelectorAll('.t-row').length<70,'bounded initial queue rows');
+      list.scrollTop=list.scrollHeight;
+    });
+    await p.waitForFunction(()=>document.querySelector('#queueList li:last-child .t-name')?.textContent==='曲目 249');
+    await p.evaluate(()=>{
+      window.__attuneHandleBack();
+    });
+    await p.click('#playerSwipeStage [data-listen="2"]');await page(2);
+    await p.evaluate(()=>window.__attuneHandleBack());await page(1);
+    await p.evaluate(()=>window.__attuneHandleBack());await page(0);
+    await slide(90,205,202,320);await page(0);
+    assert.deepEqual(await p.evaluate(()=>selections),[]);
+    await slide(166,285,168,108);
+    assert.deepEqual(await p.evaluate(()=>selections),[157]);
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await left();await page(1);
+    await p.click('#fullLyricsOverlay [data-listen="0"]');await page(0);
+    console.log('PASS mobile paging, queue focus, vertical scrolling, back, motion and header fit at six widths');
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

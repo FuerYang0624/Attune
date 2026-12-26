@@ -81,6 +81,11 @@ def check_package(wait_for_health=None):
         os.chdir(root)
         try:
             _check_assets(wait_for_health)
+            if sys.platform in ("win32", "linux") and getattr(sys, "frozen", False):
+                # Verify the shipped Qt plugins and lyric painter without a display.
+                os.environ["QT_QPA_PLATFORM"] = "offscreen"
+                from lyrics_window import smoke_test
+                smoke_test(root)
             if sys.platform == "win32" and getattr(sys, "frozen", False):
                 # Import WebView2 directly so the legacy MSHTML fallback cannot
                 # hide a missing DLL or update the test user's registry.

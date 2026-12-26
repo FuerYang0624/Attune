@@ -1,22 +1,5 @@
-// Reactions stay on this device. Store only a bounded list of opaque IDs.
+// Shared presentation for a featured review. All heart buttons use the same local library.
 (() => {
-  const key = 'attune.review.hearts.v1';
-  let likes = new Set();
-  function read() {
-    try {
-      const items = JSON.parse(localStorage.getItem(key) || '[]');
-      if (Array.isArray(items)) likes = new Set(items.slice(-1000));
-    } catch { /* Private browsing can disable storage. */ }
-  }
-  read();
-  function identity(track, review) {
-    const text = review.id && !String(review.id).endsWith(':')
-      ? [review.platform_id, review.id]
-      : [track.song_name, track.singers, review.user, review.content];
-    let h = 2166136261;
-    for (const c of JSON.stringify(text)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
-    return (h >>> 0).toString(36);
-  }
   function burst(button) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const sparks = document.createElement('i');
@@ -31,28 +14,53 @@
     button.append(sparks);
     setTimeout(() => sparks.remove(), 760);
   }
+  window.attuneHeartBurst=burst;
+  // One review per page. Measure real line wrapping, including intentional
+  // newlines, when the card becomes visible or a side panel changes width.
+  const quote = document.querySelector('.review-copy');
+  const more = document.querySelector('.review-more');
+  function measure() {
+    if (!quote?.clientWidth || !quote.hasAttribute('data-folded')) return;
+    more.hidden = quote.scrollHeight <= quote.clientHeight+1;
+  }
+  function expand(open) {
+    quote.toggleAttribute('data-folded', !open);
+    more.setAttribute('aria-expanded', String(open));
+    more.setAttribute('aria-label', open ? '收起热评' : '展开热评全文');
+    more.textContent = open ? '收起' : '全文';
+    if (!open) requestAnimationFrame(measure);
+  }
+  if (quote && more) {
+    new ResizeObserver(measure).observe(quote);
+    more.onclick = () => expand(quote.hasAttribute('data-folded'));
+  }
   window.renderReviewLike = (button, track, review, notify) => {
-    const id = identity(track, review);
+    if (quote && more) {
+      expand(false);
+      const byline = document.querySelector('.review-byline');
+      if (byline) byline.title = byline.textContent;
+      const listen = document.querySelector('#homeCmtPlayBtn, #momentListen');
+      listen?.setAttribute('aria-label', ['播放', track.song_name, track.singers].filter(Boolean).join(' · '));
+      const art = document.getElementById('momentCover');
+      if (art) {
+        const src = track.cover_url || '';
+        if (art.getAttribute('src') !== src) {
+          art.hidden = !src;
+          art.onerror = () => { art.hidden = true; };
+          if (src) art.src = src;
+          else art.removeAttribute('src');
+        }
+      }
+    }
     const count = Math.max(0, Math.trunc(Number(review.liked_count ?? review.liked) || 0));
-    function paint() {
+    function paint(liked) {
       button.querySelector('i')?.remove();
-      const liked = likes.has(id);
       const total = count + Number(liked);
       button.setAttribute('aria-pressed', String(liked));
       button.title = (liked ? '取消本机点赞' : '仅在本机点赞') + ' · 原评论 ' + count.toLocaleString() + ' 赞';
       button.setAttribute('aria-label', button.title);
       button.querySelector('span').textContent = total >= 10000 ? (total/10000).toFixed(1)+' 万' : total.toLocaleString();
     }
-    paint();
-    button.onclick = () => {
-      const liked = !likes.has(id);
-      if (liked) likes.add(id);
-      else likes.delete(id);
-      if (likes.size > 1000) likes.delete(likes.values().next().value);
-      try { localStorage.setItem(key, JSON.stringify([...likes])); } catch { /* Session only. */ }
-      paint();
-      if (liked) burst(button);
-      notify(liked ? '已点赞，仅在本机可见' : '已取消本机点赞');
-    };
+    window.AttuneLikes.bind(button,track,review,paint);
   };
 })();

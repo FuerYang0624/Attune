@@ -65,24 +65,27 @@ async function check() {
       fx.setMode('off');
       const independent = fxCanvas.hidden && !weatherCanvas.hidden && fx.getWeatherIntensity() === 'vivid' && fx.getIntensity() === 'soft';
       fx.setWeather('off');
-      fx.setImmersiveAutoStage(true);
+      fx.setScope('player');
+      fx.setScope('app');
       const disabled = fxCanvas.hidden && weatherCanvas.hidden && fx.getMode() === 'off';
       return {migrated, empty, masked, independent, disabled, scenes:fx.MODES.length - 1, weather:fx.WEATHER.length - 1};
     });
     assert.deepEqual(errors, []);
-    assert.deepEqual(report, {migrated:['off','winter_snow'], empty:[], masked:true, independent:true, disabled:true, scenes:20, weather:6});
-    const tide = await page.evaluate(() => {
+    assert.deepEqual(report, {migrated:['off','winter_snow'], empty:[], masked:true, independent:true, disabled:true, scenes:29, weather:6});
+    const animated = ['veil_koi', 'pearl_jelly', 'crimson_cranes', 'river_fireworks', 'prism_rose',
+        'moon_lanterns','azure_wings','aurora_peaks','jade_sails','dune_bells','starlight_rail'];
+    const stage = await page.evaluate(ids => {
       const errors = [];
-      for (const id of ['veil_koi', 'pearl_jelly']) {
+      for (const id of ids) {
         if (!AttuneFX.MODES.some(mode => mode.id === id && mode.stage)) errors.push('missing ' + id);
         for (const [w,h,flags] of [[312,120,{preview:true}], [612,148,{banner:true,preview:true}],
           [332,684,{stage:true,mobile:true}], [690,320,{stage:true,mobile:true}]]) {
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
           const ctx = canvas.getContext('2d', {willReadFrequently:true});
-          const frame = (t,light,backdropOnly = false) => {
+          const frame = (t,light,backdropOnly = false, audio = {}) => {
             ctx.clearRect(0,0,w,h);
-            AttuneVoyage.draw(id,{ctx,w,h,t,gain:1,light,backdropOnly,...flags});
+            AttuneVoyage.draw(id,{ctx,w,h,t,gain:1,light,backdropOnly,...flags,...audio});
             return ctx.getImageData(0,0,w,h).data;
           };
           const dark = frame(0,false);
@@ -90,25 +93,29 @@ async function check() {
           if (!different(frame(1.3,false)) || !different(frame(0,true)) || !different(frame(0,false,true))) {
             errors.push('missing motion, palette or subject ' + id + ' ' + w);
           }
+          if (!different(frame(0,false,false,{beat:.9,bass:.9,mid:.68,high:.7}))) {
+            errors.push('no reaction to audio ' + id + ' ' + w);
+          }
           if (different(frame(0,false)) || !ctx.getTransform().isIdentity || ctx.globalAlpha !== 1) {
             errors.push('unstable frame or leaked transforms ' + id);
           }
         }
       }
       return errors;
-    });
-    assert.deepEqual(tide, []);
+    }, animated);
+    assert.deepEqual(stage, []);
     await page.emulateMedia({reducedMotion:'reduce'});
-    const still = await page.evaluate(async () => {
-      for (const id of ['veil_koi','pearl_jelly']) {
+    const still = await page.evaluate(async ids => {
+      for (const id of ids) {
         AttuneFX.setMode(id);
         await tick(); await tick();
         const before = fxCanvas.toDataURL();
         await tick(); await tick(); await tick();
-        if (fxCanvas.hidden || before !== fxCanvas.toDataURL()) return false;
+        if (fxCanvas.hidden || before !== fxCanvas.toDataURL() ||
+            localStorage.getItem('attune_fx_mode') !== id) return false;
       }
       return true;
-    });
+    }, animated);
     assert.equal(still, true);
     const palettes = await page.evaluate(async () => {
       const light = [];

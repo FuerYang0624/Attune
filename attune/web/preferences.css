@@ -1,0 +1,100 @@
+/* Settings share the sidebar's space. Scroll, playback and the stage stay live. */
+#prefsModal {
+  inset:0 auto 0 0; width:var(--sidebar-w); padding:0; display:flex;
+  background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+#prefsModal .modal-lg {
+  width:100%; height:100%; max-height:none; border:0; border-radius:0;
+  border-inline-end:1px solid var(--line); box-shadow:0 0 22px #0001;
+  background:var(--panel-base);
+}
+#prefsModal .modal-head {padding:18px 17px 10px; gap:10px; flex:none}
+html.is-native-mac #prefsModal .modal-head {padding-top:38px}
+#prefsModal .modal-head h3 {font-size:18px; letter-spacing:.04em}
+.prefs-current {flex:1; font-size:12px; color:var(--muted)}
+#prefsModalClose {width:30px; height:30px; border-radius:50%; background:var(--surface-2)}
+#prefsModal .prefs-tabs {
+  padding:0 12px 12px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+}
+#prefsModal .prefs-tab {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  font-size:13px; font-weight:550; padding:9px 0;
+}
+#prefsModal .prefs-tab .sf {width:16px; height:16px; stroke-width:1.75}
+#prefsModal .prefs-tab:hover {background:var(--surface-hover)}
+#prefsModal .prefs-tab.active {background:var(--accent-soft); color:var(--accent); font-weight:650}
+#prefsModal .modal-body {flex:1; min-height:0; padding:16px 17px 32px; overflow-wrap:anywhere}
+#prefsModal .prefs-pane {gap:12px}
+#prefsModal .prefs-pane > * {min-width:0; max-width:100%}
+#prefsModal .pref-row {flex-wrap:wrap; gap:9px; padding:12px 0 2px}
+#prefsModal .pref-row:first-child {border:0; padding-top:0}
+#prefsModal .pref-row small {line-height:1.6}
+#prefsModal .pref-row > :is(div,label,input,select) {max-width:100%; min-width:0}
+#prefsModal .pref-row > div[style*="display:flex"] {flex-wrap:wrap}
+#prefsModal .pref-row .seg-tabs {flex-wrap:wrap; gap:3px; max-width:100%}
+#prefsModal .pref-row .seg-tab {padding:7px 9px; font-size:12px; white-space:nowrap}
+#prefsModal .pref-row input[type="range"] {flex:1 1 140px; min-width:0}
+#prefsModal .pref-row .source-select {max-width:100%}
+#prefsModal .theme-cards,#prefsModal .builtin-wp-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+#prefsModal .theme-preview {height:48px}
+#prefsModal .theme-card {gap:5px; padding:5px 5px 7px}
+#prefsModal .theme-card strong {font-size:12px}
+#prefsModal .glass-studio-row,#prefsModal .glass-tune-grid {grid-template-columns:1fr}
+#prefsModal .glass-studio-row .seg-tabs,#prefsModal #uiFontTabs {width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}
+#prefsModal .app-icons > summary .icon-switch-label {display:none}
+#prefsModal .app-icons > summary svg {margin-left:auto}
+#prefsModal .icon-picker,#prefsModal .sync-box > div[style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr)!important}
+#prefsModal .icon-picker-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+#prefsModal .icon-pick-card {flex-direction:column;gap:6px}
+#prefsModal .icon-pick-card strong {text-align:center;font-size:11px}
+#prefsModal .wp-header > div:first-child {flex:1 0 100%}
+#prefsModal .wallpaper-tune-row {flex-flow:column; align-items:stretch; gap:16px}
+#prefsModal .wallpaper-tune-row input {min-width:0;flex:1}
+#prefsModal .lan-pair-hero {flex-direction:column; align-items:center}
+#prefsModal .lan-pair-meta {width:100%}
+#prefsModal .lan-pair-actions {flex-wrap:wrap}
+#prefsModal .cookie-field input {width:100%;min-width:0}
+#prefsModal :is(.fx-mode-grid,.weather-grid) {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 9px}
+#prefsModal .fx-head {gap:4px;flex-wrap:wrap}
+#prefsModal .fx-head strong {font-size:13px}
+#prefsModal .fx-head .seg-tab {padding:5px 8px}
+#prefsModal .fx-preview strong {font-size:12px}
+#prefsModal .fx-filters {gap:1px}
+#prefsModal .fx-filters button {font-size:12px; padding:6px}
+#prefsModal .fx-scope {display:flex; gap:4px; padding:3px; border-radius:12px; background:var(--surface-2)}
+#prefsModal .fx-scope button {flex:1; padding:8px; font-size:13px; font-weight:600; color:var(--muted); border-radius:9px}
+#prefsModal .fx-scope [aria-pressed=true] {background:var(--accent-soft); color:var(--accent)}
+#fxScopeHint {line-height:1.6; font-size:12px; color:var(--muted)}
+#ppEffects[data-scope=player] .surface-hint,.player-solid-option {display:none!important}
+html[data-surface] :is(#ppEffects[data-scope=player],#immFxPop) .player-solid-option {
+  display:flex!important; align-items:center; gap:8px; font-size:13px; padding-block:6px;
+}
+html[data-surface] body.player-fx-solid :is(#fxCanvas,#weatherCanvas):not([hidden]) {display:block!important}
+html[data-surface] body.player-fx-solid #fxCanvas {opacity:.58!important}
+#immFxPop > strong {display:block; font-size:14px; margin-bottom:12px}
+#prefsModal :focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+@media (min-width:721px) {
+  body:has(#prefsModal:not([hidden])) {--sidebar-w:clamp(352px,30vw,424px)}
+  body:has(#prefsModal:not([hidden])) :is(#sidebar,#sidebarResizer) {visibility:hidden}
+  body:has(#prefsModal:not([hidden])) #sidebar {width:var(--sidebar-w)!important}
+}
+@media(min-width:721px) and (max-width:1100px) {
+  body:has(#prefsModal:not([hidden])) #sideDock {display:none}
+  body:has(#prefsModal:not([hidden])) #player {grid-template-columns:minmax(92px,1fr) minmax(160px,1.45fr) auto; gap:5px; padding-inline:8px}
+  body:has(#prefsModal:not([hidden])) #player :is(.np-right,.np-signal,.np-fav-btn,.np-dl-btn) {display:none}
+}
+@media(max-width:720px) {
+  body:has(#prefsModal:not([hidden])) {--sheet-h:min(56dvh,490px)}
+  body:has(#prefsModal:not([hidden])) #workspace {height:calc(100% - var(--sheet-h)); flex:none}
+  body:has(#prefsModal:not([hidden])) :is(#sidebar,#player) {visibility:hidden}
+  #prefsModal {inset:auto 0 0; width:100%; height:var(--sheet-h)}
+  #prefsModal .modal-lg {border-top:1px solid var(--line)}
+  #prefsModal .modal-head,html.is-native-mac #prefsModal .modal-head {padding:6px 12px}
+  #prefsModal .prefs-tabs {padding:0 8px 6px}
+  #prefsModal .prefs-tab {padding:6px 0}
+}
+#prefsModal #ppDesktopLyrics .lrc-variants {width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+html[data-surface] body.player-fx-solid #fxCanvas:not([hidden]) ~ .workspace .main-stage {background:transparent!important}
+html:not([data-surface]) #fxCanvas:not([hidden]) ~ .workspace .main-stage {background:transparent}
+html:not([data-surface]):not(.has-wallpaper)[data-polarity=dark] .main-stage {--ink:#161925}
+html:not([data-surface]):not(.has-wallpaper)[data-polarity=light] .main-stage {--ink:#f7f8fb}

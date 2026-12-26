@@ -45,6 +45,11 @@ async function exercise() {
   check(save().locked && save().subScale === 75 && save().color === '#FFFFFF', 'persist native style');
   check(last().line1 === 'one-mid' && last().line2 === 'one-end' && !last().doubleLine,
     'offset immediately applied, second line available even in single mode');
+  $('[data-mlrc-mode=triple]').click(); await flush();
+  check(last().tripleLine && last().lineIndex===1 && last().previous==='one-start' &&
+    last().line1==='one-mid' && last().line2==='one-end','three-line chronological window');
+  $('[data-mlrc-mode=single]').click(); await flush();
+  check(!last().tripleLine && !last().doubleLine, 'return to a single line');
   check($('#mobDeskLrcSize').value === '25' && $('#mobDeskLrcGap').value === '11',
     'app reflects native controls');
   lock();
@@ -55,7 +60,12 @@ async function exercise() {
     'stale or repeated events ignored');
   lock();
   check(last().locked && save().locked, 'app lock');
-  send({revision:2, locked:false});
+  send({revision:2, locked:false, lineSpacing:-9, prevOpacity:.65, nextOpacity:.95,
+    prevScale:.71, subScale:.79, align:'right'});
+  check(save().lineSpacing===-9 && save().prevOpacity===65 && save().nextOpacity===95 &&
+    save().prevScale===71 && save().subScale===79 && save().align==='right', 'negative spacing and separate neighbour styles');
+  check($('#mobDeskLrcGap').value==='-9' && $('#sampleNext').style.opacity==='0.95' &&
+    $('#mobDeskSample').style.textAlign==='right','native settings reflected in preview');
   check(!save().locked && !last().locked, 'edge handle unlock');
   await select(1);
   check(last().recordingKey === 'qq:two' && last().offsetSeconds === 0, 'new recording reset');
@@ -79,6 +89,28 @@ async function exercise() {
   const browser = await chromium.launch({channel:'chrome', args:['--disable-background-networking']});
   try {
     const page = await launchApp(browser, 'mobile/www');
+    await page.evaluate(()=>{openSettingsOverlay(); $('[data-mlrc-mode=triple]').click();});
+    for (const width of [320,360,393,420]) {
+      await page.setViewportSize({width,height:768});
+      await page.evaluate(()=>{
+        const card=$('#mobDeskLrcCard');
+        check(card.scrollWidth<=card.clientWidth+1, 'settings within card');
+        for (const locked of [true,false]) {
+          $('#mobDeskLrcLock').click();
+          const label=$('#mobDeskLrcLockLbl');
+          check(deskLrc.locked===locked && label.getBoundingClientRect().height<25 &&
+            label.scrollWidth<=label.clientWidth+1, 'single-line lock control');
+        }
+      });
+    }
+    await page.evaluate(async()=>{closeSettingsOverlay();await toggleMobileDeskLrc()});
+    const box=page.locator('#inAppDeskLrc');
+    const origin=await box.boundingBox();
+    await page.mouse.move(155,origin.y+10);await page.mouse.down();
+    await page.mouse.move(155,origin.y+167,{steps:5});await page.mouse.up();
+    await page.evaluate(()=>check(deskLrc.fraction>0 && $('#settingsOverlay').hidden,'drag without opening settings'));
+    await box.click();
+    await page.evaluate(()=>{check(!$('#settingsOverlay').hidden,'tap for settings'); localStorage.clear();});
     await page.addInitScript(installBridge);
     await page.reload();
     await page.evaluate(exercise);

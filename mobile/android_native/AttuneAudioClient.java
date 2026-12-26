@@ -5,7 +5,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.JSObject;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -28,6 +30,7 @@ import java.util.UUID;
 final class AttuneAudioClient extends BridgeWebViewClient {
     private final String base;
     private final Map<String, String> routes = new LinkedHashMap<>();
+    private final Map<String, JSObject> formats = new HashMap<>();
     private static final String TEST = "silent-wav";
     private static final String AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36";
 
@@ -39,9 +42,67 @@ final class AttuneAudioClient extends BridgeWebViewClient {
     synchronized String register(String source, boolean diagnostic) throws IOException {
         if (!diagnostic) checkUrl(source);
         String route = base + UUID.randomUUID().toString();
-        if (routes.size() >= 6) routes.remove(routes.keySet().iterator().next());
+        if (routes.size() >= 6) {
+            String oldest = routes.keySet().iterator().next();
+            routes.remove(oldest);
+            formats.remove(oldest);
+        }
         routes.put(route, diagnostic ? TEST : source);
         return route;
+    }
+
+    synchronized JSObject format(String route) {
+        JSObject info = formats.get(route);
+        return info != null ? info : new JSObject();
+    }
+
+    static boolean documentType(String type) {
+        if (type == null) return false;
+        String mime = type.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        return mime.startsWith("text/") || mime.startsWith("image/") || mime.endsWith("json")
+            || mime.endsWith("xml") || mime.endsWith("html");
+    }
+
+    static boolean documentBody(byte[] head, int length) {
+        int i = length >= 3 && head[0] == (byte)0xef && head[1] == (byte)0xbb && head[2] == (byte)0xbf ? 3 : 0;
+        while (i < length && Character.isWhitespace(head[i])) ++i;
+        return i < length && (head[i] == '<' || head[i] == '{' || head[i] == '[');
+    }
+
+    // Inspect the start of the actual decoder response. The CDN can return
+    // a different recording or tier to the earlier short URL check.
+    private String readFormat(String route, BufferedInputStream in, String type,
+                              Map<String,String> headers, int code) throws IOException {
+        String range = headers.get("Content-Range");
+        if (code != 200 && (range == null || !range.startsWith("bytes 0-"))) return type;
+        byte[] head = new byte[4096];
+        in.mark(head.length);
+        int len = 0;
+        while (len < head.length) {
+            int got = in.read(head, len, head.length - len);
+            if (got <= 0) break;
+            len += got;
+            if (len >= 128 && !(head[0] == 'I' && head[1] == 'D' && head[2] == '3')) break;
+        }
+        in.reset();
+        if (documentBody(head, len)) throw new IOException("Expected audio, received an error document");
+        // Very short range probes lack STREAMINFO. Await the next request.
+        if (len < 42) return type;
+        JSObject info = new JSObject();
+        AttuneNativePlugin.inspectAudioHeader(info, head, len);
+        String codec = info.optString("codec", "");
+        if ("mp3".equals(codec)) type = "audio/mpeg";
+        else if ("flac".equals(codec)) type = "audio/flac";
+        else if ("m4a".equals(codec)) type = "audio/mp4";
+        info.put("contentType", type);
+        try {
+            String total = code == 200 ? headers.get("Content-Length") : range.substring(range.lastIndexOf('/')+1);
+            if (total != null) info.put("totalBytes", Long.parseLong(total));
+        } catch (NumberFormatException ignored) {}
+        synchronized (this) {
+            if (routes.containsKey(route)) formats.put(route, info);
+        }
+        return type;
     }
 
     private static URL checkUrl(String address) throws IOException {
@@ -119,7 +180,7 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             headers.put("X-Content-Type-Options", "nosniff");
             String type = c.getContentType();
             type = type == null ? "" : type.split(";")[0].trim().toLowerCase(Locale.ROOT);
-            if (type.startsWith("text/") || type.contains("html") || type.contains("json") || type.startsWith("image/")) {
+            if (documentType(type)) {
                 c.disconnect();
                 return empty(415);
             }
@@ -128,7 +189,9 @@ final class AttuneAudioClient extends BridgeWebViewClient {
                 type = path.endsWith(".flac") ? "audio/flac" : path.endsWith(".m4a") || path.endsWith(".mp4") ?
                         "audio/mp4" : path.endsWith(".wav") ? "audio/wav" : "audio/mpeg";
             }
-            InputStream data = new FilterInputStream(c.getInputStream()) {
+            BufferedInputStream input = new BufferedInputStream(c.getInputStream());
+            type = readFormat(route, input, type, headers, code);
+            InputStream data = new FilterInputStream(input) {
                 @Override public void close() throws IOException {
                     try { super.close(); } finally { c.disconnect(); }
                 }

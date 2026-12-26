@@ -8,11 +8,15 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt pyinstaller
+python3 -m pip install -r requirements.txt "pyinstaller>=6.10,<7" "pywebview[pyside6]>=6.2.1,<7" "PySide6>=6.7,<6.10"
 
 python3 -m PyInstaller --noconfirm --clean \
   --name "Attune" \
   --paths "$REPO_ROOT" \
+  --hidden-import "webview.platforms.qt" \
+  --hidden-import "PySide6.QtWebEngineWidgets" \
+  --hidden-import "PySide6.QtWebChannel" \
+  --collect-data "webview" \
   --hidden-import "attune.server" \
   --add-data "attune/web:attune/web" \
   --collect-all "musicdl" \

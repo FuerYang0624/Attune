@@ -36,3 +36,93 @@ button.review-heart[aria-pressed="true"] {color:var(--text)}
   .review-heart > i {display:none}
   .review-heart:has(i) > svg {animation:none}
 }
+/* Reading typography is shared by the discovery card and the comment feeds. */
+.review-copy, .review-heading, .comment-card, .m-cmt, .review-heart {
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei UI","HarmonyOS Sans SC","Noto Sans CJK SC",sans-serif;
+}
+.review-copy, .comment-card .cmt-body, .m-cmt .m-cmt-body {
+  font-weight:400;line-height:1.76;letter-spacing:.01em;color:var(--text);
+  overflow-wrap:anywhere;white-space:pre-line;text-wrap:pretty;
+  -webkit-user-select:text;user-select:text;
+}
+blockquote.review-copy {
+  display:block;overflow:visible;margin:0;-webkit-line-clamp:unset;
+  line-height:1.76;word-break:normal;
+}
+blockquote.review-copy[data-folded] {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;
+}
+.review-heading :is(h3,strong) {flex:none;white-space:nowrap}
+.review-heading .review-byline {
+  min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--muted);font-size:12px;font-weight:400;
+}
+.review-heading .review-byline:not(:empty)::before {
+  content:"";display:inline-block;vertical-align:-1px;height:11px;margin-right:10px;border-left:1px solid var(--line-2);
+}
+.review-heading button.review-more {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;
+  font-size:12.5px;font-weight:500;color:var(--muted);border-radius:8px;
+  min-height:30px;padding:0 5px;white-space:nowrap;
+}
+.review-more::after {
+  content:"";height:5px;width:5px;border:solid currentColor;border-width:0 1.3px 1.3px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+.review-more[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+.review-heading .review-more:hover {color:var(--text);background:var(--surface-2)}
+:is(#homeCommentCard,#momentReview) button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+:is(#momentListen,#homeCmtPlayBtn) .review-art {
+  position:relative;display:grid;place-items:center;isolation:isolate;
+  width:40px;aspect-ratio:1;flex:none;border-radius:10px;
+  background:var(--surface-2);overflow:hidden;
+}
+.review-art img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+.review-art img:not([hidden]) + svg {color:#fff;background:#080d1e38}
+.review-art svg, #momentListen .review-art svg {
+  width:100%;height:100%;padding:11px;color:var(--text);
+}
+#momentListen .review-art img:not([hidden]) + svg {color:#fff}
+@media (hover:hover) {
+  button:hover .review-art img:not([hidden]) + svg {background:#080d1e69}
+}
+
+/* Compact phone review and full-screen discussion. */
+#momentReview {padding:5px 15px 8px;border-radius:18px;background:var(--surface)}
+#momentReview .review-heading {gap:7px}
+#momentReview .review-heading strong {font-size:15px;font-weight:600;color:var(--text)}
+#momentReview .review-heading button {margin:0;min-height:44px;min-width:40px}
+#momentReview #momentAnother {display:grid;place-items:center;margin-right:-9px}
+#momentAnother .sf {width:17px;height:17px}
+#momentReview .review-copy {font-size:15px;margin:5px 0 13px}
+#momentReview .review-footer {border-top:1px solid var(--line);padding-top:7px}
+#momentListen {min-height:44px;font-size:13px;font-weight:500;color:var(--text);gap:9px;border-radius:9px}
+#momentListen .review-art {width:36px}
+#momentListen .review-art svg {padding:10px}
+#momentReview .review-heart {margin-right:-5px}
+
+.comment-card, .m-cmt {min-width:0;flex:none}
+.comments-scroll .comment-card {padding:12px 13px;gap:8px;border-radius:14px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.comment-card .cmt-body {font-size:13.5px}
+.comment-card .cmt-user {font-weight:550;font-size:12.5px}
+.comment-card .cmt-plat-badge:not(.plat-mine) {
+  color:var(--muted);border:none;background:var(--surface-2);
+  padding:2px 5px;font-size:10.5px;font-weight:500;
+}
+.comment-card .cmt-time {font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.comment-card .cmt-avatar {width:28px;height:28px}
+.comment-card .cmt-like-btn {
+  min-height:32px;font-family:inherit;font-size:11.5px;gap:5px;font-variant-numeric:tabular-nums;
+}
+.comment-card .cmt-like-btn .sf {width:14px;height:14px}
+.comment-card .cmt-reply, .m-cmt .m-cmt-reply {
+  padding:7px 10px;background:var(--surface-2);font-size:12.5px;line-height:1.65;overflow-wrap:anywhere;
+}
+#npCmtList .m-cmt {padding:9px 14px 15px;border-radius:16px}
+.m-cmt .m-cmt-body {font-size:15px}
+.m-cmt .m-cmt-user {font-size:13px;font-weight:550}
+.m-cmt .m-cmt-top {margin-bottom:4px;gap:7px}
+.m-cmt .m-cmt-like-btn {min-height:44px;min-width:44px;font-size:12px;font-variant-numeric:tabular-nums}
+.m-cmt .m-cmt-reply {margin-top:9px;font-size:13px}
+#npCmtPlats {gap:4px;padding-bottom:12px}
+#npCmtPlats button {min-height:38px;font-size:13px;font-weight:500;padding-inline:12px}

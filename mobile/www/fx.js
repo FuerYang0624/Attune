@@ -1,5 +1,5 @@
 'use strict';
-/** Attune · 知音 — One live renderer and an isolated, single-frame gallery renderer. */
+/** Attune · 知音 — Live effects, gallery and quote cards have isolated render state. */
 (function createRenderer(global, preview = false, banner = false) {
   const FX_MODES = [
     { id: 'off',             name: '无场景',   desc: '保留壁纸和前景', stage: false, scifi: false },
@@ -37,9 +37,52 @@
     if (saved('fx_weather') === null) localStorage.setItem('attune_fx_weather', weather);
     localStorage.setItem('attune_fx_mode', 'off');
   }
-  let tempOverrideMode = '';
   let intensity = preview ? 'vivid' : level(saved('fx_intensity') || localStorage.getItem('lyra_fx_intensity'));
   let weatherIntensity = preview ? 'vivid' : level(saved('fx_weather_intensity'));
+  // One renderer, two persistent profiles. Older mobile versions only drew
+  // effects on the player. Desktop shared a single choice across both views.
+  const original = {mode, weather, intensity, weatherIntensity};
+  const separateKey = mobile ? 'attune_mobile_global_fx' : 'attune_player_fx';
+  const legacyScope = mobile ? 'player' : 'app';
+  let separate;
+  if (!preview) {
+    try { separate = JSON.parse(localStorage.getItem(separateKey)); } catch {}
+  }
+  if (!separate || typeof separate !== 'object') {
+    separate = mobile ? {...original, mode:'off', weather:'off'} : {...original};
+    if (!preview) localStorage.setItem(separateKey, JSON.stringify(separate));
+  }
+  const profiles = {
+    [legacyScope]: original,
+    [mobile ? 'app' : 'player']: {
+      mode: FX_MODES.some(m => m.id === separate.mode) ? separate.mode : 'off',
+      weather: WEATHER.some(m => m.id === separate.weather) ? separate.weather : 'off',
+      intensity: level(separate.intensity), weatherIntensity: level(separate.weatherIntensity),
+    },
+  };
+  let scope = legacyScope;
+  let solidPlayer = saved('player_fx_on_solid') === '1';
+  function persist() {
+    profiles[scope] = {mode, weather, intensity, weatherIntensity};
+    if (scope !== legacyScope) {
+      localStorage.setItem(separateKey, JSON.stringify(profiles[scope]));
+    } else {
+      localStorage.setItem('attune_fx_mode', mode);
+      localStorage.setItem('attune_fx_weather', weather);
+      localStorage.setItem('attune_fx_intensity', intensity);
+      localStorage.setItem('attune_fx_weather_intensity', weatherIntensity);
+    }
+  }
+  function setScope(next) {
+    if (next === scope || !['app','player'].includes(next)) return;
+    scope = next;
+    ({mode, weather, intensity, weatherIntensity} = profiles[scope]);
+    layoutDirty = true;
+    start();
+  }
+  function canShow() {
+    return !document.documentElement.hasAttribute('data-surface') || (scope === 'player' && solidPlayer);
+  }
   const reducedMotion = !preview && global.matchMedia('(prefers-reduced-motion: reduce)');
   const lightScheme = !preview && global.matchMedia('(prefers-color-scheme: light)');
   let rafId = 0, lastFrame = 0, lastTick = 0, frameStep = 1;
@@ -69,9 +112,6 @@
   const pianoPeaks = new Float32Array(56);
   const haloSmooth = new Float32Array(64);
 
-  function effectiveMode() {
-    return tempOverrideMode || mode;
-  }
 
   function initPools() {
     const W = w || 1280, H = h || 820;
@@ -103,7 +143,7 @@
   }
 
   function isLightMode() {
-    if (isImmersiveStage()) return false; // Immersive stage always renders on rich dark backdrop
+    if (isImmersiveStage() && !document.documentElement.hasAttribute('data-surface')) return false; // Immersive stage always renders on rich dark backdrop
     const pol = document.documentElement.getAttribute('data-polarity');
     if (pol === 'light') return true;
     if (pol === 'dark') return false;
@@ -312,7 +352,7 @@
     const lilac = light ? '115,72,198' : '185,146,255';
     const warm = light ? '206,114,90' : '255,207,161';
     ctx.save();
-    if (imm) {
+    if (imm && !(banner && light)) {
       const sky = ctx.createLinearGradient(0, 0, 0, h);
       sky.addColorStop(0, 'rgba(11,16,45,.50)');
       sky.addColorStop(0.6, 'rgba(7,14,42,.26)');
@@ -512,7 +552,7 @@
       ctx.fillStyle = g;
       ctx.fill();
     }
-    if ((beatPulse > 0.32 || Math.random() < 0.03 * frameStep) && inkRings.length < 16) {
+    if (!banner && (beatPulse > 0.32 || Math.random() < 0.03 * frameStep) && inkRings.length < 16) {
       inkRings.push({
         x: w * (0.18 + Math.random() * 0.66),
         y: h * (0.22 + Math.random() * 0.58),
@@ -618,8 +658,11 @@
         const binIdx = Math.min(freqData.length - 1, Math.floor((i / count) * freqData.length * 0.72));
         target = Math.max(target, freqData[binIdx] / 255);
       }
-      pianoSmooth[i] += (target - pianoSmooth[i]) * attack;
-      pianoPeaks[i] = Math.max(pianoSmooth[i], pianoPeaks[i] - 0.009 * frameStep);
+      if (banner) pianoPeaks[i] = pianoSmooth[i] = target;
+      else {
+        pianoSmooth[i] += (target - pianoSmooth[i]) * attack;
+        pianoPeaks[i] = Math.max(pianoSmooth[i], pianoPeaks[i] - 0.009 * frameStep);
+      }
       const v = pianoSmooth[i];
       const barH = Math.max(4, (v * 145 + Math.max(0, beatSpring) * 22) * gain);
       const peakH = Math.max(barH + 4, (pianoPeaks[i] * 145 + Math.max(0, beatSpring) * 22) * gain);
@@ -645,7 +688,7 @@
   }
 
   function drawNebulaWarp(gain, c1, c2, light) {
-    const cx = w * (isImmersiveStage() ? 0.50 : 0.54) + swayAngle * 35;
+    const cx = w * (banner ? 0.75 : isImmersiveStage() ? 0.50 : 0.54) + swayAngle * 35;
     const cy = h * 0.48 - beatSpring * 10;
     const speed = (0.0055 + smoothBass * 0.032 + Math.max(0, beatSpring) * 0.022) * gain;
     for (const s of stars) {
@@ -675,7 +718,7 @@
   function spaceBackdrop(gain, tint, light, upper = 1) {
     const stage = isImmersiveStage() || (mobile && !light);
     const power = Math.min(1.25, gain) * (stage ? 1 : light ? 0.51 : 0.7);
-    if (stage) {
+    if (stage && !(banner && light)) {
       ctx.fillStyle = `rgba(3,6,20,${Math.min(0.87, 0.47 + 0.31 * power)})`;
       ctx.fillRect(0, 0, w, h);
     }
@@ -871,7 +914,7 @@
     const gold = light ? '213,101,21' : '255,194,111';
     const size = Math.min(w, h);
     const soft = intensity === 'soft';
-    const x = w * (preview ? 0.68 : 0.848), y = h * (preview ? 0.28 : 0.234);
+    const x = w * (banner ? 0.77 : preview ? 0.68 : 0.848), y = h * (preview ? 0.28 : 0.234);
     const r = size * (preview ? 0.16 : 0.104);
     const ground = u => h * ((preview ? 0.786 : 0.824) + (u - 0.5) ** 2 * 0.42);
     glow(x, y, r * 3.8, r * 3.8, green, power * 0.29);
@@ -982,7 +1025,7 @@
     if (!light) ctx.globalCompositeOperation = 'screen';
     const imm = isImmersiveStage();
     // Anchor around vinyl platter in immersive mode so lyrics on the right remain 100% unobstructed!
-    const cx = imm && vinyl ? vinyl.x : w * (mobile ? phoneCenter()[0] : 0.5);
+    const cx = imm && vinyl ? vinyl.x : w * (mobile ? phoneCenter()[0] : banner ? 0.75 : 0.5);
     const cy = imm && vinyl ? vinyl.y : h * (mobile ? phoneCenter()[1] : 0.5);
     const radius = imm && vinyl ? vinyl.radius : Math.min(w, h) * (preview ? 0.29 : 0.22);
     const baseR = radius * (1 + smoothBass * 0.06 + Math.max(0, beatSpring) * 0.045);
@@ -1122,7 +1165,6 @@
       case 'nebula_warp':     drawNebulaWarp(gain, c1, c2, light); break;
       default: {
         const env = {ctx, w, h, t, flight, gain, light, preview, mobile, beat: beatPulse, bass: smoothBass,
-          backdropOnly: !preview && !mobile && heroVisible && !isImmersiveStage(),
           mid: smoothMid, high: smoothHigh, banner, stage: isImmersiveStage() || mobile};
         if (preview && WEATHER.some(m => m.id === active)) {
           global.AttuneWeather.draw(active, {...env, level: 'vivid'});
@@ -1132,33 +1174,6 @@
       }
     }
     ctx.restore();
-  }
-
-  // The quote uses its own projection and particle pools but shares the main
-  // frame clock and analyser. No second RAF, audio connection or timer.
-  if (banner) {
-    return (target, id, size, live) => {
-      if (!size.width || !size.height) return;
-      ctx = target.getContext('2d');
-      if (!ctx) return;
-      if (w !== size.width || h !== size.height) {
-        w = size.width;
-        h = size.height;
-        initPools();
-      }
-      resizeLayer(target, ctx, 730000);
-      t = live.time;
-      flight = live.flight;
-      frameStep = live.step;
-      smoothMid = live.mid;
-      smoothHigh = live.high;
-      smoothBass = live.bass;
-      beatPulse = live.beat;
-      beatSpring = live.spring;
-      freqData = live.bins;
-      ctx.clearRect(0, 0, w, h);
-      draw(id, live.gain, live.colors[0], live.colors[1], live.light);
-    };
   }
 
   // Use a dedicated renderer for the entire gallery. No player, storage, DOM listeners or animation loop.
@@ -1187,6 +1202,69 @@
     freqData = Uint8Array.from({ length: 256 }, (_, i) =>
       62 + 96 * Math.cos(i * 0.158) ** 2 + 54 * Math.sin(i * 0.72) ** 2);
     pianoSmooth.fill(0.25); haloSmooth.fill(0.26);
+    if (banner) {
+      // A caller-owned clock keeps pausing, resizing and switching cards independent
+      // of the player. Reconstruct moving particles from time, never frame count.
+      mouseX = 0.75;
+      const scenes = new Set(FX_MODES.map(m => m.id).filter(id => id !== 'off'));
+      return (target, id, width, height, seconds, light = false) => {
+        if (!target?.getContext || !scenes.has(id) || ![width, height, seconds].every(Number.isFinite)
+            || width <= 0 || height <= 0) return false;
+        const scale = Math.min(2, global.devicePixelRatio || 1, Math.sqrt(450000 / (width * height)));
+        const px = Math.max(1, Math.floor(width * scale)), py = Math.max(1, Math.floor(height * scale));
+        if (target.width !== px) target.width = px;
+        if (target.height !== py) target.height = py;
+        ctx = target.getContext('2d');
+        if (!ctx) return false;
+        w = h * width / height;
+        t = seconds;
+        flight = t * 0.84;
+        smoothBass = 0.36 + 0.12 * Math.sin(t * 1.37);
+        smoothMid = 0.32 + 0.09 * Math.cos(t * 1.76);
+        smoothHigh = 0.27 + 0.07 * Math.sin(t * 2.25);
+        beatPulse = beatSpring = 0.13 + 0.11 * Math.sin(t * 2.82);
+        const [c1, c2] = light ? ['55,99,208', '9,133,154'] : colors[id] || ['135,135,255', '106,234,222'];
+        if (id === 'piano_keys' || id === 'halo_hud') {
+          for (let i = 0; i < freqData.length; i++)
+            freqData[i] = 62 + 96 * Math.cos(i * 0.158 + t) ** 2 + 54 * Math.sin(i * 0.72 + t * 1.41) ** 2;
+        } else if (id === 'constellation') {
+          nodes.forEach((p, i) => {
+            p.x = w * (0.05 + scatter(i) * 0.90) + 14 * Math.sin(t * 0.34 + i);
+            p.y = h * (0.06 + scatter(i + 90) * 0.88) + 15 * Math.cos(t * 0.48 + i);
+            p.ph = t + i;
+          });
+        } else if (id === 'nebula_warp') {
+          stars.forEach((s, i) => {
+            const phase = scatter(i) + t * 0.18;
+            s.z = 1 - 0.91 * (phase - Math.floor(phase));
+            s.x = (scatter(i + 160) - 0.57) * 1.14;
+            s.y = (scatter(i + 320) - 0.5) * 1.35;
+          });
+        } else if (id === 'ink_ripples') {
+          inkRings.length = 0;
+          for (let i = 0; i < 5; i++) {
+            const u = t * 0.175 + i / 5, phase = u - Math.floor(u);
+            inkRings.push({x: w * 0.75, y: h * 0.65, r: 6 + 216 * phase,
+              maxR: 235, a: 0.68 * Math.sin(Math.PI * phase), col: i % 2 ? c1 : c2});
+          }
+        }
+        ctx.save();
+        try {
+          ctx.setTransform(px / w, 0, 0, py / h, 0, 0);
+          const bg = ctx.createLinearGradient(0, 0, w, h);
+          bg.addColorStop(0, light ? '#f4f7ff' : '#141b39');
+          bg.addColorStop(1, light ? '#bed8fa' : '#080f26');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+          glow(w * 0.75, h * 0.5, w * 0.39, h, c2, light ? 0.13 : 0.23);
+          draw(id, 1.14, c1, c2, light);
+          return true;
+        } finally {
+          ctx.restore();
+          ctx = null;
+        }
+      };
+    }
     return (target, id) => {
       if (!target?.width || !target.height || ![...FX_MODES, ...WEATHER].some(m => m.id === id)) return false;
       ctx = target.getContext('2d');
@@ -1233,28 +1311,10 @@
     };
   }
 
-  let hero, heroSize, paintHero, heroVisible = false, heroTick = 0;
-  function drawHero(now) {
-    if (!hero || hero.hidden || !heroVisible || !heroSize || isImmersiveStage() || document.hidden) return;
-    if (heroTick && now - heroTick < 32) return;
-    const step = heroTick ? Math.min(3, (now - heroTick) * 0.06) : 1;
-    heroTick = now;
-    if (!paintHero) paintHero = createRenderer(global, true, true);
-    paintHero(hero, mode === 'off' ? 'golden_whale' : mode, heroSize, {
-      time: t, flight, step, light: lightMode, bass: smoothBass, mid: smoothMid, high: smoothHigh,
-      beat: beatPulse, spring: beatSpring, bins: freqData, colors: accent,
-      gain: intensity === 'soft' ? 0.67 : intensity === 'vivid' ? 1.2 : 1
-    });
-  }
-  function refreshHero() {
-    heroTick = 0;
-    drawHero(performance.now());
-  }
-
+  let resizingDock = false;
   function requestDraw() {
     layoutDirty = true;
-    if (hero) hero.closest('#attuneQuoteCard')?.classList.toggle('light-scene',isLightMode());
-    if (!ctx || rafId || document.hidden || (canvas.hidden && weatherCanvas.hidden)) return;
+    if (resizingDock || !ctx || rafId || document.hidden || (canvas.hidden && weatherCanvas.hidden)) return;
     rafId = requestAnimationFrame(frame);
   }
 
@@ -1277,7 +1337,7 @@
     const elapsed = now - lastTick;
     if (!layoutDirty && lastTick && elapsed < interval - 0.6) return;
     lastTick = lastTick ? now - (Math.max(0, elapsed - interval) % interval) : now;
-    if (layoutDirty) { updateLayout(); heroTick = 0; }
+    if (layoutDirty) updateLayout();
     frameStep = lastFrame ? Math.min(3, (now - lastFrame) * 0.06) : 1;
     lastFrame = now;
     if (!still) {
@@ -1287,8 +1347,7 @@
     }
     if (!canvas.hidden) {
       ctx.clearRect(0, 0, w, h);
-      draw(effectiveMode(), gainFactor(), accent[0], accent[1], lightMode);
-      drawHero(now);
+      draw(mode, gainFactor(), accent[0], accent[1], lightMode);
     }
     if (!weatherCanvas.hidden) {
       weatherCtx.clearRect(0, 0, w, h);
@@ -1305,18 +1364,12 @@
   }
 
   function refreshLayers() {
-    const show = mobile ? document.body.dataset.activeTab === 'player' :
-      !document.documentElement.classList.contains('is-mini-player');
+    const show = canShow() && !document.documentElement.classList.contains('is-mini-player');
+    document.body.classList.toggle('player-fx-solid', scope === 'player' && solidPlayer);
     const lyrics = mobile && document.body.classList.contains('mob-lyrics-open');
-    layer(canvas, show && !lyrics && effectiveMode() !== 'off', 1);
+    layer(canvas, show && !lyrics && mode !== 'off', 1);
     layer(weatherCanvas, show && weather !== 'off',
       weatherIntensity === 'soft' ? 0.55 : weatherIntensity === 'vivid' ? 1 : 0.83);
-    if (hero) {
-      // A still illustration on first visit, and wallpaper when explicitly disabled.
-      hero.hidden = mode === 'off' && !!(savedMode || saved('fx_mode'));
-      if (hero.hidden) hero.width = hero.height = 1;
-      else refreshHero();
-    }
     if (rafId) cancelAnimationFrame(rafId);
     rafId = lastTick = lastFrame = 0;
     const vs = document.getElementById('vinylStage');
@@ -1332,22 +1385,13 @@
       ctx = canvas.getContext('2d');
       weatherCtx = weatherCanvas.getContext('2d');
       if (!ctx || !weatherCtx) return;
-      hero = !mobile && document.getElementById('quoteScene');
-      if (hero) {
-        new ResizeObserver(([entry]) => {
-          heroSize = entry.contentRect;
-          refreshHero();
-        }).observe(hero);
-        new IntersectionObserver(([entry]) => {
-          heroVisible = entry.isIntersecting;
-          if (heroVisible) refreshHero();
-          if (reducedMotion.matches) requestDraw();
-        }).observe(hero);
-      }
       window.addEventListener('resize', requestDraw);
       document.addEventListener('scroll', reserveGestureTime, {capture:true, passive:true});
       if (mobile) document.addEventListener('touchmove', reserveGestureTime, {passive:true});
       document.addEventListener('visibilitychange', refreshLayers);
+      new MutationObserver(refreshLayers).observe(document.documentElement, {
+        attributes: true, attributeFilter: ['data-surface'],
+      });
       const changes = new MutationObserver(requestDraw);
       changes.observe(document.documentElement, {
         attributes: true, attributeFilter: ['style', 'data-theme', 'data-polarity'],
@@ -1355,9 +1399,22 @@
       if (mobile) new MutationObserver(refreshLayers).observe(document.body, {
         attributes: true, attributeFilter: ['class', 'data-active-tab'],
       });
-      else new MutationObserver(refreshLayers).observe(document.documentElement, {
-        attributes: true, attributeFilter: ['class'],
-      });
+      else {
+        new MutationObserver(refreshLayers).observe(document.documentElement, {
+          attributes: true, attributeFilter: ['class'],
+        });
+        // Freeze both canvases while dragging. Keep the last frame on screen
+        // and measure the final geometry once, including in reduced motion.
+        new MutationObserver(() => {
+          const dragging = document.body.classList.contains('dock-resizing');
+          if (dragging === resizingDock) return;
+          resizingDock = dragging;
+          if (dragging) {
+            cancelAnimationFrame(rafId);
+            rafId = lastFrame = lastTick = 0;
+          } else requestDraw();
+        }).observe(document.body, {attributes:true, attributeFilter:['class']});
+      }
       const observer = global.ResizeObserver && new ResizeObserver(requestDraw);
       for (const el of document.querySelectorAll('#lyricsCol, #immersiveLyricsScroll, #vinylStage')) {
         observer?.observe(el);
@@ -1383,6 +1440,7 @@
 
   let painter = null;
   const api = {
+    createCardRenderer: () => createRenderer(global, true, true),
     paintPreview: (target, id) => {
       if (!painter) painter = createRenderer(global, true);
       return painter(target, id);
@@ -1391,46 +1449,37 @@
     WEATHER,
     getWeather: () => weather,
     getWeatherIntensity: () => weatherIntensity,
+    getScope: () => scope,
+    setScope,
+    canShow,
+    getSolidPlayer: () => solidPlayer,
+    setSolidPlayer: value => {
+      solidPlayer = Boolean(value);
+      localStorage.setItem('attune_player_fx_on_solid', solidPlayer ? '1' : '0');
+      start();
+    },
     setWeather: next => {
       weather = WEATHER.some(m => m.id === next) ? next : 'off';
-      // A deliberate combination should still look the same on reopening.
-      if (tempOverrideMode && weather !== 'off') {
-        mode = tempOverrideMode;
-        tempOverrideMode = '';
-        localStorage.setItem('attune_fx_mode', mode);
-      }
-      localStorage.setItem('attune_fx_weather', weather);
+      persist();
       start();
     },
     setWeatherIntensity: next => {
       weatherIntensity = level(next);
-      localStorage.setItem('attune_fx_weather_intensity', weatherIntensity);
+      persist();
       start();
     },
     init: start,
-    getMode: () => effectiveMode(),
+    getMode: () => mode,
     getSavedMode: () => mode,
     getIntensity: () => intensity,
-    setMode: (next) => {
-      tempOverrideMode = '';
+    setMode: next => {
       mode = FX_MODES.some(m => m.id === next) ? next : 'off';
-      localStorage.setItem('attune_fx_mode', mode);
-      if (mode === 'off') {
-        localStorage.setItem('attune_imm_fx_manual_off', '1');
-      } else {
-        localStorage.removeItem('attune_imm_fx_manual_off');
-      }
+      persist();
       start();
     },
-    setImmersiveAutoStage: (active) => {
-      const auto = active && mode === 'off' && weather === 'off' && !savedMode && !saved('fx_weather')
-        && localStorage.getItem('attune_imm_fx_manual_off') !== '1';
-      tempOverrideMode = auto && !reducedMotion.matches ? 'warp_gate' : '';
-      start();
-    },
-    setIntensity: (next) => {
+    setIntensity: next => {
       intensity = level(next);
-      localStorage.setItem('attune_fx_intensity', intensity);
+      persist();
       requestDraw();
     },
   };

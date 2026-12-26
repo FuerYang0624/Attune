@@ -560,16 +560,17 @@
     try {
       const response = await fetch(url, { headers: { Range:'bytes=0-4095' }, signal:ctrl.signal });
       if (!response.ok) return false;
-      if (!response.body?.getReader) return {unverified:true};
       const contentType = response.headers.get('Content-Type') || '';
-      if (/^(text\/|image\/|application\/json)/i.test(contentType)) return false;
+      if (/^(?:text\/|image\/)|(?:json|xml|html)$/i.test(contentType.split(';')[0].trim())) return false;
+      if (!response.body?.getReader) return {unverified:true};
       const totalBytes = Number(response.status === 206
         ? response.headers.get('Content-Range')?.split('/')[1]
         : response.headers.get('Content-Length')) || 0;
       const reader = response.body.getReader();
-      const head = new Uint8Array(4096);
+      let head = new Uint8Array(4096);
       let n = 0;
-      while (n < 128) {
+      const tagged = () => head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33;
+      while (n < 128 || (n < head.length && tagged())) {
         const {value, done} = await reader.read();
         if (done) break;
         const chunk = value.subarray(0, head.length - n);
@@ -577,25 +578,45 @@
         n += chunk.length;
       }
       void reader.cancel().catch(() => {});
-      if (n < 4 || head[0] === 60 || head[0] === 123) return false;
+      if (n < 4 || /^[<{\[]/.test(new TextDecoder().decode(head.subarray(0,Math.min(128,n))).trimStart())) return false;
       const probe = {contentType, totalBytes};
-      const data = new DataView(head.buffer);
+      if (tagged()) {
+        if (n < 10) return probe;
+        let size = 0;
+        for (let i = 6; i < 10; i++) size = (size << 7) | (head[i] & 127);
+        if (size + 14 > n) return probe;
+        head = head.subarray(size + 10);
+        n -= size + 10;
+      }
+      const data = new DataView(head.buffer,head.byteOffset,n);
       const magic = data.getUint32(0);
       if (magic === 0x664c6143) {
         probe.codec = 'flac';
         if (n >= 42 && (data.getUint32(4) & 0x7fffffff) === 34) {
           probe.sampleRate = data.getUint32(18) >>> 12;
           probe.bitDepth = ((data.getUint16(20) >>> 4) & 31) + 1;
+          probe.channels = ((head[20] & 14) >>> 1) + 1;
+          probe.frames = (head[21] & 15) * 0x100000000 + data.getUint32(22);
+          const tag = head.subarray(26,42);
+          if (probe.frames && tag.some(Boolean)) probe.pcmTag = Array.from(tag,b=>b.toString(16).padStart(2,'0')).join('');
         }
       } else if (magic === 0x4d414320) {
         probe.codec = 'ape';
+        if (n < 76) return probe;
         const start = data.getUint32(8, true);
         if (start >= 52 && start + 24 <= n && data.getUint16(4, true) >= 3980) {
           probe.sampleRate = data.getUint32(start + 20, true);
           probe.bitDepth = data.getUint16(start + 16, true);
+          probe.channels = data.getUint16(start + 18, true);
         }
-      } else if (head[0] === 255 && (head[1] & 0xe6) === 0xe2) probe.codec = 'mp3';
-      else if (n >= 8 && data.getUint32(4) === 0x66747970) probe.codec = 'm4a';
+      } else if (head[0] === 255 && (head[1] & 0xe6) === 0xe2) {
+        const version = (head[1] >>> 3) & 3, rate = (head[2] >>> 2) & 3, index = head[2] >>> 4;
+        if (version !== 1 && rate !== 3 && index > 0 && index < 15) {
+          probe.codec = 'mp3';
+          probe.channels = head[3] >>> 6 === 3 ? 1 : 2;
+          probe.sampleRate = [44100,48000,32000][rate] / [4,0,2,1][version];
+        }
+      } else if (n >= 8 && data.getUint32(4) === 0x66747970) probe.codec = 'm4a';
       return probe;
     } catch { return {unverified:true}; }
     finally { clearTimeout(timeout); ctrl.abort(); }
@@ -865,11 +886,11 @@
 
   // ---------------- Charts Top 100, Personalized, Scene Radios & Multi-Platform Plaza ----------------
   const NETEASE_CHARTS = {
-    hot:       { id: '3778678',    name: '全网热歌 Top 100', desc: '全平台热歌、新歌与经典综合排名前 100 首' },
+    hot:       { id: '3778678',    name: '网易云热歌 Top 100', desc: '网易云热歌榜前 100 首' },
     taste:     { id: '3778678',    name: '猜你喜欢 Top 100', desc: '结合你日常播放与收藏偏好动态推荐新歌与经典老歌' },
-    new:       { id: '3779629',    name: '华语新歌榜',       desc: '各大平台近期热度最高的最新发行单曲' },
+    new:       { id: '3779629',    name: '华语新歌榜',       desc: '网易云新歌榜' },
     classic:   { id: '5059642708', name: '经典老歌榜',       desc: '百听不厌的华语黄金年代经典与怀旧金曲' },
-    soar:      { id: '19723756',   name: '抖音 · 飙升榜',    desc: '今日热度飙升最快与短视频热门爆款' },
+    soar:      { id: '19723756',   name: '网易云飙升榜',    desc: '网易云近期热度上升的歌曲' },
     cantonese: { id: '24381616', name: '粤语经典', desc: '港乐与粤语金曲' },
   };
 
@@ -1106,7 +1127,7 @@
   }
 
   // ---------------- All-Platform Full 300–500+ Song Playlist Import (NetEase / QQ / Kuwo / Kugou / Qishui / Text) ----------------
-  async function fetchNetEasePlaylist(playlistId, limit = 500) {
+  async function fetchNetEasePlaylist(playlistId, limit = 500, originalRanks = false) {
     const d = await httpJson(`https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(playlistId)}&n=${limit}`, {
       headers: { Referer: 'https://music.163.com/' },
       timeout: 12000,
@@ -1118,6 +1139,7 @@
       if (tr && tr.id) byId.set(String(tr.id), tr);
     }
     const allIds = (pl.trackIds || []).map(x => String(x && x.id || '')).filter(Boolean).slice(0, limit);
+    const positions = new Map(allIds.map((id, i) => [id, i + 1]));
     const missing = allIds.filter(id => !byId.has(id));
     if (missing.length) {
       const chunks = [];
@@ -1146,7 +1168,7 @@
     }
     for (const tr of (pl.tracks || [])) {
       const id = String(tr && tr.id || '');
-      if (id && !seen.has(id)) { seen.add(id); ordered.push(tr); }
+      if (id && !(originalRanks && positions.size) && !seen.has(id)) { seen.add(id); ordered.push(tr); }
     }
     const tracks = ordered.slice(0, limit).map((tr, idx) => {
       const singers = (tr.ar || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
@@ -1157,7 +1179,7 @@
         source: 'netease_chart',
         sourceLabel: '网易云',
         neteaseId: String(tr.id),
-        rank: idx + 1,
+        rank: originalRanks ? (positions.get(String(tr.id)) || idx + 1) : idx + 1,
         song_name: cleanHtml(tr.name),
         singers: cleanHtml(singers),
         album: cleanAlbum(tr.al && tr.al.name),
@@ -2219,8 +2241,7 @@
     return merged;
   }
 
-  async function findTrackAlternatives(track, signal) {
-    if (!track || !track.song_name) return [];
+  function alternateLookup(track, signal) {
     const cleanSong = String(track.song_name || '').replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
     const primaryArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
     const q = `${cleanSong} ${primaryArtist}`.trim();
@@ -2233,9 +2254,18 @@
           (!track.duration_sec || !h.duration_sec || Math.abs(h.duration_sec - track.duration_sec) <= 10) &&
           streamIdentity(h,h.source) !== streamIdentity(track,track.source))) found(results);
     }).catch(() => []);
-    // Start immediately on a matching alternate. If the first batches are empty
-    // or unrelated, let the remaining providers use their own search deadlines.
-    const hits = await Promise.race([lookup, usable]);
+    // A matching title does not guarantee a playable URL. Keep the original
+    // search alive for a second pass, even if the first result arrives early.
+    return {q, lookup, first:Promise.race([usable, lookup.then(()=>null)])};
+  }
+
+  async function findTrackAlternatives(track, signal) {
+    if (!track?.song_name) return [];
+    const {q, lookup} = alternateLookup(track, signal);
+    return rankAlternatives(track, signal, await lookup, q);
+  }
+
+  async function rankAlternatives(track, signal, hits, q) {
     if (signal?.aborted) return [];
     const raw = [];
     if (track.qqMid) raw.push({ ...track, id: `qq:${track.qqMid}`, source: 'qq', sourceLabel: 'QQ音乐' });
@@ -2257,7 +2287,7 @@
       const { _resolvedSource, _alts, ...candidate } = h;
       scored.push({ ...candidate, versionTag: vTag, _sc: sc });
     }
-    if (!scored.length) {
+    if (!scored.length && q) {
       const mgHits = await withBudget(searchMiguDirect(q, 3).catch(() => []), 3200, []);
       for (const h of mgHits) {
         const sc = studioVersionScore(h, track.song_name, track.singers, track.duration_sec || 0);
@@ -2303,19 +2333,26 @@
     const codec = probe.codec || declared || '';
     const ext = codec || (['mp3','m4a','flac','ape'].includes(stream.ext) ? stream.ext : 'mp3');
     const sampleRate = Number(probe.sampleRate) || 0, bitDepth = Number(probe.bitDepth) || 0;
-    const kbps = Number(stream.bitrate) || 0;
-    const estimated = probe.totalBytes > 0 && duration > 0;
-    const bitrate = Math.round(estimated ? probe.totalBytes * 8 / duration / 1000 : kbps > 10000 ? kbps / 1000 : kbps);
-    const lossless = ['flac','ape'].includes(probe.codec) && sampleRate >= 8000 && sampleRate <= 768000 &&
+    const lossless = !probe.unverified && ['flac','ape'].includes(probe.codec) && sampleRate >= 8000 && sampleRate <= 768000 &&
       bitDepth >= 4 && bitDepth <= 32;
+    const channels = Number(probe.channels) || 0;
+    const frames = lossless && probe.codec === 'flac' ? Number(probe.frames) || 0 : 0;
+    const pcmTag = frames && channels && probe.pcmTag ? probe.pcmTag : '';
+    const seconds = frames ? frames / sampleRate : duration;
+    const kbps = lossless ? 0 : Number(stream.bitrate) || 0;
+    const estimated = !probe.unverified && probe.totalBytes > 0 && seconds > 0;
+    const bitrate = Math.round(estimated ? probe.totalBytes * 8 / seconds / 1000 : kbps > 10000 ? kbps / 1000 : kbps);
     let quality = 'unknown';
     if (lossless) quality = bitDepth >= 24 && sampleRate >= 48000 ? 'hires' : 'lossless';
-    else if (bitrate > 0 && bitrate < 600 && !['flac','ape'].includes(ext)) quality = bitrate >= 240 ? 'high' : 'standard';
-    return { ...result, codec, ext, lossless, verifiedLossless:lossless, quality, sampleRate, bitDepth, bitrate, estimated };
+    // A provider's advertised bitrate can describe the requested tier even
+    // when it supplied a lower-quality fallback. Only grade a measured file.
+    else if (estimated && bitrate > 0 && bitrate <= (ext === 'mp3' ? 350 : 600) && !['flac','ape'].includes(ext)) quality = bitrate >= 240 ? 'high' : 'standard';
+    return { ...result, codec, ext, lossless, verifiedLossless:lossless, quality, sampleRate, bitDepth, channels, frames, pcmTag, bitrate, estimated };
   }
 
   async function resolvePlayable(track, opts = {}) {
     const quality = opts.quality || 'high';
+    const wantsLossless = quality === 'hires' || quality === 'lossless';
     const job = new AbortController();
     const abort = () => job.abort();
     const started = Date.now();
@@ -2337,6 +2374,8 @@
         for (const t of tracks) {
           const id = streamIdentity(t, key);
           if (!id || planned.has(id) || (t !== track && t.is_preview)) continue;
+          if (t !== track && (versionTagOf(t) !== versionTagOf(track) ||
+              (track.duration_sec && t.duration_sec && Math.abs(track.duration_sec - t.duration_sec) > 10))) continue;
           planned.add(id);
           candidates.push({key, t});
         }
@@ -2373,6 +2412,7 @@
           cancel();
           if (!raw || group.signal.aborted || opts.excludeUrls?.includes(raw.url)) continue;
           const stream = describeStream(raw, t.duration_sec || track.duration_sec);
+          if (stream.frames && track.duration_sec > 30 && Math.abs(stream.frames / stream.sampleRate - track.duration_sec) > 12) continue;
           stream.cover = t.cover_url;
           // Keep the URL stable for comparing retries. The native transport may
           // follow a redirect to a short-lived media URL.
@@ -2421,13 +2461,26 @@
       const preferred = tryTracks(known, keys);
       // Resolve the first usable alternate while the original network is
       // still trying, even for rows with only a single provider ID.
-      const alternatives = async () => {
-        const choices = await findTrackAlternatives(track, job.signal).catch(() => []);
+      const tryMatches = async (hits, q) => {
+        if (job.signal.aborted || !remaining()) return null;
+        const choices = await rankAlternatives(track, job.signal, hits, q).catch(() => []);
         if (job.signal.aborted || !remaining()) return null;
         const originals = choices.filter(c => versionTagOf(track) === versionTagOf(c) &&
           normClean(c.song_name) === normClean(track.song_name) && artistsCompatible(c.singers, track.singers) &&
           (!track.duration_sec || !c.duration_sec || Math.abs(c.duration_sec - track.duration_sec) <= 10));
         return tryTracks(originals, main);
+      };
+      const alternatives = async () => {
+        if (!track.song_name || job.signal.aborted || !remaining()) return null;
+        const {q, lookup, first} = alternateLookup(track, job.signal);
+        const early = await first;
+        if (early) {
+          const stream = await tryMatches(early);
+          if (stream || job.signal.aborted || !remaining()) return stream;
+        }
+        // The original deadline and seen IDs apply across both batches.
+        // Reserve the extra fallback search for the complete result only.
+        return tryMatches(await lookup, q);
       };
       let selected = null;
       if (exact || opts.download) {
@@ -2436,13 +2489,16 @@
       } else {
         const first = await withBudget(preferred, 950, undefined);
         if (first) selected = first;
-        else if (!job.signal.aborted && remaining() && (!fallback || opts.matchTier)) {
+        else if (!job.signal.aborted && remaining() && (!fallback || opts.matchTier || wantsLossless)) {
           const secondary = alternatives();
           const winner = Promise.race([
             preferred.then(x => x || secondary),
             secondary.then(x => x || preferred),
           ]);
-          selected = await withBudget(winner,remaining(),null);
+          // A quick MP3 fallback must not prevent a higher-quality original
+          // from winning. Bound the wait when playback can already start.
+          const wait = fallback && !opts.matchTier ? Math.min(2400, remaining()) : remaining();
+          selected = await withBudget(winner,wait,null);
         } else selected = await preferred;
       }
       if (job.signal.aborted) throw new Error('已取消');
@@ -2498,7 +2554,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.6.4') {
+  async function checkAppUpdate(currentVersion = '3.6.9') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -2506,7 +2562,7 @@
     let latestTag = '', latestVersion = '', releaseUrl = `${releaseBase}/latest`, notes = '';
     let downloadUrls = [];
 
-    // Query real-time sources concurrently & pick the HIGHEST SemVer so stale CDNs never shadow new releases!
+    // The branch manifest may already describe a release that is still building.
     const ts = Date.now();
     const probes = [
       // Real-time GitHub raw manifest
@@ -2528,21 +2584,21 @@
         downloadUrls = (Array.isArray(dlList) ? dlList : []).filter(u => typeof u === "string" && u.startsWith(`${releaseBase}/download/${latestTag}/`));
       }
     };
-    for (const r of results) {
+    const [manifest, release, redirect] = results;
+    let incomplete = '';
+    for (const r of [release, redirect]) {
       if (!r || r.draft || r.prerelease) continue;
-      if (r.version) {
-        const list = isAndroid ? r.apk_urls : (isIOS ? r.ipa_urls : []);
-        consider(r.version, r.tag, r.release_url, r.notes, list);
-      } else if (r.tag_name) {
+      if (r.tag_name) {
         const list = [];
         for (const a of (Array.isArray(r.assets) ? r.assets : [])) {
           const nm = String(a.name || '').toLowerCase();
-          if (isAndroid && nm.endsWith('.apk') && a.browser_download_url) {
+          if (isAndroid && nm === 'attune-android.apk' && (!a.state || a.state === 'uploaded') && a.browser_download_url) {
             list.push(a.browser_download_url);
           } else if (isIOS && nm.endsWith('.ipa') && a.browser_download_url) {
             list.push(a.browser_download_url);
           }
         }
+        if (isAndroid && Array.isArray(r.assets) && !list.length) incomplete = String(r.tag_name).replace(/^v/i, '');
         consider(r.tag_name, r.tag_name, r.html_url, r.body, list);
       } else if (r.ok && r.text) {
         const m = String(r.url || '').match(/\/FuerYang0624\/Attune\/releases\/tag\/(v[\d.]+)\/?$/)
@@ -2551,7 +2607,12 @@
       }
     }
 
-    if (!latestVersion) {
+    if (manifest?.version && !manifest.draft && !manifest.prerelease &&
+        (!latestVersion || latestVersion === String(manifest.version).replace(/^v/i,''))) {
+      const list = isAndroid ? manifest.apk_urls : (isIOS ? manifest.ipa_urls : []);
+      consider(manifest.version, manifest.tag, manifest.release_url, manifest.notes, list);
+    }
+    if (!latestVersion || latestVersion === incomplete) {
       return { ok: false, hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl, downloadUrl: releaseUrl, downloadUrls: [] };
     }
     if (!downloadUrls.length) {
