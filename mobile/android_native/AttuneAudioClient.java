@@ -29,6 +29,9 @@ import java.util.UUID;
  */
 final class AttuneAudioClient extends BridgeWebViewClient {
     private final String base;
+    final AudioPrefixCache prefixes = new AudioPrefixCache();
+    private String cachedRoute;
+    private AudioPrefixCache.Prefix activePrefix;
     private final Map<String, String> routes = new LinkedHashMap<>();
     private final Map<String, JSObject> formats = new HashMap<>();
     private static final String TEST = "silent-wav";
@@ -39,13 +42,17 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         base = bridge.getLocalUrl().replaceAll("/+$", "") + "/_attune_media/";
     }
 
-    synchronized String register(String source, boolean diagnostic) throws IOException {
+    synchronized String register(String source, boolean diagnostic, String ticket) throws IOException {
         if (!diagnostic) checkUrl(source);
         String route = base + UUID.randomUUID().toString();
         if (routes.size() >= 6) {
             String oldest = routes.keySet().iterator().next();
             routes.remove(oldest);
             formats.remove(oldest);
+        }
+        if (!diagnostic) {
+            activePrefix = prefixes.find(ticket, source, true);
+            cachedRoute = activePrefix == null ? null : route;
         }
         routes.put(route, diagnostic ? TEST : source);
         return route;
@@ -99,9 +106,18 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             if (total != null) info.put("totalBytes", Long.parseLong(total));
         } catch (NumberFormatException ignored) {}
         synchronized (this) {
+            if (route.equals(cachedRoute) && activePrefix != null && activePrefix.fresh())
+                info.put("prefixBytes", activePrefix.size);
             if (routes.containsKey(route)) formats.put(route, info);
         }
         return type;
+    }
+
+    static long contentLength(HttpURLConnection c) {
+        String value = c.getHeaderField("Content-Length");
+        if (value == null) return -1;
+        try { return Long.parseLong(value.trim()); }
+        catch (NumberFormatException e) { return -1; }
     }
 
     private static URL checkUrl(String address) throws IOException {
@@ -127,6 +143,11 @@ final class AttuneAudioClient extends BridgeWebViewClient {
     }
 
     static HttpURLConnection connect(String address, String range, boolean probe) throws IOException {
+        return connect(address, range, probe, null, false);
+    }
+
+    static HttpURLConnection connect(String address, String range, boolean probe,
+                                      String ifRange, boolean requireRange) throws IOException {
         URL u = checkUrl(address);
         long deadline = System.nanoTime() + (probe ? 3600L : 11000L) * 1000000L;
         for (int n = 0; n < 5; n++) {
@@ -136,6 +157,8 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             c.setConnectTimeout(Math.min(left, probe ? 2200 : 4000));
             c.setReadTimeout(probe ? Math.min(left,3000) : 7500);
             configureMedia(c);
+            c.setUseCaches(false);
+            if (ifRange != null) c.setRequestProperty("If-Range", ifRange);
             if (range != null) c.setRequestProperty("Range", range);
             try {
                 int code = c.getResponseCode();
@@ -145,7 +168,7 @@ final class AttuneAudioClient extends BridgeWebViewClient {
                     continue;
                 }
                 // Some storage servers reject a bounded probe but support ordinary GET.
-                if (range != null && (code == 416 || code == 400) && range.startsWith("bytes=0-")) {
+                if (!requireRange && range != null && (code == 416 || code == 400) && range.startsWith("bytes=0-")) {
                     c.disconnect();
                     range = null;
                     continue;
@@ -176,6 +199,12 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         }
         if (range != null && !range.matches("bytes=[0-9]{0,18}-[0-9]{0,18}")) return empty(416);
         if (TEST.equals(source)) return sample(range);
+        AudioPrefixCache.Prefix prefix;
+        synchronized (this) { prefix = route.equals(cachedRoute) ? activePrefix : null; }
+        if (prefix != null && prefix.fresh()) {
+            WebResourceResponse hit = cachedResponse(route, prefix, range);
+            if (hit != null) return hit;
+        }
         HttpURLConnection connection = null;
         try {
             connection = connect(source, range, false);
@@ -214,6 +243,36 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         } catch (IOException | RuntimeException e) {
             if (connection != null) connection.disconnect();
             return empty(502);
+        }
+    }
+
+    // Preserve the request's actual interval and the complete file length.
+    // Tail seeks and suffix probes outside the prefix use the ordinary network path.
+    private WebResourceResponse cachedResponse(String route, AudioPrefixCache.Prefix p, String range) {
+        long start = 0, end = p.total - 1;
+        int code = range == null ? 200 : 206;
+        Map<String,String> headers = new HashMap<>();
+        if (range != null) {
+            String[] parts = range.substring(6).split("-", -1);
+            if (parts[0].isEmpty()) return null;
+            start = Long.parseLong(parts[0]);
+            if (!parts[1].isEmpty()) end = Math.min(end, Long.parseLong(parts[1]));
+            if (start >= p.size || start > end) return null;
+            headers.put("Content-Range", "bytes " + start + "-" + end + "/" + p.total);
+        }
+        headers.put("Content-Length", String.valueOf(end-start+1));
+        headers.put("Accept-Ranges", "bytes");
+        headers.put("Cache-Control", "no-store");
+        headers.put("X-Content-Type-Options", "nosniff");
+        String type = p.type.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (!type.startsWith("audio/")) type = "audio/mpeg";
+        BufferedInputStream input = new BufferedInputStream(p.open(start, end));
+        try {
+            type = readFormat(route, input, type, headers, code);
+            return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers, input);
+        } catch (IOException | RuntimeException e) {
+            try { input.close(); } catch (IOException ignored) {}
+            return null;
         }
     }
 

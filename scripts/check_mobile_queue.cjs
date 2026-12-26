@@ -69,7 +69,7 @@ async function player() {
   const conn={type:'cellular',effectiveType:'4g',saveData:false};
   Object.defineProperty(navigator,'connection',{configurable:true,value:conn});
   const delay=window.setTimeout, settle=()=>new Promise(done=>delay(done,60));
-  window.setTimeout=(f,ms,...p)=>delay(f,ms===420?20:ms,...p);
+  window.setTimeout=(f,ms,...p)=>delay(f,ms===180?20:ms,...p);
   const calls=[],prepared=[];
   let active=0,peak=0,release;
   E.prepareAddress=(t,q,signal)=>{
@@ -77,7 +77,7 @@ async function player() {
     peak=Math.max(peak,++active);
     const result=(t.id==='qq:1' && !release ? new Promise(done=>{release=done;}) : Promise.resolve(true))
       .finally(()=>{active--;});
-    return {id:t.id,result};
+    return {id:t.id,result,prefixUrl:'https://offline.invalid/'+t.id};
   };
   E.resolvePlayable=async(t,o)=>{
     calls.push([t.id,o]);
@@ -123,9 +123,12 @@ async function player() {
   repeatMode='all';shuffleOn=true;resetUpcoming();
   const at=upcomingQueueIndex();
   await settle();
-  check(nextAddresses.length===1 && nextAddresses[0].track===queue[at] && at!==2,'shuffle follows prefetch decision');
+  const second = nextAddresses[1]?.track;
+  check(nextAddresses.length===2 && nextAddresses[0].track===queue[at] && at!==2 &&
+    second!==queue[at] && second!==queue[2],'shuffle follows two distinct prefetch decisions');
   playNext(false);
   await flush();
+  check(queue[upcomingQueueIndex()]===second,'shuffle preserves second draw across skip');
   check(qIdx===at && calls.length===4 && src==='mock:qq:'+at && calls.at(-1)[1].ticket.id===queue[at].id,'shuffle consumes prepared item');
   discardNextAudio();
   // Some players report a correct duration initially, then emit ended for a
@@ -160,6 +163,65 @@ async function player() {
   discardNextAudio();
 }
 
+// Join the real resolver and the native bridge contract. Delay native work
+// indefinitely to catch a skip that accidentally awaits the 1 MiB transfer.
+function bridge() {
+  const log=window.log={warm:[],discard:[],probes:[],routes:[],catalog:[]};
+  window.Capacitor={Plugins:{
+    AttuneNative:{
+      warmAudioPrefix(call){log.warm.push(call); return new Promise(()=>{});},
+      async discardAudioPrefix({ticket}){log.discard.push(ticket);},
+      async probeAudioUrl(call){
+        log.probes.push(call);
+        return {ok:true,finalUrl:call.url+'?cdn',codec:'mp3',bitrateKbps:320,totalBytes:8000000};
+      },
+      async openAudioRoute(call){log.routes.push(call);return {url:'mock:route'};},
+    },
+    CapacitorHttp:{async request({url}){
+      const mid=new URL(url).searchParams.get('mid');
+      if (!mid) return {status:404,data:{}};
+      log.catalog.push(mid);
+      return {status:200,data:{data:{url:'https://offline.invalid/'+mid+'.mp3'}}};
+    }},
+  }};
+}
+async function prefixes() {
+  let src='', paused=true;
+  const a=audioDirect;
+  Object.defineProperties(a,{
+    src:{get:()=>src,set:v=>{src=v;}},paused:{get:()=>paused},duration:{value:200},
+    readyState:{get:()=>src?4:0},ended:{value:false},
+  });
+  a.removeAttribute=n=>{if(n==='src')src='';};
+  a.load=()=>{if(src)queueMicrotask(()=>a.dispatchEvent(new Event('loadedmetadata')));};
+  a.pause=()=>{paused=true;};
+  a.play=async()=>{paused=false;a.dispatchEvent(new Event('playing'));};
+  E.fetchNetEaseLyrics=async()=>({lrc:''});
+  E.fetchAllComments=async()=>({comments:[]});
+  const tick=()=>new Promise(resolve=>setTimeout(resolve,570));
+  const pick=E.candidateUrl;
+  check(!pick('kugou',{url:'https://offline.invalid/x',timeLength:30},{duration_sec:210}), 'known preview');
+  check(!pick('kuwo',{data:{url:'https://offline.invalid/x',bitrate:56}}), 'spoken error');
+  check(pick('migu',{data:{url:'http://offline.invalid/test'}})==='https://offline.invalid/test','matching scheme');
+  check(!pick('qq',{data:{url:'file:///bad'}}) && pick('netease_direct',{url:'https://offline.invalid/test'}),'http only');
+  queue=Array.from({length:5},(_,i)=>({song_name:'Track '+i,singers:'Lab',id:'qq:'+i,qqMid:String(i),source:'qq',duration_sec:200}));
+  mobPlayQual='high';
+  await playAt(0,true);
+  await tick();
+  check(log.warm.length===2 && log.warm.every((c,i)=>c.url.endsWith('/'+(i+1)+'.mp3')),'two native prefixes');
+  const [first,second]=log.warm;
+  check(first.ticket && second.ticket && first.ticket!==second.ticket,'independent keys');
+  await playAt(1,true);
+  check(log.probes.at(-1).ticket===first.ticket && log.routes.at(-1).ticket===first.ticket &&
+    log.routes.at(-1).url===first.url+'?cdn','same key and actual CDN redirect in decoder');
+  await tick();
+  check(log.catalog.join()==='0,1,2,3' && log.warm.length===3 && log.discard.join()===first.ticket,'consume once, slide window');
+  await playAt(2,true);
+  check(log.routes.at(-1).ticket===second.ticket && !paused,'immediate second skip');
+  discardNextAudio();
+  check(log.discard.includes(log.warm[2].ticket),'cancel unused audio');
+}
+
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
@@ -167,6 +229,9 @@ async function player() {
     await page.evaluate(resolver);
     await page.reload();
     await page.evaluate(player);
-    console.log('PASS mobile clip detection, bounded next-track prefetch, data saver and shuffle');
+    await page.addInitScript(bridge);
+    await page.reload();
+    await page.evaluate(prefixes);
+    console.log('PASS mobile clip detection, bounded two-track prefetch, decoder handoff, data saver and shuffle');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

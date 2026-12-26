@@ -129,12 +129,16 @@ def _open_window(url):
             from lyrics_bridge import register_lyrics
             from preferences_bridge import register_preferences
 
-            register_lyrics(window, url)
-            register_preferences(window, url)
-        if sys.platform == "win32":
-            from windows_wallpaper import register_wallpaper
+            configure_frame = None
+            if sys.platform == "win32":
+                from windows_frame import register_frame
+                from windows_wallpaper import register_wallpaper
 
-            register_wallpaper(window, url)
+                configure_frame = register_frame
+                configure_frame(window, url)
+                register_wallpaper(window, url)
+            register_lyrics(window, url)
+            register_preferences(window, url, configure_frame)
         # Keep theme and volume choices across restarts, in an Attune-only profile.
         if WINDOWS_APP:
             profile = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Attune" / "WebView"

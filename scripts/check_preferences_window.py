@@ -59,12 +59,14 @@ def test_preferences():
         return children[-1]
 
     with patch.dict(sys.modules, webview=SimpleNamespace(create_window=create)):
-        register_preferences(player, home)
+        frames = []
+        register_preferences(player, home, lambda window, url: frames.append((window, url)))
         player.control({'kind': 'show'})
         player.control({'kind': 'show'})
         assert len(children) == 1
         child = children[0]
         assert child.url == home + 'static/preferences.html'
+        assert frames == [(child, child.url)]
         assert child.options['resizable'] and child.options['width'] > 900
         send = child.options['js_api'].attune_panel
         send({'kind': 'ready'})

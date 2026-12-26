@@ -27,6 +27,67 @@ async function setup() {
   startQueue = (list,index) => {window.played=[list.length,index];};
   await bootAttuneMobile();
 }
+async function checkSwipes(p) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  const touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  async function slide(x,y,toX,toY=y,cancel=false) {
+    await touch('touchStart',[{x,y}]);
+    for (let i=1;i<=5;i++)
+      await touch('touchMove',[{x:x+(toX-x)*i/5,y:y+(toY-y)*i/5}]);
+    await touch(cancel?'touchCancel':'touchEnd',[]);
+    await p.waitForTimeout(210);
+  }
+  const section = async key=>assert.equal(await p.evaluate(()=>discoverSection), key);
+  const mid = async selector => {
+    const rect = await p.locator(selector).first().boundingBox();
+    return rect.y+rect.height/2;
+  };
+  const left = y=>slide(297,y,82);
+  const right = y=>slide(82,y,297);
+  const cover = await mid('#discoveryPicks button');
+  await slide(297,cover,82,cover,true);
+  await section('rec');
+  assert.equal(await p.evaluate(()=>$('#discoverHomeArea').style.transform),'');
+  await slide(389,cover,80);
+  await right(cover);
+  await section('rec');
+  await left(cover);
+  await section('songs');
+  await left(await mid('#chartTabs'));
+  await section('songs');
+  assert.ok(await p.evaluate(()=>$('#chartTabs').scrollLeft>0),'native horizontal scroll');
+  await slide(144,540,154,295);
+  await section('songs');
+  assert.ok(await p.evaluate(()=>$('#viewDiscover').scrollTop>0),'native vertical scroll');
+  await left(400);
+  await section('plaza');
+  await left(await mid('#mobPlazaPlatTabs'));
+  assert.ok(await p.evaluate(()=>$('#mobPlazaPlatTabs').scrollLeft>0),'playlist strip');
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await right(await mid('#mobPublicPlazaGrid button'));
+  await section('songs');
+  await right(360);
+  await section('rec');
+  assert.ok(await p.evaluate(()=>!window.played && activeTab==='discover' && !$('#plDetailSheet').classList.contains('open')));
+  await p.fill('#searchInput','保留文字');
+  await left(await mid('#searchInput'));
+  assert.equal(await p.inputValue('#searchInput'),'保留文字');
+  await p.press('#searchInput','Enter');
+  await p.waitForSelector('#searchList li');
+  await left(370);
+  await section('plaza');
+  assert.match(await p.textContent('#mobPlazaQueryText'),/保留文字/);
+  await right(360);
+  await section('songs');
+  assert.equal(await p.inputValue('#searchInput'),'保留文字');
+  await p.evaluate(()=>window.__attuneHandleBack());
+  await section('rec');
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  await cdp.detach();
+  console.log('PASS discovery swipe, cancelled/edge gestures, scrolling, search and back');
+}
+
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
@@ -54,6 +115,7 @@ async function setup() {
         for (let i=1;i<buttons.length;i++)
           check(buttons[i-1].getBoundingClientRect().right<=buttons[i].getBoundingClientRect().left,'nav overlap');
       });
+      if (width===393) await checkSwipes(p);
       await click('[data-dsec=songs]');
       await p.waitForSelector('#chartTabs');
       await p.waitForFunction(()=>document.querySelector('#chartList .t-name')?.textContent==='山海 24');

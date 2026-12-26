@@ -140,8 +140,10 @@ const {launchApp}=require('./check_lyrics.cjs');
         log.push({host,path,params,req});
         if (host==='music.163.com') {
           if (faults) throw Error('java.net.UnknownHostException');
+          if (path.includes('/resource/comments/')) return ok({comments:[{commentId:1}]});
           if (path.includes('playlist/list')) return stalled;
           if (path.includes('playlist/detail')) {
+            if (params.get('id')==='3778678' && params.get('n')==='1') return ok({playlist:{tracks:[one]}});
             if (!params.has('id') || params.get('id')!=='rank' || path.includes('/v6/')) return stalled;
             return ok({playlist:{trackIds:[{id:43},{id:42}],tracks:[one]}});
           }
@@ -150,7 +152,8 @@ const {launchApp}=require('./check_lyrics.cjs');
           return {status:502,data:''};
         }
         if (host==='c.y.qq.com') {
-          if (path.includes('client_search')) return {status:500,data:''};
+          if (path.includes('global_comment')) return faults ? {status:403,data:''} : ok({comment:{commentlist:[{commentid:1}]}});
+          if (path.includes('client_search')) return faults ? stalled : ok({data:{song:{list:[{mid:'main',id:9,name:'Main',singer:'Singer'}]}}});
           if (path.includes('smartbox')) return ok({data:{song:{itemlist:[{mid:'mid',id:9,name:'Song',singer:'Singer'}]}}});
           if (path.includes('get_diss')) return ok({data:{list:Array.from({length:16},(_,i)=>({dissid:i+1,dissname:'Fixture'}))}});
         }
@@ -169,15 +172,31 @@ const {launchApp}=require('./check_lyrics.cjs');
         throw Error('Unexpected network');
       }}}};
       const start=Date.now(), result=await E.checkConnectivity();
-      check(Date.now()-start<4900 && result.length===4,'bounded connectivity tests');
+      check(Date.now()-start<4900 && result.length===8,'bounded connectivity tests');
       check(result[0].reason.includes('域名') && result[1].ok && result[2].reason.includes('证书') &&
         result[3].reason==='超时','domain, TLS, fallback and timeout remain distinguishable');
+      check(result[1].fallback && result[1].ms<1000,'QQ suggestions take over a stalled search before its native timeout');
+      check(result[4].reason.includes('域名') && result[5].ok && result[6].reason.includes('域名') &&
+        result[7].reason.includes('限制'),'chart and comment failures remain independent of search');
       faults=false;
       const restored=await E.checkConnectivity();
       check(restored.every(r=>r.ok && r.ms>=0),'connectivity checks do not blacklist failed hosts');
-      check(log.every(({req,params,host})=>req.url.startsWith('https://') && req.method==='GET' &&
-        ['music.163.com','c.y.qq.com','mobiles.kugou.com','songsearch.kugou.com','www.kuwo.cn'].includes(host) &&
-        [...params.values()].includes('test') && !req.data &&
+      check(!restored[1].fallback && log.filter(r=>r.path.includes('smartbox')).length===1,
+        'a recovered QQ search does not need a second request');
+      const allowed=({host,path,params})=>{
+        if (host==='music.163.com' && path.endsWith('/playlist/detail'))
+          return params.get('id')==='3778678' && params.get('n')==='1';
+        if (host==='mobiles.kugou.com' && path==='/api/v3/rank/song')
+          return params.get('rankid')==='8888' && params.get('pagesize')==='1';
+        if (host==='music.163.com' && path==='/api/v1/resource/comments/R_SO_4_186016')
+          return params.get('limit')==='1';
+        if (host==='c.y.qq.com' && path==='/base/fcgi-bin/fcg_global_comment_h5.fcg')
+          return params.get('topid')==='97773' && params.get('pagesize')==='1';
+        return ['music.163.com','c.y.qq.com','mobiles.kugou.com','songsearch.kugou.com','www.kuwo.cn'].includes(host) &&
+          /search|smartbox/i.test(path) && [...params.values()].includes('test');
+      };
+      check(log.every(({req,...probe})=>req.url.startsWith('https://') && req.method==='GET' &&
+        allowed(probe) && !req.data && req.disableRedirects &&
         !Object.keys(req.headers).some(k=>/authorization|cookie/i.test(k))),'diagnostics send only fixed, public requests');
       const quick=(task,ms)=>Promise.race([task,new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);
       const chart=await quick(E.fetchNetEasePlaylist('rank',100,true),2500);

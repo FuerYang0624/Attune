@@ -43,6 +43,7 @@ def _check_assets(wait_for_health):
             html = home.get_data(as_text=True)
         assets = set(re.findall(r'(?:src|href)="(/static/[^"?]+)', html))
         required = {"/static/app.js", "/static/fx.js", "/static/space.js", "/static/weather.js", "/static/style.css",
+                    "/static/windows-frame.js", "/static/windows-frame.css",
                     "/static/voyage.js", "/static/years.js", "/static/landing.css", "/static/vendor/qrcode.js",
                     "/static/timeline.css", "/static/timeline.js", "/static/transport.css",
                     "/static/search-flow.js", "/static/search-flow.css",
@@ -99,9 +100,11 @@ def check_package(wait_for_health=None):
                 from base64 import b64encode
                 from attune.server import STATIC_DIR
                 from webview.platforms import edgechromium
+                import windows_frame
                 import windows_install
                 import windows_wallpaper
 
+                windows_frame.smoke_test()
                 if "--installed-check" not in sys.argv:
                     windows_install.smoke_test(root)
                 if edgechromium.renderer != "edgechromium":

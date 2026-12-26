@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v3.6.13
+   Attune · 知音 Mobile Controller v3.6.14
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '3.6.13';
+let APP_VERSION = '3.6.14';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -195,41 +195,196 @@ PhoneTheme.bind(light => {
 
 // In-app branding and covers without artwork. The launcher uses the packaged icon.
 let mobIconSrc = './icon.png';
-function fallbackToMobIcon(img) {
-  if (img.dataset.original) {
-    const src = img.dataset.original;
-    delete img.dataset.original;
-    img.src = src;
-    return;
-  }
-  img.onerror = null;
-  img.setAttribute('data-app-icon', '');
-  img.src = mobIconSrc;
+// Keep signed artwork untouched. Size-only URLs from playlists and old
+// discovery snapshots are safe to resize just like unsized album artwork.
+function coverVariant(raw, side) {
+  const src=String(raw || '').trim().replace(/^\/\//,'https://').replace(/\{size\}/g, String(side));
+  if (!/^https?:/i.test(src)) return src;
+  try {
+    const u=new URL(src);
+    if (u.username || u.password) return '';
+    if (/^p\d+\.music\.126\.net$/.test(u.hostname) && (!u.search || /^\?param=\d+y\d+$/.test(u.search))) {
+      u.protocol='https:';
+      u.search='?param='+side+'y'+side;
+    } else if (['y.qq.com','y.gtimg.cn'].includes(u.hostname) && !u.search && /^\/music\/photo_new\/T002R\d+x\d+M000\w+\.jpg$/.test(u.pathname)) {
+      u.protocol='https:';
+      u.hostname='y.gtimg.cn';
+      if (side<=200) u.pathname=u.pathname.replace(/T002R\d+x\d+/, 'T002R150x150');
+    } else return src.replace(/^http:/i,'https:');
+    return u.href;
+  } catch { return ''; }
 }
 
-// Keep original identifiers and signed URLs intact. Request a thumbnail for
-// list rows on the two CDNs with a known size parameter. Retry the original
-// once if that variant fails. Never forward the page URL to a cover host.
-function coverVariant(raw, side) {
-  if (!raw || !/^https?:/i.test(raw)) return raw;
+function coverMirror(src) {
   try {
-    const u = new URL(raw);
-    if (/^p\d+\.music\.126\.net$/.test(u.hostname) && !u.search) {
-      u.protocol='https:';
-      u.searchParams.set('param', side + 'y' + side);
-    } else if (u.hostname === 'y.qq.com' && !u.search && /^\/music\/photo_new\/T002R\d+x\d+M000\w+\.jpg$/.test(u.pathname)) {
-      u.hostname='y.gtimg.cn';
-      if (side <= 200) u.pathname = u.pathname.replace(/T002R\d+x\d+/, 'T002R150x150');
-    } else return raw;
+    const u=new URL(src);
+    if (/^p\d+\.music\.126\.net$/.test(u.hostname) && /^\?param=\d+y\d+$/.test(u.search)) {
+      u.hostname=u.hostname==='p2.music.126.net' ? 'p1.music.126.net' : 'p2.music.126.net';
+    } else if (u.hostname==='y.gtimg.cn' && !u.search && u.pathname.startsWith('/music/photo_new/')) {
+      u.hostname='y.qq.com';
+    } else return '';
     return u.href;
-  } catch { return raw; }
+  } catch { return ''; }
+}
+
+// WebView image requests can fail independently of Capacitor's catalogue
+// calls. Keep the bridge as a bounded, image-only fallback for known CDNs.
+const nativeCover = (() => {
+  const pending=new Map(), cache=new Map(), jobs=[];
+  let running=0, bytes=0;
+  function run() {
+    if (running>=3 || !jobs.length) return;
+    running++;
+    const job=jobs.shift();
+    job().finally(()=>{ running--; run(); });
+  }
+  async function load(url, http) {
+    const u=new URL(url);
+    if (u.protocol!=='https:' || u.port || u.username || u.password) return '';
+    const referer = /^p\d+\.music\.126\.net$/.test(u.hostname) ? 'https://music.163.com/' :
+      /^(y\.gtimg\.cn|y\.qq\.com|[py]\.qpic\.cn|qpic\.y\.qq\.com)$/.test(u.hostname) ? 'https://y.qq.com/' :
+      /^img\d*\.kuwo\.cn$/.test(u.hostname) ? 'https://www.kuwo.cn/' :
+      /^img(?:\d*|e|essl)\.kugou\.com$/.test(u.hostname) ? 'https://www.kugou.com/' : '';
+    if (!referer) return '';
+    const res=await http.request({url,method:'GET',headers:{Referer:referer,Accept:'image/*'},
+      responseType:'arraybuffer',connectTimeout:2200,readTimeout:3000,disableRedirects:true});
+    const data=res.data;
+    if (res.status!==200 || typeof data!=='string' || data.length>512*1024) return '';
+    const mime=data.startsWith('/9j/') ? 'jpeg' : data.startsWith('iVBORw0KGgo') ? 'png' :
+      data.startsWith('UklGR') && data.slice(11,16)==='XRUJQ' ? 'webp' : '';
+    if (!mime) return '';
+    const result='data:image/'+mime+';base64,'+data;
+    cache.set(url,result);
+    bytes+=result.length;
+    while (cache.size>60 || bytes>4*1024*1024) {
+      const key=cache.keys().next().value;
+      bytes-=cache.get(key).length;
+      cache.delete(key);
+    }
+    return result;
+  }
+  return url=>{
+    const http=window.Capacitor?.Plugins?.CapacitorHttp;
+    if (!http?.request || !/^https:\/\//.test(url)) return '';
+    if (cache.has(url)) return cache.get(url);
+    if (pending.has(url)) return pending.get(url);
+    if (pending.size>=24) return '';
+    const task=new Promise(resolve=>jobs.push(async ()=>{
+      try { resolve(await load(url,http)); } catch { resolve(''); }
+      finally { pending.delete(url); }
+    }));
+    pending.set(url,task);
+    run();
+    return task;
+  };
+})();
+
+// A stalled WebView socket may not fire an error for many seconds. Probe
+// visible, undecoded thumbnails once per render, leaving lazy rows alone.
+let coverCheck;
+function checkVisibleArtwork() {
+  if (coverCheck || !window.Capacitor?.Plugins?.CapacitorHttp?.request) return;
+  coverCheck=setTimeout(()=>{
+    coverCheck=null;
+    if (document.hidden || navigator.onLine===false) return;
+    for (const img of $$('img[data-cover]:not([data-app-icon])')) {
+      if (img.complete) continue;
+      const box=img.getBoundingClientRect();
+      if (!box.width || box.bottom<0 || box.top>innerHeight) continue;
+      const src=img.dataset.cover;
+      Promise.resolve(nativeCover(src)).then(recovered=>{
+        if (recovered && img.isConnected && !img.complete && img.dataset.cover===src) img.src=recovered;
+      });
+    }
+  },1800);
+}
+async function fallbackToMobIcon(img) {
+  const src=img.dataset.cover;
+  if (!src || !img.isConnected) return;
+  const current=img.getAttribute('src');
+  const mirror=coverMirror(src);
+  if (current===src && mirror) { img.src=mirror; return; }
+  if (!current.startsWith('data:')) {
+    const recovered=await nativeCover(src);
+    if (!img.isConnected || img.dataset.cover!==src || img.getAttribute('src')!==current) return;
+    if (recovered) { img.src=recovered; return; }
+  }
+  img.onerror=null;
+  img.dataset.appIcon='';
+  img.src=mobIconSrc;
+  if (!img.dataset.retried && navigator.onLine!==false) {
+    img.dataset.retried='1';
+    setTimeout(()=>{
+      if (img.isConnected && img.dataset.cover===src && img.hasAttribute('data-app-icon') &&
+          !document.hidden && navigator.onLine!==false) setMobArtwork(img,src);
+    },2400);
+  }
+}
+function setMobArtwork(img,url) {
+  const src=coverVariant(url,img.loading==='lazy'?180:640);
+  if (img.dataset.cover!==src) delete img.dataset.retried;
+  img.dataset.cover=src;
+  img.referrerPolicy='no-referrer';
+  img.onerror=src ? ()=>fallbackToMobIcon(img) : null;
+  img.toggleAttribute('data-app-icon',!src);
+  img.src=src || mobIconSrc;
+  if (src) checkVisibleArtwork();
 }
 function mobCoverImage(url, lazy = false) {
-  const src = coverVariant(url, lazy ? 180 : 640);
-  const fallback = !url ? 'data-app-icon' : 'onerror="fallbackToMobIcon(this)"' +
-    (src !== url ? ` data-original="${esc(url)}"` : '');
-  return `<img src="${esc(src || mobIconSrc)}" alt="" referrerpolicy="no-referrer" decoding="async" ${fallback}${lazy ? ' loading="lazy" fetchpriority="low"' : ''}>`;
+  const src=coverVariant(url,lazy?180:640);
+  if (src) checkVisibleArtwork();
+  const fallback=src ? `data-cover="${esc(src)}" onerror="fallbackToMobIcon(this)"` : 'data-app-icon';
+  return `<img src="${esc(src || mobIconSrc)}" alt="" referrerpolicy="no-referrer" decoding="async" ${fallback}${lazy?' loading="lazy" fetchpriority="low"':''}>`;
 }
+
+// Missing artwork is repaired in coalesced metadata batches. Ignore rows
+// removed by a later navigation and never block list painting on the request.
+const missingCovers=new Map(), coverTracks=new WeakMap();
+let fetchingCovers=false;
+function requestMissingCover(img,track) {
+  const id=String(track?.neteaseId || '');
+  if (!img || track.cover_url || !/^\d{1,15}$/.test(id)) return;
+  coverTracks.set(img,track);
+  if (!missingCovers.has(id)) missingCovers.set(id,new Set());
+  missingCovers.get(id).add(img);
+  if (!fetchingCovers) {
+    fetchingCovers=true;
+    setTimeout(fillMissingCovers,45);
+  }
+}
+async function fillMissingCovers() {
+  const ids=[];
+  for (const [id,images] of missingCovers) {
+    if ([...images].some(img=>img.isConnected)) ids.push(id);
+    else missingCovers.delete(id);
+    if (ids.length===24) break;
+  }
+  const found=ids.length && navigator.onLine!==false ? await E.neteaseCoverBatch(ids).catch(()=>null) : null;
+  for (const id of ids) {
+    const url=found?.get(id);
+    for (const img of missingCovers.get(id)) {
+      const track=coverTracks.get(img);
+      if (img.isConnected && url && String(track?.neteaseId)===id) {
+        track.cover_url=url;
+        setMobArtwork(img,url);
+        coverTracks.delete(img);
+      }
+    }
+    missingCovers.delete(id);
+  }
+  if (missingCovers.size) setTimeout(fillMissingCovers,100);
+  else fetchingCovers=false;
+}
+function retryMobileCovers() {
+  if (document.hidden || navigator.onLine===false) return;
+  checkVisibleArtwork();
+  for (const img of $$('img[data-app-icon]')) {
+    if (img.dataset.cover) setMobArtwork(img,img.dataset.cover);
+    else if (coverTracks.has(img)) requestMissingCover(img,coverTracks.get(img));
+  }
+}
+window.addEventListener('online',retryMobileCovers);
+document.addEventListener('visibilitychange',retryMobileCovers);
 
 function setupMobIcons() {
   const icons = window.ATTUNE_ICONS;
@@ -562,6 +717,7 @@ function switchTab(tab) {
     if (!$('#dsecRec').hidden && !$('#discoverHomeArea').hidden) showChart();
     renderSearchHistory();
   }
+  if (tab === 'player' && startupMissing) scheduleCatalogueRecovery();
 }
 
 $('#stbPrev').onclick = () => animateSwipeTransition('prev', () => playPrev(true));
@@ -975,12 +1131,78 @@ function syncDlUI() {
 }
 
 // ---------------- Clean Track Row Renderer ----------------
+// A skeleton reserves the same space as the first few rows. Keep the
+// last good content instead whenever we are updating a cached result.
+function loadingRows(ul, label) {
+  const status = document.createElement('li');
+  status.className = 'loading-rows';
+  status.setAttribute('role','status');
+  status.setAttribute('aria-label',label);
+  for (let i=0;i<5;i++) status.append(document.createElement('i'));
+  ul.replaceChildren(status);
+}
+
+function retryRows(ul, message, retry) {
+  const note = document.createElement('li');
+  note.className = 'empty-box list-error';
+  note.textContent = navigator.onLine===false ? '网络已断开，联网后可重新加载' : message;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '重新加载';
+  button.onclick = retry;
+  note.append(button);
+  ul.replaceChildren(note);
+}
+
+// Materialize a small first screen even for a 500-song import. The sentinel
+// moves with the list, and repeated renders cannot append rows from old lists.
+const trackObservers = new WeakMap();
+function stopTrackList(ul) {
+  trackObservers.get(ul)?.disconnect();
+  trackObservers.delete(ul);
+}
+function showTrackList(ul,tracks,play) {
+  stopTrackList(ul);
+  const downloaded = new Set(store.downloads.map(trackKey));
+  const end = document.createElement('li');
+  end.className = 'list-tail';
+  end.setAttribute('aria-hidden','true');
+  const limit = tracks.length>60 && window.IntersectionObserver ? 32 : tracks.length;
+  let index=0;
+  function append() {
+    const frag = document.createDocumentFragment();
+    const until = Math.min(index+limit,tracks.length);
+    while (index<until) {
+      const i=index++;
+      frag.appendChild(createRow(tracks[i],{downloaded,onPlay:()=>play(i)}));
+    }
+    end.before(frag);
+    if (index===tracks.length) {
+      end.remove();
+      stopTrackList(ul);
+    }
+  }
+  ul.replaceChildren(end);
+  ul.scrollTop = 0;
+  append();
+  if (index<tracks.length) {
+    const observer = new IntersectionObserver(entries=>{
+      if (trackObservers.get(ul)!==observer || !entries.some(e=>e.isIntersecting)) return;
+      observer.unobserve(end);
+      append();
+      if (end.isConnected) observer.observe(end);
+    },{root:ul.id==='plDetailList' ? ul : null,rootMargin:'720px 0px'});
+    trackObservers.set(ul,observer);
+    observer.observe(end);
+  }
+}
+
 function createRow(t, opts = {}) {
   const li = document.createElement('li');
   li.className = 't-row' + (curTrack() && trackKey(curTrack()) === trackKey(t) ? ' playing' : '');
   li.dataset.tk = trackKey(t);
   const done = opts.downloaded?.has(li.dataset.tk) ?? isDownloaded(t);
-  const covHtml = t.cover_url ? mobCoverImage(t.cover_url,true) : ICON_NOTE;
+  const covHtml = t.cover_url || t.neteaseId ? mobCoverImage(t.cover_url,true) : ICON_NOTE;
   const srcBadge = cleanMobSourceBadge(t);
   const subParts = [t.singers, t.album && t.album !== '单曲' ? t.album : '', t.duration && t.duration !== '—' ? t.duration : ''].filter(Boolean);
   li.innerHTML = `
@@ -998,6 +1220,7 @@ function createRow(t, opts = {}) {
       <button type="button" class="t-ibtn dl ${done ? 'done' : ''}" aria-label="下载">${done ? ICON_DL_DONE : ICON_DL}</button>
       <button type="button" class="t-ibtn addpl" aria-label="收藏到歌单">${ICON_PLUS}</button>
     </div>`;
+  if (!t.cover_url) requestMissingCover(li.querySelector('.t-cov img'),t);
   li.onclick = () => opts.onPlay && opts.onPlay();
   const dlBtn = li.querySelector('.dl');
   dlBtn.onclick = (e) => { e.stopPropagation(); downloadMobileTrack(t, dlBtn); };
@@ -1061,6 +1284,82 @@ $$('#viewDiscover [data-dsec]').forEach(btn => {
   };
 });
 
+// The header stays still while the visible list follows the finger. Reuse
+// the real tabs so search scope, history and Android back share one route.
+(function bindDiscoverySwipe() {
+  const view = $('#viewDiscover');
+  const tabs = $$('#discoverSecTabs [data-dsec]');
+  const pane = () => $('#searchResultsArea').hidden ? $('#discoverHomeArea') : $('#searchResultsArea');
+  let drag, frame = 0, motion, suppressTap = false;
+  function reset() {
+    if (frame) cancelAnimationFrame(frame);
+    if (drag?.horizontal) drag.pane.style.removeProperty('transform');
+    frame = 0;
+    drag = null;
+  }
+  function settle(el, offset) {
+    if (!offset || quietMotion.matches) return;
+    motion?.cancel();
+    motion = el.animate?.([{transform:`translate3d(${offset}px,0,0)`}, {transform:'none'}],
+      {duration:185,easing:'cubic-bezier(.2,.76,.25,1)'});
+  }
+  view.addEventListener('pointerdown', e => {
+    reset();
+    suppressTap = false;
+    // Keep system edge gestures, nested horizontal strips, keyboard editing
+    // and unsubmitted queries independent of page navigation.
+    if (!e.isPrimary || e.button !== 0 || e.pointerType === 'mouse' ||
+        e.clientX < 22 || e.clientX > innerWidth - 22 ||
+        e.target.closest('form,input,textarea,select,a,.h-pills,.hist-strip,[role=slider]') ||
+        document.activeElement === $('#searchInput') ||
+        ($('#searchInput').value && !playlistQuery && $('#searchResultsArea').hidden)) return;
+    drag = {id:e.pointerId, x:e.clientX, y:e.clientY, time:e.timeStamp, pane:pane(),
+      index:tabs.findIndex(btn => btn.dataset.dsec === discoverSection)};
+  });
+  view.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.horizontal) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+      if (Math.abs(dx) <= 1.35 * Math.abs(dy)) return reset();
+      drag.horizontal = suppressTap = true;
+      if (e.isTrusted) view.setPointerCapture?.(e.pointerId);
+      motion?.cancel();
+    }
+    if (quietMotion.matches) return;
+    const adjacent = tabs[drag.index + (dx < 0 ? 1 : -1)];
+    drag.offset = Math.tanh(dx/140) * (adjacent ? 56 : 14);
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      drag.pane.style.transform = `translate3d(${drag.offset}px,0,0)`;
+    });
+  });
+  view.addEventListener('pointerup', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const {x,y,time,index,horizontal,offset} = drag;
+    reset();
+    if (!horizontal || activeTab !== 'discover' || tabs[index]?.dataset.dsec !== discoverSection) return;
+    const dx = e.clientX - x, step = dx < 0 ? 1 : -1;
+    const next = tabs[index + step];
+    const threshold = e.timeStamp - time < 180 ? 34 : Math.min(64,innerWidth * .15);
+    if (!next || Math.abs(dx) < threshold || Math.abs(dx) < 1.25 * Math.abs(e.clientY-y))
+      return settle(pane(),offset);
+    next.click();
+    settle(pane(),step * 36);
+  });
+  view.addEventListener('pointercancel',reset);
+  view.addEventListener('lostpointercapture',e => {
+    if (e.target === view && e.pointerId === drag?.id) reset();
+  });
+  view.addEventListener('click', e => {
+    if (suppressTap && e.detail) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressTap = false;
+    }
+  },true);
+})();
+
 // Loading a car deck or a playback mode must not switch the visible song chart.
 const pendingCharts = new Map();
 let renderedChart;
@@ -1106,7 +1405,7 @@ function loadChart(key, force = false) {
     renderedChart = null;
     $('#discoveryPicks').hidden = true;
     $('#discoverPlayAllBtn').disabled = true;
-    ul.innerHTML = '<li class="empty-box"><span class="spin"></span>正在加载歌曲…</li>';
+    loadingRows(ul,'正在加载歌曲');
   }
   loading();
   const promise = Promise.resolve().then(async () => {
@@ -1129,7 +1428,7 @@ function loadChart(key, force = false) {
         if (renderedChart !== chartCache[name]) renderChartTracks(chartCache[name]);
       } else {
         status();
-        ul.innerHTML = '<li class="empty-box">没有连上曲库，点上方刷新重试，或在「我的 → 设置」进行网络自检。</li>';
+        retryRows(ul,'暂时连不上曲库，可到「我的 → 设置」检查网络',()=>loadChart(name,true));
       }
     }
     return chartCache[name] || [];
@@ -1157,6 +1456,7 @@ function renderChartTracks(list) {
       </span><strong>${esc(t.song_name)}</strong><small>${esc(t.singers || '')}</small>`;
     btn.onclick=()=>play(i);
     picks.append(btn);
+    if (!t.cover_url) requestMissingCover(btn.querySelector('img'),t);
   }
   $('#discoverPlayAllBtn').disabled = !list?.length;
   ul.replaceChildren();
@@ -1226,7 +1526,7 @@ function renderPublicPlaylist(p, index) {
   return `
     <button type="button" class="pl-plaza-card" data-pubidx="${index}">
       <span class="pl-cov-wrap">
-        <img src="${esc(p.cover || './radios/chinese_classic.jpg')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='./radios/chinese_classic.jpg'">
+        ${mobCoverImage(p.cover || './radios/chinese_classic.jpg',true)}
         <span class="pl-plat-tag">${esc(label)}</span>
       </span>
       <span class="pl-plaza-body"><strong>${esc(p.title)}</strong><small>${esc(p.sub || '')}</small></span>
@@ -1324,31 +1624,30 @@ async function openPublicPlaylist(meta) {
   $('#plDetailTitle').textContent = meta.title;
   $('#plDetailSaveBtn').disabled = $('#plDetailPlayAllBtn').disabled = true;
   const cover = $('#plDetailCover');
-  cover.onerror = () => fallbackToMobIcon(cover);
-  cover.toggleAttribute('data-app-icon', !meta.cover);
-  cover.src = meta.cover || mobIconSrc;
+  setMobArtwork(cover,meta.cover);
   $('#plDetailSub').textContent = playlistLabels[meta.platform] || '公开歌单';
-  $('#plDetailList').innerHTML = '<li class="empty-box"><span class="spin"></span>正在加载歌单曲目…</li>';
+  stopTrackList($('#plDetailList'));
+  loadingRows($('#plDetailList'),'正在加载歌单');
   $('#plDetailSheet').classList.add('open');
   $('#plDetailSheet').setAttribute('aria-hidden', 'false');
   try {
     const tracks = await publicTracks(meta);
     if (request !== detailRequest) return;
     activePlazaData = { name: meta.title, tracks };
+    if (!meta.cover || cover.hasAttribute('data-app-icon')) setMobArtwork(cover,tracks.find(t=>t.cover_url)?.cover_url);
     $('#plDetailSaveBtn').disabled = $('#plDetailPlayAllBtn').disabled = !tracks.length;
     $('#plDetailSub').textContent = `${playlistLabels[meta.platform] || '公开歌单'} · ${tracks.length} 首`;
     const ul = $('#plDetailList');
     ul.innerHTML = '';
-    if (!tracks.length) { ul.innerHTML = '<li class="empty-box">暂未获取到该歌单的曲目</li>'; return; }
-    tracks.forEach((t, idx) => ul.appendChild(createRow(t, {
-      onPlay: () => { startQueue(tracks, idx, true); closePlDetailSheet(); switchTab('player'); },
-    })));
+    if (!tracks.length) return retryRows(ul,'暂未获取到歌单曲目',()=>openPublicPlaylist(meta));
+    showTrackList(ul, tracks, idx=>{startQueue(tracks,idx,true);closePlDetailSheet();switchTab('player');});
   } catch {
-    if (request === detailRequest) $('#plDetailList').innerHTML = '<li class="empty-box">歌单加载失败，请稍后重试</li>';
+    if (request === detailRequest) retryRows($('#plDetailList'),'暂时无法打开歌单',()=>openPublicPlaylist(meta));
   }
 }
 
 function closePlDetailSheet() {
+  stopTrackList($('#plDetailList'));
   ++detailRequest;
   $('#plDetailSheet').classList.remove('open');
   $('#plDetailSheet').setAttribute('aria-hidden', 'true');
@@ -1459,8 +1758,9 @@ function renderSearchList(append = false) {
   if (!append || !ul.firstElementChild?.classList.contains('t-row')) ul.replaceChildren();
   if (!list.length) { ul.innerHTML = `<li class="empty-box">未找到匹配歌曲，可切换上方「歌单」试试</li>`; return; }
   const rows = document.createDocumentFragment();
+  const downloaded = new Set(store.downloads.map(trackKey));
   for (let idx = ul.childElementCount; idx < list.length; idx++) {
-    rows.appendChild(createRow(list[idx], {
+    rows.appendChild(createRow(list[idx], {downloaded,
       onPlay: () => { startQueue(getVisibleSearch(), idx, true); switchTab('player'); },
     }));
   }
@@ -1553,8 +1853,8 @@ async function runSongSearch(q) {
       if (!searchRaw.length) $('#searchList').innerHTML = '<li class="empty-box">暂无匹配。可在「我的」导入汽水歌单后查找。</li>';
     }
   };
-  if (mode === 'soda') { display([], false); return; }
-  $('#searchList').innerHTML = '<li class="empty-box"><span class="spin"></span>正在搜索“' + esc(q) + '”…</li>';
+  if (mode === 'soda' || (navigator.onLine===false && library.length)) { display([], false); return; }
+  loadingRows($('#searchList'),'正在搜索歌曲');
   display([], true);
   let pendingFrame = 0;
   try {
@@ -1569,7 +1869,7 @@ async function runSongSearch(q) {
     cancelAnimationFrame(pendingFrame);
     if (request !== songRequest) return;
     if (library.length) display([], false);
-    else $('#searchList').innerHTML = '<li class="empty-box">搜索失败，请检查网络连接</li>';
+    else retryRows($('#searchList'),'暂时无法取得搜索结果',()=>runSongSearch(q));
   }
 }
 
@@ -1690,6 +1990,7 @@ function renderLibrary() {
   const plView = $('#libPlaylistsView');
   const trView = $('#libTracksView');
   const ul = $('#libTrackList');
+  stopTrackList(ul);
   const jBox = $('#commentLibrary');
   const clearBtn = $('#libClearHistBtn');
   if (clearBtn) clearBtn.hidden = true;
@@ -1799,6 +2100,7 @@ function renderLibrary() {
     if (clearBtn) clearBtn.hidden = tracks.length === 0;
   }
 
+  $('#libPlayAllBtn').disabled = !tracks.length;
   $('#libActiveMeta').textContent = `${tracks.length} 首曲目`;
   ul.innerHTML = '';
   if (!tracks.length) {
@@ -1806,9 +2108,7 @@ function renderLibrary() {
     $('#libPlayAllBtn').onclick = () => toast('列表暂无歌曲');
     return;
   }
-  tracks.forEach((t, idx) => ul.appendChild(createRow(t, {
-    onPlay: () => { startQueue(tracks, idx, true); switchTab('player'); },
-  })));
+  showTrackList(ul,tracks,idx=>{startQueue(tracks,idx,true);switchTab('player');});
   $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); switchTab('player'); };
 }
 
@@ -2064,7 +2364,7 @@ async function openPlaybackStream(stream, position, job) {
     let timeout;
     try {
       const route = await Promise.race([
-        Native.openAudioRoute({url:direct}),
+        Native.openAudioRoute({url:direct, ticket:stream.prefixId}),
         new Promise(resolve => { timeout=setTimeout(()=>resolve(null), 1200); }),
       ]);
       if (job.signal.aborted) throw new DOMException('已取消','AbortError');
@@ -2080,7 +2380,8 @@ async function openPlaybackStream(stream, position, job) {
               new Promise(resolve => { formatTimer=setTimeout(()=>resolve(null), 180); }),
             ]);
             if (probe?.contentType && !job.signal.aborted) {
-              Object.assign(stream, E.describeStream({ext:stream.ext, probe}, audioDirect.duration), {observed:true});
+              Object.assign(stream, E.describeStream({ext:stream.ext, probe}, audioDirect.duration),
+                {observed:true,prefixBytes:Number(probe.prefixBytes)||0});
             }
           } catch { /* Older native builds expose only the initial probe. */ }
           finally { clearTimeout(formatTimer); }
@@ -2239,12 +2540,13 @@ async function switchStream(alt = null) {
       if (replaced && previous && currentStream === previous) syncLyrics(activeAudio.currentTime || 0, true);
     }
     endMediaOperation(job);
+    if (active()) scheduleNextAudio();
   }
 }
 
 function setMobPlayQual(tier) {
   if (!['standard', 'high', 'lossless', 'hires'].includes(tier)) return;
-  if (tier !== mobPlayQual) discardNextAudio();
+  if (tier !== mobPlayQual) { discardNextAudio(); scheduleNextAudio(); }
   mobPlayQual = tier;
   localStorage.setItem('attune_mob_play_qual', tier);
   syncMobPlayQualUI();
@@ -2270,6 +2572,7 @@ $$('#mobPlayQualSeg [data-mpq]').forEach(b => { b.onclick = () => setMobPlayQual
 // Audio Source Switcher
 let mobAltSrcSeq = 0;
 async function openMobSwitchSourceModal() {
+  reconnectSong = null;
   const cur = curTrack();
   if (!cur) { toast('请先播放一首歌曲'); return; }
   if ($('#playerMoreModal')) $('#playerMoreModal').hidden = true;
@@ -2328,34 +2631,50 @@ $('#mobAltSrcCloseBtn').onclick = () => { $('#mobAltSrcModal').hidden = true; };
 
 function curTrack() { return (qIdx >= 0 && qIdx < queue.length) ? queue[qIdx] : null; }
 
-// Decide one shuffle step, so the metadata queue and the player prepare and
-// consume the same item. A new list, selection or mode invalidates the draw.
+// Commit the next two random draws so audio, comments and the Next
+// button always use the same recordings. Avoid an immediate A → B → A.
 let upcomingDraw = null;
+function drawUpcoming(committed = -1) {
+  function pick(blocked) {
+    let n = Math.floor(Math.random() * (queue.length - blocked.length));
+    for (const i of blocked.sort((a,b)=>a-b)) if (n>=i) n++;
+    return n;
+  }
+  const next = committed>=0 ? committed : pick([qIdx]);
+  const after = queue.length>2 ? pick([qIdx,next]) : -1;
+  return {list:queue, index:qIdx, size:queue.length, next, after};
+}
 function upcomingQueueIndex(manual = false) {
   if (queue.length < 2 || qIdx < 0 || (!manual && repeatMode === 'one')) return -1;
   if (shuffleOn) {
-    if (upcomingDraw?.list !== queue || upcomingDraw.index !== qIdx || upcomingDraw.size !== queue.length) {
-      const roll = Math.floor(Math.random() * (queue.length - 1));
-      upcomingDraw = {list:queue, index:qIdx, size:queue.length, next:roll >= qIdx ? roll+1 : roll};
-    }
+    if (upcomingDraw?.list !== queue || upcomingDraw.index !== qIdx || upcomingDraw.size !== queue.length)
+      upcomingDraw = drawUpcoming();
     return upcomingDraw.next;
   }
   if (!manual && repeatMode === 'off' && qIdx + 1 === queue.length) return -1;
   return (qIdx + 1) % queue.length;
 }
 
-// Keep at most two short-lived catalogue replies, not audio data. A random
-// queue has only one committed draw. Do not guess its following selection.
-let nextAddresses = [], nextAudioTimer = 0, refreshedAddressFor = -1;
+let nextAddresses = [], nextAudioTimer = 0, refreshedAddressFor = -1, prefixSequence = 0;
 const NEXT_AUDIO_TTL = 150000;
 function upcomingTracks() {
   const next = upcomingQueueIndex();
   if (next<0 || !queue[next]) return [];
   const tracks = [queue[next]];
-  const after = (next+1) % queue.length;
-  if (!shuffleOn && queue.length>2 && after!==qIdx && (after || repeatMode==='all'))
+  const after = shuffleOn ? upcomingDraw.after : (next+1) % queue.length;
+  if (queue.length>2 && after>=0 && after!==qIdx && (shuffleOn || after || repeatMode==='all'))
     tracks.push(queue[after]);
   return tracks;
+}
+function warmPrefix(slot) {
+  const url = slot.ticket.prefixUrl;
+  if (!url || slot.ticket.prefixId || !Native?.warmAudioPrefix || !Native.openAudioRoute) return;
+  const ticket = slot.ticket.prefixId = Date.now().toString(36) + '-' + (++prefixSequence);
+  slot.controller.signal.addEventListener('abort',()=>{
+    Native.discardAudioPrefix?.({ticket}).catch(()=>{});
+  },{once:true});
+  // The native worker reads at most 1 MiB per song. Never await this on a skip.
+  Native.warmAudioPrefix({url,ticket}).catch(()=>{});
 }
 function discardNextAudio() {
   clearTimeout(nextAudioTimer);
@@ -2363,42 +2682,63 @@ function discardNextAudio() {
   nextAddresses.forEach(slot=>slot.controller.abort());
   nextAddresses = [];
 }
+// On a quiet launch prepare the selected recording without starting the
+// decoder or recording a play. Once playing, slide the window to both successors.
+let waitingForPlay = null, warmupDeferred = false;
 function canWarmAudio() {
-  return currentStream && !mediaOperation && !stallTimer && !activeAudio.paused &&
-    !activeAudio.ended && activeAudio.readyState >= 3 && AttuneTimeline.canPrefetch();
+  if (mediaOperation || stallTimer || !AttuneTimeline.canPrefetch()) return false;
+  if (!currentStream) return waitingForPlay && waitingForPlay===curTrack() && Native?.warmAudioPrefix;
+  return !activeAudio.paused && !activeAudio.ended && activeAudio.readyState >= 3;
 }
 function scheduleNextAudio() {
-  if (nextAudioTimer || !currentStream) return;
-  nextAudioTimer = setTimeout(prepareNextAddress,420);
+  if (nextAudioTimer || (!currentStream && !waitingForPlay)) return;
+  nextAudioTimer = setTimeout(prepareNextAddress,180);
 }
 function freshAddress(slot, horizon=0) {
   return slot.tier===mobPlayQual && Date.now()-slot.started+horizon<NEXT_AUDIO_TTL;
 }
 function prepareNextAddress() {
   nextAudioTimer = 0;
-  if (!canWarmAudio()) return;
-  const planned = upcomingTracks();
+  warmupDeferred = !canWarmAudio();
+  if (warmupDeferred) return;
+  const planned = waitingForPlay ? [waitingForPlay] : upcomingTracks();
   nextAddresses = nextAddresses.filter(slot=>{
     if (planned.includes(slot.track) && freshAddress(slot)) return true;
     slot.controller.abort();
     return false;
   });
-  if (nextAddresses.some(slot=>!slot.settled)) return;
+  // An address may have finished while paused. Resume its byte warmup
+  // without repeating the catalogue request when playback stabilizes.
+  for (const slot of nextAddresses) if (slot.settled && !slot.failed) warmPrefix(slot);
   for (const track of planned) {
     if (track.localUri || track.is_preview || nextAddresses.some(slot=>slot.track===track) ||
         store.downloads.some(d=>d.localUri && d.id && d.id===track.id && d.source===track.source)) continue;
     const slot = {track,tier:mobPlayQual,started:Date.now(),controller:new AbortController()};
-    slot.ticket = E.prepareAddress(track,slot.tier,slot.controller.signal);
-    if (!slot.ticket) continue;
     nextAddresses.push(slot);
-    slot.ticket.result.then(data=>{
-      slot.settled = true;
-      slot.failed = !data;
-      // A skip can transfer this promise to the foreground while it is live.
-      if (nextAddresses.includes(slot) && !nextAudioTimer) prepareNextAddress();
-    });
+    prepareSlot(slot);
+    // Head start for the very next song. A slow first host never prevents
+    // the second song from preparing its address and initial bytes.
+    if (nextAddresses.length<planned.length) nextAudioTimer = setTimeout(prepareNextAddress,320);
     break;
   }
+}
+async function prepareSlot(slot) {
+  const {track,tier,controller:{signal}} = slot;
+  try {
+    slot.ticket = E.prepareAddress(track,tier,signal);
+    await slot.ticket?.result;
+    if (!slot.ticket?.prefixUrl && nextAddresses.includes(slot) && canWarmAudio()) {
+      const previous = slot.ticket;
+      slot.ticket = null;
+      slot.ticket = await E.prepareAlternateAddress(track,tier,signal,previous);
+      await slot.ticket?.result;
+    }
+  } catch { /* A failed warmup never marks the recording unplayable. */ }
+  slot.settled = true;
+  slot.failed = !slot.ticket?.prefixUrl;
+  if (!nextAddresses.includes(slot)) return;
+  clearTimeout(nextAudioTimer);
+  prepareNextAddress();
 }
 function takeNextAudio(track, signal) {
   let ticket;
@@ -2408,9 +2748,10 @@ function takeNextAudio(track, signal) {
     const matches = original===track || track.id && track.id===original.id && track.source===original.source &&
       trackKey(track)===trackKey(original) && track.duration_sec===original.duration_sec;
     if (!slot.failed && freshAddress(slot)) {
-      if (!ticket && matches) {
+      if (!ticket && matches && slot.ticket) {
         ticket=slot.ticket;
-        if (!slot.settled) signal.addEventListener('abort',()=>slot.controller.abort(),{once:true});
+        ticket.release=()=>slot.controller.abort();
+        signal.addEventListener('abort',ticket.release,{once:true});
         return false;
       }
       if (planned.includes(original)) return true;
@@ -2496,9 +2837,13 @@ async function upgradeCachedAudio(track, local, signal) {
 
 async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   if (idx < 0 || idx >= queue.length) return;
+  const pendingDraw = shuffleOn && upcomingDraw?.list===queue && upcomingDraw.index===qIdx &&
+    upcomingDraw.size===queue.length && upcomingDraw.next===idx ? upcomingDraw.after : -1;
   upcomingDraw = null;
   clearTimeout(nextAudioTimer);
   nextAudioTimer = 0;
+  waitingForPlay = reconnectSong = null;
+  warmupDeferred = false;
   if (!autoPlay || failedStream) discardNextAudio();
   deferredPlaybackStart = null;
   stopMetadataWarmup();
@@ -2507,6 +2852,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
   qIdx = idx;
+  if (pendingDraw>=0) upcomingDraw = drawUpcoming(pendingDraw);
   AttuneComparison.reset();
   $('#mobAltSrcModal').hidden = true;
   currentStream = selectedSource = null;
@@ -2532,11 +2878,15 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
 
   if (!autoPlay) {
     syncPlayButtons(false);
+    if (Native?.warmAudioPrefix) {
+      waitingForPlay = t;
+      scheduleNextAudio();
+    }
     return;
   }
   const job = beginMediaOperation();
   const active = () => reqId === playReq && !job.signal.aborted;
-  let stream = null;
+  let stream = null, ticket = null;
   try {
     // A recording previously downloaded to this device remains playable
     // without a connection. Never promote an arbitrary URI from a shared list.
@@ -2544,7 +2894,8 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
       (d.id && d.id===t.id && d.source===t.source) &&
       d.song_name === t.song_name && d.singers === t.singers);
     const local = localStream(saved || t);
-    const ticket = nextAddresses.length ? takeNextAudio(t,job.signal) : null;
+    if (!local && navigator.onLine === false) throw Object.assign(new Error('网络未连接'),{code:'NETWORK'});
+    ticket = nextAddresses.length ? takeNextAudio(t,job.signal) : null;
     if (!active()) return;
     stream = local && saved ? await upgradeCachedAudio(t,local,job.signal) : local || await E.resolvePlayable(t, {
       quality: mobPlayQual, signal: job.signal, ticket,
@@ -2590,15 +2941,22 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
     audioDirect.removeAttribute('src');
     audioDirect.load();
     syncMobPlayQualUI();
-    const reason = t.localUri ? '无法读取本地文件' : navigator.onLine === false ? '网络未连接' :
-      error.code === 'PREVIEW' || failedStream?.clipped ? '暂未找到完整录音，已停在本曲' :
+    const offline = navigator.onLine === false;
+    const reason = t.localUri ? '无法读取本地文件' : offline ? '已离线，联网后将重试本曲' :
+      error.code === 'PREVIEW' || failedStream?.clipped ? '仅找到片段，已停在本曲' :
+      error.code === 'RESTRICTED' ? '平台限制访问，可尝试其他来源' :
+      error.code === 'NETWORK' ? '音源' + (error.reason || '连接失败') :
+      error.code === 'BAD_AUDIO' ? '音源返回的内容无法播放' :
+      error.code === 'NO_MATCH' ? '暂未匹配到可播的同版录音' :
       /^(播放超时|音频加载|音频地址|解码失败|网络连接|音源仅返回)/.test(error.message) ? error.message :
-      '当前网络未找到可用音源';
+      '本曲加载失败，请重试';
+    if (!t.localUri && (offline || error.code==='NETWORK' || error.code==='LOAD_TIMEOUT'))
+      reconnectSong = {request:reqId,track:t,position,until:Date.now()+60000};
     reportPlayback(reason, position);
     syncPlayButtons(false);
-    toast(reason + '，请重试或换源');
     return;
   } finally {
+    ticket?.release();
     endMediaOperation(job);
   }
   finishPlaybackStart(reqId, t, stream, !!failedStream && position > 0);
@@ -2640,7 +2998,20 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)flushListen
 
 // Keep the selected track's position through a quiet launch, cancellation or
 // resolution retry. A new selection resets it, as does successful playback.
-let retryPosition = 0;
+let retryPosition = 0, reconnectSong = null;
+function retryOnConnection() {
+  const pending = reconnectSong;
+  if (!pending || navigator.onLine===false) return;
+  setTimeout(()=>{
+    if (pending!==reconnectSong || navigator.onLine===false) return;
+    reconnectSong = null;
+    if (pending.request!==playReq || pending.track!==curTrack() || document.hidden ||
+        currentStream || mediaOperation || pending.until<Date.now()) return;
+    playAt(qIdx,true,pending.position);
+  },250);
+}
+window.addEventListener('online',retryOnConnection);
+navigator.connection?.addEventListener?.('change',retryOnConnection);
 function mobilePlaybackTime() {
   return !currentStream && retryPosition > 0 ? retryPosition : activeAudio.currentTime || 0;
 }
@@ -2724,11 +3095,7 @@ function updateNowPlayingUI(t) {
   if ($('#flSongTitle')) $('#flSongTitle').textContent = t.song_name || '';
   if ($('#flSongArtist')) $('#flSongArtist').textContent = `${t.singers || ''}${srcTxt ? ' · ' + srcTxt : ''}`;
   const flCover = $('#flCoverImg');
-  if (flCover) {
-    flCover.toggleAttribute('data-app-icon', !t.cover_url);
-    flCover.onerror = t.cover_url ? () => fallbackToMobIcon(flCover) : null;
-    flCover.src = t.cover_url || mobIconSrc;
-  }
+  if (flCover) setMobArtwork(flCover,t.cover_url);
 
   // A quality/source refresh should not restart the record at twelve o'clock.
   const art = mobCoverImage(t.cover_url);
@@ -2856,7 +3223,7 @@ function updateMediaSession(t) {
       artwork: t.cover_url ? [{ src: t.cover_url, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
-    navigator.mediaSession.setActionHandler('pause', () => activeAudio.pause());
+    navigator.mediaSession.setActionHandler('pause', () => { reconnectSong = null; activeAudio.pause(); });
     navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
     navigator.mediaSession.setActionHandler('nexttrack', () => playNext(false));
   } catch {}
@@ -3113,14 +3480,27 @@ audioDirect.addEventListener('loadedmetadata', () => {
 
 });
 audioDirect.addEventListener('timeupdate', () => {
+  // Some WebViews start the clock before they can buffer ahead and do
+  // not send another 'playing' event. Resume both lanes exactly once.
+  if (warmupDeferred && !nextAudioTimer && canWarmAudio()) {
+    warmupDeferred = false;
+    scheduleNextAudio();
+    warmMobileQueue();
+  }
   // Reserve a few seconds for decoder startup, accounting for slow playback.
   // A loop or a burst of timeupdate events must not repeatedly renew URLs.
   const remaining = audioDirect.duration - audioDirect.currentTime;
-  if (remaining>0 && remaining<=25 && refreshedAddressFor!==playReq && nextAddresses.length && canWarmAudio()) {
-    const horizon = 4000 + 1000 * remaining / playSpeed;
+  const nearingEnd = remaining>0 && remaining<=25;
+  if (nextAddresses.length && !nextAudioTimer && (nearingEnd ? refreshedAddressFor!==playReq :
+      nextAddresses.some(slot=>!freshAddress(slot,4000))) && canWarmAudio()) {
+    const horizon = 4000 + (nearingEnd ? 1000 * remaining / playSpeed : 0);
     if (nextAddresses.some(slot=>!freshAddress(slot,horizon))) {
-      refreshedAddressFor = playReq;
-      nextAddresses = nextAddresses.filter(slot=>freshAddress(slot,horizon));
+      if (nearingEnd) refreshedAddressFor = playReq;
+      nextAddresses = nextAddresses.filter(slot=>{
+        if (freshAddress(slot,horizon)) return true;
+        slot.controller.abort();
+        return false;
+      });
       scheduleNextAudio();
     }
   }
@@ -3267,6 +3647,7 @@ $('#queueClearBtn').onclick = () => {
   mobCmtData = null;
   lastCmtKey = '';
   ++playReq;
+  waitingForPlay = reconnectSong = null;
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
   queue = []; qIdx = -1; currentStream = selectedSource = null;
@@ -3380,14 +3761,36 @@ function lyricRecordingKey(track) {
   if (track.localUri) return 'local:' + track.localUri;
   if (track.source === 'qq' && track.qqMid) return 'qq:' + track.qqMid;
   if (track.source?.startsWith('netease') && track.neteaseId) return 'netease:' + track.neteaseId;
-  return JSON.stringify([track.source,track.id,track.song_name,track.singers]);
+  // Playback rebuilds these IDs from the winning provider. Imported rows
+  // can use another identifier (e.g. Migu's copyright ID) for the same song.
+  const source=track.source==='migu_import' ? 'migu' : track.source;
+  const exact=source==='migu' ? track.miguContentId : source==='kugou' ? track.kugouHash :
+    source==='kuwo' ? track.rid : null;
+  return JSON.stringify([source,exact ? source+':'+exact : track.id,track.song_name,track.singers]);
 }
 
 const mobileLyrics = AttuneTimeline.memo(32,900000,data=>!!data?.lrc);
-const mobileComments = AttuneTimeline.memo(18,180000,data=>data && data.ok!==false);
-let metadataTimer, commentRequest = 0;
+// Two queued songs can easily outlast the old three-minute lifetime.
+const usableComments = data => data?.ok!==false && !!(data?.hot?.length || data?.latest?.length);
+const mobileComments = AttuneTimeline.memo(18,15*60000,usableComments);
+let metadataTimer, lyricTimer, commentTimer, commentRequest = 0;
+function mobileLyricKey(track,force=false) {
+  const id=lyricRecordingKey(track), seconds=Math.round(Number(track.duration_sec)||0);
+  const key=JSON.stringify([id,seconds]);
+  if (force || mobileLyrics.get(key)) return key;
+  // Playlist and decoder durations may round to adjacent seconds. Never
+  // carry a text search over to a different duration or a different edition.
+  if (seconds>20 && /^(qq|netease):/.test(id)) {
+    for (const d of [seconds-1,seconds+1,0]) {
+      const other=JSON.stringify([id,d]);
+      const cached=mobileLyrics.peek(other);
+      if (cached?.sc===300 && (d || E.parseLRC(cached.lrc).at(-1)?.t<=seconds+6)) return other;
+    }
+  }
+  return key;
+}
 function requestMobileLyrics(track,force=false) {
-  const key = JSON.stringify([lyricRecordingKey(track),Math.round(Number(track.duration_sec)||0)]);
+  const key = mobileLyricKey(track,force);
   return mobileLyrics.read(key,()=>E.fetchNetEaseLyrics({...track}),force);
 }
 function mobileCommentKey(track) {
@@ -3399,7 +3802,7 @@ const pendingComments = new Map();
 function requestMobileComments(track,force=false,low=false,onPartial) {
   const key = mobileCommentKey(track);
   const task = mobileComments.read(key,()=>{
-    const state = {};
+    const state = {background:low};
     pendingComments.set(key,state);
     const publish = preview => {
       if (pendingComments.get(key)!==state) return;
@@ -3423,8 +3826,11 @@ const mobileMetadata = AttuneTimeline.prefetcher({
   lyrics:t=>requestMobileLyrics(t),
   comments:t=>requestMobileComments(t,false,true),
 });
+const warmingLyrics=new Set();
 function stopMetadataWarmup() {
   clearTimeout(metadataTimer);
+  clearTimeout(lyricTimer);
+  clearTimeout(commentTimer);
   mobileMetadata.cancel();
 }
 function warmMobileQueue() {
@@ -3437,16 +3843,41 @@ function warmMobileQueue() {
     if (!ready()) return;
     const t=currentStream?.recording || selectedSource || list[index];
     if (!t) return;
-    // Never let a slow current song hold the sole metadata slot for its successor.
-    requestMobileComments(t,false,true).catch(()=>{});
-    metadataTimer=setTimeout(()=>{
-      if (!ready() || repeatMode==='one') return;
-      const planned=[list[index],...upcomingTracks()];
-      if (planned.length===1) return;
-      const valid=()=>current() && repeatMode!=='one' && list[upcomingQueueIndex()]===planned[1];
-      mobileMetadata.schedule(planned,0,{current:valid});
-    },600);
-  },360);
+    const next=repeatMode==='one' ? [] : upcomingTracks();
+    const valid=()=>{
+      if (!current() || repeatMode==='one') return false;
+      const planned=upcomingTracks();
+      return next.every((track,i)=>planned[i]===track);
+    };
+    // Both upcoming lyrics start ahead of artwork and background comments.
+    // A blocked first provider cannot serialise the two recording lookups.
+    const lyrics=next.slice();
+    function advanceLyrics() {
+      if (!ready() || !valid()) return;
+      while (lyrics.length && mobileLyrics.get(mobileLyricKey(lyrics[0]))) lyrics.shift();
+      if (lyrics.length && warmingLyrics.size<2) {
+        const task=requestMobileLyrics(lyrics.shift());
+        warmingLyrics.add(task);
+        task.catch(()=>{}).finally(()=>warmingLyrics.delete(task));
+      }
+      if (lyrics.length) lyricTimer=setTimeout(advanceLyrics,140);
+    }
+    if (next.length) advanceLyrics();
+    // Only speculative comments are delayed. Opening the panel immediately
+    // starts or joins its request, even when a lyric service has stalled.
+    const pending=[t,...next];
+    function advance() {
+      if (!ready()) return;
+      while (pending.length && mobileComments.get(mobileCommentKey(pending[0]))) pending.shift();
+      if (!pending.length || (pending[0]!==t && !valid())) return;
+      if (pendingComments.size<2) requestMobileComments(pending.shift(),false,true).catch(()=>{});
+      if (pending.length) commentTimer=setTimeout(advance,160);
+    }
+    commentTimer=setTimeout(advance,900);
+    if (next.length) metadataTimer=setTimeout(()=>{
+      if (ready() && valid()) mobileMetadata.schedule([list[index],...next],0,{current:valid,artworkOnly:true});
+    },500);
+  },120);
 }
 activeAudio.addEventListener('playing',warmMobileQueue);
 
@@ -3490,8 +3921,10 @@ async function loadLyrics(track, reqId, force=false) {
   clearMobileLyrics();
   const request = lyricRequest;
   $('#npLrc1').style.setProperty('--k-pct', '100%');
-  $('#npLrcScroll').innerHTML = `<div class="empty-box"><span class="spin"></span>正在匹配同步歌词…</div>`;
-  const res = await requestMobileLyrics(track,force).catch(() => ({ lrc: '', tlyric: '' }));
+  const cached=!force && mobileLyrics.peek(mobileLyricKey(track));
+  if (!cached) $('#npLrcScroll').innerHTML = `<div class="empty-box"><span class="spin"></span>正在匹配同步歌词…</div>`;
+  // Yield to playAt so setting up audio is ahead of building the lyric list.
+  const res = await (cached || requestMobileLyrics(track,force).catch(() => ({ lrc: '', tlyric: '' })));
   if (reqId !== playReq || request !== lyricRequest) return;
   lrcLines = E.parseLRC(res.lrc, res.tlyric);
   const box = $('#npLrcScroll');
@@ -3670,7 +4103,7 @@ function mobFmtDateTime(d, withSec = false) {
 
 function renderJournalIntoBox(box) {
   if (!mobMyJournal.length) {
-    box.innerHTML = `<div class="empty-box">还没有写下过个人听歌随笔。<br>在播放页点开评论写下感悟，会自动记录听歌时刻，点此随时回听那首歌。</div>`;
+    box.innerHTML = '<div class="empty-box">还没有听歌随笔<br>在评论页写下想法，之后可以从那一刻回听。</div>';
     return;
   }
   const curK = curTrack() ? trackKey(curTrack()) : '';
@@ -3719,9 +4152,15 @@ function commentCount(data) {
 }
 function commentTotal(data) {
   const count=commentCount(data);
-  return (Number(data.total)===count?'共 ':'已加载 ') + count.toLocaleString() + ' 条';
+  // This Chinese count only needs digit grouping. Cold Intl initialisation
+  // can cost a whole frame on a phone as the comment panel slides in.
+  const label=String(count).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  return (Number(data.total)===count?'共 ':'已加载 ') + label + ' 条';
 }
-function renderMobComments(track) {
+let commentPager;
+function renderMobComments(track, keepRows = false) {
+  commentPager?.disconnect();
+  commentPager=null;
   const box = $('#npCmtList');
   if (!box) return;
   $$('#npCmtPlats [data-mcplat]').forEach(b => b.classList.toggle('active', b.dataset.mcplat === mobCmtPlat));
@@ -3731,10 +4170,16 @@ function renderMobComments(track) {
     return;
   }
   if (!track) {
-    box.innerHTML = `<div class="empty-box">播放任意歌曲即可查看全网热评</div>`;
+    $('#npCmtMeta').textContent='';
+    box.innerHTML = '<div class="empty-box">播放任意歌曲即可查看全网热评</div>';
     return;
   }
-  const data = mobCmtData || { total: 0, hot: [], latest: [], by_platform: {} };
+  const data = mobCmtData;
+  if (!data) {
+    $('#npCmtMeta').textContent = '正在加载评论…';
+    box.innerHTML = '<div class="empty-box"><span class="spin"></span></div>';
+    return;
+  }
   let hot = [], latest = [];
   if (mobCmtPlat === 'all') {
     hot = data.hot || []; latest = data.latest || [];
@@ -3761,29 +4206,52 @@ function renderMobComments(track) {
         ${c.replied ? `<div class="m-cmt-reply">@${esc(c.replied.user)}：${esc(c.replied.content)}</div>` : ''}
       </article>`;
   };
-  let html = '';
-  if (hot.length) html += hot.map(c => renderCard(c, mobCmtPlat === 'all')).join('');
-  if (latest.length) html += latest.map(c => renderCard(c, mobCmtPlat === 'all')).join('');
+  const comments=[...hot,...latest];
   if (data.pending) $('#npCmtMeta').textContent += ' · 正在补齐';
-  if (!html) {
+  if (!comments.length) {
     const msg=data.pending ? '正在获取该平台的评论…' : data.ok===false ?
       '暂未取得评论，可点右上角刷新重试' : '暂未匹配到网友热评，可在下方写下感悟记入「我的评论」';
-    html=`<div class="empty-box">${msg}</div>`;
+    box.innerHTML=`<div class="empty-box">${msg}</div>`;
+    return;
   }
-  box.innerHTML = html;
-  const comments=[...hot,...latest];
-  box.querySelectorAll('[data-mlike]').forEach((btn,index) => {
-    const base=Number(btn.dataset.mbase || 0);
-    AttuneLikes.bind(btn,track,comments[index],liked=>{
-      btn.querySelector('i')?.remove();
-      btn.title=liked?'取消本机点赞':'仅在本机点赞';
-      btn.classList.toggle('liked',liked);
-      btn.setAttribute('aria-pressed',String(liked));
-      btn.setAttribute('aria-label',liked?'取消本机点赞':'赞这条评论并存到本机');
-      const nv=base+Number(liked);
-      btn.querySelector('span').textContent=nv>=10000?(nv/10000).toFixed(1)+'万':String(nv);
-    },mobCmtLikes.has(btn.dataset.mlike));
-  });
+  // Paint a screenful now. Build further rows just ahead of scrolling, not
+  // during the incoming swipe. Bind likes off the live scroll container.
+  if (!keepRows) {
+    box.replaceChildren();
+    box.scrollTop=0;
+  }
+  let offset=box.childElementCount;
+  const batchSize=window.IntersectionObserver ? 8 : comments.length;
+  function appendBatch() {
+    const rows=comments.slice(offset,offset+batchSize);
+    const batch=document.createElement('div');
+    batch.innerHTML=rows.map(c=>renderCard(c,mobCmtPlat==='all')).join('');
+    batch.querySelectorAll('[data-mlike]').forEach((btn,index) => {
+      const base=Number(btn.dataset.mbase || 0);
+      AttuneLikes.bind(btn,track,rows[index],liked=>{
+        btn.querySelector('i')?.remove();
+        btn.title=liked?'取消本机点赞':'仅在本机点赞';
+        btn.classList.toggle('liked',liked);
+        btn.setAttribute('aria-pressed',String(liked));
+        btn.setAttribute('aria-label',liked?'取消本机点赞':'赞这条评论并存到本机');
+        const nv=base+Number(liked);
+        btn.querySelector('span').textContent=nv>=10000?(nv/10000).toFixed(1)+'万':String(nv);
+      },mobCmtLikes.has(btn.dataset.mlike));
+    });
+    offset+=rows.length;
+    box.append(...batch.children);
+  }
+  if (!offset || !window.IntersectionObserver) appendBatch();
+  if (offset<comments.length) {
+    commentPager=new IntersectionObserver((entries,pager)=>{
+      if (pager!==commentPager || !entries.some(e=>e.isIntersecting)) return;
+      pager.disconnect();
+      appendBatch();
+      if (offset<comments.length) pager.observe(box.lastElementChild);
+      else commentPager=null;
+    },{root:box,rootMargin:'0px 0px 420px'});
+    commentPager.observe(box.lastElementChild);
+  }
 }
 
 $$('#npCmtPlats [data-mcplat]').forEach(btn => {
@@ -3823,44 +4291,52 @@ $('#npCmtComposerForm').addEventListener('submit', (e) => {
   toast('已存入「我的评论」（已记录听歌时刻）');
 });
 
+let displayedComments;
 async function loadComments(track, force = false) {
-  if (!track) return;
+  if (!track || track!==curTrack()) return;
   const recording = currentStream?.recording || selectedSource || track;
   const key = mobileCommentKey(recording), request = ++commentRequest;
-  // Returning from lyrics preserves scroll and text selection on the same
-  // recording. Liked hearts update in place even while the page is hidden.
-  if (!force && key === lastCmtKey && mobCmtData && !mobCmtData.pending && mobileComments.get(key)) {
-    if (mobCmtPlat==='mine') renderMobComments(track);
+  const current = () => request===commentRequest && track===curTrack() &&
+    key===mobileCommentKey(currentStream?.recording || selectedSource || track);
+  const same=key===lastCmtKey;
+  lastCmtKey=key;
+  const cached=!force && mobileComments.peek(key);
+  if (cached) {
+    // Keep scroll and selection when returning from lyrics, even if responses
+    // were deliberately merged in reading order rather than popularity.
+    if (same && displayedComments===cached && mobCmtPlat!=='mine') return;
+    mobCmtData=displayedComments=cached;
+    renderMobComments(track);
     return;
   }
-  lastCmtKey = key;
-  mobCmtData = null;
-  if (mobCmtPlat !== 'mine') {
-    $('#npCmtMeta').textContent = '正在加载评论…';
-    $('#npCmtList').innerHTML = '<div class="empty-box"><span class="spin"></span></div>';
+  const inflight=!force && pendingComments.get(key);
+  if (!same || force || !inflight) {
+    mobCmtData=displayedComments=null;
+    if (!inflight?.preview && mobCmtPlat!=='mine') renderMobComments(track);
   }
   function accept(res) {
-    if (request !== commentRequest || track!==curTrack() ||
-        key !== mobileCommentKey(currentStream?.recording || selectedSource || track)) return;
-    const box=$('#npCmtList');
+    if (!current() || res===mobCmtData) return;
     const previous=mobCmtData;
-    mobCmtData=res;
+    mobCmtData=displayedComments=res;
     if (mobCmtPlat==='mine') return;
-    // Avoid moving text already being read when the second service responds.
-    const preserve=previous?.pending && mobCmtPlat==='all' && box.scrollTop>8;
-    if (preserve) {
-      const seen=new Set([...(previous.hot||[]),...(previous.latest||[])].map(c=>c.id));
-      mobCmtData={...res,hot:[...(previous.hot||[]),...(previous.latest||[]),
-        ...(res.hot||[]).filter(c=>!seen.has(c.id))],latest:(res.latest||[]).filter(c=>!seen.has(c.id))};
+    // Retain the rows already being read when another provider completes.
+    const keep=previous?.pending && $('#npCmtList').scrollTop>8;
+    if (keep && mobCmtPlat==='all') {
+      const prior=[...(previous.hot||[]),...(previous.latest||[])];
+      const seen=new Set(prior.map(c=>c.id));
+      mobCmtData={...res,hot:[...prior,...(res.hot||[]).filter(c=>!seen.has(c.id))],
+        latest:(res.latest||[]).filter(c=>!seen.has(c.id))};
     }
-    const scroll=box.scrollTop;
-    renderMobComments(track);
-    if (previous?.pending) box.scrollTop=scroll;
+    const sameBucket=previous?.pending && previous.by_platform?.[mobCmtPlat] &&
+      previous.by_platform[mobCmtPlat]===res.by_platform?.[mobCmtPlat];
+    renderMobComments(track,keep && (mobCmtPlat==='all' || sameBucket));
   }
-  const result=await requestMobileComments(recording,force,false,accept)
-    .catch(()=>({ok:false,hot:[],latest:[],total:0}));
-  accept(result);
-
+  const read=()=>requestMobileComments(recording,force,false,accept).catch(()=>null);
+  let result=await read();
+  // Background requests have a tighter deadline. If the listener joined a
+  // failed one, retry once with the foreground budget. Never retry stale work.
+  if (inflight?.background && !usableComments(result) && current()) result=await read();
+  accept(result || {ok:false,hot:[],latest:[],total:0});
 }
 $('#npCmtReload').onclick = () => {
   if (mobCmtPlat === 'mine') { renderMobComments(curTrack()); return; }
@@ -3869,7 +4345,6 @@ $('#npCmtReload').onclick = () => {
 
 // ---------------- Outside Camera QR Scanner ("扫一扫") + Native LAN Radar ----------------
 let qrStream = null;
-let qrScanTimer = null;
 
 function buildLocalSyncPayload() {
   return {
@@ -3936,9 +4411,10 @@ function renderDiscoveredHostsInto(container, hosts, onPicked) {
   });
 }
 
-async function runLanRadarScan(showToastOnMiss = true) {
+async function runLanRadarScan(showToastOnMiss = true, scannerSession) {
   const hint = ($('#lanUrlInp') && $('#lanUrlInp').value.trim()) || localStorage.getItem('attune_mob_lan_url') || '';
   const res = await E.discoverLanDesktops(hint);
+  if (scannerSession!==undefined && scannerSession!==qrSession) return [];
   if (res && res.localIp && $('#mobLocalIpBadge')) {
     $('#mobLocalIpBadge').textContent = `手机 Wi-Fi：${res.localIp}`;
   }
@@ -3946,7 +4422,7 @@ async function runLanRadarScan(showToastOnMiss = true) {
   renderDiscoveredHostsInto($('#discoveredLanHosts'), hosts, async (h) => {
     await connectAndSyncLanHost(h.baseUrl, `与 ${h.hostname || '电脑'} 同步`);
   });
-  renderDiscoveredHostsInto($('#qrRadarHits'), hosts, async (h) => {
+  if (scannerSession!==undefined) renderDiscoveredHostsInto($('#qrRadarHits'), hosts, async (h) => {
     closeQrScanner();
     await connectAndSyncLanHost(h.baseUrl, `与 ${h.hostname || '电脑'} 同步`);
   });
@@ -4027,122 +4503,193 @@ function desktopQrUrl(value) {
   } catch { return ''; }
 }
 
-async function openQrScanner() {
-  const session = ++qrSession;
-  const tip = $('#qrStatusTip');
-  $('#qrScanOverlay').hidden = false;
-  $('#qrRadarHits').innerHTML = '';
-  tip.textContent = '对准电脑端「多端同步」二维码';
-  runLanRadarScan(false).then(hosts => {
-    if (session === qrSession && hosts.length) {
-      tip.textContent = `发现 ${hosts[0].hostname || '电脑端'}，可在下方直接同步`;
-    }
-  }).catch(() => {});
-
-  if (Native && typeof Native.ensureCameraPermission === 'function') {
-    try { await Native.ensureCameraPermission(); } catch {}
-  }
-  if (session !== qrSession) return;
+let qrCameraId=0, qrFrameTimer, qrWatchdog;
+function qrState(state,title,tip,retry='') {
+  $('#qrScanOverlay').dataset.state=state;
+  $('#qrPlaceholder').hidden=state==='live';
+  $('#qrPreview').hidden=state!=='live';
+  $('#qrStatusTitle').textContent=title;
+  $('#qrStatusTip').textContent=tip;
+  $('#qrRetryBtn').hidden=!retry;
+  $('#qrRetryBtn').textContent=retry;
+}
+function stopQrCamera() {
+  ++qrCameraId;
+  clearTimeout(qrWatchdog);
+  clearTimeout(qrFrameTimer);
+  qrStream?.getTracks().forEach(track=>track.stop());
+  qrStream=null;
+  const video=$('#qrVideo');
+  video.pause();
+  video.srcObject=null;
+  const preview=$('#qrPreview');
+  preview.hidden=true;
+  preview.width=preview.height=1;
+}
+function pauseQrCamera() {
+  stopQrCamera();
+  qrState('paused','相机已暂停','可继续扫码，或直接从相册选取二维码','继续扫码');
+}
+async function startQrCamera() {
+  stopQrCamera();
+  const camera=qrCameraId;
+  const active=()=>camera===qrCameraId && !$('#qrScanOverlay').hidden;
+  const fail=(title,tip)=>{
+    if (!active()) return;
+    stopQrCamera();
+    qrState('error',title,tip,'重新开启');
+  };
   if (!navigator.mediaDevices?.getUserMedia) {
-    tip.textContent = '相机不可用，请用相册识码或自动发现电脑';
+    fail('相机不可用','请从相册选取二维码，或通过同一 Wi-Fi 发现电脑');
     return;
   }
+  qrState('opening','正在开启相机','请在电脑端打开「多端同步」二维码');
+  // Do not block the album, LAN or close actions waiting for permission.
+  // Capacitor's WebChromeClient requests CAMERA from this video-only call.
+  qrWatchdog=setTimeout(()=>{
+    if (active()) qrState('waiting','等待相机授权','请允许知音使用相机，也可以从相册识码','重新开启');
+  },6500);
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
+    const stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false,
     });
-    if (session !== qrSession) { stream.getTracks().forEach(track => track.stop()); return; }
-    qrStream = stream;
-    const vid = $('#qrVideo');
-    vid.srcObject = stream;
-    await vid.play();
-    if (session !== qrSession) return;
-    const read = createQrReader();
-    const scanTick = async () => {
-      if (session !== qrSession || !qrStream) return;
+    if (!active()) { stream.getTracks().forEach(track=>track.stop()); return; }
+    qrStream=stream;
+    if (document.hidden) { pauseQrCamera(); return; }
+    const video=$('#qrVideo'), preview=$('#qrPreview');
+    const context=preview.getContext('2d',{alpha:false});
+    if (!context || !stream.getVideoTracks().length) throw new Error('camera');
+    clearTimeout(qrWatchdog);
+    qrWatchdog=setTimeout(()=>fail('相机没有画面','请关闭其他使用相机的应用后重试'),5500);
+    stream.getVideoTracks()[0].addEventListener('ended',()=>fail('相机已断开','请检查相机权限或重新开启'),{once:true});
+    video.muted=true;
+    video.srcObject=stream;
+    await video.play();
+    if (!active()) return;
+    const read=createQrReader();
+    let lastTime=-1, lastFrame=performance.now(), nextRead=0, decoding=false;
+    const liveHint='将电脑端「多端同步」二维码放入框内';
+    const decode=async()=>{
+      decoding=true;
       try {
-        if (vid.readyState >= 2) {
-          const data = await read(vid);
-          if (session !== qrSession) return;
-          const target = desktopQrUrl(data);
-          if (target) {
-            closeQrScanner();
-            await connectAndSyncLanHost(target, '扫码连接电脑同步');
-            return;
-          }
-          if (data) tip.textContent = '请使用 Attune 电脑端的局域网同步二维码';
-        }
+        const data=await read(video);
+        if (!active()) return;
+        const target=desktopQrUrl(data);
+        if (target) {
+          closeQrScanner();
+          await connectAndSyncLanHost(target,'扫码连接电脑同步');
+        } else if (data) $('#qrStatusTip').textContent='请扫描知音电脑端的同步二维码';
       } catch {
-        if (session === qrSession) tip.textContent = '识码遇到问题，请使用相册识码或自动发现电脑';
-      }
-      if (session === qrSession) qrScanTimer = setTimeout(scanTick, 280);
+        if (active()) $('#qrStatusTip').textContent='暂时无法识码，请从相册选图或发现电脑';
+      } finally { decoding=false; }
     };
-    qrScanTimer = setTimeout(scanTick, 350);
-  } catch {
-    if (session !== qrSession) return;
-    stopQrCamera();
-    tip.textContent = '无法使用相机，请检查权限或用相册识码';
+    // A hidden video feeds only actual frame pixels to the viewfinder. Do
+    // not expose the WebView's native poster while play() or permission waits.
+    function frame() {
+      if (!active()) return;
+      const now=performance.now();
+      if (document.hidden) { pauseQrCamera(); return; }
+      if (now-lastFrame>5000) { fail('相机没有画面','请关闭其他使用相机的应用后重试'); return; }
+      const w=video.videoWidth,h=video.videoHeight;
+      if (video.readyState>=2 && w && h && video.currentTime!==lastTime) {
+        const scale=Math.min(1,960/Math.max(w,h));
+        const width=Math.round(w*scale),height=Math.round(h*scale);
+        if (preview.width!==width || preview.height!==height) { preview.width=width; preview.height=height; }
+        try { context.drawImage(video,0,0,width,height); }
+        catch { fail('无法显示相机画面','请重新开启相机或从相册选取二维码'); return; }
+        if (lastTime<0) {
+          clearTimeout(qrWatchdog);
+          qrState('live','',liveHint);
+        }
+        lastTime=video.currentTime;
+        lastFrame=now;
+        if (!decoding && now>=nextRead) { nextRead=now+310; decode(); }
+      }
+      qrFrameTimer=setTimeout(frame,42);
+    }
+    frame();
+  } catch (error) {
+    if (error.name==='NotAllowedError' || error.name==='SecurityError')
+      fail('未获得相机权限','请在系统设置中允许知音使用相机，或从相册识码');
+    else if (error.name==='NotFoundError') fail('未找到相机','请从相册选取二维码，或通过同一 Wi-Fi 发现电脑');
+    else fail('相机暂不可用','请关闭其他使用相机的应用，或从相册选取二维码');
   }
 }
 
-function stopQrCamera() {
-  clearTimeout(qrScanTimer);
-  qrScanTimer = null;
-  if (qrStream) {
-    qrStream.getTracks().forEach(track => { try { track.stop(); } catch {} });
-    qrStream = null;
+async function findQrComputers() {
+  const session=qrSession,btn=$('#qrRadarBtn'),note=$('#qrRadarNote');
+  btn.disabled=true;
+  btn.querySelector('span').textContent='正在发现';
+  note.textContent='正在查找同一 Wi-Fi 下的电脑';
+  try {
+    const hosts=await runLanRadarScan(false,session);
+    if (session!==qrSession) return;
+    note.textContent=hosts.length ? '点选上方电脑，合并歌单与收藏' : '未发现电脑，请确认两端连接同一 Wi-Fi';
+  } catch {
+    if (session===qrSession) note.textContent='暂时无法发现电脑，请检查 Wi-Fi 或输入短码';
+  } finally {
+    if (session===qrSession) {
+      btn.disabled=false;
+      btn.querySelector('span').textContent='重新发现';
+    }
   }
-  $('#qrVideo').srcObject = null;
+}
+function openQrScanner() {
+  ++qrSession;
+  $('#qrScanOverlay').hidden=false;
+  $('#qrRadarHits').replaceChildren();
+  $('#qrRadarHits').hidden=true;
+  findQrComputers();
+  return startQrCamera();
 }
 function closeQrScanner() {
   ++qrSession;
   stopQrCamera();
-  $('#qrScanOverlay').hidden = true;
+  $('#qrScanOverlay').hidden=true;
 }
-window.addEventListener('pagehide', closeQrScanner);
-
-$('#mineQuickSyncBtn').onclick = openQrScanner;
-$('#syncSubScanBtn').onclick = openQrScanner;
-$('#qrCloseBtn').onclick = closeQrScanner;
-$('#qrGoSyncPageBtn').onclick = () => { closeQrScanner(); openSettingsOverlay(); openSyncSubPage(); };
-$('#qrRadarBtn').onclick = async () => {
-  const session = qrSession;
-  const btn = $('#qrRadarBtn');
-  btn.disabled = true; btn.textContent = '正在扫描局域网…';
-  try {
-    const hosts = await runLanRadarScan(true);
-    if (session === qrSession && hosts.length === 1) {
-      closeQrScanner();
-      await connectAndSyncLanHost(hosts[0].baseUrl, `自动发现 ${hosts[0].hostname || '电脑'} 并同步`);
-    }
-  } finally {
-    btn.disabled = false; btn.textContent = '同 Wi-Fi 自动发现电脑';
-  }
+window.addEventListener('pagehide',closeQrScanner);
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden && qrStream) pauseQrCamera();
+});
+$('#mineQuickSyncBtn').onclick=openQrScanner;
+$('#syncSubScanBtn').onclick=openQrScanner;
+$('#qrCloseBtn').onclick=closeQrScanner;
+$('#qrRetryBtn').onclick=startQrCamera;
+$('#qrGoSyncPageBtn').onclick=()=>{
+  closeQrScanner();
+  openSettingsOverlay();
+  openSyncSubPage();
+  $('#lanUrlInp').focus();
+  $('#lanUrlInp').select();
 };
-
-$('#qrPickImgBtn').onclick = () => $('#qrImageInput').click();
-$('#qrImageInput').addEventListener('change', async (e) => {
-  const f = e.target.files && e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  const session = qrSession;
-  const objectUrl = URL.createObjectURL(f);
+$('#qrRadarBtn').onclick=findQrComputers;
+$('#qrPickImgBtn').onclick=()=>{
+  pauseQrCamera();
+  $('#qrImageInput').click();
+};
+$('#qrImageInput').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];
+  e.target.value='';
+  if (!file || $('#qrScanOverlay').hidden) return;
+  stopQrCamera();
+  const camera=qrCameraId;
+  qrState('photo','正在识别图片','图片仅在本机识别');
+  const objectUrl=URL.createObjectURL(file);
   try {
-    const image = new Image();
-    image.src = objectUrl;
+    const image=new Image();
+    image.src=objectUrl;
     await image.decode();
-    const read = createQrReader();
-    const target = desktopQrUrl(await read(image));
-    if (session !== qrSession) return;
+    if (camera!==qrCameraId) return;
+    const target=desktopQrUrl(await createQrReader()(image));
+    if (camera!==qrCameraId) return;
     if (!target) {
-      toast('图片中未发现电脑端同步二维码');
+      qrState('error','未找到同步二维码','请选取完整的电脑端「多端同步」二维码图片','继续扫码');
       return;
     }
     closeQrScanner();
-    await connectAndSyncLanHost(target, '相册扫码同步');
+    await connectAndSyncLanHost(target,'相册扫码同步');
   } catch {
-    if (session === qrSession) toast('识别二维码失败，请使用局域网自动发现');
+    if (camera===qrCameraId) qrState('error','无法读取图片','请换一张清晰的二维码截图，或通过同一 Wi-Fi 发现电脑','继续扫码');
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
@@ -4408,16 +4955,32 @@ $('#testNetwork').onclick = async () => {
   button.disabled = true;
   result.textContent = '正在检查平台连接…';
   try {
-    const rows = await E.checkConnectivity();
+    const [rows,network] = await Promise.all([
+      E.checkConnectivity(),
+      Native?.networkStatus ? Promise.race([Native.networkStatus().catch(()=>null),
+        new Promise(resolve=>setTimeout(()=>resolve(null),1200))]) : null,
+    ]);
     result.replaceChildren();
-    for (const {label, ok, ms, reason} of rows) {
+    if (network?.transport) {
+      const summary=document.createElement('small');
+      summary.textContent = [network.transport,network.vpn ? '已检测到 VPN' : '未检测到 VPN',
+        network.validated ? '系统已验证联网' : '系统尚未确认联网'].join(' · ');
+      result.append(summary);
+    }
+    if (currentStream?.observed && !currentStream.local) {
+      const row=document.createElement('div'), value=document.createElement('strong');
+      value.textContent=currentStream.prefixBytes ? '命中预读 · '+Math.round(currentStream.prefixBytes/1024)+' KiB' : '常规加载';
+      row.append('当前音频',value);
+      result.append(row);
+    }
+    for (const {label, ok, ms, reason, fallback} of rows) {
       const row = document.createElement('div'), value = document.createElement('strong');
-      value.textContent = ok ? Math.round(ms) + ' ms' : reason || '暂不可用';
+      value.textContent = ok ? (fallback ? '备用 · ' : '') + Math.round(ms) + ' ms' : reason || '暂不可用';
       row.append(label, value);
       result.append(row);
     }
     const note = document.createElement('small');
-    note.textContent = rows.some(r=>r.ok) ? '搜索可用不代表每首歌都能播放。可用单平台搜索交叉检查。' :
+    note.textContent = rows.some(r=>r.ok) ? '耗时包含备用接口重试。具体歌曲能否播放仍取决于授权和音频服务器。' :
       '请检查系统是否允许知音使用无线局域网或移动数据，再切换网络复测。';
     result.append(note);
   } catch {
@@ -4428,16 +4991,32 @@ $('#testNetwork').onclick = async () => {
   }
 };
 let reconnectTimer;
-window.addEventListener('online', () => {
+function scheduleCatalogueRecovery() {
   clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(() => {
-    if (document.hidden) return;
-    if (activeTab==='player' && startupMissing) fillFirstQueue(false);
+  if (document.hidden || navigator.onLine === false) return;
+  reconnectTimer = setTimeout(async () => {
+    if (document.hidden || navigator.onLine === false) return;
+    if (activeTab === 'player' && !playReq && !queue.length) {
+      // A permission prompt or a network handover can finish before the
+      // original request fails. Don't reuse that failing request as a retry.
+      const loading = pendingCharts.get('taste');
+      if (loading) await loading.promise;
+      if (!document.hidden && activeTab === 'player' && startupMissing && navigator.onLine !== false)
+        fillFirstQueue(false);
+      return;
+    }
     if (activeTab!=='discover' || $('#discoverHomeArea').hidden) return;
     if (discoverSection === 'plaza') {
       if (!playlistQuery && $('#mobPlazaMoreBtn').dataset.retry && !mobPlazaPage) loadMobilePublicPlaza();
     } else if (staleCharts.has(activeChart)) showChart();
   }, 450);
+}
+window.addEventListener('online', scheduleCatalogueRecovery);
+document.addEventListener('visibilitychange', scheduleCatalogueRecovery);
+navigator.connection?.addEventListener?.('change', scheduleCatalogueRecovery);
+// Some system dialogs return focus without changing the WebView's visibility.
+window.addEventListener('focus', () => {
+  if (activeTab === 'player' && !playReq && !queue.length) scheduleCatalogueRecovery();
 });
 // On a new installation the network may become available only after the
 // first prompt. A delayed recovery may populate the cover but must never
@@ -4479,7 +5058,7 @@ async function bootAttuneMobile() {
     await fillFirstQueue(launch.enabled());
     if (startupMissing && navigator.onLine !== false) {
       setTimeout(() => {
-        if (!document.hidden && activeTab==='player' && startupMissing) fillFirstQueue(false);
+        if (!document.hidden && navigator.onLine !== false && activeTab==='player' && startupMissing) fillFirstQueue(false);
       }, 1600);
     }
   }

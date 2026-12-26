@@ -17,7 +17,10 @@
       const entry = {until:Date.now()+30000};
       const forget = () => { if (entries.get(key)===entry) entries.delete(key); };
       entry.task = Promise.resolve(load()).then(value => {
-        if (usable(value)) entry.until = Date.now()+ttl;
+        if (usable(value)) {
+          entry.until = Date.now()+ttl;
+          entry.value = value;
+        }
         else forget();
         return value;
       }, error => { forget(); throw error; });
@@ -26,7 +29,10 @@
       if (entries.size>limit) entries.delete(entries.keys().next().value);
       return entry.task;
     }
-    return {read,get,delete:key=>entries.delete(key),clear:()=>entries.clear()};
+    // A completed hit can be painted in the current frame without flashing
+    // an intermediate loading state. In-flight work still uses read/get.
+    function peek(key) { return get(key) && entries.get(key).value; }
+    return {read,get,peek,delete:key=>entries.delete(key),clear:()=>entries.clear()};
   }
   function canPrefetch() {
     const net = navigator.connection;
@@ -101,17 +107,18 @@
           .catch(()=>{}).finally(()=>{ active--; pump(); });
       }
     }
-    function schedule(list, index, {chart=false, loop=false, current=()=>true}={}) {
+    function schedule(list, index, {chart=false, loop=false, current=()=>true, artworkOnly=false}={}) {
       const lane = chart ? 'chart' : 'queue';
       const pending = lanes[lane] = [];
       if (!canPrefetch() || !list[index]) return;
       const seen = new Set();
+      const actions = chart ? [sleeve, lyrics, comments] : artworkOnly ? [sleeve] : [comments, sleeve, lyrics];
       for (const delta of (chart ? [0,1,-1,2,-2] : [1,2,-1,-2])) {
         const n = loop ? (index+delta+list.length)%list.length : index+delta;
         const track = list[n];
         if (!track?.song_name || seen.has(track) || (!chart && n===index)) continue;
         seen.add(track);
-        for (const load of (chart ? [sleeve, lyrics, comments] : [comments, sleeve, lyrics])) {
+        for (const load of actions) {
           pending.push({load,track,current:()=>lanes[lane]===pending && list[n]===track && current()});
         }
       }

@@ -67,6 +67,31 @@ async function desktop() {
 }
 
 async function mobile() {
+  // Exact IDs have priority. A valid response on the other provider should
+  // still render if the first one hangs. These are generated timing labels.
+  const sample=Array.from({length:7},(_,i)=>`[00:0${i}]fixture-${i}`).join('\n');
+  const queries=[];
+  let release;
+  window.fetch=async url=>{
+    const u=new URL(url);
+    queries.push(u.pathname);
+    if (u.hostname==='c.y.qq.com') return new Promise(resolve=>{release=()=>resolve(Response.json({lyric:sample}))});
+    if (u.pathname==='/api/song/lyric') return Response.json({lrc:{lyric:sample}});
+    return Response.json({result:{songs:[{id:77,name:'Fixture',artists:[{name:'Example'}],duration:180000}]}});
+  };
+  const exact={song_name:'Fixture',singers:'Example',source:'netease_chart',neteaseId:'77',duration_sec:0};
+  await requestMobileLyrics(exact);
+  await requestMobileLyrics({...exact,source:'netease_direct',duration_sec:180.2});
+  check(queries.length===1,'same provider ID survives unknown playlist duration and decoder correction');
+  const delayed=E.fetchNetEaseLyrics({...exact,source:'qq',qqMid:'qq-test',duration_sec:180});
+  const first=await Promise.race([delayed,new Promise(resolve=>setTimeout(resolve,1500))]);
+  release();
+  check(first?.lrc===sample && first.neteaseId==='77' && queries.includes('/api/search/get/web'),
+    'verified secondary lyrics arrive before slow exact lookup finishes');
+  const imported={song_name:'Fixture',singers:'Example',source:'migu_import',id:'migu:copyright',miguContentId:'track'};
+  check(lyricRecordingKey(imported)===lyricRecordingKey({...imported,source:'migu',id:'migu:track'}),
+    'Migu imported and resolved IDs share the same recording');
+
   let sec = 27, dur = 160;
   Object.defineProperties(activeAudio,{
     duration:{get:()=>dur}, currentTime:{get:()=>sec,set:v=>{sec=v;}},

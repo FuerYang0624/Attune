@@ -1,0 +1,41 @@
+/* A shared top row, with real space reserved above every open dock panel. */
+body.windows-frame #workspace #stageNavBar {padding-block:6px}
+body.windows-frame #workspace:not(.dock-open) #stageNavBar {padding-right:152px}
+body.windows-frame #workspace #sideDock.has-open {padding-top:44px}
+html[data-settings-window] body.windows-frame #prefsHandle {padding-right:158px}
+body.windows-frame #immersiveTopbar {padding-right:158px}
+body.windows-frame #prefsModal #prefsResume {right:154px}
+body.windows-frame :is(#stageNavBar,.brand),html[data-settings-window] body.windows-frame #prefsHandle {
+  touch-action:none;user-select:none;-webkit-user-drag:none
+}
+body.windows-frame .brand img {-webkit-user-drag:none}
+#windowTopEdge {
+  position:fixed;inset:0 0 auto;height:4px;cursor:n-resize;z-index:22;
+  touch-action:none;
+}
+#windowTopEdge::before,#windowTopEdge::after {
+  content:"";position:absolute;top:0;width:10px;height:100%;cursor:nw-resize
+}
+#windowTopEdge::after {right:0;cursor:ne-resize}
+#windowControls {
+  position:fixed;right:0;top:0;z-index:21;display:flex;align-items:center;
+  color:var(--text);user-select:none;
+}
+html.has-wallpaper #windowControls {
+  background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--panel-base) 79%,transparent),transparent 74%);
+  padding:0 0 28px 126px;pointer-events:none
+}
+#windowControls button {
+  display:grid;place-items:center;width:46px;height:40px;padding:4px 0 0;border:0;
+  border-radius:0;cursor:default;color:inherit;pointer-events:auto;
+  transition:background-color 100ms ease,color 100ms ease
+}
+#windowControls button svg {
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1;pointer-events:none;
+}
+#windowControls button:hover {background:color-mix(in srgb,currentColor 10%,transparent)}
+#windowControls button:active {background:color-mix(in srgb,currentColor 16%,transparent)}
+#windowControls button[data-action=close]:hover {color:white;background:#c42b1c}
+#windowControls button:focus-visible {outline:2px solid var(--accent);outline-offset:-4px}
+html body.immersive-active #windowControls {background:none;color:white}
+body:has(#immersiveOverlay.hud-hidden:not([hidden])) #windowControls {visibility:hidden}

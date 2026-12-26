@@ -30,7 +30,7 @@ async function verify(mobile) {
     requests.push(type+id);
     await delay(5);
     active--;
-    return type==='L' ? {lyric:stub(id),lrc:stub(id)} : {ok:true,total:7};
+    return type==='L' ? {lyric:stub(id),lrc:stub(id)} : {ok:true,total:7,hot:[{id,content:'Test'}]};
   }
   const original = window.Image;
   window.Image = class extends original {
@@ -71,6 +71,7 @@ async function verify(mobile) {
   const base=targets.length;
   await waitFor(()=>requests.length>=base && !active);
   check(sorted(requests)===sorted(targets), 'selected queue metadata only');
+  if (mobile) check(requests.slice(0,2).join()==='L4,L5','both queued lyrics precede artwork and background reviews');
   check(requests.filter(s=>s.startsWith('C')).slice(0,2).join() === (mobile?'C3,C4':'C4,C5'),'comment priority');
   check(peak<=(mobile?1:2),'concurrency cap');
   check(!playback && sorted(streams)===(mobile?'':'4'), 'no autoplay/download or extra stream lookups');
@@ -115,9 +116,9 @@ async function verify(mobile) {
   check(store.read('slot',()=>null)===stale,'deduplicate pending requests');
   await store.read('slot',()=>42,true);
   release(9); await stale;
-  check(await store.get('slot')===42,'stale result cannot replace refresh');
+  check(await store.get('slot')===42 && store.peek('slot')===42,'stale result cannot replace refresh');
   await delay(45);
-  check(!store.get('slot'),'expire metadata');
+  check(!store.peek('slot') && !store.get('slot'),'expire metadata');
   let valid=true;
   const before=requests.length;
   warmer.schedule(tracks,0,{chart:true,current:()=>valid});

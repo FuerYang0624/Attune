@@ -5,7 +5,7 @@ import threading
 from urllib.parse import urlsplit
 
 
-def register_preferences(player, home_url):
+def register_preferences(player, home_url, configure_frame=None):
     import webview
 
     home = urlsplit(home_url)
@@ -60,6 +60,8 @@ def register_preferences(player, home_url):
         if child is None:
             raise RuntimeError("设置窗口未能打开")
         panel = child
+        if configure_frame:
+            configure_frame(child, settings_url)
 
         def resized(width, height):
             if width >= 670 and height >= 485:

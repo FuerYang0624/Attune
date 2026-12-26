@@ -1,16 +1,16 @@
 package io.github.fueryang0624.attune;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -19,8 +19,6 @@ import android.text.TextUtils;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
@@ -364,7 +362,7 @@ public class AttuneNativePlugin extends Plugin {
                     call.resolve(ret);
                     return;
                 }
-                long totalBytes = conn.getContentLengthLong();
+                long totalBytes = AttuneAudioClient.contentLength(conn);
                 OutputStream out = null;
                 String localUri = "";
                 String savedPath = "Downloads/Attune/" + finalName;
@@ -686,11 +684,50 @@ public class AttuneNativePlugin extends Plugin {
         });
     }
 
+    // Report only transport flags, never the IP, SSID, carrier or VPN name.
+    @PluginMethod
+    public void networkStatus(PluginCall call) {
+        JSObject result = new JSObject();
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+                NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                if (caps != null) {
+                    result.put("transport", caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" :
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "移动数据" :
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "以太网" : "系统网络");
+                    result.put("vpn", caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN));
+                    result.put("validated", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+                }
+            } catch (SecurityException ignored) {}
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void warmAudioPrefix(PluginCall call) {
+        if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
+            AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
+            client.prefixes.warm(call.getString("ticket", ""), call.getString("url", ""));
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void discardAudioPrefix(PluginCall call) {
+        if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
+            AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
+            client.prefixes.discard(call.getString("ticket", ""));
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void openAudioRoute(PluginCall call) {
         try {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            String url = client.register(call.getString("url", ""), call.getBoolean("diagnostic", false));
+            String url = client.register(call.getString("url", ""), call.getBoolean("diagnostic", false),
+                    call.getString("ticket", ""));
             JSObject result = new JSObject();
             result.put("url", url);
             call.resolve(result);
@@ -717,6 +754,21 @@ public class AttuneNativePlugin extends Plugin {
             call.resolve(ret);
             return;
         }
+        if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
+            AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
+            AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""), targetUrl, false);
+            if (p != null) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("status", 206);
+                ret.put("contentType", p.type);
+                ret.put("totalBytes", p.total);
+                ret.put("finalUrl", p.url);
+                inspectAudioHeader(ret, p.bytes, Math.min(4096, p.size));
+                call.resolve(ret);
+                return;
+            }
+        }
         IO_POOL.execute(() -> {
             HttpURLConnection conn = null;
             try {
@@ -733,7 +785,7 @@ public class AttuneNativePlugin extends Plugin {
                         } catch (Exception ignored) {}
                     }
                     if (totalBytes <= 0 && code == 200) {
-                        long cl = conn.getContentLengthLong();
+                        long cl = AttuneAudioClient.contentLength(conn);
                         if (cl > 32) totalBytes = cl;
                     }
                 }
@@ -869,7 +921,7 @@ public class AttuneNativePlugin extends Plugin {
                             lastErr = "HTTP " + code;
                             continue;
                         }
-                        long totalBytes = conn.getContentLengthLong();
+                        long totalBytes = AttuneAudioClient.contentLength(conn);
                         InputStream in = conn.getInputStream();
                         byte[] buf = new byte[32768];
                         int firstRead = in.read(buf);
@@ -1018,12 +1070,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.13");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.14");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.13");
-            ret.put("versionCode", 30613);
+            ret.put("versionName", "3.6.14");
+            ret.put("versionCode", 30614);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1036,37 +1088,6 @@ public class AttuneNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    @PluginMethod
-    public void ensureCameraPermission(PluginCall call) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-            ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            JSObject ret = new JSObject();
-            ret.put("granted", true);
-            call.resolve(ret);
-            return;
-        }
-        if (getActivity() == null) {
-            JSObject ret = new JSObject();
-            ret.put("granted", false);
-            call.resolve(ret);
-            return;
-        }
-        ActivityCompat.requestPermissions(getActivity(), new String[]{ Manifest.permission.CAMERA }, 9501);
-        IO_POOL.execute(() -> {
-            boolean granted = false;
-            for (int i = 0; i < 40; i++) {
-                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
-                if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    granted = true;
-                    break;
-                }
-            }
-            JSObject ret = new JSObject();
-            ret.put("granted", granted);
-            call.resolve(ret);
-        });
-    }
-
     private String rawHttpString(String urlStr, String method, String body, int connectTimeoutMs, int readTimeoutMs) throws Exception {
         HttpURLConnection conn = null;
         try {
@@ -1076,7 +1097,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.13");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.14");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -1288,6 +1309,9 @@ public class AttuneNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
+            ((AttuneAudioClient) getBridge().getWebViewClient()).prefixes.close();
+        }
         removeOverlayInternal();
         super.handleOnDestroy();
     }

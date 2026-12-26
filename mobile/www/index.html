@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=30613">
-<link rel="stylesheet" href="./liked-comments.css?v=30613">
+  <link rel="stylesheet" href="./review-like.css?v=30614">
+<link rel="stylesheet" href="./liked-comments.css?v=30614">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
@@ -489,7 +489,7 @@
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <h2>设置</h2>
-      <span class="ver-pill" data-ver-text>v3.6.13</span>
+      <span class="ver-pill" data-ver-text>v3.6.14</span>
     </header>
 
     <div class="spg-body">
@@ -630,7 +630,7 @@
       </div>
       <details class="card net-test">
         <summary>网络自检</summary>
-        <p>使用固定关键词查询四个平台的公开曲目。只检查搜索接口，不传个人歌单或播放记录，也不下载音频。</p>
+        <p>检查当前网络、搜索、首屏榜单和评论。只查询固定的公开数据，不上传歌单或播放记录，不下载音频。</p>
         <button type="button" id="testNetwork" class="btn-ghost btn-sm">开始检测</button>
         <div id="connectionResult" role="status"></div>
       </details>
@@ -667,13 +667,13 @@
 
       <!-- 5. Version Update, Coffee & Legal Disclaimer -->
       <div class="card">
-        <div class="card-head"><h2>版本更新与关于</h2><small data-ver-text>v3.6.13</small></div>
-        <div class="set-row">
-          <div style="flex:1;min-width:0">
+        <div class="card-head"><h2>更新与关于</h2><small data-ver-text>v3.6.14</small></div>
+        <div class="set-row update-row">
+          <div>
             <strong>自动提醒新版本</strong>
             <small id="mobUpdateStatus">可立即更新，也可以跳过当前版本。</small>
           </div>
-          <div style="display:flex;gap:6px;flex-shrink:0">
+          <div class="update-actions">
             <button type="button" class="btn-primary btn-sm" id="mobInstallUpdateBtn" hidden>立即安装</button>
             <button type="button" class="btn-ghost btn-sm" id="mobCheckUpdateBtn">检查更新</button>
           </div>
@@ -778,31 +778,48 @@
   <!-- ==================================================================== -->
   <!-- OUTSIDE CAMERA QR SCANNER + LIVE LAN RADAR OVERLAY ("扫一扫")         -->
   <!-- ==================================================================== -->
-  <section class="qr-scan-overlay" id="qrScanOverlay" hidden>
+  <section class="qr-scan-overlay" id="qrScanOverlay" hidden role="dialog" aria-modal="true" aria-label="扫一扫，同步电脑曲库">
     <header class="qr-top">
-      <button type="button" class="fo-icon-btn" id="qrCloseBtn" aria-label="关闭扫码">
+      <button type="button" id="qrCloseBtn" aria-label="关闭扫码">
         <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
-      <strong>扫一扫 · 同步电脑曲库</strong>
-      <button type="button" class="btn-ghost btn-sm" id="qrPickImgBtn">相册识码</button>
+      <strong>同步电脑曲库</strong>
+      <button type="button" id="qrPickImgBtn" aria-label="从相册识码">
+        <svg class="sf" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="9" cy="9.5" r="1.5"/><path d="m5 18 4-4 3 2 5-6 4 5"/></svg>相册
+      </button>
       <input type="file" id="qrImageInput" accept="image/*" hidden>
     </header>
-
     <div class="qr-stage">
-      <video id="qrVideo" autoplay playsinline muted></video>
+      <video id="qrVideo" muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+      <canvas id="qrPreview" aria-hidden="true" hidden></canvas>
       <div class="qr-frame">
         <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
         <div class="qr-laser"></div>
+        <div id="qrPlaceholder">
+          <svg class="sf" viewBox="0 0 88 65" aria-hidden="true">
+            <rect x="5" y="6" width="65" height="43" rx="6"/><path d="M5 39h65M38 49v9M26 58h24"/>
+            <path d="M30 30v-8m5.5 11V15m5.5 14V18m5.5 7v-4"/>
+            <rect x="57" y="22" width="25" height="39" rx="5" fill="#142827"/><path d="M67 55h5"/>
+          </svg>
+          <strong id="qrStatusTitle">正在开启相机</strong>
+          <button type="button" id="qrRetryBtn" hidden>重试</button>
+        </div>
       </div>
-      <p class="qr-tip" id="qrStatusTip">对准 Mac / Windows 端「多端同步」二维码即可秒连</p>
+      <p class="qr-tip" role="status" id="qrStatusTip">请允许相机访问</p>
     </div>
-
     <footer class="qr-bottom">
-      <div class="qr-radar-box" id="qrRadarHits"></div>
+      <div class="qr-radar-box" id="qrRadarHits" hidden></div>
       <div class="qr-bot-btns">
-        <button type="button" class="btn-primary btn-sm" id="qrRadarBtn">同 Wi-Fi 自动发现电脑</button>
-        <button type="button" class="btn-ghost btn-sm" id="qrGoSyncPageBtn">手动输短码</button>
+        <button type="button" id="qrRadarBtn">
+          <svg class="sf" viewBox="0 0 24 24"><path d="M2 8a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>
+          <span>发现电脑</span>
+        </button>
+        <button type="button" id="qrGoSyncPageBtn">
+          <svg class="sf" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15.5h6"/></svg>
+          输入短码
+        </button>
       </div>
+      <small id="qrRadarNote" role="status">手机和电脑需接入同一 Wi-Fi</small>
     </footer>
   </section>
 
@@ -837,7 +854,7 @@
         <button type="button" class="pmore-btn" id="npShuffleBtn">随机播放：关</button>
         <button type="button" class="pmore-btn" id="npRepeatBtn">循环：列表循环</button>
         <button type="button" class="pmore-btn" id="pmoreDeskLrcBtn">横排桌面歌词</button>
-        <button type="button" class="pmore-btn" id="pmoreSwitchSrcBtn">切换平台音源</button>
+        <button type="button" class="pmore-btn" id="pmoreSwitchSrcBtn">切换音源</button>
         <button type="button" class="pmore-btn" id="pmoreSleepBtn">睡眠定时：关闭</button>
         <button type="button" class="pmore-btn" id="pmoreCopySongBtn">复制歌名与歌手</button>
       </div>
@@ -952,7 +969,7 @@
         <button type="button" class="mob-tier-btn" data-pick-dlq="hires"><strong>Hi-Res</strong><small>高解析</small></button>
       </div>
       <div class="mob-dl-sec-head">
-        <span>选择平台音源版本</span>
+        <span>选择音源</span>
         <small id="mobDlSrcCnt">检索中…</small>
       </div>
       <div class="mob-dl-sources" id="mobDlSourcesList"></div>
@@ -960,9 +977,9 @@
       <div class="mob-dl-foot">
         <label class="mob-dl-rem">
           <input type="checkbox" id="mobDlRememberChk">
-          <span>记住音质下次直下</span>
+          <span>下次直接下载</span>
         </label>
-        <div style="display:flex;gap:8px">
+        <div>
           <button type="button" class="btn-ghost btn-sm" id="mobDlCancelBtn2">取消</button>
           <button type="button" class="btn-primary btn-sm" id="mobDlConfirmBtn">立即下载</button>
         </div>
@@ -1014,7 +1031,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.13</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.14</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1117,11 +1134,11 @@
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=30613"></script>
-  <script src="./source-icons.js?v=30613"></script>
-  <script src="./like-store.js?v=30613"></script>
-<script src="./liked-comments.js?v=30613"></script>
-<script src="./review-like.js?v=30613"></script>
+  <script src="./launch.js?v=30614"></script>
+  <script src="./source-icons.js?v=30614"></script>
+  <script src="./like-store.js?v=30614"></script>
+<script src="./liked-comments.js?v=30614"></script>
+<script src="./review-like.js?v=30614"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
   <script src="./app.js"></script>
