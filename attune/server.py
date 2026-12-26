@@ -3303,6 +3303,7 @@ def api_check_update():
     candidates = []
     published = []
     incomplete = set()
+    summaries = {}
 
     def _from_gh_redirect():
         try:
@@ -3379,6 +3380,10 @@ def api_check_update():
                 if result[2] is None:
                     incomplete.add(result[0])
                     continue
+            elif result[2]:
+                # Use the short localized blurb for a matching version. Release
+                # bodies contain Markdown tables and installation instructions.
+                summaries[result[0]] = result[2]
             candidates.append(result)
 
     if published:
@@ -3392,6 +3397,7 @@ def api_check_update():
 
     candidates.sort(key=lambda x: (x[0], 1 if x[2] else 0), reverse=True)
     best_t, latest, notes = candidates[0]
+    notes = summaries.get(best_t, notes)
     direct_gh = f'https://github.com/FuerYang0624/Attune/releases/download/v{latest}/{fname}'
     # Do not propagate arbitrary links provided by a third-party manifest.
     release_url = f'https://github.com/FuerYang0624/Attune/releases/tag/v{latest}'

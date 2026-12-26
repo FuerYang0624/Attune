@@ -1,4 +1,4 @@
-## 知音 3.6.9 · 山水有回声
+## 知音 3.6.10 · 山水有回声
 
 这一版给听歌时遇见的人和话留了一个位置。喜欢一条评论，点亮爱心。往后在「赞过的评论」里，凭几个字、一个日期，或一个忘了歌名却还记得的人，就能找回当时的歌。
 
@@ -15,6 +15,7 @@
 - 简约主题共 16 款，新增藕粉与绛夜、藤雾与堇紫、杏黄与琥珀、海盐与深湾。新增千灯入夜、蝶梦花溪、雪岭极光、云帆济海、沙海驼铃、星穹列车，动态场景共 29 幅。
 - 桌面歌词可直接切换行数与对齐方式，前后句字号、透明度与行距可调。Android 悬浮歌词改进了锁定与排版控制。
 - 手机端精简发现页。从播放封面向左滑看歌词，再滑一次看评论。改善启动续播和加载失败后的恢复。
+- Linux 构建补齐 Qt 桌面歌词与音频依赖，打包后会在独立目录验证启动、歌词绘制与锁定。
 - 更新检查优先核对已发布版本，避免安装包尚在构建时提前提醒。可在桌面「设置 → 关于」手动检查。
 
 ### 选择安装包
@@ -30,4 +31,4 @@
 
 iPhone 和 iPad 可在同一可信网络下使用 Safari 访问电脑端「设置 → 同步」中的局域网地址。本次未提供独立 iOS 安装包。
 
-[详细安装说明](https://github.com/FuerYang0624/Attune/blob/v3.6.9/README.md#安装与升级) · [使用手册与排障](https://github.com/FuerYang0624/Attune/blob/v3.6.9/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v3.6.9/mobile/MOBILE_GUIDE.md) · [使用与权利声明](https://github.com/FuerYang0624/Attune/blob/v3.6.9/README.md#使用与权利声明)
+[详细安装说明](https://github.com/FuerYang0624/Attune/blob/v3.6.10/README.md#安装与升级) · [使用手册与排障](https://github.com/FuerYang0624/Attune/blob/v3.6.10/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v3.6.10/mobile/MOBILE_GUIDE.md) · [使用与权利声明](https://github.com/FuerYang0624/Attune/blob/v3.6.10/README.md#使用与权利声明)

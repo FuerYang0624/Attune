@@ -33,6 +33,9 @@ async function run(browser,platform) {
       window.fetch=async url=>url.includes('/version.json') ? Response.json({version:'8.3.0'}) :
         url.includes('api.github.com') ? Response.json({tag_name:'v8.2.0',assets}) : new Response('');
       check((await E.checkAppUpdate('8.1.0')).latestVersion==='8.2.0','manifest ahead of stable release');
+      window.fetch=async url=>url.includes('/version.json') ? Response.json({version:'8.2.0',notes:'简短版本说明'}) :
+        url.includes('api.github.com') ? Response.json({tag_name:'v8.2.0',assets,body:'## Details'}) : new Response('');
+      check((await E.checkAppUpdate('8.1.0')).notes==='简短版本说明','prefer matching summary');
       assets.length = 0;
       if(platform==='android') check(!(await E.checkAppUpdate('8.1.0')).hasUpdate,'APK still building');
       E.checkAppUpdate=async()=>{

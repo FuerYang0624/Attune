@@ -2554,7 +2554,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.6.9') {
+  async function checkAppUpdate(currentVersion = '3.6.10') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -2611,6 +2611,8 @@
         (!latestVersion || latestVersion === String(manifest.version).replace(/^v/i,''))) {
       const list = isAndroid ? manifest.apk_urls : (isIOS ? manifest.ipa_urls : []);
       consider(manifest.version, manifest.tag, manifest.release_url, manifest.notes, list);
+      const summary = String(manifest.notes || '').trim();
+      if (summary && latestVersion === String(manifest.version).replace(/^v/i,'')) notes = summary;
     }
     if (!latestVersion || latestVersion === incomplete) {
       return { ok: false, hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl, downloadUrl: releaseUrl, downloadUrls: [] };

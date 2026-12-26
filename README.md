@@ -90,7 +90,7 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 ./Attune/Attune
 ```
 
-保留解压后的整个目录。如果复制文件时丢失了执行权限，在相同目录运行 `chmod +x ./Attune/Attune`。无法启动时请保留终端输出，核对桌面环境和缺失的系统库。
+保留解压后的整个目录。如果复制文件时丢失了执行权限，在相同目录运行 `chmod +x ./Attune/Attune`。启动失败时从终端查看错误。若提示缺少 `libEGL.so.1`、`libxcb-cursor.so.0` 或 `libpulse.so.0`，请通过发行版的软件管理器补齐相应的图形或音频库。Ubuntu 24.04 上对应的软件包为 `libegl1`、`libxcb-cursor0`、`libpulse0`。
 
 ### Android、iPhone 与 iPad
 

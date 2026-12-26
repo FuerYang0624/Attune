@@ -53,6 +53,9 @@ def check():
         return response
     with patch.object(server.requests, 'get', side_effect=fetch_release), patch.object(server, 'sys', SimpleNamespace(platform='win32')):
         assert client.get('/api/check-update').get_json()['latest_version'] == '87.0.1'
+        manifest.update(version='87.0.1', notes='简短版本说明')
+        stable.update(body='## Details')
+        assert client.get('/api/check-update').get_json()['notes'] == '简短版本说明'
         stable['assets'].clear()
         assert not client.get('/api/check-update').get_json()['has_update']
     folder = Path.home() / 'Downloads'

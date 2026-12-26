@@ -62,7 +62,7 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 ./Attune/Attune
 ```
 
-Keep the extracted directory together. If the executable lost its permissions, run `chmod +x ./Attune/Attune`. Launching from a terminal also shows any missing system libraries.
+Keep the extracted directory together. If the executable lost its permissions, run `chmod +x ./Attune/Attune`. Launch from a terminal to identify missing libraries. On Ubuntu 24.04, the packages for `libEGL.so.1`, `libxcb-cursor.so.0` and `libpulse.so.0` are `libegl1`, `libxcb-cursor0` and `libpulse0` respectively. Install any missing packages with your distribution’s package manager.
 
 ### Phones and tablets
 
