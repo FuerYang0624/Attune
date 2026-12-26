@@ -6,6 +6,11 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      android_only:
+        description: 'Build and test only the Android APK'
+        required: false
+        default: false
+        type: boolean
       build_ios:
         description: 'Also attempt unsigned iOS IPA build (optional)'
         required: false
@@ -17,6 +22,7 @@ permissions:
 
 jobs:
   build-macos:
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -43,6 +49,7 @@ jobs:
           path: dist/Attune-macOS-*.dmg
 
   build-windows:
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +68,7 @@ jobs:
             dist_release/Attune-Windows-x64.zip
 
   build-linux:
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -247,7 +255,10 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          "$ANDROID_HOME/emulator/emulator" -avd attune-check -no-window -no-snapshot -cores 2 -memory 3072 \
+          # Avoid the host Vulkan software driver crash while booting WebView
+          # on headless Linux. This setting is confined to the test device.
+          ulimit -c 0
+          "$ANDROID_HOME/emulator/emulator" -avd attune-check -feature -Vulkan -no-metrics -no-window -no-snapshot -cores 2 -memory 3072 \
             -no-audio -no-boot-anim -camera-back none -camera-front none -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
@@ -264,6 +275,7 @@ jobs:
             sleep 3
           done
           timeout 10 adb -e shell getprop sys.boot_completed | grep -q 1
+          adb -e shell settings put system screen_off_timeout 600000
           adb -e shell input keyevent KEYCODE_WAKEUP
           adb -e shell wm dismiss-keyguard
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -271,7 +283,7 @@ jobs:
           done
           adb -e shell svc wifi disable
           adb -e shell svc data disable
-          python3 scripts/check_android.py mobile/dist_android/Attune-Android.apk --emulator
+          python3 -u scripts/check_android.py mobile/dist_android/Attune-Android.apk --emulator
       - name: Collect disposable emulator diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -282,6 +294,7 @@ jobs:
           path: |
             ${{ runner.temp }}/attune-screen.png
             ${{ runner.temp }}/attune-ui.xml
+            ${{ runner.temp }}/last-visible-ui.xml
             ${{ runner.temp }}/emulator.log
       - uses: actions/upload-artifact@v4
         with:

@@ -2,6 +2,7 @@
 """Check the mobile web bundle and, in release CI, the signed APK and its UI."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -83,6 +84,10 @@ def wait_for_control(name, *, suffix=False, overlay=False):
             # During SplashScreen -> WebView transitions the root node may be null.
             time.sleep(1)
             continue
+        # A failed emulator may disconnect before the shell trap can read
+        # the UI. Retain the last valid tree from the disposable offline AVD.
+        if os.environ.get("RUNNER_TEMP") and tree.find(".//node") is not None:
+            ET.ElementTree(tree).write(Path(os.environ["RUNNER_TEMP"]) / "last-visible-ui.xml", encoding="utf-8")
         for node in tree.iter("node"):
             labels = (node.get("text", "").strip(), node.get("content-desc", "").strip())
             if node.get("package") == APP_ID and any(value.endswith(name) if suffix else value == name for value in labels):
