@@ -1,4 +1,4 @@
-# Attune · 知音移动端指南 · v3.6.1
+# Attune · 知音移动端指南 · v3.6.2
 
 ## 1. 连接电脑曲库
 
@@ -8,7 +8,7 @@ iPhone 和 iPad 可以通过 Safari 的分享菜单添加到主屏幕。Android 
 
 ## 2. Android 独立应用
 
-从 [v3.6.1 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.1) 的 **Assets** 下载 `Attune-Android.apk`，按系统提示安装。独立应用无需电脑配合即可使用。
+从 [v3.6.2 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.2) 的 **Assets** 下载 `Attune-Android.apk`，按系统提示安装。独立应用无需电脑配合即可使用。
 
 播放页底部从左到右是「发现」「上一首」「播放 / 暂停」「下一首」「我的」。在「发现」或「我的」点底部曲名即可回到播放页。上一首按钮会直接切到前一曲。
 

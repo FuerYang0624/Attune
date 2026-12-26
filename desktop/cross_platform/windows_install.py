@@ -59,17 +59,24 @@ def _shell_link():
 def _link_target(path):
     shortcut = _shell_link()
     shortcut.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
-    return Path(shortcut.GetPath(0)[0])
+    raw = shortcut.GetPath(0)[0]
+    if not raw:
+        raise FileNotFoundError(f"Shell could not read the target of {path!s}")
+    return Path(raw)
 
 
 def _ensure_shortcut(target, desktop):
+    # The Unicode Shell API can return an expanded name for an 8.3 path.
+    # Compare file identity, including when the Desktop is redirected.
+    target = target.resolve(strict=True)
+    desktop = desktop.resolve(strict=True)
     for name in ("Attune.lnk", "Attune · 知音.lnk"):
         path = desktop / name
         if path.exists():
             try:
-                if _link_target(path) == target:
+                if _link_target(path).samefile(target):
                     return path
-            except pythoncom.com_error:
+            except (OSError, pythoncom.com_error):
                 pass
             continue  # Leave unrelated shortcuts alone.
         shortcut = _shell_link()
@@ -110,8 +117,14 @@ def smoke_test(root):
     desktop = root / "测试 Desktop"
     desktop.mkdir()
     link = _ensure_shortcut(target, desktop)
-    if _link_target(link) != target or _ensure_shortcut(target, desktop) != link:
-        raise RuntimeError("Desktop shortcut did not resolve to the installed executable")
+    actual = _link_target(link)
+    if not actual.is_file() or not actual.samefile(target):
+        raise RuntimeError(f"Shortcut target: {actual!r}, expected {target!r}")
+    again = _ensure_shortcut(target, desktop)
+    if not again.samefile(link):
+        raise RuntimeError(f"Shortcut duplicated: {link!r}, {again!r}")
+    if not _link_target(again).samefile(target):
+        raise RuntimeError("Shortcut changed on the second installation")
     if not filecmp.cmp(source, target, shallow=False):
         raise RuntimeError("Installed executable differs from the release executable")
     # Reopen the link's real target and verify its own extracted backend and DLLs.
