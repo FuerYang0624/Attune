@@ -255,11 +255,11 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          # Avoid the host Vulkan software driver crash while booting WebView
+          # Avoid host SwiftShader crashes while booting WebView
           # on headless Linux. This setting is confined to the test device.
           ulimit -c 0
           "$ANDROID_HOME/emulator/emulator" -avd attune-check -feature -Vulkan -no-metrics -no-window -no-snapshot -cores 2 -memory 3072 \
-            -no-audio -no-boot-anim -camera-back none -camera-front none -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+            -no-audio -no-boot-anim -camera-back none -camera-front none -gpu off > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           diagnostics() {
@@ -283,7 +283,16 @@ jobs:
           done
           adb -e shell svc wifi disable
           adb -e shell svc data disable
+          adb -e logcat -v brief -s AndroidRuntime:E ActivityManager:W chromium:E > "$RUNNER_TEMP/android-boot.log" 2>&1 &
           python3 -u scripts/check_android.py mobile/dist_android/Attune-Android.apk --emulator
+      - name: Keep signed Android-only test build for emulator troubleshooting
+        if: failure() && github.event_name == 'workflow_dispatch' && inputs.android_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-build
+          retention-days: 1
+          if-no-files-found: ignore
+          path: mobile/dist_android/Attune-Android.apk
       - name: Collect disposable emulator diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -294,6 +303,7 @@ jobs:
           path: |
             ${{ runner.temp }}/attune-screen.png
             ${{ runner.temp }}/attune-ui.xml
+            ${{ runner.temp }}/android-boot.log
             ${{ runner.temp }}/last-visible-ui.xml
             ${{ runner.temp }}/emulator.log
       - uses: actions/upload-artifact@v4
