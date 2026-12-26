@@ -980,12 +980,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.3");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.4");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.3");
-            ret.put("versionCode", 30603);
+            ret.put("versionName", "3.6.4");
+            ret.put("versionCode", 30604);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1038,7 +1038,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.3");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.4");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

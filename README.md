@@ -16,13 +16,13 @@
 
 知音是一款免费、无广告的个人音乐播放器，由 **Fuer Yang** 设计与开发。你可以在电脑上整理本地硬盘或 NAS 里的音乐，切换到全屏看歌词，再用手机接着听。项目用于个人音频管理与非商业技术研究，使用前请阅读[使用声明](#使用声明)。
 
-> **v3.6.3 正式版**　改进 Android 播放和悬浮歌词，新增离线播放自检、年榜自动补档和新版弹窗。[查看本版安装包](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.3) · [移动端指南](mobile/MOBILE_GUIDE.md)
+> **v3.6.4 正式版**　改进 Android 播放和悬浮歌词，新增离线播放自检、年榜自动补档和新版弹窗。[查看本版安装包](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.4) · [移动端指南](mobile/MOBILE_GUIDE.md)
 
 ## 安装
 
 在[发布页](https://github.com/FuerYang0624/Attune/releases/latest)展开 **Assets**，按设备选择文件。预编译包无需安装 Python。升级前请先退出运行中的知音。
 
-| 系统 | v3.6.3 安装包 | 首次使用 |
+| 系统 | v3.6.4 安装包 | 首次使用 |
 | --- | --- | --- |
 | macOS 13 及以上 · Apple 芯片 | `Attune-macOS-arm64.dmg` | 打开镜像，把 `Attune.app` 拖入「应用程序」，再从该目录启动。 |
 | Windows 10 / 11 · x64 | `Attune-Windows-x64.exe` | 双击运行，等待首次解包。程序会为当前用户安装并自动创建桌面快捷方式。 |
@@ -34,7 +34,7 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 ./Attune/Attune
 ```
 
-**Windows** 默认安装到 `%LOCALAPPDATA%\Programs\Attune\Attune.exe`，通常无需管理员权限。v3.6.3 的 `Attune-Windows-x64.zip` 用于兼容应用内更新，内含相同的单文件程序，手动安装只需下载 EXE。
+**Windows** 默认安装到 `%LOCALAPPDATA%\Programs\Attune\Attune.exe`，通常无需管理员权限。v3.6.4 的 `Attune-Windows-x64.zip` 用于兼容应用内更新，内含相同的单文件程序，手动安装只需下载 EXE。
 
 **iPhone 和 iPad** 连接同一网络后，可以用 Safari 打开电脑「偏好设置 → 跨端同步」显示的局域网地址，再点「分享 → 添加到主屏幕」。使用网页版时，电脑需要保持运行。常规发布不提供已签名的 iOS 安装包。
 

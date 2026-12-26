@@ -15,6 +15,13 @@ APP_ID = json.loads((ROOT / "mobile/capacitor.config.json").read_text())["appId"
 
 
 def check_web():
+    manifest = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+    version = json.loads((ROOT / "mobile/package.json").read_text(encoding="utf-8"))["version"]
+    if manifest["version"] != version or manifest["tag"] != "v" + version:
+        raise ValueError("Inconsistent release versions")
+    expected = "https://github.com/FuerYang0624/Attune/releases/download/v" + version + "/Attune-Android.apk"
+    if manifest["apk_urls"][0] != expected:
+        raise ValueError("Unexpected Android update URL")
     html = (WWW / "index.html").read_text(encoding="utf-8")
     assets = re.findall(r'(?:src|href)="\./([^"?]+)', html)
     for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:

@@ -16,13 +16,13 @@
 
 **Fuer Yang** designed and built Attune, a personal music player with no fees or ads. Organize music on a local drive or mounted NAS, follow the lyrics on a full screen, then continue listening on your phone. The project is for personal library management and noncommercial research. Please read the [terms of use](#terms-of-use).
 
-> **v3.6.3** · Android playback recovery, editable floating lyrics, automatic chart refresh and update prompts. [Release packages](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.3) · [Mobile guide in Chinese](mobile/MOBILE_GUIDE.md)
+> **v3.6.4** · Android playback recovery, editable floating lyrics, automatic chart refresh and update prompts. [Release packages](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.4) · [Mobile guide in Chinese](mobile/MOBILE_GUIDE.md)
 
 ## Installation
 
 Expand **Assets** on the [release page](https://github.com/FuerYang0624/Attune/releases/latest) and choose the file for your device. Prebuilt packages run without a separate Python installation. Quit Attune before upgrading.
 
-| Platform | v3.6.3 package | First launch |
+| Platform | v3.6.4 package | First launch |
 | --- | --- | --- |
 | macOS 13 or later · Apple silicon | `Attune-macOS-arm64.dmg` | Open the disk image, drag `Attune.app` to Applications, then launch it from there. |
 | Windows 10 / 11 · x64 | `Attune-Windows-x64.exe` | Double-click and allow time for extraction. Attune installs for the current user and creates a desktop shortcut. |
@@ -34,7 +34,7 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 ./Attune/Attune
 ```
 
-**Windows** installs to `%LOCALAPPDATA%\Programs\Attune\Attune.exe` and normally runs without administrator privileges. The v3.6.3 updater uses `Attune-Windows-x64.zip`, which contains the same standalone executable. For a manual installation, download only the EXE.
+**Windows** installs to `%LOCALAPPDATA%\Programs\Attune\Attune.exe` and normally runs without administrator privileges. The v3.6.4 updater uses `Attune-Windows-x64.zip`, which contains the same standalone executable. For a manual installation, download only the EXE.
 
 **iPhone and iPad** can use the web player. On the desktop, open Preferences → Sync (偏好设置 → 跨端同步). On the same network, open the displayed address in Safari and choose Share → Add to Home Screen. Keep Attune running on the computer. Standard releases omit signed iOS packages.
 
@@ -123,7 +123,7 @@ Attune checks the audio header for lossless encoding, bit depth and sample rate.
 
 **Windows reports `No module named 'attune.server'`.**
 
-Check the package version. If an older ZIP contains an `_internal` folder, extract the entire archive and keep that folder next to the EXE. If the error persists, the build may lack a required module. Installing Python separately cannot repair a frozen package. For v3.6.3, use the standalone EXE.
+Check the package version. If an older ZIP contains an `_internal` folder, extract the entire archive and keep that folder next to the EXE. If the error persists, the build may lack a required module. Installing Python separately cannot repair a frozen package. For v3.6.4, use the standalone EXE.
 
 **Windows opened a browser or skipped the shortcut.**
 
