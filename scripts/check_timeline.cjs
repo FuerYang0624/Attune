@@ -191,11 +191,11 @@ async function adjacent(browser,mobile) {
   }),'cached album node reused synchronously');
   await page.evaluate(()=>{fixture.requests=[];fixture.year(2006);fixture.year(2003);fixture.year(2007);});
   await page.waitForFunction(()=>fixture.decoded['2008-1'] && fixture.decoded['2006-1']);
-  await page.evaluate(()=>{fixture.net.type='cellular';fixture.redraw();});
+  await page.evaluate(()=>{fixture.net.saveData=true;fixture.redraw();});
   const calls=await page.evaluate(()=>fixture.requests);
   assert.ok(calls.every(x=>/^200[678]-/.test(x)),'rapid year changes discard stale work');
   await page.waitForTimeout(750);
-  assert.deepEqual(await page.evaluate(()=>fixture.requests),calls,'metered network stops remaining jobs');
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),calls,'data saver stops remaining jobs');
   assert.equal(await page.evaluate(()=>fixture.unwanted),0,'no lyrics, comments, playback');
   assert.deepEqual(errors,[]);
   await page.close();

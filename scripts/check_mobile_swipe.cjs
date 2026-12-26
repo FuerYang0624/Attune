@@ -4,6 +4,7 @@ const {launchApp}=require('./check_lyrics.cjs');
 const assert=require('node:assert/strict');
 async function setup(){
   const tracks=Array.from({length:250},(_,i)=>({song_name:'曲目 '+i,singers:'测试',id:String(i)}));
+  E.buildPersonalizedTop100=async()=>[];
   E.fetchAllComments=async()=>({hot:tracks.slice(0,30).map(t=>({id:'c'+t.id,content:'测试评论 '+t.id,user:'听众',liked:3}))});
   queue=tracks; qIdx=156; updateNowPlayingUI(curTrack());
   $('#npDeskLrcLockBtn').hidden=false;
@@ -30,7 +31,10 @@ async function setup(){
       await p.setViewportSize({width,height:720});
       await p.evaluate(()=>{
         const buttons=$$('.sp-topbar button').filter(b=>b.offsetWidth);
-        check(buttons.length===8,'all top controls including lock');
+        check(buttons.length===6,'cover, pages, lock and search');
+        check(!document.getElementById('plOpenCommentsBtn') && !document.querySelector('.sp-actions-row'),'one comment entry and no extra toolbar');
+        check($('#npLiveLrc').getBoundingClientRect().bottom<=$('#npTitle').getBoundingClientRect().top,'title clear of lyrics');
+        check($('#npTitle').getBoundingClientRect().right<=$('#npFavBtn').getBoundingClientRect().left && $('#plMoreMenuBtn').getBoundingClientRect().right<=innerWidth,'title and shortcuts fit');
         let edge=0;
         for (const b of buttons) {
           const r=b.getBoundingClientRect();
@@ -41,9 +45,25 @@ async function setup(){
       });
     }
     await p.setViewportSize({width:360,height:742});
+    await p.click('#plMoreMenuBtn');
+    assert.ok(await p.isVisible('#npDlBtn') && await p.isVisible('#pmoreDeskLrcBtn'));
+    await p.click('#npAddPlBtn');
+    assert.ok(!await p.isVisible('#playerMoreModal') && await p.isVisible('#addToPlModal'));
+    await p.evaluate(()=>window.__attuneHandleBack());
     const page=async n=>assert.equal(await p.evaluate(()=>listenPage),n);
     const left=()=>slide(270,274,80,274);
     const right=()=>slide(80,274,270,274);
+    // The system can steal a gesture at either screen edge. A pending
+    // animation frame must not reapply its transform after that cancellation.
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:260,y:275}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:138,y:275}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+    await p.waitForTimeout(50);
+    await page(0);
+    await p.evaluate(()=>{
+      const body=$('#spStageCard');
+      check(!body.style.transform && !body.classList.contains('following-drag'),'cancelled drag reset');
+    });
     await left();await page(1);
     await slide(150,420,150,245);await page(1);
     assert.ok(await p.evaluate(()=>$('#npLrcScroll').scrollTop>0));
@@ -55,8 +75,13 @@ async function setup(){
     await right();await page(0);
     await right();await page(0);
     await p.evaluate(()=>{
+      check(activeTab==='discover' && !$('#queueSheet').classList.contains('open'),'right swipe opens Discover');
+      check(!$('#modeSelectModal') && !$('#playerModeBtn'),'no old listening mode');
+      $('#stbCenterBtn').click(); $('#npQueueBtn').click();
+    });
+    await p.waitForSelector('#queueSheet.open .playing');
+    await p.evaluate(()=>{
       const list=$('#queueList'), r=list.querySelector('.playing').getBoundingClientRect();
-      check($('#queueSheet').classList.contains('open') && $('#modeSelectModal').hidden,'queue');
       check(r.top>=list.getBoundingClientRect().top && r.bottom<=list.getBoundingClientRect().bottom,'current song in view');
       check(list.querySelectorAll('.t-row').length<70,'bounded initial queue rows');
       list.scrollTop=list.scrollHeight;
@@ -75,6 +100,6 @@ async function setup(){
     await p.emulateMedia({reducedMotion:'reduce'});
     await left();await page(1);
     await p.click('#fullLyricsOverlay [data-listen="0"]');await page(0);
-    console.log('PASS mobile paging, queue focus, vertical scrolling, back, motion and header fit at six widths');
+    console.log('PASS mobile paging, swipe to Discover, queue focus, vertical scrolling, back, motion and header fit at six widths');
   } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 3.6.12**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 3.6.13**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -12,7 +12,7 @@ This guide covers **Attune 3.6.12**. See the [project home](../README_EN.md) for
 
 | Desktop key | Action | Phone gesture | Action |
 | --- | --- | --- | --- |
-| <kbd>/</kbd> | Focus search | Swipe right | Open the queue |
+| <kbd>/</kbd> | Focus search | Swipe right | Go from Player to Discover |
 | <kbd>Space</kbd> | Play or pause | Swipe left | Open lyrics, then comments |
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
@@ -62,7 +62,7 @@ In the update prompt, × dismisses the reminder for now. 跳过此版本 skips j
 
 ### Solid colors or glass
 
-Choose 偏好设置 → 主题与界面 → 简约 on desktop or 我的 → 设置 → 主题与壁纸 → 简约 on mobile. The **16 solid palettes** form eight light and dark pairs. Each pair shares a small symbol. Use the light/dark button at the bottom left of the desktop app to switch within a pair.
+Choose 偏好设置 → 主题与界面 → 简约 on desktop. The **16 solid palettes** form eight light and dark pairs. Each pair shares a small symbol. Use the light/dark button at the bottom left of the desktop app to switch within a pair.
 
 | Light | Dark | Light | Dark |
 | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ Choose 偏好设置 → 主题与界面 → 简约 on desktop or 我的 → 设�
 
 On desktop, solid mode hides wallpaper and pauses effects in the main interface. To keep the library plain and add motion just to the player, enable 简约模式下也显示播放页特效 in the player effects panel. Select 玻璃 to restore your previous wallpaper and interface effects.
 
-Glass mode offers **20 desktop themes** including Follow System, plus **6 glass presets** with adjustable opacity, blur and highlights. Mobile offers **12 color schemes** and **3 glass presets** (轻透, 柔雾 and 静读).
+Glass mode offers **20 desktop themes** including Follow System, plus **6 glass presets** with adjustable opacity, blur and highlights. On mobile, choose one of six light and dark pairs under 我的 → 设置 → 外观. Tap 待播清单 to open the queue.
 
 ### Separate effects for the app and player
 
@@ -81,7 +81,7 @@ Glass mode offers **20 desktop themes** including Follow System, plus **6 glass 
 
 | View | Desktop | Phone |
 | --- | --- | --- |
-| Main interface | 偏好设置 → 背景与前景 → 全局界面 for search, playlists and charts | Theme and wallpaper only |
+| Main interface | 偏好设置 → 背景与前景 → 全局界面 for search, playlists and charts | Solid themes |
 | Player | 偏好设置 → 背景与前景 → 播放页 or the sparkle in the full-screen player | Switch between vinyl and cover art at the top left |
 
 Each desktop view remembers its own scene, weather and intensity settings. Choosing 播放页 in desktop settings previews the player effects. Close settings to restore the main view, then click the cover in the bottom bar or press <kbd>F</kbd> to enter the full-screen player.
@@ -92,11 +92,11 @@ The standalone mobile app skips scenes and weather. The record stops spinning wh
 
 ### Wallpapers and icons
 
-On desktop, open 偏好设置 → 壁纸与图库 → 打开图库 or select 本地图片 for a file on your computer. On mobile, go to 我的 → 设置 → 主题与壁纸 → 高清壁纸. Switch to 玻璃 to see the wallpaper if you are using solid colors.
+On desktop, open 偏好设置 → 壁纸与图库 → 打开图库 or select 本地图片 for a file on your computer. Switch to 玻璃 to see the wallpaper if you are using solid colors.
 
 The gallery includes [18 offline photos](../attune/web/photos/catalog.json) and an [index of 78 online images](../attune/web/photos/online.json). Search in Chinese or English. Choose Wallhaven, Bing daily wallpapers, Core Builds or KDE Plasma, or switch to the separate open collection. Scroll near the end to load more or use the button. Filter by source, orientation or 4K+, save favorites and preview or download JPEG and PNG originals. Online favorites store metadata and need a connection to open the full image.
 
-- **设为应用壁纸** changes the app background. The native macOS and Windows apps also offer **设为电脑桌面**, which asks for confirmation before changing your system wallpaper. On a phone, save the original and set it as wallpaper from your photo app.
+- **设为应用壁纸** changes the app background. The native macOS and Windows apps also offer **设为电脑桌面**, which asks for confirmation before changing your system wallpaper.
 - **Online search** sends your query to the selected providers, which can include Wallhaven, Wikimedia Commons and Openverse. Some Chinese names are looked up on Wikidata to find the English name. Originals must measure at least 1920 × 1080 in either orientation, up to 40 megapixels and 12 MiB. The 4K+ filter requires at least 3840 × 2160.
 - **Image rights** remain with their respective owners. The open collection includes images marked public domain, CC0, CC BY or CC BY-SA. Check the source record for permission before downloading, setting a personal wallpaper or sharing an image.
 
@@ -194,7 +194,7 @@ py -3.12 -m venv .venv
 
 Open [http://127.0.0.1:5050](http://127.0.0.1:5050) in your browser. If the port is in use, append `--port 5080` to the launch command. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 
-Desktop combines a [Python server](../attune/server.py) with a [web interface](../attune/web/). The [standalone mobile app](../mobile/) uses Capacitor. After editing the shared gallery, themes or components, run `python3 scripts/sync_gallery.py` to update the mobile assets. The [build workflow](../.github/workflows/release.yml) documents packaging for each platform.
+Desktop combines a [Python server](../attune/server.py) with a [web interface](../attune/web/). The [standalone mobile app](../mobile/) uses Capacitor. After editing shared player components, run `python3 scripts/sync_gallery.py` to update the mobile assets. The [build workflow](../.github/workflows/release.yml) documents packaging for each platform.
 
 With Chrome and `playwright-core` installed, run `node scripts/check_effects.cjs` to test both layers, previews, preference migration and the off state without a network connection.
 

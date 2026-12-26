@@ -78,7 +78,8 @@ class GalleryTest(unittest.TestCase):
                         self.assertLessEqual((web/rel).stat().st_size, 12*1024*1024)
                         files.append(rel)
         for rel in files:
-            self.assertTrue((web/rel).read_bytes() == (phone/rel).read_bytes(), rel)
+            self.assertTrue((web/rel).stat().st_size, rel)
+            self.assertFalse((phone/rel).exists(), rel)
 
 
 if __name__ == '__main__':

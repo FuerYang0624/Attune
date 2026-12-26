@@ -85,7 +85,12 @@ async function mobile() {
   $('#lrcOffsetPls').click();
   check(lrcActive===1, 'paused offset reacts immediately');
   sec=0; activeAudio.dispatchEvent(new Event('seeked'));
-  check(lrcActive===-1 && deskLine1==='T','intro cleared');
+  check(lrcActive===-1 && deskLine1==='T' && !$('#npLrc1').textContent,'title shown once during intro');
+  showListenPage(1);
+  const row=$('#npLrcScroll .np-lrc-line[data-i="1"] .ml-txt');
+  row.click();check(sec===0,'single tap leaves playback alone');
+  row.click();check(sec===19.5,'double tap seeks with timing offset');
+  showListenPage(0);
   $('#lrcReloadBtn').click();
   check(calls[2].t.neteaseId==='2', 'retry uses active recording');
   $('#queueClearBtn').click(); calls[2].send('stale'); await flush();

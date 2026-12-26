@@ -19,7 +19,7 @@ import re
 import time
 import threading
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 import requests
 
 DEFAULT_HEADERS = {
@@ -89,6 +89,10 @@ class CommentsService:
         self._ttl = ttl_sec
         self._lock = threading.Lock()
         self._cache = {}
+        self._pending = {}
+        # Providers wait on individual recording lookups. Never submit those
+        # lookups back into a pool occupied by the waiting provider threads.
+        self._details = ThreadPoolExecutor(max_workers=8, thread_name_prefix="attune-review")
         self._pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="attune-cmt")
 
     # ---------------- Platform 1: NetEase Cloud Music ----------------
@@ -130,8 +134,7 @@ class CommentsService:
             f"https://music.163.com/api/v1/resource/comments/R_SO_4_{nid}",
             params={"limit": min(30, max(10, limit)), "offset": 0},
             headers={**DEFAULT_HEADERS, "Referer": "https://music.163.com/"},
-            timeout=5.5,
-            verify=False,
+            timeout=(1.8, 3.0),
         )
         data = r.json() or {}
         total = int(data.get("total") or 0)
@@ -155,14 +158,13 @@ class CommentsService:
 
         pa = _primary_artist(singers)
         query = f"{_unescape_text(song_name)} {pa}".strip()
-        if query:
+        if query and not cand_ids:
             try:
                 r = requests.post(
                     "https://music.163.com/api/cloudsearch/pc",
                     data={"s": query, "type": 1, "limit": 10, "offset": 0},
                     headers={**DEFAULT_HEADERS, "Referer": "https://music.163.com/"},
-                    timeout=4.5,
-                    verify=False,
+                    timeout=(1.6, 2.6),
                 )
                 songs = ((r.json() or {}).get("result") or {}).get("songs") or []
                 scored = []
@@ -186,7 +188,7 @@ class CommentsService:
 
         # Probe up to top 3 matching IDs concurrently & ALWAYS choose the canonical version with the MOST comments!
         best = None
-        futs = [self._pool.submit(self._fetch_netease_by_id, cid, limit) for cid in cand_ids[:3]]
+        futs = [self._details.submit(self._fetch_netease_by_id, cid, limit) for cid in cand_ids[:3]]
         try:
             for fut in as_completed(futs, timeout=6.0):
                 try:
@@ -250,8 +252,7 @@ class CommentsService:
                 "format": "json",
             },
             headers={**DEFAULT_HEADERS, "Referer": "https://y.qq.com/"},
-            timeout=5.5,
-            verify=False,
+            timeout=(1.8, 3.0),
         )
         data = r.json() or {}
         hc_obj = data.get("hot_comment") or {}
@@ -285,8 +286,7 @@ class CommentsService:
                 "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
                 params={"w": query, "p": 1, "n": 10, "format": "json"},
                 headers={**DEFAULT_HEADERS, "Referer": "https://y.qq.com/"},
-                timeout=4.5,
-                verify=False,
+                timeout=(1.6, 2.6),
             )
             songs = (((r.json() or {}).get("data") or {}).get("song") or {}).get("list") or []
             scored = []
@@ -309,7 +309,7 @@ class CommentsService:
             return {"platform_id": "qq", "platform_label": "QQ音乐", "total": 0, "song_id": "", "hot_comments": [], "latest_comments": []}
 
         best = None
-        futs = [self._pool.submit(self._fetch_qq_by_id, cid, limit) for cid in cand_ids[:2]]
+        futs = [self._details.submit(self._fetch_qq_by_id, cid, limit) for cid in cand_ids[:2]]
         try:
             for fut in as_completed(futs, timeout=6.0):
                 try:
@@ -346,7 +346,7 @@ class CommentsService:
                 "http://mobilecdn.kugou.com/api/v3/search/song",
                 params={"format": "json", "keyword": query, "page": 1, "pagesize": 6},
                 headers=DEFAULT_HEADERS,
-                timeout=4.0,
+                timeout=(1.6, 2.6),
             )
             info = ((sr.json() or {}).get("data") or {}).get("info") or []
             scored = []
@@ -372,7 +372,7 @@ class CommentsService:
                     "clientver": 1000,
                 },
                 headers=DEFAULT_HEADERS,
-                timeout=4.5,
+                timeout=(1.6, 2.6),
             )
             data = cr.json() or {}
             total = int(data.get("count") or 0)
@@ -432,37 +432,53 @@ class CommentsService:
             return empty
 
     # ---------------- Unified Concurrent Aggregator ----------------
-    def fetch_comments(self, song_name: str, singers: str, source_id: str = "", identifier: str = "", limit: int = 20) -> dict:
+    def fetch_comments(self, song_name: str, singers: str, source_id: str = "", identifier: str = "",
+                       limit: int = 20, *, quick=False, refresh=False) -> dict:
         clean_song = _unescape_text(song_name)
         clean_singers = _unescape_text(singers)
-        cache_key = f"v2::{_clean_token(clean_song)}::{_clean_token(_primary_artist(clean_singers))}"
-        now = time.time()
+        # Live/studio titles and per-provider song IDs can point to different
+        # discussions. Preserve them in the cache as well as the request.
+        cache_key = (clean_song.casefold(), clean_singers.casefold(), source_id, identifier, limit)
+        now = time.monotonic()
         with self._lock:
             hit = self._cache.get(cache_key)
-            if hit and now - hit[0] < self._ttl:
+            if not refresh and hit and now - hit[0] < self._ttl:
                 return hit[1]
+            if refresh:
+                self._cache.pop(cache_key, None)
+            # The immediate view and the final collection share the exact same
+            # futures, even when the user opens a prefetched track mid-request.
+            for key, (stamp, _) in list(self._pending.items()):
+                if now - stamp > 15:
+                    del self._pending[key]
+            if cache_key not in self._pending:
+                futs = {
+                    self._pool.submit(self._fetch_netease_platform, clean_song, clean_singers, source_id, identifier, limit): "netease",
+                    self._pool.submit(self._fetch_qq_platform, clean_song, clean_singers, limit): "qq",
+                    self._pool.submit(self._fetch_kugou_platform, clean_song, clean_singers, limit): "kugou",
+                }
+                self._pending[cache_key] = now, futs
+            started, futs = self._pending[cache_key]
 
-        futs = {
-            self._pool.submit(self._fetch_netease_platform, clean_song, clean_singers, source_id, identifier, limit): "netease",
-            self._pool.submit(self._fetch_qq_platform, clean_song, clean_singers, limit): "qq",
-            self._pool.submit(self._fetch_kugou_platform, clean_song, clean_singers, limit): "kugou",
-        }
         by_platform = {}
-        try:
-            for fut in as_completed(futs, timeout=6.5):
-                pid = futs[fut]
+        remaining = set(futs)
+        deadline = started + 5.0
+        while remaining:
+            done, remaining = wait(remaining, timeout=max(0,deadline-time.monotonic()), return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for fut in done:
                 try:
-                    by_platform[pid] = fut.result()
+                    bucket = fut.result()
                 except Exception:
-                    pass
-        except Exception:
-            for fut, pid in futs.items():
-                if fut.done() and pid not in by_platform:
-                    try:
-                        by_platform[pid] = fut.result()
-                    except Exception:
-                        pass
+                    continue
+                if not bucket:
+                    continue
+                by_platform[futs[fut]] = bucket
+                if quick and (bucket.get("hot_comments") or bucket.get("latest_comments")):
+                    deadline = min(deadline, time.monotonic() + 0.12)
 
+        partial = bool(quick and remaining and time.monotonic() < started + 5.0)
         # Merge all platforms' hot comments & rank strictly descending by liked_count!
         merged_hot = []
         merged_latest = []
@@ -499,11 +515,18 @@ class CommentsService:
             "latest_comments": merged_latest[:24],
             "message": "" if ok else "暂未在网易云 / QQ音乐 / 酷狗匹配到该曲目评论",
         }
-        if ok:
+        if partial:
+            result["pending"] = True
+        else:
             with self._lock:
-                if len(self._cache) > 220:
-                    self._cache.pop(next(iter(self._cache)))
-                self._cache[cache_key] = (now, result)
+                if self._pending.get(cache_key, (None, None))[1] is futs:
+                    self._pending.pop(cache_key, None)
+                    if ok:
+                        if len(self._cache) >= 220:
+                            self._cache.pop(next(iter(self._cache)))
+                        self._cache[cache_key] = (time.monotonic(), result)
+            for unfinished in remaining:
+                unfinished.cancel()
         return result
 
 

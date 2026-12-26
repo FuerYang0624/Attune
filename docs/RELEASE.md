@@ -1,4 +1,11 @@
-## 知音 3.6.12 · 听见这一版
+## 知音 3.6.13 · 听见这一版
+
+### 歌单、评论与手机界面
+
+- 播放稳定后，按播放顺序提前准备接下来的曲目。评论优先显示先取得的内容，减少等待慢接口的时间。
+- 手机改进片段识别、音源重试和切歌时的请求取消。遇到无法取得完整版本的曲目会给出提示。
+- 手机播放页右滑直达发现，左滑依次进入歌词、评论。歌名旁保留喜欢、待播清单和更多操作。收藏到歌单、下载和桌面歌词收进「…」。移除听歌模式和手机壁纸、特效设置，新增六组明暗配色。
+- 去掉桌面浅色壁纸上标题、榜单和歌词等文字的白色光晕，修复有壁纸时跟随系统明暗失效的问题。
 
 ### 确认正在听的音质
 
@@ -31,4 +38,4 @@
 
 iPhone 和 iPad 可在同一可信网络下使用 Safari 访问电脑端「设置 → 设备与云同步」中的局域网地址。本次未提供独立 iOS 安装包。
 
-[详细安装说明](https://github.com/FuerYang0624/Attune/blob/v3.6.12/README.md#安装与升级) · [使用手册与排障](https://github.com/FuerYang0624/Attune/blob/v3.6.12/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v3.6.12/mobile/MOBILE_GUIDE.md) · [使用与权利声明](https://github.com/FuerYang0624/Attune/blob/v3.6.12/README.md#使用与权利声明)
+[详细安装说明](https://github.com/FuerYang0624/Attune/blob/v3.6.13/README.md#安装与升级) · [使用手册与排障](https://github.com/FuerYang0624/Attune/blob/v3.6.13/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v3.6.13/mobile/MOBILE_GUIDE.md) · [使用与权利声明](https://github.com/FuerYang0624/Attune/blob/v3.6.13/README.md#使用与权利声明)

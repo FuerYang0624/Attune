@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <linearGradient id="base" x2=".85" y2="1">
+      <stop stop-color="#26272c"/><stop offset=".48" stop-color="#090a0d"/><stop offset="1" stop-color="#26272b"/>
+    </linearGradient>
+    <radialGradient id="beam" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#fff"/><stop offset=".15" stop-color="#ecebee" stop-opacity=".74"/>
+      <stop offset=".6" stop-color="#cccbcf" stop-opacity=".17"/><stop offset="1" stop-color="#99999c" stop-opacity="0"/>
+    </radialGradient>
+    <g id="side" transform="rotate(-37 200 200)">
+      <ellipse cx="200" cy="40" rx="98" ry="138" fill="url(#beam)"/>
+      <ellipse cx="200" cy="40" rx="40" ry="178" fill="url(#beam)"/>
+    </g>
+    <clipPath id="edge"><circle cx="200" cy="200" r="192"/></clipPath>
+    <g id="grooves" fill="none" stroke="#bcbcc1" stroke-width=".58">
+      <circle r="125"/><circle r="127"/><circle r="129"/><circle r="131"/>
+      <circle r="133"/><circle r="135"/><circle r="137"/><circle r="139"/>
+      <circle r="141"/><circle r="143"/><circle r="145"/>
+    </g>
+  </defs>
+  <circle cx="200" cy="200" r="199" fill="#0b0b0d" stroke="#55565a"/>
+  <circle cx="200" cy="200" r="196" stroke="#303033" stroke-width="2" fill="url(#base)"/>
+  <g clip-path="url(#edge)" opacity=".31">
+    <use href="#side"/><use href="#side" transform="rotate(180 200 200)"/>
+  </g>
+  <g transform="translate(200 200)">
+    <g opacity=".25">
+      <use href="#grooves"/><use href="#grooves" transform="scale(1.19)"/><use href="#grooves" transform="scale(1.4)"/>
+    </g>
+    <g fill="none" stroke="#000" opacity=".58">
+      <circle r="147"/><circle r="174"/><circle r="192" stroke-width="3"/>
+    </g>
+    <circle r="123" fill="#090a0d" stroke="#4b4b50"/>
+  </g>
+</svg>

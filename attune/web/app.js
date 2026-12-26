@@ -480,10 +480,15 @@ let shuffleOn = localStorage.getItem('soundtrack_shuffle') === 'true';
 let repeatMode = localStorage.getItem('soundtrack_repeat') || 'all'; // 'all' | 'one' | 'off'
 if (!['all', 'one', 'off'].includes(repeatMode)) repeatMode = 'all';
 let shuffleHistory = [];
+let plannedShuffle = [];
+let queuedNext = null;
 let playRequestId = 0;
 let consecutiveErrors = 0;
 let lastVolume = 0.78;
 let prefetchTimer = null;
+let prefetchGeneration = 0;
+let prefetchLane = Promise.resolve();
+let queueListDirty = false;
 const resolvingStreams = new Map();
 let switchRequestId = 0, altRequestId = 0, failedRequestId = -1;
 let pendingSwitch = null, mediaTrack = null;
@@ -1030,16 +1035,23 @@ function nativeThemeName() {
   return AttuneSurface.flat ? 'solid_' + AttuneSurface.tone : currentTheme;
 }
 
+const systemDarkScheme = matchMedia('(prefers-color-scheme: dark)');
 function syncSurfaceTheme() {
   const root = document.documentElement;
   root.dataset.theme = AttuneSurface.tone || currentTheme;
   const tone = AttuneSurface.tone || uiPolarity;
-  if (tone === 'auto') delete root.dataset.polarity;
-  else root.dataset.polarity = tone;
+  // Resolve only for display. Wallpaper CSS otherwise assumes a dark surface
+  // for "system", and persisting this value would disable future OS changes.
+  if (tone !== 'auto') root.dataset.polarity = tone;
+  else if (currentTheme === 'system') root.dataset.polarity = systemDarkScheme.matches ? 'dark' : 'light';
+  else delete root.dataset.polarity;
 }
+systemDarkScheme.addEventListener('change', () => {
+  if (!AttuneSurface.flat && currentTheme === 'system' && uiPolarity === 'auto') syncSurfaceTheme();
+});
 function glassIsDark() {
   if (uiPolarity !== 'auto') return uiPolarity === 'dark';
-  return currentTheme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : DARK_THEMES.has(currentTheme);
+  return currentTheme === 'system' ? systemDarkScheme.matches : DARK_THEMES.has(currentTheme);
 }
 AttuneSurface.bind(() => {
   syncSurfaceTheme();
@@ -2341,7 +2353,7 @@ async function appendMoreRoamTracks() {
     const data = await fetch(`/api/roam?skip=${encodeURIComponent(skip)}`).then(r => r.json());
     if (playQueue !== queue || !isRoamMode) return;
     const extra = (data.tracks || []).filter(t => !playQueue.some(q => q.track_id === t.track_id));
-    if (extra.length) { playQueue.push(...extra.map(t => queuedTrack(t,queueOrigin))); renderQueue(); }
+    if (extra.length) appendQueuedTracks(extra);
   } catch {} finally {
     if (extendingRoamQueue === queue) extendingRoamQueue = null;
   }
@@ -3887,8 +3899,7 @@ function runSearch(fromNav = false) {
     if (queueContextId === `search:${mySearchId}` && !t.is_preview && !playQueue.some(item =>
       (item.track_id && item.track_id === t.track_id) || (item.token && item.token === t.token) ||
       (!key.startsWith('::') && mergeKeyFor(item) === key))) {
-      playQueue.push(queuedTrack(t, queueOrigin));
-      renderQueue();
+      appendQueuedTracks([t]);
     }
   });
 
@@ -4275,8 +4286,7 @@ function runImportPlaylist(rawInput, src = 'auto', fromNav = false) {
           $('#importToolbarMeta').textContent = `${count} 首`;
           if (queueContextId === `import:${myImportId}`) {
             queueOrigin?.importSnapshot?.tracks.push({ ...data });
-            playQueue.push(queuedTrack(data, queueOrigin));
-            renderQueue();
+            appendQueuedTracks([data]);
           }
         } else if (ev === 'done') {
           const titleTip = data.name ? `《${data.name}》` : '';
@@ -5611,6 +5621,7 @@ function syncDockColumnsUI(layoutOnly = false) {
   if ($('#paneQueue')) $('#paneQueue').classList.toggle('active', utilityTab === 'queue');
   if ($('#paneDownloads')) $('#paneDownloads').classList.toggle('active', utilityTab === 'downloads');
   if (openCols.utility && utilityTab === 'downloads') markDownloadsRead();
+  if (openCols.utility && utilityTab === 'queue' && queueListDirty) renderQueue();
 
   if (openCount > 1) scheduleDockReveal();
   $('#dockSplitToggle').classList.toggle('on', openCols.lyrics);
@@ -6317,15 +6328,44 @@ async function fetchMetadata(url, low, controller = new AbortController()) {
     return await r.json();
   } finally { clearTimeout(timer); }
 }
-function requestComments(track, force=false, low=false) {
-  return desktopComments.read(commentKey(track), () => {
+const partialReviews = new Map();
+function requestComments(track, force=false, low=false, onPartial) {
+  const key=commentKey(track);
+  const task=desktopComments.read(key, async () => {
     const qs = new URLSearchParams({
       song:track.song_name || '', artist:track.singers || '',
       source_id:track.source_id || '', identifier:track.identifier || '',
     });
-    return fetchMetadata('/api/comments?'+qs,low);
+    const state={};
+    partialReviews.set(key,state);
+    try {
+      const first=await fetchMetadata('/api/comments?'+qs+'&quick=1'+(force?'&refresh=1':''),low);
+      if (!first.pending || partialReviews.get(key)!==state) return first;
+      state.data=first;
+      state.receive?.(first);
+      return await fetchMetadata('/api/comments?'+qs,low).catch(()=>({...first,pending:false}));
+    } finally {
+      if (partialReviews.get(key)===state) partialReviews.delete(key);
+    }
   },force);
+  const state=partialReviews.get(key);
+  if (state && onPartial) {
+    state.receive=onPartial;
+    if (state.data) onPartial(state.data);
+  }
+  return task;
 }
+
+let playingCommentsTimer;
+audio.addEventListener('playing',()=>{
+  clearTimeout(playingCommentsTimer);
+  const item=currentTrack();
+  if (!item || !AttuneTimeline.canPrefetch()) return;
+  playingCommentsTimer=setTimeout(()=>{
+    if (item===currentTrack() && !audio.paused && audio.readyState>=3 && AttuneTimeline.canPrefetch())
+      requestComments(item,false,true).catch(()=>{});
+  },450);
+});
 
 async function loadCommentsForTrack(track, force = false) {
   if (!track || !track.song_name) return;
@@ -6333,7 +6373,7 @@ async function loadCommentsForTrack(track, force = false) {
   const key = commentKey(track), request = ++commentsRequest;
   const stayOnMine = activeCommentPlatform === 'mine';
   if (stayOnMine) renderMyCommentsJournal();
-  if (!force && key === lastCommentsTrackKey && activeCommentsData && desktopComments.get(key)) {
+  if (!force && key === lastCommentsTrackKey && activeCommentsData && !activeCommentsData.pending && desktopComments.get(key)) {
     if (!stayOnMine) renderActiveComments();
     return;
   }
@@ -6344,14 +6384,27 @@ async function loadCommentsForTrack(track, force = false) {
     $('#commentsMeta').textContent = `全网热评 · ${track.song_name}`;
     $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在并发聚合网易云 / QQ音乐 / 酷狗热评…</div>`;
   }
-  try {
-    const data = await requestComments(track,force);
+  function accept(data) {
     if (request !== commentsRequest || key !== commentKey(track)) return;
+    const box=$('#commentsList'), top=box.scrollTop;
+    const reading=activeCommentsData?.pending && top>8;
+    const anchor=reading && [...box.querySelectorAll('[data-cid]')].find(c=>c.getBoundingClientRect().bottom>box.getBoundingClientRect().top);
+    const y=anchor && anchor.getBoundingClientRect().top;
     activeCommentsData = data;
     if (typeof data.total_mine_count === 'number') syncMyCommentsCountUI(data.total_mine_count);
     likedCommentIds = new Set(data.liked_ids || []);
     if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
-    else renderActiveComments();
+    else {
+      renderActiveComments();
+      if (data.pending) $('#commentsMeta').textContent += ' · 正在补齐';
+      if (anchor) {
+        const now=[...box.querySelectorAll('[data-cid]')].find(c=>c.dataset.cid===anchor.dataset.cid);
+        if (now) box.scrollTop+=now.getBoundingClientRect().top-y;
+      }
+    }
+  }
+  try {
+    accept(await requestComments(track,force,false,accept));
   } catch {
     if (request === commentsRequest && activeCommentPlatform !== 'mine') $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
   }
@@ -7281,8 +7334,19 @@ function startQueueFromList(list, index, contextId = null, position = 0, origina
   queueOrigin = queueSource(contextId, originalTrack || list[index]);
   playQueue = list.map(t => queuedTrack(t, queueOrigin, originalTrack || t));
   shuffleHistory = [];
+  plannedShuffle = [];
+  queuedNext = null;
   consecutiveErrors = 0;
   playAtIndex(index,position);
+}
+
+// Search and import can still be streaming results after playback starts.
+// Replan only when a newly arrived item can fill one of the next two slots.
+function appendQueuedTracks(tracks) {
+  const needsAhead = shuffleOn ? playQueue.length < 3 : playQueue.length - queueIndex <= 2;
+  playQueue.push(...tracks.map(t => queuedTrack(t, queueOrigin)));
+  if (needsAhead && !audio.paused) schedulePrefetchNext();
+  renderQueue();
 }
 
 // Match the original recording before considering the normalized title/artist.
@@ -7431,13 +7495,17 @@ function enqueueNext(track) {
     toast(`开始播放《${track.song_name}》`);
     return;
   }
-  const existingIdx = playQueue.findIndex(t => t.track_id === track.track_id);
+  const existingIdx = playQueue.findIndex(t => track.track_id ? t.track_id === track.track_id :
+    recordingKey(t) === recordingKey(track));
   if (existingIdx === queueIndex) { toast(`正在播放《${track.song_name}》`); return; }
   if (existingIdx > -1) {
     playQueue.splice(existingIdx, 1);
     if (existingIdx < queueIndex) queueIndex--;
   }
-  playQueue.splice(queueIndex + 1, 0, queuedTrack(track, queueSource(null, track)));
+  queuedNext = queuedTrack(track, queueSource(null, track));
+  playQueue.splice(queueIndex + 1, 0, queuedNext);
+  plannedShuffle = [];
+  schedulePrefetchNext();
   renderQueue();
   saveSessionState();
   toast(`已设为下一首播放：《${track.song_name}》`);
@@ -7459,8 +7527,10 @@ function syncTransportModes() {
 
 $('#shuffleBtn').onclick = () => {
   shuffleOn = !shuffleOn;
+  plannedShuffle = [];
   localStorage.setItem('soundtrack_shuffle', String(shuffleOn));
   syncTransportModes();
+  schedulePrefetchNext();
   toast(shuffleOn ? '已开启随机播放' : '已关闭随机播放');
 };
 
@@ -7469,6 +7539,7 @@ $('#repeatBtn').onclick = () => {
   repeatMode = order[(order.indexOf(repeatMode) + 1) % order.length];
   localStorage.setItem('soundtrack_repeat', repeatMode);
   syncTransportModes();
+  schedulePrefetchNext();
   const labels = { all: '列表循环', one: '单曲循环', off: '顺序播放（播完停止）' };
   toast(`循环模式：${labels[repeatMode]}`);
 };
@@ -7483,7 +7554,15 @@ function renderQueue() {
   badge.hidden = playQueue.length === 0;
 
   const list = $('#queueList');
-  list.innerHTML = '';
+  // A large playlist can change twice while resolving a single song.
+  // Don't build hundreds of hidden rows before the media element can start.
+  if (playQueue.length > 80 && !(openCols.utility && utilityTab === 'queue')) {
+    if (!queueListDirty) list.replaceChildren();
+    queueListDirty = true;
+    return;
+  }
+  queueListDirty = false;
+  const rows = document.createDocumentFragment();
   if (!playQueue.length) {
     list.innerHTML = '<li class="dl-empty">待播队列为空</li>';
     return;
@@ -7502,14 +7581,18 @@ function renderQueue() {
     li.querySelector('.q-rm').onclick = (e) => {
       e.stopPropagation();
       if (playQueue.length === 1) { $('#clearQueueBtn').click(); return; }
+      if (queuedNext === t) queuedNext = null;
       playQueue.splice(i, 1);
+      plannedShuffle = plannedShuffle.filter(item => item !== t);
       if (i < queueIndex) queueIndex--;
       else if (i === queueIndex) playAtIndex(Math.min(queueIndex, playQueue.length - 1));
+      schedulePrefetchNext();
       renderQueue();
       saveSessionState();
     };
-    list.appendChild(li);
+    rows.appendChild(li);
   });
+  list.replaceChildren(rows);
 }
 
 $('#clearQueueBtn').onclick = () => {
@@ -7517,6 +7600,8 @@ $('#clearQueueBtn').onclick = () => {
   try { localStorage.setItem('attune_queue_cleared','1'); } catch {}
   cancelStreamChange();
   playQueue = []; queueIndex = -1; queueContextId = null; queueOrigin = null; isRoamMode = false;
+  plannedShuffle = [];
+  queuedNext = null;
   audio.pause(); audio.removeAttribute('src');
   $('#player').dataset.empty = 'true';
   renderPlayingSource(null);
@@ -7534,6 +7619,26 @@ $('#clearQueueBtn').onclick = () => {
   pushNativeLyric(true);
   toast('已清空待播队列');
 };
+
+// Draw in advance and consume the very same choices on Next. Sampling
+// without replacement also works for short lists and fixed random seeds.
+function upcomingTracks() {
+  const n = playQueue.length;
+  if (n < 2 || !currentTrack()) return [];
+  if (!shuffleOn) {
+    return [1,2].slice(0,n-1)
+      .map(delta => playQueue[repeatMode === 'all' ? (queueIndex+delta)%n : queueIndex+delta])
+      .filter(Boolean);
+  }
+  if (queuedNext && playQueue[queueIndex + 1] === queuedNext) plannedShuffle[0] = queuedNext;
+  while (plannedShuffle.length < Math.min(2,n-1)) {
+    const excluded = [queueIndex, ...plannedShuffle.map(t => playQueue.indexOf(t))].sort((a,b)=>a-b);
+    let i = Math.floor(Math.random() * (n-excluded.length));
+    for (const skip of excluded) if (i >= skip) i++;
+    plannedShuffle.push(playQueue[i]);
+  }
+  return plannedShuffle;
+}
 
 function playNext(isAuto = false) {
   if (isAuto && sleepMode === 'track') {
@@ -7560,7 +7665,7 @@ function playNext(isAuto = false) {
   if (shuffleOn) {
     if (queueIndex >= 0) shuffleHistory.push(queueIndex);
     if (shuffleHistory.length > 80) shuffleHistory.shift();
-    do { nextIdx = Math.floor(Math.random() * playQueue.length); } while (nextIdx === queueIndex);
+    nextIdx = queueIndex < 0 ? 0 : playQueue.indexOf(upcomingTracks()[0]);
   } else if (repeatMode === 'off' && isAuto) {
     if (queueIndex + 1 >= playQueue.length) { toast('待播队列已播完'); return; }
     nextIdx = queueIndex + 1;
@@ -7600,36 +7705,58 @@ function requestLyrics(track, seconds, {token=track.token, force=false, controll
 }
 const queueMetadata = AttuneTimeline.prefetcher({
   mobile:false, artwork:coverSrcFor,
-  ready:()=>!pendingSwitch && !resolvingStreams.size && (audio.paused || audio.readyState>=3),
+  ready:()=>!pendingSwitch && !audio.seeking &&
+    (audio.paused ? !resolvingStreams.size : audio.readyState>=3),
   // Reading a neighbouring song's .lrc may prompt for access to a mounted share.
   lyrics:t=>t.is_local || t.local_path ? undefined
     : requestLyrics(t, Number(t.duration_sec)||parseDurSecs(t.duration)||0, {low:true}),
   comments:t=>requestComments(t,false,true),
 });
 
-function schedulePrefetchNext() {
+function stopQueuePrefetch() {
+  prefetchGeneration++;
   clearTimeout(prefetchTimer);
   queueMetadata.cancel();
-  if (!AttuneTimeline.canPrefetch() || playQueue.length<=1 || repeatMode==='one') return;
-  const list=playQueue, idx=queueIndex, request=playRequestId;
-  const valid=()=>list===playQueue && idx===queueIndex && request===playRequestId &&
-    !audio.paused && repeatMode!=='one' && AttuneTimeline.canPrefetch();
-  prefetchTimer = setTimeout(async () => {
-    if (!valid() || pendingSwitch || audio.readyState<3) return;
-    const nextIdx = (idx+1)%list.length;
-    const next = list[nextIdx];
-    // Preserve the existing fast next-track handoff. Only that one item may
-    // resolve a playback token; the metadata workers never call resolve.
-    if (next && (nextIdx || repeatMode==='all') && !canUseToken(next,playQuality)) {
-      const tier=playQuality, token=next.token;
-      try {
-        const result = await resolveStream(next,tier);
-        if (!valid() || tier!==playQuality || list[nextIdx]!==next || next.token!==token) return;
-        Object.assign(next,result);
-      } catch { /* Adjacent covers and text can still be useful. */ }
+}
+
+function schedulePrefetchNext() {
+  stopQueuePrefetch();
+  if (playQueue.length < 2 || repeatMode === 'one' || audio.paused || !AttuneTimeline.canPrefetch()) return;
+  const list = playQueue, idx = queueIndex, generation = prefetchGeneration, tier = playQuality;
+  const valid = () => generation === prefetchGeneration && list === playQueue &&
+    idx === queueIndex && tier === playQuality && repeatMode !== 'one' &&
+    !pendingSwitch && !audio.paused && !audio.seeking && audio.readyState >= 3 && AttuneTimeline.canPrefetch();
+  prefetchTimer = setTimeout(() => {
+    if (!valid()) return;
+    const ahead = upcomingTracks().slice();
+    // A slow source lookup must not block comments, lyrics or artwork.
+    if (shuffleOn) queueMetadata.schedule([currentTrack(), ...ahead],0,{current:valid});
+    else queueMetadata.schedule(list,idx,{loop:repeatMode==='all',current:valid});
+
+    // Keep only one speculative resolution active across queue changes.
+    // The foreground can share its promise but never has to wait for this
+    // lane to drain. No audio element or media bytes are requested here.
+    async function warm(slot) {
+      const next = ahead[slot];
+      if (!next || !valid()) return;
+      if (!canUseToken(next,tier) && !next.local_path && !next.is_preview && !next._retryStream) {
+        const token = next.token;
+        try {
+          const result = await resolveStream(next,tier,false,false,true);
+          if (valid() && next.token === token && upcomingTracks()[slot] === next) {
+            Object.assign(next,result);
+          }
+        } catch { /* A failed speculative lookup never changes playback. */ }
+      }
+      if (slot === 0 && ahead[1] && valid()) {
+        prefetchTimer = setTimeout(() => enqueue(1), 1500);
+      }
     }
-    if (valid()) queueMetadata.schedule(list,idx,{loop:repeatMode==='all',current:valid});
-  }, 750);
+    function enqueue(slot) {
+      prefetchLane = prefetchLane.then(() => warm(slot)).catch(() => {});
+    }
+    enqueue(0);
+  }, 260);
 }
 
 /* ------------------------------------------------------------------ */
@@ -7856,12 +7983,13 @@ function canUseToken(track, tier) {
     (track.requested_quality === tier && Date.now() - track._resolvedAt < 60000);
 }
 
-function resolveStream(track, tier, force = false, exact = false) {
-  const key = JSON.stringify([track.track_id || track.song_name, track.token, tier, force, exact]);
+function resolveStream(track, tier, force = false, exact = false, low = false) {
+  const key = JSON.stringify([track.track_id, recordingKey(track), track.token, tier, force, exact]);
   if (resolvingStreams.has(key)) return resolvingStreams.get(key);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   const task = fetch('/api/resolve', {
+    priority: low ? 'low' : 'high',
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
     body: JSON.stringify({ track_id: track.track_id, playlist_id: track._playlist_id || null, track, quality: tier, force_quality: force, exact_source: exact }),
   }).then(r => r.json()).then(result => {
@@ -7875,8 +8003,7 @@ function resolveStream(track, tier, force = false, exact = false) {
 function cancelStreamChange() {
   ++playRequestId;
   ++switchRequestId;
-  clearTimeout(prefetchTimer);
-  queueMetadata.cancel();
+  stopQueuePrefetch();
   clearTimeout(pendingSwitch?.timer);
   pendingSwitch?.settle();
   pendingSwitch = null;
@@ -7974,6 +8101,7 @@ async function setPlayQuality(tier, reloadCurrent = true) {
   const cur = currentTrack(), request = ++switchRequestId;
   const locked = comparison.locked;
   if (!reloadCurrent || !cur || cur.is_local) {
+    if (cur) schedulePrefetchNext();
     toast((cur?.is_local ? '本地文件保持原音质。' : '') + '在线偏好已设为' + PLAY_QUAL_LABELS[tier]);
     return;
   }
@@ -8110,6 +8238,8 @@ async function playAtIndex(idx,position = 0) {
   const rc = $('#resumeChipBtn');
   if (rc) rc.hidden = true;
 
+  plannedShuffle = shuffleOn && plannedShuffle[0] === playQueue[idx] ? plannedShuffle.slice(1) : [];
+  queuedNext = null;
   queueIndex = idx;
   lyricOffset = 0;
   cancelStreamChange();
@@ -8430,11 +8560,18 @@ listenAudio('playing', () => {
   // A scene can be selected while paused, before the first analyser exists.
   if (!srcNode) prepareAudioOutput();
   syncPlayIcon(true);
+  schedulePrefetchNext();
 });
+document.addEventListener('visibilitychange', schedulePrefetchNext);
+window.addEventListener('online', schedulePrefetchNext);
+window.addEventListener('offline', stopQueuePrefetch);
+listenAudio('waiting', stopQueuePrefetch);
+listenAudio('seeking', stopQueuePrefetch);
 listenAudio('play', () => { syncPlayIcon(true); });
-listenAudio('pause', () => { syncPlayIcon(false); });
+listenAudio('pause', () => { stopQueuePrefetch(); syncPlayIcon(false); });
 listenAudio('seeked', () => {
   if (!mediaTrack || mediaTrack !== currentTrack() || pendingSwitch) return;
+  schedulePrefetchNext();
   syncLyric(getRealPlaybackTime(), true);
   pushNativeLyric(true);
 });

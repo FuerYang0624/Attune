@@ -12,7 +12,9 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / "mobile/www"
-DESKTOP_ONLY = ("space.js", "voyage.js", "weather.js", "fx.js", "moments.js", "moments.css")
+DESKTOP_ONLY = ("space.js", "voyage.js", "weather.js", "fx.js", "moments.js", "moments.css",
+                "gallery.css", "gallery.js", "surfaces.js", "surfaces.css", "photos.js", "photo_keywords.js",
+                "photos", "wallpapers")
 APP_ID = json.loads((ROOT / "mobile/capacitor.config.json").read_text())["appId"]
 
 
@@ -26,10 +28,10 @@ def check_web():
         raise ValueError("Unexpected Android update URL")
     html = (WWW / "index.html").read_text(encoding="utf-8")
     assets = re.findall(r'(?:src|href)="\./([^"?]+)', html)
-    for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:
+    for name in set(assets) | {"vendor/jsQR.min.js", "assets/vinyl.svg", "phone-theme.js", "phone-theme.css"}:
         if not (WWW / name).stat().st_size:
             raise ValueError(f"Empty mobile asset: {name}")
-    for module in ("quality-compare.js", "quality-compare.css", "source-icons.js", "surfaces.js", "surfaces.css", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
+    for module in ("quality-compare.js", "quality-compare.css", "source-icons.js", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "years.js", "timeline.js", "timeline.css", "search-flow.js", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
         if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
             raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
     for name in DESKTOP_ONLY:
@@ -37,7 +39,7 @@ def check_web():
             raise ValueError(f"Desktop-only renderer in phone bundle: {name}")
     if 'id="playerArtBtn"' not in html or 'id="recordDeck"' not in html:
         raise ValueError("Missing mobile player artwork switch")
-    for dep in ("source-icons", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
+    for dep in ("phone-theme", "source-icons", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
         if assets.index(f"{dep}.js") >= assets.index("app.js"):
             raise ValueError(f"Load {dep}.js before app.js")
     for path in sorted(WWW.rglob("*.js")):
@@ -53,14 +55,14 @@ def check_apk(apk):
         if config["appId"] != APP_ID or config.get("server", {}).get("url"):
             raise ValueError("APK must use the bundled Attune frontend")
         for name in DESKTOP_ONLY:
-            if "assets/public/" + name in bundle.namelist():
+            if any(item == "assets/public/" + name or item.startswith("assets/public/" + name + "/") for item in bundle.namelist()):
                 raise ValueError(f"Stale desktop renderer in APK: {name}")
         for path in WWW.rglob("*"):
             if path.is_file() and not path.name.startswith("."):
                 asset = "assets/public/" + path.relative_to(WWW).as_posix()
                 if bundle.read(asset) != path.read_bytes():
                     raise ValueError(f"APK payload differs from this build: {asset}")
-    print("APK contains the current mobile UI, artwork switch, icons and offline images")
+    print("APK contains the current mobile UI, phone themes, artwork switch and icons")
 
 
 def adb(*args):

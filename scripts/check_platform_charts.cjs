@@ -109,11 +109,20 @@ async function desktopLayout(page) {
     const panel = rect('#viewCharts'), player = rect('#player');
     check(panel.left===player.left && panel.right===player.right && panel.right<innerWidth,'align chart panel to player');
     check(panel.bottom<player.top,'no player overlap');
-    check(getComputedStyle($('#chartsResults .row')).textShadow!=='none','local text protection on active scene');
+    function checkInk() {
+      check(getComputedStyle($('#viewCharts')).backgroundImage.includes('linear-gradient'), 'protect contrast at panel level');
+      for (const selector of ['#chartsHeading','#chartsSub','#chartCatPills button','#chartPlatformPills button',
+          '#chartsResults .name','#chartsResults .artist-link','#chartsResults .chart-album','#chartsResults .board-rank']) {
+        check(getComputedStyle($(selector)).textShadow==='none','clear type in '+selector);
+      }
+      check(getComputedStyle($('#chartsResults .board-grid')).backgroundImage==='none','no glow behind individual ranks');
+    }
+    checkInk();
     document.documentElement.classList.add('has-wallpaper');
     wpDim=25; wpBlur=0; applyWallpaperTuning();
-    for(const tone of ['light','dark']){
+    for(const tone of ['auto','light','dark']){
       applyPolarity(tone,false);
+      checkInk();
       const wall=getComputedStyle($('#appWallpaper'),'::after');
       check(wall.backgroundImage==='none' && wall.backgroundColor.endsWith('0.25)'),tone+' wallpaper respects opacity');
     }

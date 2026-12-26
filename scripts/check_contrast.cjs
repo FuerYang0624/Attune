@@ -5,7 +5,6 @@ const {launchApp} = require('./check_lyrics.cjs');
 const assert = require('node:assert/strict');
 
 async function exercise(mobile) {
-  const themes = mobile ? Object.keys(THEME_META_COLOR) : [...DARK_THEMES,...LIGHT_THEMES,'system'];
   const html = document.documentElement;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d',{willReadFrequently:true});
@@ -21,15 +20,39 @@ async function exercise(mobile) {
     });
     return .2126*r + .7152*g + .0722*b;
   };
-  const dlg = document.querySelector('dialog.ag');
-  dlg.showModal();
   let count=0, worst=Infinity;
   const bad=[];
-  for (const theme of themes) for (const polarity of (mobile ? ['auto'] : ['auto','dark','light'])) {
+  if (mobile) {
+    openSettingsOverlay();
+    for (const tone of ['light','dark']) {
+      document.querySelector('[data-tone='+tone+']').click();
+      for (const button of document.querySelectorAll('[data-color-choice]')) {
+        button.click();
+        const style=getComputedStyle(html);
+        const color=key=>style.getPropertyValue('--'+key);
+        const compare=(a,b)=>{
+          const ratio=(.05+Math.max(a,b))/(.05+Math.min(a,b));
+          if (ratio<4.5) bad.push([tone,button.textContent,ratio.toFixed(2)]);
+          worst=Math.min(worst,ratio);
+        };
+        for (const bg of ['bg','panel','surface-2','accent-soft']) {
+          for (const ink of ['text','muted','accent']) compare(lum([color(bg)]),lum([color(ink)]));
+        }
+        compare(lum([color('accent')]),lum([color('on-accent')]));
+        count++;
+      }
+    }
+    closeSettingsOverlay();
+    return {count,worst,bad:bad.slice(0,8)};
+  }
+  const themes=[...DARK_THEMES,...LIGHT_THEMES,'system'];
+  const dlg = document.querySelector('dialog.ag');
+  dlg.showModal();
+  for (const theme of themes) for (const polarity of ['auto','dark','light']) {
     html.dataset.theme=theme;
     if (polarity==='auto') delete html.dataset.polarity;
     else html.dataset.polarity=polarity;
-    for (const wallpaper of (mobile ? [false] : [false,true])) {
+    for (const wallpaper of [false,true]) {
       html.classList.toggle('has-wallpaper',wallpaper);
       const bg=getComputedStyle(dlg).backgroundColor;
       const dark=lum(['white',bg])<.34;

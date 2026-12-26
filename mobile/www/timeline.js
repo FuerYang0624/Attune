@@ -31,7 +31,7 @@
   function canPrefetch() {
     const net = navigator.connection;
     return !document.hidden && navigator.onLine !== false && !net?.saveData &&
-      net?.type !== 'cellular' && !['slow-2g','2g','3g'].includes(net?.effectiveType) &&
+      !['slow-2g','2g'].includes(net?.effectiveType) &&
       !matchMedia('(prefers-reduced-data: reduce)').matches;
   }
   const cache = memo(128, 1800000, Boolean);
@@ -106,12 +106,12 @@
       const pending = lanes[lane] = [];
       if (!canPrefetch() || !list[index]) return;
       const seen = new Set();
-      for (const delta of (chart ? [0,1,-1,2,-2] : [1,-1,2,-2])) {
+      for (const delta of (chart ? [0,1,-1,2,-2] : [1,2,-1,-2])) {
         const n = loop ? (index+delta+list.length)%list.length : index+delta;
         const track = list[n];
         if (!track?.song_name || seen.has(track) || (!chart && n===index)) continue;
         seen.add(track);
-        for (const load of [sleeve, lyrics, comments]) {
+        for (const load of (chart ? [sleeve, lyrics, comments] : [comments, sleeve, lyrics])) {
           pending.push({load,track,current:()=>lanes[lane]===pending && list[n]===track && current()});
         }
       }

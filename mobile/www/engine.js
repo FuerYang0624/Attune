@@ -14,6 +14,7 @@
 
   // ---------------- Native CapacitorHttp / fetch unified helper ----------------
   async function httpRequest(url, opts = {}) {
+    if (opts.signal?.aborted) throw new DOMException('已取消','AbortError');
     const method = (opts.method || 'GET').toUpperCase();
     const headers = { 'User-Agent': opts.ua || UA_MOBILE, ...(opts.headers || {}) };
     const capHttp = global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.CapacitorHttp;
@@ -42,7 +43,9 @@
       };
     }
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), opts.timeout || 14000);
+    const cancel = () => ctrl.abort();
+    opts.signal?.addEventListener('abort',cancel,{once:true});
+    const tid = setTimeout(cancel, opts.timeout || 14000);
     try {
       const r = await fetch(url, { method, headers, body: opts.body, signal: ctrl.signal,
         ...(opts.publicLookup ? {credentials:'omit',redirect:'error'} : {redirect:'follow'}) });
@@ -50,6 +53,7 @@
       return { ok: r.ok, status: r.status, url: r.url || url, headers: {}, text, json: null };
     } finally {
       clearTimeout(tid);
+      opts.signal?.removeEventListener('abort',cancel);
     }
   }
 
@@ -414,7 +418,20 @@
     return score(candidate) < score(current) ? candidate : current;
   }
 
-  async function resolveQQStream(mid, quality = 'high', signal, duration) {
+  // Only the first catalogue JSON query is eligible for preparation. A
+  // selected song consumes that promise inside its regular resolver, so the
+  // competing provider and format/preview checks keep their normal deadlines.
+  const addressOnly = Symbol('addressOnly');
+  const addressTimeout = 2600;
+  async function readAddress(ticket, load, signal) {
+    if (!ticket?.result) return load();
+    const pending = ticket.result;
+    ticket.result = null;
+    const data = await pending;
+    return signal?.aborted ? null : data ?? load();
+  }
+
+  async function resolveQQStream(mid, quality = 'high', signal, duration, ticket) {
     if (!mid) return null;
     const qOrder = quality === 'hires'
       ? [14, 11, 10, 8]
@@ -424,10 +441,12 @@
       if (signal?.aborted) return null;
       if (best && index >= 2) break;
       try {
-        const d = await httpJson(
+        const load = () => httpJson(
           `https://api.vkeys.cn/music/tencent/song/link?mid=${encodeURIComponent(mid)}&quality=${q}`,
-          { ua: UA_DESKTOP, timeout: best ? 1200 : 5500 }
+          { ua: UA_DESKTOP, signal, publicLookup: ticket===addressOnly, timeout: ticket===addressOnly ? addressTimeout : best ? 1200 : 5500 }
         );
+        if (ticket===addressOnly) return load();
+        const d = await readAddress(ticket,load,signal);
         const playUrl = d && d.data && d.data.url;
         if (signal?.aborted) return null;
         if (playUrl && String(playUrl).startsWith('http')) {
@@ -457,18 +476,19 @@
     return best;
   }
 
-  async function resolveNetEaseStream(nid, quality = 'high', signal, excluded = [], duration) {
+  async function resolveNetEaseStream(nid, quality = 'high', signal, excluded = [], duration, ticket) {
     // The quality lookup and the normal provider link have independent failure
     // domains. A stalled lookup must not prevent the regular link being tried.
     if (!nid || signal?.aborted) return null;
+    if (ticket===addressOnly) return netEaseCandidate(nid,quality,signal,false,excluded,duration,ticket);
     const work = new AbortController();
     const stop = () => work.abort();
     signal?.addEventListener('abort', stop, { once:true });
-    const candidate = basic => netEaseCandidate(nid, quality, work.signal, basic, excluded, duration).catch(() => null);
+    const candidate = basic => netEaseCandidate(nid, quality, work.signal, basic, excluded, duration, ticket).catch(() => null);
     try {
       // For compressed tiers a working first-party link need not visit the
       // metadata mirror at all. Preserve a head start for higher resolutions.
-      const directFirst = quality === 'standard' || quality === 'high';
+      const directFirst = !ticket && (quality === 'standard' || quality === 'high');
       const lead = candidate(directFirst);
       const early = await withBudget(lead, directFirst ? 240 : 400, null);
       if (work.signal.aborted) return null;
@@ -492,7 +512,7 @@
     }
   }
 
-  async function netEaseCandidate(nid, quality, signal, basic, excluded, duration) {
+  async function netEaseCandidate(nid, quality, signal, basic, excluded, duration, ticket) {
     if (!nid) return null;
     // The public media URL has no quality parameter. Verify the returned tier.
     const tryOuter = async () => {
@@ -524,10 +544,12 @@
       if (signal?.aborted) return null;
       if (best && br <= 320) break;
       try {
-        const d = await httpJson(
+        const load = () => httpJson(
           `https://music-api.gdstudio.xyz/api.php?types=url&source=netease&id=${encodeURIComponent(nid)}&br=${br}`,
-          { ua: UA_DESKTOP, timeout: best ? 1200 : 5200 }
+          { ua: UA_DESKTOP, signal, publicLookup: ticket===addressOnly, timeout: ticket===addressOnly ? addressTimeout : best ? 1200 : 5200 }
         );
+        if (ticket===addressOnly) return load();
+        const d = await readAddress(ticket,load,signal);
         const u = d && d.url;
         if (u && String(u).startsWith('http')) {
           if (signal?.aborted) return null;
@@ -627,7 +649,7 @@
     }).filter(Boolean);
   }
 
-  async function resolveMiguStream(track, quality = 'high', signal) {
+  async function resolveMiguStream(track, quality = 'high', signal, ticket) {
     if (!track || !track.miguContentId || !track.miguCopyrightId) return null;
     const toneOrder = quality === 'hires'
       ? ['ZQ', 'SQ', 'HQ', 'PQ']
@@ -637,7 +659,9 @@
       try {
         const resType = (tone === 'SQ' || tone === 'ZQ') ? 'E' : '2';
         const url = `https://c.musicapp.migu.cn/strategy/listen-url/h5/v2.4?contentId=${encodeURIComponent(track.miguContentId)}&copyrightId=${encodeURIComponent(track.miguCopyrightId)}&resourceType=${resType}&netType=01&toneFlag=${tone}&scene=`;
-        const data = await miguFetchJson(url, true);
+        if (ticket===addressOnly) return miguFetchJson(url,true);
+        const data = await readAddress(ticket,()=>miguFetchJson(url,true),signal);
+        if (signal?.aborted) return null;
         const playUrl = data && data.data && data.data.url;
         if (playUrl && String(playUrl).startsWith('http')) {
           const cleanUrl = String(playUrl).replace(/^http:/, 'https:');
@@ -784,7 +808,7 @@
     }).filter(Boolean);
   }
 
-  async function resolveKuwoStream(rid, preferMp3 = false, quality = 'high', signal) {
+  async function resolveKuwoStream(rid, preferMp3 = false, quality = 'high', signal, ticket) {
     if (!rid) return null;
     // 1. Ultra-fast Car-HiFi 4-Tier Unencrypted Endpoint (~0.23s FLAC / 320k / 128k!)
     const carBrs = (quality === 'lossless' || quality === 'hires')
@@ -794,10 +818,13 @@
       if (signal?.aborted) return null;
       try {
         const uid = String(100000000 + Math.floor(Math.random() * 800000000));
-        const d = await httpJson(
+        const load = () => httpJson(
           `https://nmobi.kuwo.cn/mobi.s?f=web&source=kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk&type=convert_url_with_sign&rid=${encodeURIComponent(rid)}&br=${br}&user=${uid}&loginUid=${uid}`,
-          { ua: 'okhttp/3.10.0', timeout: 4500 }
+          { ua: 'okhttp/3.10.0', signal, publicLookup: ticket===addressOnly, timeout: ticket===addressOnly ? addressTimeout : 4500 }
         );
+        if (ticket===addressOnly) return load();
+        const d = await readAddress(ticket,load,signal);
+        if (signal?.aborted) return null;
         const info = d && d.data;
         const u = info && info.url;
         const actBr = Number(info && info.bitrate) || 0;
@@ -895,7 +922,7 @@
     }).filter(Boolean);
   }
 
-  async function resolveKugouStream(trackOrHash, quality = 'high', signal) {
+  async function resolveKugouStream(trackOrHash, quality = 'high', signal, ticket) {
     const obj = (trackOrHash && typeof trackOrHash === 'object') ? trackOrHash : { kugouHash: String(trackOrHash || '') };
     const sq = obj.kugouSqHash || '';
     const hq = obj.kugou320Hash || '';
@@ -907,10 +934,12 @@
     for (const h of hashes) {
       if (signal?.aborted) return null;
       try {
-        const d = await httpJson(
+        const load = () => httpJson(
           `https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(h)}`,
-          { headers: { Referer: 'https://m.kugou.com/' }, ua: UA_MOBILE, timeout: 5200 }
+          { headers: { Referer: 'https://m.kugou.com/' }, ua: UA_MOBILE, signal, publicLookup: ticket===addressOnly, timeout: ticket===addressOnly ? addressTimeout : 5200 }
         );
+        if (ticket===addressOnly) return load();
+        const d = await readAddress(ticket,load,signal);
         const u = (d && d.url) || (d && Array.isArray(d.backup_url) && d.backup_url[0]) || '';
         if (!u || !String(u).startsWith('http')) continue;
         const tLen = Number(d.timeLength) || 0;
@@ -1875,7 +1904,7 @@
         id: s.neteaseId, sc: studioVersionScore(s, track.song_name, mainArtist, track.duration_sec || 0),
       })).filter(x => x.id && x.sc >= 40).sort((a, b) => b.sc - a.sc);
       for (const s of songs.slice(0, 2)) {
-        if (!candIds.includes(s.id)) candIds.push(s.id);
+        if (!candIds.includes(String(s.id))) candIds.push(String(s.id));
       }
     };
     if (!candIds.length) await findCandidates().catch(()=>{});
@@ -1884,8 +1913,9 @@
     const pull = async (nid) => {
       try {
         const d = await httpJson(`https://music.163.com/api/v1/resource/comments/R_SO_4_${encodeURIComponent(nid)}?limit=20&offset=0`, {
-          headers: { Referer: 'https://music.163.com/' }, timeout: 6500,
+          headers: { Referer: 'https://music.163.com/' }, timeout: background ? 2450 : 3200,
         });
+        if (!d || !Array.isArray(d.hotComments) && !Array.isArray(d.comments)) return null;
         const mapC = (c) => ({
           id: `ne:${c.commentId || ''}`,
           user: (c.user && c.user.nickname) || '网易云听众',
@@ -1931,7 +1961,7 @@
         try {
           const d = await httpJson(
             `https://c.y.qq.com/base/fcgi-bin/fcg_global_comment_h5.fcg?biztype=1&topid=${encodeURIComponent(sid)}&cmd=8&pagenum=0&pagesize=20&format=json`,
-            { headers: { Referer: 'https://y.qq.com/' }, ua: UA_DESKTOP, timeout: 6500 }
+            { headers: { Referer: 'https://y.qq.com/' }, ua: UA_DESKTOP, timeout: background ? 2450 : 3200 }
           );
           const mapC = (c) => ({
             id: `qq:${c.commentid || c.rootcommentid || ''}`,
@@ -1956,13 +1986,26 @@
     } catch { return empty; }
   }
 
-  async function fetchAllComments(track, {background=false}={}) {
-    const first = fetchNetEaseComments(track,{background}).catch(() => ({ ok: false, platform_id: 'netease', platform_label: '网易云', total: 0, hot: [], latest: [] }));
-    // Keep the two providers parallel when the comments sheet is requested.
-    // Speculative work gets one provider at a time and one candidate per site.
-    if (background) await first;
-    const second = fetchQQComments(track,{background}).catch(() => ({ ok: false, platform_id: 'qq', platform_label: 'QQ音乐', total: 0, hot: [], latest: [] }));
-    const [ne, qq] = await Promise.all([first,second]);
+  // A queued lookup can become the visible song before both sites finish.
+  // Publish the first useful bucket without serialising the two networks.
+  async function fetchAllComments(track, {background=false, onPartial}={}) {
+    const empty = (platform_id,platform_label) => ({ok:false,platform_id,platform_label,total:0,hot:[],latest:[]});
+    const buckets = [empty('netease','网易云'), empty('qq','QQ音乐')];
+    let settled = 0, closed = false;
+    const jobs = [fetchNetEaseComments,fetchQQComments].map(async (lookup,i)=>{
+      const bucket = await lookup(track,{background}).catch(()=>null);
+      if (closed) return;
+      if (bucket) buckets[i]=bucket;
+      if (++settled===1 && (bucket?.hot?.length || bucket?.latest?.length)) {
+        onPartial?.({...combineComments(...buckets), pending:true});
+      }
+    });
+    await withBudget(Promise.allSettled(jobs),background ? 3550 : 4600,null);
+    closed=true;
+    return combineComments(...buckets);
+  }
+
+  function combineComments(ne,qq) {
     const hot = [...(ne.hot || []), ...(qq.hot || [])].sort((a, b) => (b.liked || 0) - (a.liked || 0));
     const latest = [...(ne.latest || []), ...(qq.latest || [])].sort((a, b) => (b.liked || 0) - (a.liked || 0));
     const total = (ne.total || 0) + (qq.total || 0);
@@ -2437,12 +2480,21 @@
   // Platform IDs refer to different recordings. Never let a manual choice
   // silently resolve to a different service bundled in the merged row.
   const channels = {
-    netease_direct: { field: 'neteaseId', read: (t, q, s, mp3, excluded) => resolveNetEaseStream(t.neteaseId, q, s, excluded, t.duration_sec) },
-    qq: { field: 'qqMid', read: (t, q, s) => resolveQQStream(t.qqMid, q, s, t.duration_sec) },
-    kugou: { field: 'kugouHash', read: (t, q, s) => resolveKugouStream(t, q, s) },
-    kuwo: { field: 'rid', read: (t, q, s, mp3) => resolveKuwoStream(t.rid, mp3, q, s) },
-    migu: { field: 'miguContentId', read: (t, q, s) => resolveMiguStream(t, q, s) },
+    netease_direct: { field: 'neteaseId', read: (t,q,s,opts,link) => resolveNetEaseStream(t.neteaseId,q,s,opts.excludeUrls,t.duration_sec,link) },
+    qq: { field: 'qqMid', read: (t,q,s,opts,link) => resolveQQStream(t.qqMid,q,s,t.duration_sec,link) },
+    kugou: { field: 'kugouHash', read: (t,q,s,opts,link) => resolveKugouStream(t,q,s,link) },
+    kuwo: { field: 'rid', read: (t,q,s,opts,link) => resolveKuwoStream(t.rid,opts.preferMp3,q,s,link) },
+    migu: { field: 'miguContentId', read: (t,q,s,opts,link) => resolveMiguStream(t,q,s,link) },
   };
+  const mainChannels = Object.keys(channels);
+  function prepareAddress(track, quality, signal) {
+    if (signal.aborted || track.is_preview || track.localUri) return null;
+    const primary = channelKey(track.source);
+    const key = streamIdentity(track,primary) ? primary : mainChannels.find(k=>streamIdentity(track,k));
+    if (!key) return null;
+    const query = channels[key].read(track,quality,signal,{},addressOnly).catch(()=>null);
+    return {key, id:streamIdentity(track,key), quality, result:withBudget(query,addressTimeout,null)};
+  }
   function channelKey(source) {
     if (source === 'netease' || source === 'netease_chart') return 'netease_direct';
     return source === 'migu_import' ? 'migu' : source;
@@ -2452,6 +2504,34 @@
     if (!Object.prototype.hasOwnProperty.call(channels, key)) return '';
     const id = t[channels[key].field];
     return id ? key + ':' + id : '';
+  }
+
+  // Imported lists can carry only "mm:ss", or no duration at all. Don't
+  // classify ordinary short works (or an explicitly selected ring tone) by
+  // length alone. Unknown lengths get only the common, exact preview cuts.
+  function trackSeconds(t) {
+    const seconds = Number(t?.duration_sec);
+    if (seconds > 0 && Number.isFinite(seconds)) return seconds;
+    const value = String(t?.duration || '').trim();
+    if (!/^\d{1,3}(:[0-5]\d){1,2}$/.test(value)) return 0;
+    return value.split(':').reduce((total, part) => 60 * total + Number(part), 0);
+  }
+  function truncatedAudio(track, actual, recording) {
+    if (track?.is_preview || !Number.isFinite(actual) || actual <= 0) return false;
+    const expected = trackSeconds(track) || trackSeconds(recording);
+    if (!expected) return [30,60].some(cut=>Math.abs(actual-cut) < .25);
+    return expected - actual > 12 && (actual <= 61 || actual < expected * .8);
+  }
+  function clippedHeader(probe, track, recording) {
+    if (!probe || probe.unverified || track.is_preview) return false;
+    if (probe.codec === 'flac' && probe.frames && probe.sampleRate)
+      return truncatedAudio(track,probe.frames / probe.sampleRate,recording);
+    // Use a measured CBR frame only. A requested bitrate, response size
+    // alone or the first frame of a tagged VBR file cannot establish length.
+    if (probe.codec !== 'mp3' || !probe.bitrateKbps || !probe.totalBytes ||
+        !(trackSeconds(track) || trackSeconds(recording))) return false;
+    const seconds = (probe.totalBytes - (probe.tagBytes || 0)) * 8 / (probe.bitrateKbps * 1000);
+    return [15,30,45,60,90].some(cut=>Math.abs(seconds-cut)<.4) && truncatedAudio(track,seconds,recording);
   }
 
   // A requested tier or a large file alone is never evidence of resolution.
@@ -2489,6 +2569,8 @@
   }
 
   async function resolvePlayable(track, opts = {}) {
+    const expected = trackSeconds(track);
+    if (expected && !track.duration_sec) track = {...track,duration_sec:expected};
     const quality = opts.quality || 'high';
     const wantsLossless = quality === 'hires' || quality === 'lossless';
     const job = new AbortController();
@@ -2497,8 +2579,12 @@
     const seen = new Set(opts.excludeIds || []);
     const exact = Boolean(opts.exactSource);
     const distance = candidate => tierDistance(candidate.quality, quality);
-    let fallback = null, unverified = null;
-    const budget = opts.download ? 20000 : 13500;
+    let fallback = null, unverified = null, clipped = false;
+    let notifyFallback;
+    const available = new Promise(resolve=>{ notifyFallback = resolve; });
+    const ticket = opts.ticket;
+    const prepared = ticket && ticket.quality===quality && streamIdentity(track,ticket.key)===ticket.id;
+    const budget = opts.download ? 20000 : exact || opts.matchTier ? 13500 : 9500;
     const remaining = () => Math.max(0, budget - (Date.now() - started));
     if (opts.signal?.aborted) throw new Error('已取消');
     opts.signal?.addEventListener('abort', abort, {once:true});
@@ -2542,14 +2628,21 @@
           // Bound each worker independently. One unreachable host should not
           // consume the other worker's time or block the next network.
           const slice = opts.download || exact ? budget : 6300;
-          const raw = await withBudget(channels[key].read(t, quality, request.signal, opts.preferMp3, opts.excludeUrls)
+          const link = prepared && t===track && key===ticket.key ? {...ticket} : null;
+          const raw = await withBudget(channels[key].read(t, quality, request.signal, opts, link)
             .catch(() => null), Math.min(slice,remaining()), null);
           group.signal.removeEventListener('abort', cancel);
           cancel();
-          if (!raw || group.signal.aborted || opts.excludeUrls?.includes(raw.url)) continue;
+          if (!raw || group.signal.aborted || opts.excludeUrls?.includes(raw.url) ||
+              opts.excludeUrls?.includes(raw.probe?.finalUrl)) continue;
+          if (clippedHeader(raw.probe,track,t)) {
+            clipped = true;
+            continue;
+          }
           const stream = describeStream(raw, t.duration_sec || track.duration_sec);
           if (stream.frames && track.duration_sec > 30 && Math.abs(stream.frames / stream.sampleRate - track.duration_sec) > 12) continue;
           stream.cover = t.cover_url;
+          if (link) stream.prepared = true;
           // Keep the URL stable for comparing retries. The native transport may
           // follow a redirect to a short-lived media URL.
           if (/^https?:\/\//i.test(raw.probe?.finalUrl || '')) stream.effectiveUrl = raw.probe.finalUrl;
@@ -2572,6 +2665,7 @@
             continue;
           }
           if (stream.quality === quality || (quality === 'lossless' && stream.quality === 'hires')) return stream;
+          if (!fallback) notifyFallback();
           if (!fallback || distance(stream) < distance(fallback)) fallback = stream;
           if (exact || (!opts.matchTier && !opts.download && (quality === 'high' || quality === 'standard'))) return stream;
         }
@@ -2596,8 +2690,9 @@
     }
 
     try {
-      const main = ['netease_direct','qq','kugou','kuwo','migu'];
-      const keys = exact ? [channelKey(track.source)] : main;
+      const main = mainChannels;
+      const keys = exact ? [channelKey(track.source)] : prepared
+        ? [ticket.key,...main.filter(key=>key!==ticket.key)] : main;
       const known = exact ? [track] : [track, ...(track._alts || [])];
       const preferred = tryTracks(known, keys);
       // Resolve the first usable alternate while the original network is
@@ -2636,13 +2731,16 @@
             preferred.then(x => x || secondary),
             secondary.then(x => x || preferred),
           ]);
-          // A quick MP3 fallback must not prevent a higher-quality original
-          // from winning. Bound the wait when playback can already start.
-          const wait = fallback && !opts.matchTier ? Math.min(2400, remaining()) : remaining();
-          selected = await withBudget(winner,wait,null);
+          // Start the extra quality window even if a playable fallback
+          // appears after the second search has already started.
+          selected = await withBudget(opts.matchTier ? winner : Promise.race([winner,available]),remaining(),null);
+          if (selected === undefined && fallback)
+            selected = await withBudget(winner,Math.min(2400,remaining()),null);
         } else selected = await preferred;
       }
       if (job.signal.aborted) throw new Error('已取消');
+      if (!selected && !fallback && !unverified && clipped)
+        throw Object.assign(new Error('音源仅返回片段，未找到完整录音'), {code:'PREVIEW'});
       if (!selected && !fallback && !unverified) throw new Error(exact ? '所选音源暂不可用' : '未找到可播放的原版，请换源重试');
       return selected || fallback || unverified;
     } finally {
@@ -2695,7 +2793,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.6.12') {
+  async function checkAppUpdate(currentVersion = '3.6.13') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -2840,6 +2938,8 @@
     searchKuwo,
     searchNetEaseDirect,
     resolvePlayable,
+    prepareAddress,
+    truncatedAudio,
     describeStream,
     fetchNetEasePlaylist,
     fetchQQPlaylist,

@@ -5910,7 +5910,9 @@ def api_comments():
     identifier = (request.args.get('identifier') or '').strip()
     if not song:
         return jsonify({'ok': False, 'message': '缺少歌曲名称'}), 400
-    base = dict(COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier))
+    base = dict(COMMENTS.fetch_comments(song, artist, source_id=source_id, identifier=identifier,
+                                       quick=request.args.get('quick') == '1',
+                                       refresh=request.args.get('refresh') == '1'))
     base['user_comments'] = _enrich_user_comments(USER_COMMENTS.get_for_song(song, artist))
     base['total_mine_count'] = USER_COMMENTS.total_count()
     # Only the desktop can import its historic, machine-local comment IDs.

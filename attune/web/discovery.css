@@ -248,20 +248,34 @@
   }
 }
 
-/* Keep detail visible between columns. A halo follows each glyph. Photos
-   receive a little more contrast around the labels at low dim settings. */
+/* Use a single translucent reading surface across the list. Painting a
+   shadow around each character obscures fine strokes on light wallpapers. */
 html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]))) .workspace {
-  --list-shade: calc(2% + 14% * var(--glass-alpha,.58));
-  --list-ink: color-mix(in srgb,var(--text) 78%,var(--muted));
-  --list-note-paper: color-mix(in srgb,var(--panel-base) 35%,transparent);
-  --list-halo: 0 0 2px var(--panel-base), 0 0 5px var(--panel-base);
-  --list-paper: linear-gradient(110deg,
-    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) + 12%),transparent),
-    color-mix(in srgb,var(--panel-base) var(--list-shade),transparent) 70%,
-    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) * .85),transparent));
+  --list-shade: calc(27% + 28% * var(--glass-alpha,.58));
+  --list-ink: color-mix(in srgb,var(--text) 84%,var(--muted));
+  --list-note-paper: color-mix(in srgb,var(--panel-base) 20%,transparent);
+  --list-paper: linear-gradient(105deg,
+    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) + 7%),transparent),
+    color-mix(in srgb,var(--panel-base) var(--list-shade),transparent) 58%,
+    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) + 3%),transparent));
 }
 html:not([data-surface]).has-wallpaper #workspace {
-  --list-shade: clamp(0%,calc(43% - var(--wp-dim) * 60%),34%);
+  /* The wallpaper's own tint is already applied behind this panel. */
+  --list-shade: max(0%,calc(var(--list-base,58%) - var(--wp-dim) * 70%));
+}
+/* White text on a bright photo needs a slightly stronger panel. */
+html:not([data-surface]).has-wallpaper:is([data-polarity=dark],
+  :not([data-polarity]):is([data-theme=dark],[data-theme=cosmos],[data-theme=quantum],
+    [data-theme=cyber_neon],[data-theme=starlight_gold],[data-theme=aurora],[data-theme=sunset],
+    [data-theme=kyoto],[data-theme=vinyl_noir],[data-theme=iris],[data-theme=lagoon])) #workspace {
+  --list-base: 67%;
+}
+/* Navigation sits outside the reading panel. Fade its backing out after
+   the breadcrumb, leaving the rest of the title bar clear. */
+html:not([data-surface]).has-wallpaper #stageNavBar {
+  background-image:linear-gradient(90deg,
+    color-mix(in srgb,var(--panel-base) var(--list-shade),transparent) min(72%,320px),
+    transparent min(100%,520px));
 }
 .workspace :is(.charts-header,.playlist-hero) {
   background-image: linear-gradient(105deg,var(--list-note-paper),transparent 80%);
@@ -288,10 +302,6 @@ html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]
       .listen-page,.home-quick-strip,#stageNavBar) {
   --muted: var(--list-ink);
   --listen-note: var(--list-ink);
-  text-shadow: var(--list-halo);
-}
-.workspace :is(.artist-link,#chartCatPills button,#chartPlatformPills button,.listen-page button:not(.btn-accent)) {
-  text-shadow: var(--list-halo,none);
 }
 /* Retain the user's glass controls, but use a shallower blur over artwork.
    Dragging remains a filter-free operation. */
@@ -308,7 +318,6 @@ html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]
 @media (prefers-reduced-transparency:reduce) {
   html:not([data-surface]) #workspace {
     --list-paper:linear-gradient(var(--panel-base),var(--panel-base));
-    --list-halo:none;
   }
 }
 #chartsHead {
@@ -376,7 +385,6 @@ html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]
 }
 #chartsResults .board-rank { display: grid; min-width: 0; justify-items: center; }
 #chartsResults .board-grid {
-  background: radial-gradient(ellipse 69% 50%,var(--list-note-paper) 44%,transparent);
   padding-block: 6px;
 }
 #chartsResults .board-rank b { font-weight: 600; font-size: 12.5px; line-height: 1.45; }

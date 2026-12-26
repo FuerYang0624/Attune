@@ -66,30 +66,39 @@ async function verify(mobile) {
   const lyrics = t=>mobile ? requestMobileLyrics(t) : requestLyrics(t,t.duration_sec);
   const sorted = values=>[...values].sort().join(',');
   schedule(); schedule(); // repeated 'playing' must not duplicate work
-  await waitFor(()=>requests.length>=12 && !active);
-  check(sorted(requests)===sorted([1,2,4,5].flatMap(i=>['L'+i,'C'+i,'A'+i])), 'two neighbours on each side');
+  const targets=(mobile ? [4,5] : [1,2,4,5]).flatMap(i=>['L'+i,'C'+i,'A'+i]);
+  if (mobile) targets.push('C3');
+  const base=targets.length;
+  await waitFor(()=>requests.length>=base && !active);
+  check(sorted(requests)===sorted(targets), 'selected queue metadata only');
+  check(requests.filter(s=>s.startsWith('C')).slice(0,2).join() === (mobile?'C3,C4':'C4,C5'),'comment priority');
   check(peak<=(mobile?1:2),'concurrency cap');
   check(!playback && sorted(streams)===(mobile?'':'4'), 'no autoplay/download or extra stream lookups');
   const warmed=tracks[4];
   await Promise.all([lyrics(warmed),comments(warmed)]);
-  check(requests.length===12,'current view reuses prefetch');
+  check(requests.length===base,'current view reuses prefetch');
   await lyrics({...warmed,duration_sec:195});
-  check(requests.length===13,'different duration rechecks lyric');
+  check(requests.length===base+1,'different duration rechecks lyric');
   const other={...warmed,qqMid:'9',identifier:'9',token:'slot9'};
   await Promise.all([lyrics(other),comments(other)]);
   check(sorted(requests.slice(-2))==='C9,L9','source changes isolate both caches');
   await comments(other,true);
-  check(requests.length===16,'manual refresh bypass');
+  check(requests.length===base+4,'manual refresh bypass');
   const plan = ()=>warmer.schedule(tracks,3,{chart:true});
   connection.saveData=true; plan();
-  connection.saveData=false; connection.type='cellular'; plan();
+  connection.saveData=false; connection.type='cellular';
+  for (const effectiveType of ['3g','4g']) {
+    connection.effectiveType=effectiveType;
+    check(AttuneTimeline.canPrefetch(),'usable mobile network allows prefetch');
+  }
   connection.type='wifi'; connection.effectiveType='2g'; plan();
   connection.effectiveType='4g'; buffering=true; plan();
   await delay(35);
-  check(requests.length===16,'do not prefetch during buffering or metered connections');
+  check(requests.length===base+4,'do not prefetch during buffering, 2g or data saver');
   buffering=false; plan();
-  await waitFor(()=>requests.length===19 && !active);
-  check(sorted(requests.slice(-3))==='A3,C3,L3','timeline focuses current card and reuses both neighbours');
+  const rest=mobile?['A3','L3','A2','C2','L2','A1','C1','L1']:['A3','C3','L3'];
+  await waitFor(()=>requests.length>=base+4+rest.length && !active);
+  check(sorted(requests.slice(base+4))===sorted(rest),'timeline reuses queued items');
   check(!playback && sorted(streams)===(mobile?'':'4'),'timeline stays silent');
 
   if (!mobile) {

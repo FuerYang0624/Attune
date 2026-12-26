@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v3.6.12
+   Attune · 知音 Mobile Controller v3.6.13
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '3.6.12';
+let APP_VERSION = '3.6.13';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -48,13 +48,6 @@ const ICON_PLUS       = `<svg class="sf" viewBox="0 0 24 24"><path d="M12 5v14M5
 const ICON_NOTE       = `<svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
 const ICON_LOCK       = `<svg class="sf" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>`;
 const ICON_UNLOCK     = `<svg class="sf" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>`;
-
-const THEME_META_COLOR = {
-  jade_tide: '#e5f4ee', silk_dawn: '#fff2e7', lagoon: '#061e23', iris: '#171328',
-  dark: '#121524', light: '#F9F6F0', mist_blue: '#E6F3FF',
-  kyoto: '#081E1C', aurora: '#091122', sunset: '#241524',
-  vinyl_noir: '#191713', cyber_neon: '#0C1128',
-};
 
 function loadJSON(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
@@ -136,7 +129,6 @@ if (!['standard', 'high', 'lossless', 'hires'].includes(mobPlayQual)) mobPlayQua
 let mobPlazaPlatform = 'all';
 let mobPlazaCat = '全部精选';
 let activeChart = 'taste';
-let playerMode = localStorage.getItem('attune_mob_pmode') || 'taste';
 let chartCache = {};
 // Small metadata snapshots only. Do not persist stream URLs, local paths,
 // cookies, search text or temporary access tokens in the discovery cache.
@@ -197,36 +189,9 @@ let mobTrackStartedAt = 0;
 let sleepTimerId = null;
 let sleepMinutes = 0;
 
-// ---------------- Theme, Dynamic Cover Ambient Tint & Wallpapers ----------------
-let curTheme = localStorage.getItem('attune_mob_theme') || 'dark';
-function applyTheme(t) {
-  curTheme = THEME_META_COLOR[t] ? t : 'dark';
-  const effective = AttuneSurface.tone || curTheme;
-  document.documentElement.dataset.theme = effective;
-  if (Native?.setSystemBars) {
-    Native.setSystemBars({light:['light','mist_blue','jade_tide','silk_dawn'].includes(effective)}).catch(() => {});
-  }
-  localStorage.setItem('attune_mob_theme', curTheme);
-  const mc = $('#metaThemeColor');
-  if (mc) mc.setAttribute('content', AttuneSurface.flat
-    ? getComputedStyle(document.documentElement).getPropertyValue('--flat-bg').trim() : THEME_META_COLOR[curTheme]);
-  $$('.th-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.th === curTheme);
-    b.setAttribute('aria-pressed', String(b.dataset.th === curTheme));
-  });
-}
-$$('.th-btn').forEach(b => {
-  b.onclick = () => { applyTheme(b.dataset.th); toast(`已切换主题：${b.textContent.trim()}`); };
+PhoneTheme.bind(light => {
+  if (Native?.setSystemBars) Native.setSystemBars({light}).catch(() => {});
 });
-applyTheme(curTheme);
-function applyPhoneGlass(value) {
-  const preset = ['clear','mist','solid'].includes(value) ? value : 'mist';
-  document.documentElement.dataset.glass = preset;
-  $$('[data-mobile-glass]').forEach(btn => btn.setAttribute('aria-pressed',String(btn.dataset.mobileGlass===preset)));
-  localStorage.setItem('attune_phone_glass',preset);
-}
-$$('[data-mobile-glass]').forEach(btn=>btn.onclick=()=>applyPhoneGlass(btn.dataset.mobileGlass));
-applyPhoneGlass(localStorage.getItem('attune_phone_glass'));
 
 // In-app branding and covers without artwork. The launcher uses the packaged icon.
 let mobIconSrc = './icon.png';
@@ -311,53 +276,6 @@ function setupMobIcons() {
 }
 setupMobIcons();
 
-function seedTintFromText(str) {
-  const palettes = [
-    [82, 86, 56], [46, 68, 88], [86, 54, 62], [52, 78, 68],
-    [76, 62, 92], [88, 66, 48], [44, 62, 78], [68, 72, 58],
-  ];
-  let h = 0;
-  const s = String(str || 'Attune');
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return palettes[h % palettes.length];
-}
-
-let ambientCoverKey = null;
-function updateCoverAmbient(track) {
-  if (AttuneSurface.flat) { ambientCoverKey = null; return; }
-  const url = coverVariant(track?.cover_url, 180) || '';
-  const key = url || track?.song_name || 'Attune';
-  if (ambientCoverKey === key) return;
-  ambientCoverKey = key;
-  const fallbackRgb = seedTintFromText((track && track.song_name) || 'Attune');
-  document.documentElement.style.setProperty('--cover-tint', fallbackRgb.join(', '));
-  if (!url) return;
-  const img = new Image();
-  img.crossOrigin = 'Anonymous';
-  img.onload = () => {
-    if (ambientCoverKey !== key) return;
-    try {
-      const c = document.createElement('canvas');
-      c.width = 16; c.height = 16;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 16, 16);
-      const d = ctx.getImageData(0, 0, 16, 16).data;
-      let r = 0, g = 0, b = 0, cnt = 0;
-      for (let i = 0; i < d.length; i += 4) {
-        r += d[i]; g += d[i + 1]; b += d[i + 2]; cnt++;
-      }
-      if (cnt > 0) {
-        // Keep ambient tone rich & readable with white text (clamp brightness)
-        r = Math.round((r / cnt) * 0.62);
-        g = Math.round((g / cnt) * 0.62);
-        b = Math.round((b / cnt) * 0.62);
-        document.documentElement.style.setProperty('--cover-tint', `${r}, ${g}, ${b}`);
-      }
-    } catch {}
-  };
-  img.src = url;
-}
-
 // ---------------- Optional Car Driving Cockpit ----------------
 let carCockpitOpen = false;
 let carDeckTab = 'drive';
@@ -424,15 +342,14 @@ function renderDeskLrcControls() {
   if ($('#mobDeskLrcToggle')) $('#mobDeskLrcToggle').textContent = deskLrc.enabled ? '关闭' : '开启';
   if ($('#mobDeskLrcState')) {
     $('#mobDeskLrcState').textContent = deskLrc.enabled
-      ? (hasNativeLyrics ? '已开启原生悬浮窗，切出应用仍可实时看词' : '应用内显示，拖动可调整高度')
+      ? (hasNativeLyrics ? '切出应用仍可看歌词' : '应用内显示，拖动可调整高度')
       : hasNativeLyrics ? '首次开启需允许悬浮窗权限' : '在应用内显示歌词';
   }
-  if ($('#npDeskLrcBtn')) $('#npDeskLrcBtn').classList.toggle('on', deskLrc.enabled);
   if ($('#flDeskLrcBtn')) {
     $('#flDeskLrcBtn').classList.toggle('on', deskLrc.enabled);
     $('#flDeskLrcBtn').textContent = deskLrc.enabled ? '桌面歌词 · 开' : '桌面歌词';
   }
-  if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').textContent = deskLrc.enabled ? '横排桌面词：开' : '横排桌面词：关';
+  if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').textContent = deskLrc.enabled ? '桌面歌词 · 开' : '桌面歌词 · 关';
   if ($('#npDeskLrcLockBtn')) {
     $('#npDeskLrcLockBtn').hidden = !deskLrc.enabled;
     $('#npDeskLrcLockBtn').setAttribute('aria-label', deskLrc.locked ? '解锁桌面歌词' : '锁定桌面歌词');
@@ -532,7 +449,7 @@ async function pushDeskLrcState() {
 // so that rotating the phone or changing line count keeps it on screen.
 if (!hasNativeLyrics) {
   const box = $('#inAppDeskLrc');
-  $('#mobDeskLrcLockDesc').textContent = '锁定后触摸穿透，可在这里解锁';
+  $('#mobDeskLrcLockDesc').textContent = '锁定后可点透歌词';
   const place = fraction => {
     const y = Math.max(0, Math.min(1, fraction))*100;
     box.style.top = y+'%';
@@ -559,6 +476,7 @@ if (!hasNativeLyrics) {
     if (drag.moving) saveDeskLrc();
     else {
       openSettingsOverlay();
+      $('#lyricAppearance').open = true;
       $('#mobDeskLrcCard').scrollIntoView({block:'start'});
     }
     drag = null;
@@ -586,9 +504,11 @@ function toggleMobileDeskLrcLock() {
   toast(deskLrc.locked ? (hasNativeLyrics ? '已锁定，轻点歌词右侧屏幕边缘显示小锁' : '已锁定，在桌面歌词设置中解锁') : '轻点歌词调样式，拖动可移动');
 }
 if ($('#mobDeskLrcToggle')) $('#mobDeskLrcToggle').onclick = toggleMobileDeskLrc;
-if ($('#npDeskLrcBtn')) $('#npDeskLrcBtn').onclick = toggleMobileDeskLrc;
 if ($('#flDeskLrcBtn')) $('#flDeskLrcBtn').onclick = toggleMobileDeskLrc;
-if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').onclick = toggleMobileDeskLrc;
+if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').onclick = () => {
+  $('#playerMoreModal').hidden = true;
+  toggleMobileDeskLrc();
+};
 if ($('#mobDeskLrcLock')) $('#mobDeskLrcLock').onclick = toggleMobileDeskLrcLock;
 if ($('#npDeskLrcLockBtn')) $('#npDeskLrcLockBtn').onclick = toggleMobileDeskLrcLock;
 $$('#mobDeskLrcMode button').forEach(b => { b.onclick = () => {
@@ -616,7 +536,7 @@ for (const [key, prop] of Object.entries(overlayRanges)) {
 $$('#mobDeskLrcColors .sw-dot').forEach(d => { d.onclick = () => { deskLrc.color = d.dataset.col; saveDeskLrc(); pushDeskLrcState(); }; });
 renderDeskLrcControls();
 
-// ---------------- 3-Entry Soda Navigation & Smart Android Back Stack ----------------
+// ---------------- Navigation & Android back ----------------
 function switchTab(tab) {
   if (!['discover', 'player', 'library'].includes(tab)) tab = 'player';
   if (tab !== 'player' && listenPage) showListenPage(0);
@@ -761,16 +681,13 @@ $('#flOpenCmtBtn').onclick = openFullComments;
 $('#flFavBtn').onclick = () => toggleFavorite(curTrack());
 $('#flDlBtn').onclick = () => downloadMobileTrack(curTrack(), $('#flDlBtn'));
 
-$('#plOpenCommentsBtn').onclick = openFullComments;
 $('#fcCloseBtn').onclick = openFullLyrics;
 
 let lastBackPressAt = 0;
 window.__attuneHandleBack = window.__lyraHandleBack = function () {
   if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
-  if (window.AttuneGallery?.back?.()) return true;
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
   if (carCockpitOpen) { setCarMode(false); return true; }
-  if (!$('#modeSelectModal').hidden) { closeModeSelector(); return true; }
   if (!$('#importPlModal').hidden) { closeLinkImport(); return true; }
   const modals = ['#analyticsModal', '#playerMoreModal', '#mobAltSrcModal', '#mobPlayQualModal', '#mobDlQualModal', '#mobCoffeeModal', '#newPlModal', '#addToPlModal'];
   for (const m of modals) {
@@ -1042,7 +959,8 @@ function syncDlUI() {
   const curDone = isDownloaded(cur);
   if ($('#npDlBtn')) {
     $('#npDlBtn').classList.toggle('done', curDone);
-    $('#npDlBtn').innerHTML = curDone ? ICON_DL_DONE : ICON_DL;
+    $('#npDlIcon').innerHTML = curDone ? ICON_DL_DONE : ICON_DL;
+    $('#npDlLabel').textContent = curDone ? '替换下载版本' : '下载歌曲';
   }
   if ($('#flDlBtn')) {
     $('#flDlBtn').classList.toggle('done', curDone);
@@ -2151,7 +2069,7 @@ async function openPlaybackStream(stream, position, job) {
       ]);
       if (job.signal.aborted) throw new DOMException('已取消','AbortError');
       if (route?.url) {
-        await loadMediaSource(route.url,position,job);
+        await loadMediaSource(route.url,position,job,audioDirect,stream);
         // Recheck the actual stream using only the bytes already consumed
         // by WebView. No second media request and no delay on old bridges.
         if (Native.audioRouteFormat && !job.signal.aborted) {
@@ -2170,14 +2088,16 @@ async function openPlaybackStream(stream, position, job) {
         return;
       }
     } catch (e) {
-      if (job.signal.aborted || e.code === 'PREVIEW') throw e;
+      // A stalled CDN should not cost two consecutive decoder timeouts for
+      // the same URL. Immediate bridge/HTTP failures still get direct playback.
+      if (job.signal.aborted || e.code === 'PREVIEW' || e.code === 'LOAD_TIMEOUT') throw e;
     } finally { clearTimeout(timeout); }
   }
   if (job.signal.aborted) throw new DOMException('已取消','AbortError');
-  return loadMediaSource(direct,position,job);
+  return loadMediaSource(direct,position,job,audioDirect,stream);
 }
 
-function loadMediaSource(url, position, job, element = audioDirect) {
+function loadMediaSource(url, position, job, element = audioDirect, stream = null) {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       clearTimeout(timer);
@@ -2190,12 +2110,12 @@ function loadMediaSource(url, position, job, element = audioDirect) {
       if (job.signal.aborted) return reject(new DOMException('已取消','AbortError'));
       const code = element.error?.code;
       const message = code===3 ? '解码失败' : code===4 ? '音频地址或格式不可用' : code===2 ? '网络连接中断' : '音频加载超时';
-      reject(new Error(message));
+      reject(Object.assign(new Error(message),{code:code || 'LOAD_TIMEOUT'}));
     };
     const ready = () => {
       cleanup();
       const duration = element.duration;
-      if (element === audioDirect && !curTrack()?.is_preview && curTrack()?.duration_sec >= 90 && duration > 0 && duration <= 61) {
+      if (element === audioDirect && !stream?.local && E.truncatedAudio(curTrack(),duration,stream?.recording)) {
         reject(Object.assign(new Error('音源仅返回片段'),{code:'PREVIEW'}));
         return;
       }
@@ -2204,7 +2124,7 @@ function loadMediaSource(url, position, job, element = audioDirect) {
       }
       resolve();
     };
-    const timer = setTimeout(failed, 7500);
+    const timer = setTimeout(failed, 5500);
     job.signal.addEventListener('abort', failed, { once: true });
     element.addEventListener('error', failed);
     element.addEventListener('loadedmetadata', ready);
@@ -2324,6 +2244,7 @@ async function switchStream(alt = null) {
 
 function setMobPlayQual(tier) {
   if (!['standard', 'high', 'lossless', 'hires'].includes(tier)) return;
+  if (tier !== mobPlayQual) discardNextAudio();
   mobPlayQual = tier;
   localStorage.setItem('attune_mob_play_qual', tier);
   syncMobPlayQualUI();
@@ -2407,6 +2328,119 @@ $('#mobAltSrcCloseBtn').onclick = () => { $('#mobAltSrcModal').hidden = true; };
 
 function curTrack() { return (qIdx >= 0 && qIdx < queue.length) ? queue[qIdx] : null; }
 
+// Decide one shuffle step, so the metadata queue and the player prepare and
+// consume the same item. A new list, selection or mode invalidates the draw.
+let upcomingDraw = null;
+function upcomingQueueIndex(manual = false) {
+  if (queue.length < 2 || qIdx < 0 || (!manual && repeatMode === 'one')) return -1;
+  if (shuffleOn) {
+    if (upcomingDraw?.list !== queue || upcomingDraw.index !== qIdx || upcomingDraw.size !== queue.length) {
+      const roll = Math.floor(Math.random() * (queue.length - 1));
+      upcomingDraw = {list:queue, index:qIdx, size:queue.length, next:roll >= qIdx ? roll+1 : roll};
+    }
+    return upcomingDraw.next;
+  }
+  if (!manual && repeatMode === 'off' && qIdx + 1 === queue.length) return -1;
+  return (qIdx + 1) % queue.length;
+}
+
+// Keep at most two short-lived catalogue replies, not audio data. A random
+// queue has only one committed draw. Do not guess its following selection.
+let nextAddresses = [], nextAudioTimer = 0, refreshedAddressFor = -1;
+const NEXT_AUDIO_TTL = 150000;
+function upcomingTracks() {
+  const next = upcomingQueueIndex();
+  if (next<0 || !queue[next]) return [];
+  const tracks = [queue[next]];
+  const after = (next+1) % queue.length;
+  if (!shuffleOn && queue.length>2 && after!==qIdx && (after || repeatMode==='all'))
+    tracks.push(queue[after]);
+  return tracks;
+}
+function discardNextAudio() {
+  clearTimeout(nextAudioTimer);
+  nextAudioTimer = 0;
+  nextAddresses.forEach(slot=>slot.controller.abort());
+  nextAddresses = [];
+}
+function canWarmAudio() {
+  return currentStream && !mediaOperation && !stallTimer && !activeAudio.paused &&
+    !activeAudio.ended && activeAudio.readyState >= 3 && AttuneTimeline.canPrefetch();
+}
+function scheduleNextAudio() {
+  if (nextAudioTimer || !currentStream) return;
+  nextAudioTimer = setTimeout(prepareNextAddress,420);
+}
+function freshAddress(slot, horizon=0) {
+  return slot.tier===mobPlayQual && Date.now()-slot.started+horizon<NEXT_AUDIO_TTL;
+}
+function prepareNextAddress() {
+  nextAudioTimer = 0;
+  if (!canWarmAudio()) return;
+  const planned = upcomingTracks();
+  nextAddresses = nextAddresses.filter(slot=>{
+    if (planned.includes(slot.track) && freshAddress(slot)) return true;
+    slot.controller.abort();
+    return false;
+  });
+  if (nextAddresses.some(slot=>!slot.settled)) return;
+  for (const track of planned) {
+    if (track.localUri || track.is_preview || nextAddresses.some(slot=>slot.track===track) ||
+        store.downloads.some(d=>d.localUri && d.id && d.id===track.id && d.source===track.source)) continue;
+    const slot = {track,tier:mobPlayQual,started:Date.now(),controller:new AbortController()};
+    slot.ticket = E.prepareAddress(track,slot.tier,slot.controller.signal);
+    if (!slot.ticket) continue;
+    nextAddresses.push(slot);
+    slot.ticket.result.then(data=>{
+      slot.settled = true;
+      slot.failed = !data;
+      // A skip can transfer this promise to the foreground while it is live.
+      if (nextAddresses.includes(slot) && !nextAudioTimer) prepareNextAddress();
+    });
+    break;
+  }
+}
+function takeNextAudio(track, signal) {
+  let ticket;
+  const planned = upcomingTracks();
+  nextAddresses = nextAddresses.filter(slot=>{
+    const original=slot.track;
+    const matches = original===track || track.id && track.id===original.id && track.source===original.source &&
+      trackKey(track)===trackKey(original) && track.duration_sec===original.duration_sec;
+    if (!slot.failed && freshAddress(slot)) {
+      if (!ticket && matches) {
+        ticket=slot.ticket;
+        if (!slot.settled) signal.addEventListener('abort',()=>slot.controller.abort(),{once:true});
+        return false;
+      }
+      if (planned.includes(original)) return true;
+    }
+    slot.controller.abort();
+    return false;
+  });
+  return ticket;
+}
+function resetUpcoming() {
+  upcomingDraw = null;
+  discardNextAudio();
+  scheduleNextAudio();
+  if (currentStream && !activeAudio.paused) warmMobileQueue();
+}
+function refreshWarmup() {
+  if (!canWarmAudio()) {
+    stopMetadataWarmup();
+    discardNextAudio();
+    return;
+  }
+  scheduleNextAudio();
+  warmMobileQueue();
+}
+document.addEventListener('visibilitychange', refreshWarmup);
+window.addEventListener('offline', refreshWarmup);
+window.addEventListener('online', refreshWarmup);
+navigator.connection?.addEventListener?.('change',refreshWarmup);
+window.matchMedia('(prefers-reduced-data: reduce)').addEventListener?.('change',refreshWarmup);
+
 function persistQueueSnapshot() {
   if (!queue.length) return;
   const start = Math.max(0, qIdx - 15);
@@ -2462,6 +2496,10 @@ async function upgradeCachedAudio(track, local, signal) {
 
 async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   if (idx < 0 || idx >= queue.length) return;
+  upcomingDraw = null;
+  clearTimeout(nextAudioTimer);
+  nextAudioTimer = 0;
+  if (!autoPlay || failedStream) discardNextAudio();
   deferredPlaybackStart = null;
   stopMetadataWarmup();
   clearStallWatch();
@@ -2480,7 +2518,6 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   reportPlayback('', position);
   $('#npDurTime').textContent = E.fmtSec(t.duration_sec || 0);
   if ($('#carDurTime')) $('#carDurTime').textContent = $('#npDurTime').textContent;
-  $('#plCmtCountBadge').textContent = '热评';
   endScrub();
   showMobileProgress(retryPosition, t.duration_sec);
   persistQueueSnapshot();
@@ -2507,10 +2544,14 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
       (d.id && d.id===t.id && d.source===t.source) &&
       d.song_name === t.song_name && d.singers === t.singers);
     const local = localStream(saved || t);
+    const ticket = nextAddresses.length ? takeNextAudio(t,job.signal) : null;
+    if (!active()) return;
     stream = local && saved ? await upgradeCachedAudio(t,local,job.signal) : local || await E.resolvePlayable(t, {
-      quality: mobPlayQual, signal: job.signal,
-      // NetEase has two independent delivery URLs for the same recording.
-      excludeIds: failedStream?.recording?.id && failedStream.recording.source !== 'netease_direct'
+      quality: mobPlayQual, signal: job.signal, ticket,
+      // Allow renewal of an expired prepared link and NetEase's second URL,
+      // but never retry the same recording after a confirmed short response.
+      excludeIds: failedStream?.recording?.id && (failedStream.clipped ||
+        !failedStream.prepared && failedStream.recording.source !== 'netease_direct')
         ? [failedStream.recording.id] : [],
       excludeUrls: [failedStream?.url, failedStream?.effectiveUrl].filter(Boolean),
     });
@@ -2541,14 +2582,16 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
       return;
     }
     if (stream && (!stream.local || !t.localUri) && !failedStream) {
-      toast('音频未就绪，正在重试同一首歌');
-      return playAt(idx, true, position, stream);
+      const clipped = error.code === 'PREVIEW';
+      toast(clipped ? '当前来源只有片段，正在查找同一首歌' : '音频未就绪，正在重试同一首歌');
+      return playAt(idx, true, position, {...stream,clipped});
     }
     currentStream = null;
     audioDirect.removeAttribute('src');
     audioDirect.load();
     syncMobPlayQualUI();
     const reason = t.localUri ? '无法读取本地文件' : navigator.onLine === false ? '网络未连接' :
+      error.code === 'PREVIEW' || failedStream?.clipped ? '暂未找到完整录音，已停在本曲' :
       /^(播放超时|音频加载|音频地址|解码失败|网络连接|音源仅返回)/.test(error.message) ? error.message :
       '当前网络未找到可用音源';
     reportPlayback(reason, position);
@@ -2572,9 +2615,28 @@ function finishPlaybackStart(request, t, stream, recovering) {
   store.history = [{ ...t, played_at:Math.floor(Date.now()/1000), _alts: undefined }, ...store.history.filter(x => trackKey(x) !== trackKey(t))].slice(0, 200);
   const primArtist = String(t.singers || '').split(/[\/、,&]/)[0].trim();
   if (primArtist && !recovering) store.artistStats[primArtist] = (store.artistStats[primArtist] || 0) + 1;
-  saveStore();
+  scheduleListeningSave();
   updateMediaSession(t);
+  scheduleNextAudio();
 }
+
+// The store includes every playlist. Keep its serialization off the first
+// audible frame and coalesce quick skips, flushing when Android backgrounds us.
+let listeningSavePending = false;
+function flushListeningSave() {
+  if (!listeningSavePending) return;
+  listeningSavePending = false;
+  saveStore();
+}
+function scheduleListeningSave() {
+  if (listeningSavePending) return;
+  listeningSavePending = true;
+  if (document.hidden) flushListeningSave();
+  else if (window.requestIdleCallback) window.requestIdleCallback(flushListeningSave,{timeout:1200});
+  else setTimeout(flushListeningSave,200);
+}
+window.addEventListener('pagehide',flushListeningSave);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushListeningSave();});
 
 // Keep the selected track's position through a quiet launch, cancellation or
 // resolution retry. A new selection resets it, as does successful playback.
@@ -2677,8 +2739,7 @@ function updateNowPlayingUI(t) {
   }
   $('#mpTitle').textContent = t.song_name || '音乐';
   syncMobilePlayLabel();
-  updateCoverAmbient(t);
-  $('#npQueueCount').textContent = queue.length ? String(queue.length) : '待播';
+  $('#npQueueBtn').setAttribute('aria-label', queue.length ? '待播清单，' + queue.length + ' 首' : '待播清单');
   syncCarNowPlaying(t);
   syncFavUI();
   syncDlUI();
@@ -2776,12 +2837,9 @@ function animateSwipeTransition(dir, cb) {
 function playNext(isAuto = false) {
   if (!queue.length) return;
   if (isAuto && repeatMode === 'one') { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
-  if (shuffleOn && queue.length > 1) {
-    let n; do { n = Math.floor(Math.random() * queue.length); } while (n === qIdx);
-    playAt(n, true); return;
-  }
-  if (isAuto && repeatMode === 'off' && qIdx + 1 >= queue.length) return;
-  playAt((qIdx + 1) % queue.length, true);
+  const next = upcomingQueueIndex(!isAuto);
+  if (next >= 0) playAt(next,true);
+  else if (queue.length===1 && (!isAuto || repeatMode==='all')) playAt(0,true);
 }
 
 function playPrev(forcePrevious = false) {
@@ -2806,13 +2864,21 @@ function updateMediaSession(t) {
 
 // Only horizontal movement belongs to the pager. Keep native vertical momentum
 // on lyrics and comments and let controls, text selections and seeking win.
-const swipeHint = $('#spSwipeHint');
-const hintKey = 'attune_mob_gesture_hint_v367';
-swipeHint.classList.toggle('hide', loadJSON(hintKey, false));
 function bindListenSwipe(view,index) {
   const body = index===0 ? $('#spStageCard') : index<3 ? view.querySelector('.fo-inner') : view;
-  let drag, skipClick = false;
+  let drag, frame = 0, skipClick = false;
+  function follow() {
+    frame = 0;
+    if (!drag) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      body.classList.add('following-drag');
+    }
+    body.style.transform = `translate3d(${drag.tx}px,${drag.ty}px,0)`;
+  }
   function reset() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
     if (drag?.moved) {
       body.style.removeProperty('transform');
       body.classList.remove('following-drag');
@@ -2838,11 +2904,9 @@ function bindListenSwipe(view,index) {
       pageMotion?.cancel();
     }
     if (quietMotion.matches) return;
-    drag.moved=true;
-    const x=drag.axis==='x'? Math.tanh(dx/175)*(index===2 && dx<0 ? 14 : 54) : 0;
-    const y=drag.axis==='y'? Math.tanh(dy/140)*32 : 0;
-    body.classList.add('following-drag');
-    body.style.transform=`translate3d(${x}px,${y}px,0)`;
+    drag.tx=drag.axis==='x'? Math.tanh(dx/175)*(index===2 && dx<0 ? 14 : 54) : 0;
+    drag.ty=drag.axis==='y'? Math.tanh(dy/140)*32 : 0;
+    if (!frame) frame=requestAnimationFrame(follow);
   });
   view.addEventListener('pointerup', e=>{
     if (!drag || drag.id!==e.pointerId) return;
@@ -2853,16 +2917,19 @@ function bindListenSwipe(view,index) {
     const threshold=e.timeStamp-stamp<175?32:52;
     if (axis==='x' && ax>=threshold && ax>ay*1.25) {
       if (index===3) { if (dx<0) closeQueueSheet(); }
-      else if (index===0 && dx>0) openQueueSheet();
+      else if (index===0 && dx>0) {
+        $('#stbDiscover').click();
+        if (!quietMotion.matches) {
+          pageMotion = $('#viewDiscover').animate?.(
+            [{transform:'translate3d(-28px,0,0)'},{transform:'translate3d(0,0,0)'}],
+            {duration:185,easing:'cubic-bezier(.2,.76,.25,1)'});
+        }
+      }
       else showListenPage(index+(dx<0?1:-1));
     } else if (axis==='y' && index===0 && ay>=50 && ay>ax*1.3 && queue.length) {
       if (dy<0) animateSwipeTransition('next',()=>playNext(false));
       else animateSwipeTransition('prev',()=>playPrev(true));
     } else return;
-    if (!swipeHint.classList.contains('hide')) {
-      swipeHint.classList.add('hide');
-      saveJSON(hintKey,true);
-    }
   });
   view.addEventListener('click',e=>{
     if (skipClick && e.detail) { e.preventDefault();e.stopPropagation(); }
@@ -2874,10 +2941,16 @@ function bindListenSwipe(view,index) {
 listenViews.forEach(bindListenSwipe);
 bindListenSwipe($('#queueSheet .queue-panel'),3);
 
-// Player Action Buttons & Mode Selector
+// Player Action Buttons
 $('#npFavBtn').onclick = () => toggleFavorite(curTrack());
-$('#npAddPlBtn').onclick = () => openAddToPlModal(curTrack());
-$('#npDlBtn').onclick = () => downloadMobileTrack(curTrack(), $('#npDlBtn'));
+$('#npAddPlBtn').onclick = () => {
+  $('#playerMoreModal').hidden = true;
+  openAddToPlModal(curTrack());
+};
+$('#npDlBtn').onclick = () => {
+  $('#playerMoreModal').hidden = true;
+  downloadMobileTrack(curTrack(), $('#npDlBtn'));
+};
 $('#npArtist').onclick = () => {
   const cur = curTrack();
   const ar = cur ? String(cur.singers || '').split(/[\/、,&]/)[0].trim() : '';
@@ -2890,52 +2963,8 @@ $('#npArtist').onclick = () => {
   runSearch();
 };
 
-const MODE_LABELS = { taste: '知音推荐', hot: '全网热榜', fav: '红心收藏', classic: '岁月怀旧', soar: '飙升新声' };
-function syncModeSelection() {
-  $('#playerModeBtn').setAttribute('aria-label', '听歌模式 · ' + (MODE_LABELS[playerMode] || MODE_LABELS.taste));
-  $$('#modePickList [data-pmode]').forEach(button => {
-    const selected = button.dataset.pmode === playerMode;
-    button.classList.toggle('active', selected);
-    button.setAttribute('aria-pressed', String(selected));
-  });
-}
-function openModeSelector() {
-  syncModeSelection();
-  $('#modeSelectModal').hidden = false;
-  if (document.activeElement === $('#playerModeBtn')) $('#modeSelectCloseBtn').focus({ preventScroll: true });
-}
-function closeModeSelector() {
-  const returnFocus = $('#modeSelectModal').contains(document.activeElement);
-  $('#modeSelectModal').hidden = true;
-  if (returnFocus) $('#playerModeBtn').focus({ preventScroll: true });
-}
-let modeRequest = 0;
-async function playModeChannel(mode, autoPlay = true) {
-  const selected = MODE_LABELS[mode] ? mode : 'taste';
-  const request = ++modeRequest;
-  const previousTrack = playReq;
-  if (!$('#modeSelectModal').hidden) closeModeSelector();
-  if (selected !== 'fav') toast(`正在加载「${MODE_LABELS[selected]}」…`);
-  const list = selected === 'fav' ? favPlaylist().tracks : await loadChart(selected, false);
-  if (request !== modeRequest || previousTrack !== playReq) return;
-  if (!list?.length) {
-    toast(selected === 'fav' ? '收藏还是空的，先为喜欢的歌点亮红心吧' : '暂时没有可用曲目，请稍后重试');
-    return;
-  }
-  // Keep the current queue and label intact if the new channel did not load.
-  playerMode = selected;
-  localStorage.setItem('attune_mob_pmode', playerMode);
-  syncModeSelection();
-  startQueue(list, 0, autoPlay);
-  switchTab('player');
-}
-$('#playerModeBtn').onclick = openModeSelector;
-$('#modeSelectCloseBtn').onclick = closeModeSelector;
-$('#modeSelectBg').onclick = closeModeSelector;
-$$('#modePickList [data-pmode]').forEach(b => { b.onclick = () => playModeChannel(b.dataset.pmode, true); });
-syncModeSelection();
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && (!$('#modeSelectModal').hidden || listenPage || $('#queueSheet').classList.contains('open'))) {
+  if (event.key === 'Escape' && (listenPage || $('#queueSheet').classList.contains('open'))) {
     event.preventDefault();
     window.__attuneHandleBack();
   }
@@ -2964,11 +2993,6 @@ function syncRecordVisibility() {
 document.addEventListener('visibilitychange', syncRecordVisibility);
 syncRecordVisibility();
 
-AttuneSurface.bind(() => {
-  applyTheme(curTheme);
-  updateCoverAmbient(curTrack());
-});
-
 // More Options Sheet (Shuffle, Repeat, Sleep Timer, Copy)
 $('#plMoreMenuBtn').onclick = () => {
   const cur = curTrack();
@@ -2980,6 +3004,7 @@ $('#playerMoreBg').onclick = () => { $('#playerMoreModal').hidden = true; };
 
 $('#npShuffleBtn').onclick = () => {
   shuffleOn = !shuffleOn;
+  resetUpcoming();
   $('#npShuffleBtn').textContent = shuffleOn ? '随机播放：开' : '随机播放：关';
   if ($('#carShuffleBtn')) $('#carShuffleBtn').classList.toggle('on', shuffleOn);
   toast(shuffleOn ? '已开启随机播放' : '已关闭随机播放');
@@ -2987,6 +3012,7 @@ $('#npShuffleBtn').onclick = () => {
 $('#npRepeatBtn').onclick = () => {
   const order = ['all', 'one', 'off'];
   repeatMode = order[(order.indexOf(repeatMode) + 1) % order.length];
+  resetUpcoming();
   const txt = { all: '列表循环', one: '单曲循环', off: '顺序播放' }[repeatMode];
   $('#npRepeatBtn').textContent = `循环：${txt}`;
   toast(`循环模式：${txt}`);
@@ -3018,7 +3044,7 @@ $('#pmoreCopySongBtn').onclick = () => {
 // Audio Events, Listening Duration Meter & Seek Bar
 let seeking = false;
 let lastDurationTickAt = 0;
-function recoverInterruptedTrack() {
+function recoverInterruptedTrack(clipped = false) {
   if (!curTrack() || !currentStream || mediaOperation) return;
   clearStallWatch();
   const position = activeAudio.currentTime || 0;
@@ -3030,15 +3056,18 @@ function recoverInterruptedTrack() {
     return;
   }
   toast('播放中断，正在从原位置继续');
-  return playAt(qIdx, true, position, currentStream);
+  return playAt(qIdx, true, position, clipped ? {...currentStream,clipped:true} : currentStream);
 }
 function watchBuffering() {
   if (stallTimer || mediaOperation || !currentStream || activeAudio.paused || activeAudio.ended) return;
+  stopMetadataWarmup();
+  discardNextAudio();
   const stream = currentStream, position = activeAudio.currentTime;
   stallTimer = setTimeout(() => {
     stallTimer = 0;
     if (currentStream !== stream || mediaOperation || activeAudio.paused || activeAudio.ended || seeking) return;
     if (Math.abs(activeAudio.currentTime - position) < .1) recoverInterruptedTrack();
+    else refreshWarmup();
   }, 8000);
 }
 audioDirect.addEventListener('waiting', watchBuffering);
@@ -3052,6 +3081,7 @@ audioDirect.addEventListener('playing', () => {
   if (audioDirect.paused) return;
   if (currentStream) reportPlayback();
   clearStallWatch(); lastDurationTickAt = Date.now(); syncPlayButtons(true);
+  scheduleNextAudio();
 });
 audioDirect.addEventListener('pause', () => { clearStallWatch(); lastDurationTickAt = 0; syncPlayButtons(false); });
 audioDirect.addEventListener('ended', () => {
@@ -3061,10 +3091,10 @@ audioDirect.addEventListener('ended', () => {
   clearStallWatch();
   lastDurationTickAt = 0;
   syncPlayButtons(false);
-  const expected = currentStream.recording?.duration_sec || curTrack()?.duration_sec;
   const end = audioDirect.currentTime || 0;
-  if (end + 2 < audioDirect.duration || (!curTrack()?.is_preview && expected >= 90 && end <= 61)) {
-    recoverInterruptedTrack();
+  const clipped = !currentStream.local && E.truncatedAudio(curTrack(),end,currentStream.recording);
+  if (end + 2 < audioDirect.duration || clipped || audioDirect.error) {
+    recoverInterruptedTrack(clipped);
     return;
   }
   playNext(true);
@@ -3083,6 +3113,17 @@ audioDirect.addEventListener('loadedmetadata', () => {
 
 });
 audioDirect.addEventListener('timeupdate', () => {
+  // Reserve a few seconds for decoder startup, accounting for slow playback.
+  // A loop or a burst of timeupdate events must not repeatedly renew URLs.
+  const remaining = audioDirect.duration - audioDirect.currentTime;
+  if (remaining>0 && remaining<=25 && refreshedAddressFor!==playReq && nextAddresses.length && canWarmAudio()) {
+    const horizon = 4000 + 1000 * remaining / playSpeed;
+    if (nextAddresses.some(slot=>!freshAddress(slot,horizon))) {
+      refreshedAddressFor = playReq;
+      nextAddresses = nextAddresses.filter(slot=>freshAddress(slot,horizon));
+      scheduleNextAudio();
+    }
+  }
   if (!audioDirect.paused && lastDurationTickAt > 0) {
     const now = Date.now();
     const delta = (now - lastDurationTickAt) / 1000;
@@ -3091,7 +3132,7 @@ audioDirect.addEventListener('timeupdate', () => {
       const hr = new Date().getHours();
       store.hourStats[hr] = (store.hourStats[hr] || 0) + delta;
       lastDurationTickAt = now;
-      if (Math.floor(store.listenSeconds) % 15 === 0) saveStore();
+      if (Math.floor(store.listenSeconds) % 15 === 0) scheduleListeningSave();
     } else if (delta >= 15) {
       lastDurationTickAt = now;
     }
@@ -3168,7 +3209,7 @@ function closeQueueSheet() {
 }
 function renderQueueList() {
   if ($('#queueTitle')) $('#queueTitle').textContent = `待播清单 (${queue.length})`;
-  $('#npQueueCount').textContent = queue.length ? String(queue.length) : '待播';
+  $('#npQueueBtn').setAttribute('aria-label', queue.length ? '待播清单，' + queue.length + ' 首' : '待播清单');
   queueObserver?.disconnect();
   queueObserver=null;
   const ul = $('#queueList');
@@ -3211,7 +3252,6 @@ function showEmptyQueue() {
   $('#mpTitle').textContent = '音乐';
   $('#npDurTime').textContent = '0:00';
   if ($('#carDurTime')) $('#carDurTime').textContent = '0:00';
-  $('#plCmtCountBadge').textContent = '热评';
   showMobileProgress(0, 0);
   clearMobileLyrics();
   syncRowHighlight();
@@ -3219,6 +3259,8 @@ function showEmptyQueue() {
   syncMobPlayQualUI();
 }
 $('#queueClearBtn').onclick = () => {
+  upcomingDraw = null;
+  discardNextAudio();
   stopMetadataWarmup();
   deferredPlaybackStart = null;
   ++commentRequest;
@@ -3351,9 +3393,29 @@ function requestMobileLyrics(track,force=false) {
 function mobileCommentKey(track) {
   return JSON.stringify([lyricRecordingKey(track),trackKey(track)]);
 }
-function requestMobileComments(track,force=false,low=false) {
-  return mobileComments.read(mobileCommentKey(track),
-    ()=>(E.fetchAllComments || E.fetchNetEaseComments)({...track},{background:low}),force);
+// Serve an in-progress prefetch to the comments screen without starting a
+// second pair of searches. Only completed responses enter the longer cache.
+const pendingComments = new Map();
+function requestMobileComments(track,force=false,low=false,onPartial) {
+  const key = mobileCommentKey(track);
+  const task = mobileComments.read(key,()=>{
+    const state = {};
+    pendingComments.set(key,state);
+    const publish = preview => {
+      if (pendingComments.get(key)!==state) return;
+      state.preview=preview;
+      state.receive?.(preview);
+    };
+    return Promise.resolve().then(()=>
+      (E.fetchAllComments || E.fetchNetEaseComments)({...track},{background:low,onPartial:publish})
+    ).finally(()=>{ if (pendingComments.get(key)===state) pendingComments.delete(key); });
+  },force);
+  const state=pendingComments.get(key);
+  if (state && onPartial) {
+    state.receive=onPartial;
+    if (state.preview) onPartial(state.preview);
+  }
+  return task;
 }
 const mobileMetadata = AttuneTimeline.prefetcher({
   mobile:true,
@@ -3369,10 +3431,22 @@ function warmMobileQueue() {
   stopMetadataWarmup();
   const list=queue, index=qIdx, request=playReq;
   const current=()=>list===queue && index===qIdx && request===playReq &&
-    !activeAudio.paused && repeatMode!=='one' && AttuneTimeline.canPrefetch();
+    !activeAudio.paused && AttuneTimeline.canPrefetch();
+  const ready=()=>current() && !mediaOperation && !stallTimer && activeAudio.readyState>=3;
   metadataTimer = setTimeout(()=>{
-    if (current()) mobileMetadata.schedule(list,index,{loop:repeatMode==='all',current});
-  },1000);
+    if (!ready()) return;
+    const t=currentStream?.recording || selectedSource || list[index];
+    if (!t) return;
+    // Never let a slow current song hold the sole metadata slot for its successor.
+    requestMobileComments(t,false,true).catch(()=>{});
+    metadataTimer=setTimeout(()=>{
+      if (!ready() || repeatMode==='one') return;
+      const planned=[list[index],...upcomingTracks()];
+      if (planned.length===1) return;
+      const valid=()=>current() && repeatMode!=='one' && list[upcomingQueueIndex()]===planned[1];
+      mobileMetadata.schedule(planned,0,{current:valid});
+    },600);
+  },360);
 }
 activeAudio.addEventListener('playing',warmMobileQueue);
 
@@ -3386,9 +3460,12 @@ function followPlayingRecording(refresh = false) {
   } else syncLyrics(mobilePlaybackTime(), true);
 }
 
-function setMobileLyricLines(main, sub) {
-  $('#npLrc1').textContent = main;
-  $('#npLrc2').textContent = sub;
+function setMobileLyricLines(main, sub, state='ready') {
+  // The external overlay needs the title during intros. On the main player
+  // it is already visible, so only show a lyric preview when available.
+  $('#npLiveLrc').dataset.state = state;
+  $('#npLrc1').textContent = state==='ready' ? main : '';
+  $('#npLrc2').textContent = state==='ready' ? sub : state==='intro' ? lrcLines[0]?.text || '' : '';
   if ($('#carLrc1')) $('#carLrc1').textContent = main;
   if ($('#carLrc2')) $('#carLrc2').textContent = sub;
   deskLine1 = main; deskLine2 = sub;
@@ -3401,7 +3478,7 @@ function clearMobileLyrics() {
   lyricScrollPausedUntil = 0;
   $('#npLrcScroll').scrollTop = 0;
   $('#npLrcScroll').replaceChildren();
-  setMobileLyricLines(curTrack()?.song_name || '', curTrack()?.singers || '');
+  setMobileLyricLines(curTrack()?.song_name || '', curTrack()?.singers || '', 'waiting');
 }
 
 async function loadLyrics(track, reqId, force=false) {
@@ -3412,8 +3489,6 @@ async function loadLyrics(track, reqId, force=false) {
   lyricDuration = Number(track.duration_sec) || 0;
   clearMobileLyrics();
   const request = lyricRequest;
-  $('#npLrc1').textContent = track.song_name || '同步歌词';
-  $('#npLrc2').textContent = '正在匹配歌词';
   $('#npLrc1').style.setProperty('--k-pct', '100%');
   $('#npLrcScroll').innerHTML = `<div class="empty-box"><span class="spin"></span>正在匹配同步歌词…</div>`;
   const res = await requestMobileLyrics(track,force).catch(() => ({ lrc: '', tlyric: '' }));
@@ -3422,33 +3497,35 @@ async function loadLyrics(track, reqId, force=false) {
   const box = $('#npLrcScroll');
   if (!lrcLines.length) {
     box.innerHTML = `<div class="empty-box">纯音乐或暂未收录同步歌词</div>`;
-    $('#npLrc1').textContent = '暂无同步歌词';
-    $('#npLrc2').textContent = '展开后可重新匹配';
+    $('#npLiveLrc').dataset.state = 'empty';
+    $('#npLrc2').textContent = '暂无同步歌词';
     return;
   }
-  box.innerHTML = '';
+  // One DOM update and one listener, even for long bilingual transcripts.
+  box.innerHTML = lrcLines.map((line,i) =>
+    `<div class="np-lrc-line" data-i="${i}"><span class="ml-txt">${esc(line.text)}</span>` +
+    (line.sub ? `<span class="sub">${esc(line.sub)}</span>` : '') + '</div>'
+  ).join('');
   if (!activeAudio.paused) startMobKaraokeLoop();
-  let lastTapIdx = -1, lastTapTs = 0;
-  lrcLines.forEach((l, i) => {
-    const d = document.createElement('div');
-    d.className = 'np-lrc-line'; d.dataset.i = i;
-    d.innerHTML = `<span class="ml-txt">${esc(l.text)}</span>` + (l.sub ? `<span class="sub">${esc(l.sub)}</span>` : '');
-    d.onclick = () => {
-      const now = Date.now();
-      if (lastTapIdx === i && (now - lastTapTs) < 380) {
-        lastTapIdx = -1; lastTapTs = 0;
-        if (isFinite(activeAudio.duration)) {
-          activeAudio.currentTime = Math.max(0, l.t - lrcOffset);
-          toast('已跳至该句歌词');
-        }
-      } else {
-        lastTapIdx = i; lastTapTs = now;
-      }
-    };
-    box.appendChild(d);
-  });
   syncLyrics(mobilePlaybackTime(), true);
 }
+
+let lastLyricTap;
+$('#npLrcScroll').addEventListener('click', event => {
+  const row = event.target.closest('.np-lrc-line');
+  const line = row && lrcLines[Number(row.dataset.i)];
+  if (!line) return;
+  const time = performance.now();
+  if (lastLyricTap?.row !== row || time - lastLyricTap.time >= 380) {
+    lastLyricTap = {row,time};
+    return;
+  }
+  lastLyricTap = null;
+  if (Number.isFinite(activeAudio.duration)) {
+    activeAudio.currentTime = Math.max(0, line.t - lrcOffset);
+    toast('已跳至该句歌词');
+  }
+});
 
 let mobKaraokeRaf = 0;
 function updateMobKaraokeSweep(c) {
@@ -3488,7 +3565,7 @@ function syncLyrics(sec, instant = false) {
   if (line) {
     setMobileLyricLines(line.text, line.sub || next?.text || '');
   } else {
-    setMobileLyricLines(curTrack()?.song_name || '前奏', curTrack()?.singers || '');
+    setMobileLyricLines(curTrack()?.song_name || '前奏', curTrack()?.singers || '', 'intro');
     $('#npLrc1').style.setProperty('--k-pct', '100%');
     $('#npLrcScroll').scrollTop = 0;
   }
@@ -3504,13 +3581,16 @@ for (const type of ['touchmove', 'wheel']) {
 }
 function scrollActiveLyric(instant) {
   const box = $('#npLrcScroll');
-  if (!box) return;
+  if (!box || $('#fullLyricsOverlay').hidden) {
+    updateMobKaraokeSweep(activeAudio.currentTime || 0);
+    return;
+  }
   box.querySelectorAll('.np-lrc-line.active').forEach(n => { n.classList.remove('active'); n.style.removeProperty('--k-pct'); });
   if (lrcActive < 0) return;
-  const node = box.querySelector(`.np-lrc-line[data-i="${lrcActive}"]`);
+  const node = box.children[lrcActive];
   if (node) {
     node.classList.add('active');
-    if (!$('#fullLyricsOverlay').hidden && (instant || Date.now() > lyricScrollPausedUntil)) {
+    if (instant || Date.now() > lyricScrollPausedUntil) {
       const br = box.getBoundingClientRect(), nr = node.getBoundingClientRect();
       const top = Math.max(0, box.scrollTop + (nr.top - br.top) - box.clientHeight * 0.36 + nr.height / 2);
       box.scrollTo({ top, behavior: instant || quietMotion.matches ? 'auto' : 'smooth' });
@@ -3684,7 +3764,12 @@ function renderMobComments(track) {
   let html = '';
   if (hot.length) html += hot.map(c => renderCard(c, mobCmtPlat === 'all')).join('');
   if (latest.length) html += latest.map(c => renderCard(c, mobCmtPlat === 'all')).join('');
-  if (!html) html = `<div class="empty-box">暂未匹配到网友热评，可在下方写下感悟记入「我的评论」</div>`;
+  if (data.pending) $('#npCmtMeta').textContent += ' · 正在补齐';
+  if (!html) {
+    const msg=data.pending ? '正在获取该平台的评论…' : data.ok===false ?
+      '暂未取得评论，可点右上角刷新重试' : '暂未匹配到网友热评，可在下方写下感悟记入「我的评论」';
+    html=`<div class="empty-box">${msg}</div>`;
+  }
   box.innerHTML = html;
   const comments=[...hot,...latest];
   box.querySelectorAll('[data-mlike]').forEach((btn,index) => {
@@ -3744,7 +3829,7 @@ async function loadComments(track, force = false) {
   const key = mobileCommentKey(recording), request = ++commentRequest;
   // Returning from lyrics preserves scroll and text selection on the same
   // recording. Liked hearts update in place even while the page is hidden.
-  if (!force && key === lastCmtKey && mobCmtData && mobileComments.get(key)) {
+  if (!force && key === lastCmtKey && mobCmtData && !mobCmtData.pending && mobileComments.get(key)) {
     if (mobCmtPlat==='mine') renderMobComments(track);
     return;
   }
@@ -3754,13 +3839,28 @@ async function loadComments(track, force = false) {
     $('#npCmtMeta').textContent = '正在加载评论…';
     $('#npCmtList').innerHTML = '<div class="empty-box"><span class="spin"></span></div>';
   }
-  const res = await requestMobileComments(recording,force).catch(() => ({comments: [], total: 0}));
-  if (request !== commentRequest || track!==curTrack() ||
-      key !== mobileCommentKey(currentStream?.recording || selectedSource || track)) return;
-  mobCmtData = res;
-  const tot = commentCount(res);
-  if ($('#plCmtCountBadge')) $('#plCmtCountBadge').textContent = tot >= 10000 ? `${(tot / 10000).toFixed(1)}万` : (tot > 0 ? String(tot) : '热评');
-  renderMobComments(track);
+  function accept(res) {
+    if (request !== commentRequest || track!==curTrack() ||
+        key !== mobileCommentKey(currentStream?.recording || selectedSource || track)) return;
+    const box=$('#npCmtList');
+    const previous=mobCmtData;
+    mobCmtData=res;
+    if (mobCmtPlat==='mine') return;
+    // Avoid moving text already being read when the second service responds.
+    const preserve=previous?.pending && mobCmtPlat==='all' && box.scrollTop>8;
+    if (preserve) {
+      const seen=new Set([...(previous.hot||[]),...(previous.latest||[])].map(c=>c.id));
+      mobCmtData={...res,hot:[...(previous.hot||[]),...(previous.latest||[]),
+        ...(res.hot||[]).filter(c=>!seen.has(c.id))],latest:(res.latest||[]).filter(c=>!seen.has(c.id))};
+    }
+    const scroll=box.scrollTop;
+    renderMobComments(track);
+    if (previous?.pending) box.scrollTop=scroll;
+  }
+  const result=await requestMobileComments(recording,force,false,accept)
+    .catch(()=>({ok:false,hot:[],latest:[],total:0}));
+  accept(result);
+
 }
 $('#npCmtReload').onclick = () => {
   if (mobCmtPlat === 'mine') { renderMobComments(curTrack()); return; }
