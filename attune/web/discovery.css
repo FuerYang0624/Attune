@@ -194,3 +194,13 @@
   #searchForm { min-height: 52px; }
   :is(#searchResultsWrap,#chartsResultsWrap,#dailyResultsWrap) .row-icon-btn { opacity: 1; min-height: 36px; }
 }
+
+@media(min-width:881px) {
+  #searchForm,#allSourcesBtn {height:46px;border-radius:14px}
+  #searchForm input {font-size:14.5px}
+  #searchForm input::placeholder {color:var(--muted);opacity:1}
+  #searchForm:focus-within {box-shadow:0 0 0 2px var(--accent-soft);border-color:var(--accent-ring)}
+  #searchScope button {height:32px;min-width:54px}
+  #searchForm .search-go {width:34px;height:34px;border-radius:10px}
+  #searchForm .search-go .sf {width:18px;height:18px;stroke-width:1.8}
+}

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Soda-Inspired Minimalist Controller v3.6.2
+   Attune · 知音 Mobile Soda-Inspired Minimalist Controller v3.6.3
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '3.6.2';
+let APP_VERSION = '3.6.3';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -160,6 +160,9 @@ let curTheme = localStorage.getItem('attune_mob_theme') || 'dark';
 function applyTheme(t) {
   curTheme = THEME_META_COLOR[t] ? t : 'dark';
   document.documentElement.setAttribute('data-theme', curTheme);
+  if (Native?.setSystemBars) {
+    Native.setSystemBars({light:['light','mist_blue','jade_tide','silk_dawn'].includes(curTheme)}).catch(() => {});
+  }
   localStorage.setItem('attune_mob_theme', curTheme);
   const mc = $('#metaThemeColor');
   if (mc) mc.setAttribute('content', THEME_META_COLOR[curTheme] || '#121524');
@@ -250,18 +253,21 @@ function seedTintFromText(str) {
   return palettes[h % palettes.length];
 }
 
+let ambientCoverKey = null;
 function updateCoverAmbient(track) {
   const url = (track && track.cover_url) || '';
+  const key = url || track?.song_name || 'Attune';
+  if (ambientCoverKey === key) return;
+  ambientCoverKey = key;
   const fallbackRgb = seedTintFromText((track && track.song_name) || 'Attune');
   document.documentElement.style.setProperty('--cover-tint', fallbackRgb.join(', '));
-  const wash = $('#bgCoverWash');
   const flBg = $('#flAmbientBg');
-  if (wash) wash.style.backgroundImage = url ? `url("${url}")` : 'none';
   if (flBg) flBg.style.backgroundImage = url ? `url("${url}")` : 'none';
   if (!url) return;
   const img = new Image();
   img.crossOrigin = 'Anonymous';
   img.onload = () => {
+    if (ambientCoverKey !== key) return;
     try {
       const c = document.createElement('canvas');
       c.width = 16; c.height = 16;
@@ -337,6 +343,7 @@ function renderDeskLrcControls() {
   if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').textContent = deskLrc.enabled ? '横排桌面词：开' : '横排桌面词：关';
   if ($('#npDeskLrcLockBtn')) {
     $('#npDeskLrcLockBtn').hidden = !deskLrc.enabled;
+    $('#npDeskLrcLockBtn').setAttribute('aria-label', deskLrc.locked ? '解锁桌面歌词' : '锁定桌面歌词');
     $('#npDeskLrcLockBtn').innerHTML = deskLrc.locked ? ICON_LOCK : ICON_UNLOCK;
   }
   $$('#mobDeskLrcMode button').forEach(b => b.classList.toggle('active', (b.dataset.mlrcMode === 'double') === deskLrc.doubleLine));
@@ -350,7 +357,7 @@ function renderDeskLrcControls() {
 async function pushDeskLrcState() {
   renderDeskLrcControls();
   const l1 = deskLine1 || (curTrack() ? curTrack().song_name : 'Attune · 知音');
-  const l2 = deskLrc.doubleLine ? (deskLine2 || (curTrack() ? curTrack().singers : '')) : '';
+  const l2 = deskLine2 || curTrack()?.singers || '';
   if (Native && typeof Native.setDesktopLyrics === 'function') {
     $('#inAppDeskLrc').hidden = true;
     try {
@@ -358,14 +365,26 @@ async function pushDeskLrcState() {
         visible: deskLrc.enabled, line1: l1, line2: l2, doubleLine: deskLrc.doubleLine,
         fontSize: deskLrc.fontSize, subScale: deskLrc.subScale / 100, lineSpacing: deskLrc.lineSpacing,
         color: deskLrc.color, locked: deskLrc.locked,
+        offsetSeconds: lrcOffset, recordingKey: lyricRecording, revision: deskLrc.revision || 0,
       });
       if (deskLrc.enabled && res && res.needPermission) {
         deskLrc.enabled = false; saveDeskLrc(); renderDeskLrcControls();
         toast('请在系统设置中允许 Attune「显示在其他应用上层」');
-        Native.requestOverlayPermission().catch(() => {});
+        return false;
       }
-    } catch {}
-    return;
+      if (res && Number(res.revision) > (deskLrc.revision || 0)) {
+        applyFloatingLyricsChange(res);
+      } else if (deskLrc.enabled && res?.ok === false && !(res.revision < (deskLrc.revision || 0))) {
+        throw new Error('overlay unavailable');
+      }
+    } catch {
+      if (deskLrc.enabled) {
+        deskLrc.enabled = false; saveDeskLrc(); renderDeskLrcControls();
+        toast('悬浮歌词未打开，请检查系统悬浮窗权限');
+      }
+      return false;
+    }
+    return true;
   }
   const box = $('#inAppDeskLrc');
   box.hidden = !deskLrc.enabled;
@@ -389,12 +408,13 @@ async function toggleMobileDeskLrc() {
       }
     } catch {}
   }
-  deskLrc.enabled = !deskLrc.enabled; saveDeskLrc(); await pushDeskLrcState();
+  deskLrc.enabled = !deskLrc.enabled; saveDeskLrc();
+  if (await pushDeskLrcState() === false) return;
   toast(deskLrc.enabled ? '已开启横排桌面悬浮歌词' : '已关闭桌面歌词');
 }
 function toggleMobileDeskLrcLock() {
   deskLrc.locked = !deskLrc.locked; saveDeskLrc(); pushDeskLrcState();
-  toast(deskLrc.locked ? '桌面歌词已锁定触摸穿透' : '桌面歌词已解锁，可上下拖动调位置');
+  toast(deskLrc.locked ? '已开启触摸穿透，轻点边缘小锁可解锁' : '轻点歌词调样式，拖动可移动');
 }
 if ($('#mobDeskLrcToggle')) $('#mobDeskLrcToggle').onclick = toggleMobileDeskLrc;
 if ($('#npDeskLrcBtn')) $('#npDeskLrcBtn').onclick = toggleMobileDeskLrc;
@@ -514,6 +534,7 @@ $('#fcCloseBtn').onclick = closeFullComments;
 
 let lastBackPressAt = 0;
 window.__attuneHandleBack = window.__lyraHandleBack = function () {
+  if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
   if ($('#mobFxSheet').hasAttribute('open')) { closeFxSheet(); return true; }
   if (window.AttuneGallery?.back?.()) return true;
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
@@ -857,7 +878,7 @@ function toggleFavorite(t) {
 // Annual chart metadata is local. Sliding through years or refreshing cards
 // never resolves media. Only an explicit play action creates a queue.
 function initYearDeck() {
-  window.AttuneTimeline.mount({mobile:true,play(tracks,i) {
+  window.AttuneTimeline.mount({mobile:true,prefetch:mobileMetadata.schedule,play(tracks,i) {
     startQueue(tracks,i,true);
     switchTab('player');
   }});
@@ -991,6 +1012,7 @@ function initDiscoveryMoments() {
       const comment = comments[index];
       $('#momentByline').textContent = [comment.user, comment.platform_label].filter(Boolean).join(' · ');
       $('#momentQuote').textContent = comment.content.trim();
+      renderReviewLike($('#momentLike'), track, comment, toast);
     };
     $('#momentAnother').hidden = comments.length === 1;
     $('#momentAnother').onclick = () => { index = (index + 1) % comments.length; render(); };
@@ -1871,6 +1893,7 @@ function syncMobPlayQualUI() {
   const live = currentStream;
   const label = live ? MOB_PQ_LABELS[live.quality] || '待确认' : '音质';
   for (const btn of [$('#npPlayQualBtn'), $('#carQualBtn')]) {
+    btn.dataset.quality = live?.quality || '';
     btn.classList.toggle('is-hires', live?.verifiedLossless === true);
     btn.textContent = label;
     btn.title = qualityDescription(live);
@@ -1929,34 +1952,64 @@ function playWithDeadline(job) {
 
 // Bind metadata, errors and seek to this operation only. A stale listener from
 // the previous song must never seek or resume the next one.
-function loadMediaSource(url, position, job) {
+// Prefer an opaque same-origin stream on Android. Route setup is optional
+// on the web or during app upgrades; never buffer a whole track as base64.
+async function openPlaybackStream(stream, position, job) {
+  const direct = stream.effectiveUrl || stream.url;
+  if (!stream.local && /^https?:\/\//i.test(direct) && Native?.openAudioRoute) {
+    let timeout;
+    try {
+      const route = await Promise.race([
+        Native.openAudioRoute({url:direct}),
+        new Promise(resolve => { timeout=setTimeout(()=>resolve(null), 1200); }),
+      ]);
+      if (job.signal.aborted) throw new DOMException('已取消','AbortError');
+      if (route?.url) {
+        await loadMediaSource(route.url,position,job);
+        return;
+      }
+    } catch (e) {
+      if (job.signal.aborted || e.code === 'PREVIEW') throw e;
+    } finally { clearTimeout(timeout); }
+  }
+  if (job.signal.aborted) throw new DOMException('已取消','AbortError');
+  return loadMediaSource(direct,position,job);
+}
+
+function loadMediaSource(url, position, job, element = audioDirect) {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       clearTimeout(timer);
-      audioDirect.removeEventListener('loadedmetadata', ready);
-      audioDirect.removeEventListener('error', failed);
+      element.removeEventListener('loadedmetadata', ready);
+      element.removeEventListener('error', failed);
       job.signal.removeEventListener('abort', failed);
     };
-    const failed = () => { cleanup(); reject(new Error('音频加载失败')); };
+    const failed = () => {
+      cleanup();
+      if (job.signal.aborted) return reject(new DOMException('已取消','AbortError'));
+      const code = element.error?.code;
+      const message = code===3 ? '解码失败' : code===4 ? '音频地址或格式不可用' : code===2 ? '网络连接中断' : '音频加载超时';
+      reject(new Error(message));
+    };
     const ready = () => {
       cleanup();
-      const duration = audioDirect.duration;
-      if (!curTrack()?.is_preview && curTrack()?.duration_sec >= 90 && duration > 0 && duration <= 61) {
-        reject(new Error('音源仅返回片段'));
+      const duration = element.duration;
+      if (element === audioDirect && !curTrack()?.is_preview && curTrack()?.duration_sec >= 90 && duration > 0 && duration <= 61) {
+        reject(Object.assign(new Error('音源仅返回片段'),{code:'PREVIEW'}));
         return;
       }
       if (position > 0 && position < duration - .5) {
-        try { audioDirect.currentTime = position; } catch {}
+        try { element.currentTime = position; } catch {}
       }
       resolve();
     };
     const timer = setTimeout(failed, 7500);
     job.signal.addEventListener('abort', failed, { once: true });
-    audioDirect.addEventListener('error', failed);
-    audioDirect.addEventListener('loadedmetadata', ready);
-    audioDirect.src = url;
-    audioDirect.playbackRate = playSpeed;
-    audioDirect.load();
+    element.addEventListener('error', failed);
+    element.addEventListener('loadedmetadata', ready);
+    element.src = url;
+    element.playbackRate = element === audioDirect ? playSpeed : 1;
+    element.load();
   });
 }
 
@@ -1987,11 +2040,11 @@ async function switchStream(alt = null) {
       return;
     }
     // Sample the position after resolving so the old stream can keep playing.
-    position = audioDirect.currentTime || 0;
-    resume = !audioDirect.paused;
+    position = audioDirect.currentTime || retryPosition;
+    resume = !audioDirect.paused || Boolean(alt && (!previous || !$('#playbackNotice').hidden));
     replaced = true;
     job.commit = new Promise(resolve => { job.settled = resolve; });
-    await loadMediaSource(stream.url, position, job);
+    await openPlaybackStream(stream, position, job);
     if (!active()) return;
     if (resume) await playWithDeadline(job);
     if (!active()) return;
@@ -2001,12 +2054,13 @@ async function switchStream(alt = null) {
     cur._resolvedSource = stream.sourceLabel;
     updateNowPlayingUI(cur);
     followPlayingRecording();
+    reportPlayback();
     toast(stream.sourceLabel + ' · ' + qualityDescription(stream));
   } catch {
     if (!active()) return;
     if (previous && replaced) {
       try {
-        await loadMediaSource(previous.url, position, job);
+        await openPlaybackStream(previous, position, job);
         if (resume && active()) await playWithDeadline(job);
       } catch {
         if (!active()) return;
@@ -2138,17 +2192,19 @@ function localStream(track) {
 
 async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   if (idx < 0 || idx >= queue.length) return;
+  stopMetadataWarmup();
   clearStallWatch();
   recoveredOnce = Boolean(failedStream);
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
-  qIdx = idx; lrcOffset = 0;
+  qIdx = idx;
   $('#mobAltSrcModal').hidden = true;
   currentStream = selectedSource = null;
   mobTrackStartedAt = Date.now();
   const reqId = ++playReq;
   const t = queue[idx];
   delete t._resolvedSource;
+  reportPlayback();
   $('#npCurTime').textContent = '0:00';
   $('#npDurTime').textContent = E.fmtSec(t.duration_sec || 0);
   $('#plCmtCountBadge').textContent = '热评';
@@ -2172,32 +2228,31 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   const active = () => reqId === playReq && !job.signal.aborted;
   let stream = null;
   try {
-    const local = localStream(t);
+    // A recording previously downloaded to this device remains playable
+    // without a connection. Never promote an arbitrary URI from a shared list.
+    const saved = !t.localUri && !failedStream && store.downloads.find(d => d.localUri &&
+      (d.id && d.id===t.id && d.source===t.source) &&
+      d.song_name === t.song_name && d.singers === t.singers);
+    const local = localStream(saved || t);
     stream = local || await E.resolvePlayable(t, {
       quality: mobPlayQual, signal: job.signal,
-      excludeIds: failedStream?.recording?.id ? [failedStream.recording.id] : [],
-      excludeUrls: failedStream?.url ? [failedStream.url] : [],
+      // NetEase has two independent delivery URLs for the same recording.
+      excludeIds: failedStream?.recording?.id && failedStream.recording.source !== 'netease_direct'
+        ? [failedStream.recording.id] : [],
+      excludeUrls: [failedStream?.url, failedStream?.effectiveUrl].filter(Boolean),
     });
     if (!active()) return;
-    await loadMediaSource(stream.url, position, job);
+    await openPlaybackStream(stream, position, job);
     if (!active()) return;
     currentStream = stream;
     if (!t.cover_url && stream.cover) t.cover_url = stream.cover;
     t._resolvedSource = stream.sourceLabel || '在线';
-    syncMobPlayQualUI();
-    updateNowPlayingUI(t);
-    followPlayingRecording();
     await playWithDeadline(job);
     if (!active()) return;
-    store.history = [{ ...t, played_at:Math.floor(Date.now()/1000), _alts: undefined }, ...store.history.filter(x => trackKey(x) !== trackKey(t))].slice(0, 200);
-    const primArtist = String(t.singers || '').split(/[\/、,&]/)[0].trim();
-    if (primArtist && !(failedStream && position > 0)) store.artistStats[primArtist] = (store.artistStats[primArtist] || 0) + 1;
-    saveStore();
-    updateMediaSession(t);
   } catch (error) {
     if (!active() || error.name === 'AbortError') return;
     if (error.name === 'NotAllowedError') { toast('音频已就绪，请点播放'); return; }
-    if (stream && !stream.local && !failedStream) {
+    if (stream && (!stream.local || !t.localUri) && !failedStream) {
       toast('音频未就绪，正在重试同一首歌');
       return playAt(idx, true, position, stream);
     }
@@ -2205,10 +2260,84 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
     audioDirect.removeAttribute('src');
     audioDirect.load();
     syncMobPlayQualUI();
-    toast(t.localUri ? '本地文件不可用，点音源可选择在线播放' : '音频加载失败，点播放重试或切换音源');
+    const reason = t.localUri ? '无法读取本地文件' : navigator.onLine === false ? '网络未连接' :
+      /^(播放超时|音频加载|音频地址|解码失败|网络连接|音源仅返回)/.test(error.message) ? error.message :
+      '当前网络未找到可用音源';
+    reportPlayback(reason, position);
+    syncPlayButtons(false);
+    toast(reason + '，请重试或换源');
+    return;
   } finally {
     endMediaOperation(job);
   }
+  // A storage or metadata error must never cause a second play or clear src.
+  reportPlayback();
+  syncMobPlayQualUI();
+  updateNowPlayingUI(t);
+  followPlayingRecording();
+  store.history = [{ ...t, played_at:Math.floor(Date.now()/1000), _alts: undefined }, ...store.history.filter(x => trackKey(x) !== trackKey(t))].slice(0, 200);
+  const primArtist = String(t.singers || '').split(/[\/、,&]/)[0].trim();
+  if (primArtist && !(failedStream && position > 0)) store.artistStats[primArtist] = (store.artistStats[primArtist] || 0) + 1;
+  saveStore();
+  updateMediaSession(t);
+}
+
+let retryPosition = 0;
+function reportPlayback(reason='', position=0) {
+  retryPosition = reason && Number.isFinite(position) ? Math.max(0, position) : 0;
+  const box = $('#playbackNotice');
+  if (!box) return;
+  box.hidden = !reason;
+  $('#playbackReason').textContent = reason;
+}
+$('#playbackRetry')?.addEventListener('click', () => {
+  if (curTrack()) playAt(qIdx,true,retryPosition);
+});
+$('#playbackSource')?.addEventListener('click', openMobSwitchSourceModal);
+
+// Exercise the actual Android interception and WebView decoder without
+// changing the queue, audio focus, playback speed or system volume.
+if (Native?.openAudioRoute && $('#playbackTestCard')) {
+  $('#playbackTestCard').hidden = false;
+  $('#playbackTest').onclick = async function () {
+    if (this.disabled) return;
+    this.disabled = true;
+    const result = $('#playbackTestResult');
+    result.textContent = '正在检测…';
+    const job = new AbortController();
+    const test = new Audio();
+    test.muted = true;
+    test.preload = 'auto';
+    let timeout, poll;
+    async function verify() {
+      const route = await Native.openAudioRoute({diagnostic:true});
+      if (job.signal.aborted) return;
+      await loadMediaSource(route.url, .25, job, test);
+      if (job.signal.aborted || Math.abs(test.duration-2) > .05 || !Number.isFinite(test.duration)) throw new Error();
+      await test.play();
+      if (job.signal.aborted) return;
+      await new Promise((resolve, reject) => {
+        poll = setInterval(() => {
+          if (test.error) reject(new Error());
+          else if (test.currentTime >= .7 && test.readyState >= 2) resolve();
+        }, 80);
+      });
+    }
+    try {
+      await Promise.race([verify(), new Promise((_, reject) => { timeout = setTimeout(reject, 9000); })]);
+      result.textContent = '播放自检通过';
+    } catch {
+      result.textContent = '播放自检失败';
+    } finally {
+      job.abort();
+      clearInterval(poll);
+      clearTimeout(timeout);
+      test.pause();
+      test.removeAttribute('src');
+      test.load();
+      this.disabled = false;
+    }
+  };
 }
 
 function notifyNativePlayback(t, playing) {
@@ -2219,6 +2348,7 @@ function notifyNativePlayback(t, playing) {
 
 function updateNowPlayingUI(t) {
   if (!t) return;
+  if (!$('#fullCommentsOverlay').hidden) openFullComments();
   const srcTxt = t._resolvedSource || cleanMobSourceBadge(t) || '音源';
   $('#npTitle').textContent = t.song_name || '未在播放';
   $('#npArtist').disabled = false;
@@ -2302,7 +2432,7 @@ function togglePlayPause() {
     return;
   }
   if (!activeAudio.src || activeAudio.error) {
-    playAt(qIdx, true, activeAudio.error ? activeAudio.currentTime || 0 : 0);
+    playAt(qIdx, true, activeAudio.error ? activeAudio.currentTime || retryPosition : retryPosition);
     return;
   }
   if (activeAudio.paused) {
@@ -2317,13 +2447,13 @@ function togglePlayPause() {
 
 function animateSwipeTransition(dir, cb) {
   const card = $('#spStageCard');
-  if (!card) { cb(); return; }
+  if (!card || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { cb(); return; }
   const cls = dir === 'next' ? 'swipe-up' : 'swipe-down';
   card.classList.add(cls);
   setTimeout(() => {
     cb();
     card.classList.remove(cls);
-  }, 150);
+  }, 105);
 }
 
 function playNext(isAuto = false) {
@@ -2616,6 +2746,7 @@ function recoverInterruptedTrack() {
   if (recoveredOnce || currentStream.local || selectedSource) {
     activeAudio.pause();
     syncPlayButtons(false);
+    reportPlayback('播放中断，已保留进度', position);
     toast('播放中断，已停在当前曲目，请重试或切换音源');
     return;
   }
@@ -2638,7 +2769,7 @@ audioDirect.addEventListener('error', () => {
       (!audioDirect.paused || lastPlayingState)) recoverInterruptedTrack();
 });
 audioDirect.addEventListener('play', () => { lastDurationTickAt = Date.now(); syncPlayButtons(true); });
-audioDirect.addEventListener('playing', () => { clearStallWatch(); lastDurationTickAt = Date.now(); syncPlayButtons(true); });
+audioDirect.addEventListener('playing', () => { reportPlayback(); clearStallWatch(); lastDurationTickAt = Date.now(); syncPlayButtons(true); });
 audioDirect.addEventListener('pause', () => { clearStallWatch(); lastDurationTickAt = 0; syncPlayButtons(false); });
 audioDirect.addEventListener('ended', () => {
   // Discard queued events from an old src and short/error responses; neither
@@ -2747,10 +2878,15 @@ $('#npQueueBtn').onclick = openQueueSheet;
 $('#queueCloseBtn').onclick = closeQueueSheet;
 $('#queueBackdrop').onclick = closeQueueSheet;
 $('#queueClearBtn').onclick = () => {
+  stopMetadataWarmup();
+  ++commentRequest;
+  mobCmtData = null;
+  lastCmtKey = '';
   ++playReq;
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
   queue = []; qIdx = -1; currentStream = selectedSource = null;
+  reportPlayback();
   endScrub();
   $('#npCurTime').textContent = $('#npDurTime').textContent = '0:00';
   $('#mpTitle').textContent = '音乐';
@@ -2820,7 +2956,8 @@ applyLrcSize();
 $('#lrcSizeDown').onclick = () => { lrcSize -= 2; applyLrcSize(); };
 $('#lrcSizeUp').onclick = () => { lrcSize += 2; applyLrcSize(); };
 function setMobileLyricOffset(delta) {
-  lrcOffset = Math.round((lrcOffset + delta) * 10) / 10;
+  saveRecordingOffset(lrcOffset + delta);
+  if (deskLrc.enabled && !lrcLines.length) pushDeskLrcState();
   syncLyrics(activeAudio.currentTime || 0, true);
   toast(`歌词时间轴 ${lrcOffset >= 0 ? '+' : ''}${lrcOffset}s`);
 }
@@ -2829,6 +2966,30 @@ $('#lrcOffsetPls').onclick = () => setMobileLyricOffset(0.5);
 if ($('#lrcReloadBtn')) $('#lrcReloadBtn').onclick = () => { if (curTrack()) { followPlayingRecording(true); toast('正在重新匹配歌词…'); } };
 
 let lyricRequest = 0, lyricRecording = '', lyricDuration = 0;
+const lyricOffsets = new Map(loadJSON('attune_mob_recording_offsets', []));
+function saveRecordingOffset(seconds) {
+  if (!Number.isFinite(seconds)) return;
+  lrcOffset = Math.max(-10, Math.min(10, Math.round(seconds*2)/2));
+  if (!lyricRecording) return;
+  lyricOffsets.delete(lyricRecording);
+  if (lrcOffset) lyricOffsets.set(lyricRecording,lrcOffset);
+  if (lyricOffsets.size > 250) lyricOffsets.delete(lyricOffsets.keys().next().value);
+  saveJSON('attune_mob_recording_offsets',Array.from(lyricOffsets));
+}
+function applyFloatingLyricsChange(ev) {
+  if (!ev || !Number.isSafeInteger(ev.revision) || ev.revision <= (deskLrc.revision || 0)) return;
+  Object.assign(deskLrc, {revision:ev.revision, enabled:!!ev.visible, locked:!!ev.locked,
+    doubleLine:!!ev.doubleLine, color:ev.color, fontSize:ev.fontSize,
+    lineSpacing:ev.lineSpacing, subScale:Math.round(ev.subScale*100)});
+  if (ev.recordingKey === lyricRecording) saveRecordingOffset(ev.offsetSeconds);
+  saveDeskLrc();
+  renderDeskLrcControls();
+  if (deskLrc.enabled && lrcLines.length) syncLyrics(activeAudio.currentTime || 0, true);
+  else pushDeskLrcState();
+}
+if (Native && typeof Native.addListener === 'function') {
+  Promise.resolve(Native.addListener('desktopLyricsChanged', applyFloatingLyricsChange)).catch(()=>{});
+}
 function lyricRecordingKey(track) {
   if (track.localUri) return 'local:' + track.localUri;
   if (track.source === 'qq' && track.qqMid) return 'qq:' + track.qqMid;
@@ -2836,13 +2997,48 @@ function lyricRecordingKey(track) {
   return JSON.stringify([track.source,track.id,track.song_name,track.singers]);
 }
 
+const mobileLyrics = AttuneTimeline.memo(32,900000,data=>!!data?.lrc);
+const mobileComments = AttuneTimeline.memo(18,180000,data=>data && data.ok!==false);
+let metadataTimer, commentRequest = 0;
+function requestMobileLyrics(track,force=false) {
+  const key = JSON.stringify([lyricRecordingKey(track),Math.round(Number(track.duration_sec)||0)]);
+  return mobileLyrics.read(key,()=>E.fetchNetEaseLyrics({...track}),force);
+}
+function mobileCommentKey(track) {
+  return JSON.stringify([lyricRecordingKey(track),trackKey(track)]);
+}
+function requestMobileComments(track,force=false,low=false) {
+  return mobileComments.read(mobileCommentKey(track),
+    ()=>(E.fetchAllComments || E.fetchNetEaseComments)({...track},{background:low}),force);
+}
+const mobileMetadata = AttuneTimeline.prefetcher({
+  mobile:true,
+  ready:()=>!mediaOperation && !stallTimer && (activeAudio.paused || activeAudio.readyState>=3),
+  lyrics:t=>requestMobileLyrics(t),
+  comments:t=>requestMobileComments(t,false,true),
+});
+function stopMetadataWarmup() {
+  clearTimeout(metadataTimer);
+  mobileMetadata.cancel();
+}
+function warmMobileQueue() {
+  stopMetadataWarmup();
+  const list=queue, index=qIdx, request=playReq;
+  const current=()=>list===queue && index===qIdx && request===playReq &&
+    !activeAudio.paused && repeatMode!=='one' && AttuneTimeline.canPrefetch();
+  metadataTimer = setTimeout(()=>{
+    if (current()) mobileMetadata.schedule(list,index,{loop:repeatMode==='all',current});
+  },1000);
+}
+activeAudio.addEventListener('playing',warmMobileQueue);
+
 function followPlayingRecording(refresh = false) {
   const track = currentStream?.recording || selectedSource || curTrack();
   if (!track) return;
   const d = activeAudio.duration;
   const seconds = Number.isFinite(d) && d > 20 ? d : Number(track.duration_sec) || 0;
   if (refresh || lyricRecordingKey(track) !== lyricRecording || Math.abs(seconds - lyricDuration) > 1.5) {
-    loadLyrics({...track, duration_sec:seconds}, playReq);
+    loadLyrics({...track, duration_sec:seconds}, playReq,refresh);
   } else syncLyrics(activeAudio.currentTime || 0, true);
 }
 
@@ -2864,19 +3060,19 @@ function clearMobileLyrics() {
   setMobileLyricLines(curTrack()?.song_name || '', curTrack()?.singers || '');
 }
 
-async function loadLyrics(track, reqId) {
+async function loadLyrics(track, reqId, force=false) {
   if (reqId !== playReq) return;
   const key = lyricRecordingKey(track);
-  if (key !== lyricRecording) lrcOffset = 0;
+  if (key !== lyricRecording) lrcOffset = lyricOffsets.get(key) || 0;
   lyricRecording = key;
   lyricDuration = Number(track.duration_sec) || 0;
   clearMobileLyrics();
   const request = lyricRequest;
-  $('#npLrc1').textContent = '正在匹配同步歌词…';
-  $('#npLrc2').textContent = '轻点查看全屏歌词';
+  $('#npLrc1').textContent = track.song_name || '同步歌词';
+  $('#npLrc2').textContent = '正在匹配歌词';
   $('#npLrc1').style.setProperty('--k-pct', '100%');
   $('#npLrcScroll').innerHTML = `<div class="empty-box"><span class="spin"></span>正在匹配同步歌词…</div>`;
-  const res = await E.fetchNetEaseLyrics(track).catch(() => ({ lrc: '', tlyric: '' }));
+  const res = await requestMobileLyrics(track,force).catch(() => ({ lrc: '', tlyric: '' }));
   if (reqId !== playReq || request !== lyricRequest) return;
   lrcLines = E.parseLRC(res.lrc, res.tlyric);
   const box = $('#npLrcScroll');
@@ -3155,8 +3351,9 @@ $('#npCmtComposerForm').addEventListener('submit', (e) => {
 
 async function loadComments(track, force = false) {
   if (!track) return;
-  const key = trackKey(track);
-  if (!force && key === lastCmtKey && mobCmtData) {
+  const recording = currentStream?.recording || selectedSource || track;
+  const key = mobileCommentKey(recording), request = ++commentRequest;
+  if (!force && key === lastCmtKey && mobCmtData && mobileComments.get(key)) {
     renderMobComments(track);
     return;
   }
@@ -3165,8 +3362,9 @@ async function loadComments(track, force = false) {
   if (mobCmtPlat !== 'mine') {
     $('#npCmtList').innerHTML = `<div class="empty-box"><span class="spin"></span>正在聚合网易云与 QQ 热评…</div>`;
   }
-  const res = await (E.fetchAllComments || E.fetchNetEaseComments)(track).catch(() => ({comments: [], total: 0}));
-  if (key !== lastCmtKey) return;
+  const res = await requestMobileComments(recording,force).catch(() => ({comments: [], total: 0}));
+  if (request !== commentRequest || track!==curTrack() ||
+      key !== mobileCommentKey(currentStream?.recording || selectedSource || track)) return;
   mobCmtData = res;
   const tot = Number((res && res.total) || 0);
   if ($('#plCmtCountBadge')) $('#plCmtCountBadge').textContent = tot >= 10000 ? `${(tot / 10000).toFixed(1)}w` : (tot > 0 ? String(tot) : '热评');
@@ -3605,7 +3803,7 @@ $('#mobImportJsonInp').addEventListener('change', (e) => {
 });
 
 // Coffee Modal & In-App APK Auto-Updater
-if ($('#mobCoffeeBtn')) $('#mobCoffeeBtn').onclick = () => { $('#mobCoffeeModal').hidden = false; };
+if ($('#mobCoffeeBtn')) $('#mobCoffeeBtn').onclick = () => { $('#mobCoffeeModal details.support-invite').open = false; $('#mobCoffeeModal').hidden = false; };
 if ($('#mobCoffeeCloseBtn')) $('#mobCoffeeCloseBtn').onclick = () => { $('#mobCoffeeModal').hidden = true; };
 if ($('#mobCoffeeBg')) $('#mobCoffeeBg').onclick = () => { $('#mobCoffeeModal').hidden = true; };
 
@@ -3642,6 +3840,9 @@ async function startAndroidInAppUpdate() {
   const isAndroidNative = /android/i.test(navigator.userAgent || '') && Native && typeof Native.installApkUpdate === 'function';
   if (!isAndroidNative) { openExternal(urls[0]); return; }
   apkUpdating = true;
+  $('#mobUpdateBanner').hidden=false;
+  $('#mobUpdateTitle').textContent='正在更新至 v'+latestUpdateVer;
+  $('#mobUpdateDesc').textContent='正在准备安装包…';
   if ($('#mobUpdateGoBtn')) { $('#mobUpdateGoBtn').disabled = true; $('#mobUpdateGoBtn').textContent = '下载中…'; }
   if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = true; $('#mobInstallUpdateBtn').textContent = '下载中…'; }
   if ($('#mobUpdateProgWrap')) $('#mobUpdateProgWrap').hidden = false;
@@ -3661,49 +3862,54 @@ async function startAndroidInAppUpdate() {
     openExternal(urls[0]);
   } finally {
     apkUpdating = false;
+    $('#mobUpdateBanner').hidden=true;
+    $('#mobUpdateProgWrap').hidden=true;
     if ($('#mobUpdateGoBtn')) { $('#mobUpdateGoBtn').disabled = false; $('#mobUpdateGoBtn').textContent = '立即更新'; }
     if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = false; $('#mobInstallUpdateBtn').textContent = '立即安装'; }
   }
 }
 
-async function checkMobileUpdates(manual = false) {
-  await syncVersionBadges();
-  const btn = $('#mobCheckUpdateBtn');
-  if (manual && btn) { btn.disabled = true; btn.textContent = '检查中…'; }
-  try {
-    const info = await E.checkAppUpdate(APP_VERSION).catch(() => null);
-    if (!info?.ok) {
-      if (manual) toast('暂时无法连接更新节点');
-      return;
+const mobileUpdates=AttuneUpdates.create({
+  scope:'mobile', busy:()=>apkUpdating, notify:toast,
+  async probe() {
+    await syncVersionBadges();
+    const info=await E.checkAppUpdate(APP_VERSION);
+    if (!info?.ok || (info.hasUpdate && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.latestVersion))) return null;
+    const current=APP_VERSION, version=info.latestVersion;
+    const status=$('#mobUpdateStatus'), button=$('#mobInstallUpdateBtn');
+    button.hidden=!info.hasUpdate;
+    if (!info.hasUpdate) {
+      latestUpdateVer=latestUpdateUrl='';
+      latestUpdateUrls=[];
+      status.textContent='当前已是最新版本 v'+current;
+      return {current};
     }
-    if (info.hasUpdate) {
-      latestUpdateVer = info.latestVersion;
-      latestUpdateUrl = info.downloadUrl || info.releaseUrl;
-      latestUpdateUrls = Array.isArray(info.downloadUrls) && info.downloadUrls.length ? info.downloadUrls : [latestUpdateUrl];
-      if ($('#mobUpdateStatus')) $('#mobUpdateStatus').textContent = `发现新版本 v${info.latestVersion}（当前 v${APP_VERSION}）`;
-      if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').hidden = false; $('#mobInstallUpdateBtn').textContent = `安装 v${info.latestVersion}`; }
-      const snooze = loadJSON('attune_mob_upd_snooze', {});
-      const snoozed = !manual && snooze.ver === info.latestVersion && (Date.now() - (snooze.ts || 0) < 6 * 3600 * 1000);
-      if (!snoozed) {
-        $('#mobUpdateTitle').textContent = `Attune · 知音 v${info.latestVersion} 已发布`;
-        $('#mobUpdateDesc').textContent = '点击应用内高速下载并直接安装';
-        $('#mobUpdateBanner').hidden = false;
-      }
-      if (manual) toast(`发现新版本 v${info.latestVersion}`);
-    } else {
-      $('#mobUpdateBanner').hidden = true;
-      if ($('#mobInstallUpdateBtn')) $('#mobInstallUpdateBtn').hidden = true;
-      if ($('#mobUpdateStatus')) $('#mobUpdateStatus').textContent = `当前已是最新版本（v${APP_VERSION}）`;
-      if (manual) toast(`当前已是最新版本 v${APP_VERSION}`);
-    }
-  } finally {
-    if (manual && btn) { btn.disabled = false; btn.textContent = '检查更新'; }
-  }
+    const android=/android/i.test(navigator.userAgent) && typeof Native?.installApkUpdate==='function';
+    latestUpdateVer=version;
+    const release=AttuneUpdates.release(version);
+    latestUpdateUrl=android ? release.replace('/tag/','/download/')+'/Attune-Android.apk' : release;
+    latestUpdateUrls=[latestUpdateUrl];
+    status.textContent='发现新版本 v'+version+' · 当前 v'+current;
+    button.textContent=android ? '安装 v'+version : '查看新版';
+    return {
+      current,version,notes:info.notes,
+      hint:android ? '下载后将打开系统安装器，由你确认安装。' :
+        '前往官方发布页查看更新说明。iOS 需使用已签名的应用安装。',
+      install:startAndroidInAppUpdate,
+    };
+  },
+});
+async function checkMobileUpdates(manual=false) {
+  const btn=$('#mobCheckUpdateBtn');
+  if (manual) { btn.disabled=true; btn.textContent='检查中…'; }
+  try { await mobileUpdates.check(manual); }
+  finally { if (manual) { btn.disabled=false; btn.textContent='检查更新'; } }
 }
+mobileUpdates.start();
 $('#mobCheckUpdateBtn').onclick = () => checkMobileUpdates(true);
 $('#mobUpdateGoBtn').onclick = () => startAndroidInAppUpdate();
 if ($('#mobInstallUpdateBtn')) $('#mobInstallUpdateBtn').onclick = () => startAndroidInAppUpdate();
-$('#mobUpdateDismissBtn').onclick = () => { $('#mobUpdateBanner').hidden = true; saveJSON('attune_mob_upd_snooze', { ver: latestUpdateVer, ts: Date.now() }); };
+$('#mobUpdateDismissBtn').onclick = () => { $('#mobUpdateBanner').hidden = true; };
 
 // ---------------- Boot Immediately Into Center Soda Player! ----------------
 async function bootAttuneMobile() {
@@ -3732,7 +3938,7 @@ async function bootAttuneMobile() {
   }
 
   if (deskLrc.enabled) pushDeskLrcState();
-  setTimeout(() => checkMobileUpdates(false), 3200);
+
 }
 
 bootAttuneMobile();

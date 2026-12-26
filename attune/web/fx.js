@@ -1258,13 +1258,21 @@
     rafId = requestAnimationFrame(frame);
   }
 
+  let interactingUntil = 0;
+  function reserveGestureTime() {
+    if (rafId) interactingUntil = performance.now() + 135;
+  }
+
   function frame(now) {
     rafId = 0;
     if (document.hidden || (canvas.hidden && weatherCanvas.hidden)) return;
     const audio = document.getElementById(mobile ? 'audioDirect' : 'audio');
     const playing = !!audio && !audio.paused && !audio.ended;
     const still = reducedMotion.matches;
-    const interval = 1000 / (playing && !mobile && !canvas.hidden && intensity !== 'soft' ? 60 : 30);
+    // Keep the animation clock moving while reserving time for scrolling
+    // and gesture input. Only background drawing changes cadence.
+    const interval = now < interactingUntil ? (mobile ? 50 : 1000/30)
+      : 1000 / (playing && !mobile && !canvas.hidden && intensity !== 'soft' ? 60 : 30);
     if (!still) rafId = requestAnimationFrame(frame);
     const elapsed = now - lastTick;
     if (!layoutDirty && lastTick && elapsed < interval - 0.6) return;
@@ -1337,6 +1345,8 @@
         }).observe(hero);
       }
       window.addEventListener('resize', requestDraw);
+      document.addEventListener('scroll', reserveGestureTime, {capture:true, passive:true});
+      if (mobile) document.addEventListener('touchmove', reserveGestureTime, {passive:true});
       document.addEventListener('visibilitychange', refreshLayers);
       const changes = new MutationObserver(requestDraw);
       changes.observe(document.documentElement, {

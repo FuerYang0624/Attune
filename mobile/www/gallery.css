@@ -1,6 +1,8 @@
 /* The dialog is in the top layer, independent of the playback and settings sheets. */
 dialog.ag{
-  --ag-bg:var(--surface-strong,var(--menu-bg,#161b29));--ag-fill:color-mix(in srgb,var(--text) 6%,transparent);
+  --ag-bg:var(--surface-strong,var(--menu-bg,#161b29));
+  --ag-fill:color-mix(in srgb,var(--text) 7%,transparent);
+  --muted:color-mix(in srgb,var(--text) 79%,var(--ag-bg));
   --ag-accent:var(--accent);--ag-gap:22px;
   position:fixed;inset:0;margin:auto;padding:0;border-radius:24px;border:1px solid var(--line-2);
   color:var(--text);background:var(--ag-bg);box-shadow:0 25px 90px #05091647;
@@ -29,7 +31,7 @@ dialog.ag{
 .ag form label{min-width:0;flex:1;color:var(--muted);cursor:text;outline:1px solid var(--line)}
 .ag form input{flex:1;min-width:0;width:100%;height:100%;background:transparent;border:0;color:var(--text);outline:0;font:inherit;user-select:text}
 .ag form label:focus-within{outline:2px solid var(--ag-accent)}
-.ag form input::placeholder{color:var(--muted);font-weight:400}
+.ag form input::placeholder{color:var(--muted);opacity:1;font-weight:400}
 .ag select{padding-inline:12px;font-size:12px}
 .ag option{background:Canvas;color:CanvasText}
 .ag button.ag-primary,.ag button.ag-primary:hover{color:var(--on-accent,var(--btn-ink,#fff));background:var(--ag-accent);padding-inline:20px}
@@ -76,7 +78,7 @@ dialog.ag{
   .ag .ag-actions{flex-wrap:wrap}
 }
 @media(max-width:600px),(max-height:500px){
-  dialog.ag{width:100vw;height:100vh;height:100dvh;border:0;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}
+  dialog.ag{width:100vw;height:100vh;height:100dvh;border:0;border-radius:0;padding-top:var(--safe-t,env(safe-area-inset-top,0px));padding-bottom:var(--safe-b,env(safe-area-inset-bottom,0px));padding-inline:var(--native-side,0px);box-sizing:border-box}
   .ag header{padding-block:12px}
   .ag h2{font-size:17px}
   .ag nav{left:54%}
@@ -130,7 +132,7 @@ dialog.ag{
 .ag .ag-view:has(span:empty)::after{top:56%}
 .ag .ag-view small{font-variant-numeric:tabular-nums}
 .ag .ag-scroll {overflow-anchor:none;touch-action:pan-y}
-.ag .ag-online span{opacity:.83}
+.ag .ag-online span{opacity:1}
 .ag .ag-grid{padding-block:2px}
 .ag:has(form option[value=tall]:checked) .ag-view{aspect-ratio:.68}
 @media(min-width:1420px){
@@ -150,3 +152,11 @@ dialog.ag{
   .ag form .ag-icon{width:32px}
   .ag form label svg{display:none}
 }
+
+.ag :is(select,button,input):focus-visible{outline:2px solid var(--ag-accent);outline-offset:2px}
+.ag form label input:focus-visible{outline:0}
+.ag .ag-filters :is(select,[data-uhd]),.ag form :is(label,select,.ag-icon) {
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 14%,transparent);
+}
+.ag nav button[aria-pressed=true]{font-weight:670}
+.ag :is(.ag-primary,[data-uhd][aria-pressed=true]){font-weight:650}

@@ -50,7 +50,9 @@ async function verify(browser, mobile) {
     document.body.addEventListener('wheel',()=>window.outerWheels++);
   }, mobile);
   page.setDefaultTimeout(3000);
-  assert.equal(await page.locator(rail+' button').count(),28);
+  const calendar = await page.locator(rail+' button').allTextContents();
+  assert.ok(calendar.length>=28);
+  assert.deepEqual(calendar,Array.from({length:calendar.length},(_,i)=>String(1998+i)));
   assert.equal(await page.locator(list+' .year-track').count(),100);
   assert.equal(await page.evaluate(()=>Object.values(window.AttuneYears).every(year=>
     year.length===100 && year.every(([t,a])=>t && a))),true);

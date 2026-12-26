@@ -3,15 +3,25 @@ window.AttuneSearchFlow = (() => {
   function bindMore(scroller, button) {
     let lastTop = scroller.scrollTop;
     let touchY = 0, lastTrigger = -Infinity;
-    const loadNearEnd = () => {
-      if (button.hidden || button.disabled || button.dataset.retry || !button.getClientRects().length) return;
+    let queued = false;
+    const measure = () => {
+      queued = false;
+      if (button.hidden || button.disabled || button.dataset.retry) return;
       const now = performance.now();
       if (now - lastTrigger < 400) return;
       const rect = button.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       const viewport = scroller.getBoundingClientRect();
       if (rect.top > viewport.bottom + 100 || rect.bottom < viewport.top) return;
       lastTrigger = now;
       button.click();
+    };
+    // A single gesture may deliver touchmove/wheel and scroll together.
+    // Read layout at most once per paint, after the scroll has settled.
+    const loadNearEnd = () => {
+      if (queued || button.hidden || button.disabled || button.dataset.retry) return;
+      queued = true;
+      requestAnimationFrame(measure);
     };
     scroller.addEventListener('scroll', () => {
       const top = scroller.scrollTop;

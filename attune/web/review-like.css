@@ -1,0 +1,38 @@
+.review-footer {display:flex;align-items:center;gap:8px;justify-content:space-between}
+.review-footer .moment-listen {min-width:0}
+button.review-heart {
+  flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;position:relative;
+  min-width:44px;min-height:38px;padding:0 7px;color:var(--muted);
+  border:0;border-radius:12px;background:transparent;cursor:pointer;overflow:visible;
+  font-size:12px;font-weight:550;font-variant-numeric:tabular-nums;touch-action:manipulation
+}
+.review-heart > svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+button.review-heart:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+button.review-heart[aria-pressed="true"] {color:var(--text)}
+.review-heart[aria-pressed="true"] > svg {color:#f45072;fill:currentColor}
+@media (hover:hover) {
+  button.review-heart:hover {background:rgba(239,74,106,.1);color:var(--text)}
+  .review-heart:hover > svg {color:#f45072}
+}
+@media (pointer:coarse) {button.review-heart {min-height:44px}}
+.review-heart > i {position:absolute;pointer-events:none;left:15px;top:50%}
+.review-heart > i svg {
+  position:absolute;top:-4px;left:-4px;width:9px;height:9px;fill:#f45072;
+  animation:review-petal 650ms ease-out both
+}
+.review-heart > i svg:nth-child(even) {animation-delay:65ms;fill:#ff95a1}
+.review-heart:has(i) > svg {animation:review-pop 380ms ease-out}
+@keyframes review-pop {
+  0% {transform:scale(.75)}
+  45% {transform:scale(1.32)}
+  100% {transform:scale(1)}
+}
+@keyframes review-petal {
+  0% {opacity:0;transform:scale(.3)}
+  25% {opacity:1}
+  100% {opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--spin)) scale(.65)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .review-heart > i {display:none}
+  .review-heart:has(i) > svg {animation:none}
+}

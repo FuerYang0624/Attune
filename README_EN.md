@@ -16,13 +16,13 @@
 
 **Fuer Yang** designed and built Attune, a personal music player with no fees or ads. Organize music on a local drive or mounted NAS, follow the lyrics on a full screen, then continue listening on your phone. The project is for personal library management and noncommercial research. Please read the [terms of use](#terms-of-use).
 
-> **v3.6.2** · Explore 28 years of annual singles charts, check the format of the active audio stream, and change tracks on your phone with a swipe or a tap. [Release packages](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.2) · [Mobile guide in Chinese](mobile/MOBILE_GUIDE.md)
+> **v3.6.3** · Android playback recovery, editable floating lyrics, automatic chart refresh and update prompts. [Release packages](https://github.com/FuerYang0624/Attune/releases/tag/v3.6.3) · [Mobile guide in Chinese](mobile/MOBILE_GUIDE.md)
 
 ## Installation
 
 Expand **Assets** on the [release page](https://github.com/FuerYang0624/Attune/releases/latest) and choose the file for your device. Prebuilt packages run without a separate Python installation. Quit Attune before upgrading.
 
-| Platform | v3.6.2 package | First launch |
+| Platform | v3.6.3 package | First launch |
 | --- | --- | --- |
 | macOS 13 or later · Apple silicon | `Attune-macOS-arm64.dmg` | Open the disk image, drag `Attune.app` to Applications, then launch it from there. |
 | Windows 10 / 11 · x64 | `Attune-Windows-x64.exe` | Double-click and allow time for extraction. Attune installs for the current user and creates a desktop shortcut. |
@@ -34,7 +34,7 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 ./Attune/Attune
 ```
 
-**Windows** installs to `%LOCALAPPDATA%\Programs\Attune\Attune.exe` and normally runs without administrator privileges. The v3.6.2 updater uses `Attune-Windows-x64.zip`, which contains the same standalone executable. For a manual installation, download only the EXE.
+**Windows** installs to `%LOCALAPPDATA%\Programs\Attune\Attune.exe` and normally runs without administrator privileges. The v3.6.3 updater uses `Attune-Windows-x64.zip`, which contains the same standalone executable. For a manual installation, download only the EXE.
 
 **iPhone and iPad** can use the web player. On the desktop, open Preferences → Sync (偏好设置 → 跨端同步). On the same network, open the displayed address in Safari and choose Share → Add to Home Screen. Keep Attune running on the computer. Standard releases omit signed iOS packages.
 
@@ -53,6 +53,10 @@ tar -xzf Attune-Linux-x86_64.tar.gz
 
 The standalone phone app has Previous, Play/Pause and Next buttons at the bottom of the player. In Discover or My Library, tap the song title at the bottom to return to the player without interrupting playback. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. On Android, tap **词** and grant overlay permission to display lyrics above other apps. The car layout is available under My → Settings (我的 → 设置).
 
+On Android, run 我的 → 设置 → 播放自检 to test the local decoder and playback clock with a silent sample. Tap floating lyrics to edit spacing, color and sync. Locking passes taps through to the app below. Use the small lock at the edge to unlock.
+
+When a stable update is available, you can install it, defer it or skip just that version. Browser users update the computer running the Attune server.
+
 ## Visual effects
 
 The three icons at the top right on desktop open the wallpaper gallery, themes and visual effects, in that order. The sparkle icon also works in full-screen playback. On mobile, open **播放特效** from the player or full-screen lyrics.
@@ -66,6 +70,7 @@ The three icons at the top right on desktop open the wallpaper gallery, themes a
 On phones, selecting a scene shrinks the cover. Tap the expand button in the lower right of the artwork area to restore it. Full-screen lyrics pause the background scene and keep the foreground. With Reduce Motion enabled, effects display a still frame.
 
 <p align="center">
+  <img src="docs/attune-player-android.png" width="32%" alt="Updated Android player with sample artwork and metadata">
   <img src="docs/attune-phone.png" width="32%" alt="Golden Eclipse with compact cover art">
   <img src="docs/attune-phone-weather.png" width="32%" alt="Choosing snow over the Warp Gate scene">
 </p>
@@ -92,7 +97,7 @@ The screenshot uses sample images. The app matches covers by title and artist an
 
 ### Music Time Machine
 
-音乐时光机 covers the [Hit FM annual singles survey](https://www.hitoradio.com/newweb/chart_2.php?ch_year=2004) from 1998 through 2025. Each chart year has 100 entries, for 2,800 listings in total. The catalog stores track metadata and looks for an available audio source when you press Play.
+音乐时光机 covers the [Hit FM annual singles survey](https://www.hitoradio.com/newweb/chart_2.php?ch_year=2004) from 1998 through 2025. Each chart year has 100 entries, for 2,800 listings in total. The catalog stores track metadata and looks for an available audio source when you press Play. New editions appear after Attune checks the chart year and all 100 ranks. Previously loaded lists remain available offline. Hearts on featured comments stay on this device.
 
 1. Scroll over the ruler to change years or over the album covers to browse songs. On mobile, swipe horizontally over either area. 换一批 advances the cover strip while preserving playback order.
 2. Open 年榜 100 to choose a chart year and search by title, artist or rank. Tap a song to start there, or use 播放全年 to play the year from the beginning.
@@ -118,7 +123,7 @@ Attune checks the audio header for lossless encoding, bit depth and sample rate.
 
 **Windows reports `No module named 'attune.server'`.**
 
-Check the package version. If an older ZIP contains an `_internal` folder, extract the entire archive and keep that folder next to the EXE. If the error persists, the build may lack a required module. Installing Python separately cannot repair a frozen package. For v3.6.2, use the standalone EXE.
+Check the package version. If an older ZIP contains an `_internal` folder, extract the entire archive and keep that folder next to the EXE. If the error persists, the build may lack a required module. Installing Python separately cannot repair a frozen package. For v3.6.3, use the standalone EXE.
 
 **Windows opened a browser or skipped the shortcut.**
 

@@ -1,0 +1,22 @@
+#releasePrompt {
+  box-sizing:border-box; width:min(412px,calc(100vw - 28px)); max-height:calc(100% - 32px);
+  position:fixed; inset:0; margin:auto; padding:22px; z-index:99999; overflow:auto;
+  color:var(--text); background:var(--surface-strong,var(--bg)); border:1px solid var(--line);
+  backdrop-filter:blur(30px); -webkit-backdrop-filter:blur(30px);
+  box-shadow:0 16px 72px #0004; border-radius:22px; text-align:left;
+}
+#releasePrompt:not([open]){display:none}
+#releasePrompt::backdrop{background:rgba(9,14,28,.52)}
+#releasePrompt header,#releasePrompt footer{display:flex;align-items:center;gap:12px}
+#releasePrompt header span{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+#releasePrompt h2{font-size:17px;font-weight:650;line-height:1.4;margin:0 0 2px}
+#releasePrompt small,#releasePrompt #releaseHint{font-size:12px;color:var(--muted)}
+#releasePrompt p{font-size:14px;line-height:1.7;margin:16px 0;white-space:pre-line;overflow-wrap:anywhere}
+#releasePrompt p:empty{display:none}
+#releasePrompt button{background:none;color:inherit;min-height:42px;border-radius:13px;font:inherit;cursor:pointer}
+#releasePrompt [data-later]{margin-left:auto;font-size:24px;min-width:32px;color:var(--muted)}
+#releasePrompt footer{margin-top:20px;font-size:14px}
+#releasePrompt footer button{flex:1;font-weight:600;background:var(--accent-soft)}
+#releasePrompt footer [data-install]{background:var(--accent);color:var(--on-accent,#fff)}
+#releasePrompt button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#releasePrompt button:hover{filter:brightness(1.09)}

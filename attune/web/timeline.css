@@ -30,8 +30,8 @@
   box-shadow:inset 0 0 0 1px #ffffff20;
 }
 .year-track strong,.year-track small {text-overflow:ellipsis;white-space:nowrap;overflow:hidden;display:block}
-.year-track strong {font-size:13px;line-height:1.45;font-weight:600}
-.year-track small {font-size:11.5px;line-height:1.5;margin-top:0;color:var(--muted)}
+.year-track strong {font-size:13px;line-height:1.5;font-weight:590}
+.year-track small {font-size:12px;line-height:1.45;margin-top:1px;color:var(--muted)}
 .year-track:focus-visible {outline:2px solid var(--accent)}
 @media(hover:hover) {
   .year-track:hover img {transform:scale(1.055)}
@@ -44,10 +44,14 @@
     background:#fffffff2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 5Q6 3 8 4L20 11Q22 12 20 13L8 20Q6 21 6 19Z' fill='%23141620'/%3E%3C/svg%3E") center/15px no-repeat;
   }
 }
-@media (pointer:coarse){
-  :is(#homeEraList,#yearTracks){scroll-snap-type:x proximity}
+@media (any-pointer:coarse){
+  :is(#homeEraList,#yearTracks){scroll-snap-type:x mandatory}
   .year-track{scroll-snap-align:start}
 }
+/* The wheel controller owns the target until it settles. Native snap would
+   otherwise round every individual frame to a different card. */
+:is(#homeEraList,#yearTracks,#homeEraTabs,#yearRail)[data-gliding] {scroll-snap-type:none}
+:is(#homeEraList,#yearTracks,#homeEraTabs,#yearRail) {scroll-behavior:auto}
 #yearRail {mask-image:linear-gradient(to right,transparent,#000 10%,#000 90%,transparent)}
 @media(prefers-reduced-motion:reduce) { .year-art img{transition:none} }
 
@@ -109,24 +113,30 @@
 }
 #homeEraTabs button[aria-pressed=true]::after,#yearRail button[aria-pressed=true]::after {
   width:3px;height:21px;bottom:calc(var(--tick-line) - 2px);left:calc(50% - 1.5px);
-  opacity:1;box-shadow:0 0 10px var(--accent);border-radius:4px;background:currentColor;
+  opacity:1;box-shadow:0 0 7px color-mix(in srgb,var(--accent) 64%,transparent);border-radius:4px;background:currentColor;
 }
 .year-track b {
   position:absolute;top:5px;left:5px;font:600 10px/1.55 system-ui,sans-serif;
   font-variant-numeric:tabular-nums;color:white;letter-spacing:.03em;
-  border-radius:5px;padding-inline:5px;background:rgba(17,20,30,.6);
+  border-radius:5px;padding-inline:5px;background:rgba(12,15,23,.68);
 }
 .year-art img {animation:year-reveal .24s ease-out}
 @keyframes year-reveal {from{opacity:0}to{opacity:1}}
 #yearDeck {padding-block:8px 3px}
 #yearDeck header,#yearDeck footer {padding-inline:14px;gap:8px}
 #yearDeck header h3 {font-size:16px}
-#yearDeck #yearOpen {height:36px;padding-inline:9px;font-size:12px}
+#yearDeck #yearOpen {height:40px;padding-inline:9px;font-size:12px}
 #yearDeck header #refreshYears {margin-left:auto;gap:3px;font-size:12px}
 #yearDeck footer {margin-top:5px}
 #yearDeck #playYear {font-size:12px}
+#yearDeck :is(#playYear,#refreshYears) {min-height:40px}
+:is(#homeEraTabs,#yearRail) button:focus-visible {border-radius:8px;outline:2px solid var(--accent);outline-offset:-2px}
+@container timeline (min-width:601px) {
+  #homeEraCard :is(#yearOpen,.year-order select,.era-top .btn-subtle) {height:33px}
+  #homeEraCard .era-top .btn-subtle {padding-inline:13px}
+}
 #yearDeck footer .year-order {margin-left:auto}
-#yearDeck footer select {height:36px;font-size:12px;border:none}
+#yearDeck footer select {height:40px;font-size:12px;border:none}
 #yearTracks {--card-width:clamp(68px,21cqi,88px);gap:11px;padding-inline:14px;scroll-padding-inline:14px}
 #yearRail {padding-inline:calc(50% - 33px);scroll-snap-type:x mandatory}
 #yearRail button {width:66px;height:56px}
@@ -155,6 +165,11 @@
   #homeEraCard #homeEraRefreshBtn svg {display:block}
   #yearDeck header,#yearDeck footer {gap:4px;padding-inline:10px}
   #yearDeck header h3 {font-size:14px}
+}
+@media (any-pointer:coarse) {
+  /* Leave enough room for the first/last year to reach the centre on touch. */
+  #homeEraTabs {padding-inline:var(--dial-edge,10px);scroll-snap-type:x mandatory}
+  #homeEraTabs button {scroll-snap-align:center}
 }
 
 /* Full chart is a modal on desktop and a bottom sheet on touch screens. */
@@ -212,6 +227,11 @@
 #chartRows strong {font-size:14px;font-weight:580}
 #chartRows small {font-size:13px}
 #yearChart footer {justify-content:space-between;padding-top:11px;border-top:1px solid var(--line);line-height:1.55}
+#yearChart footer div {display:flex;align-items:center;gap:0 12px;flex-wrap:wrap}
+#chartUpdate {padding:3px 0;min-height:28px;color:var(--accent);font:inherit;text-align:left}
+#chartUpdate:disabled {color:var(--muted)}
+#chartUpdate:enabled:hover {text-decoration:underline}
+@media(pointer:coarse){#chartUpdate {min-height:36px}}
 #chartSource {color:var(--accent);white-space:nowrap;text-decoration:none}
 @media (hover:hover) {
   #chartRows .chart-row:hover,#yearChart .chart-order button:hover,#chartClose:hover {background:var(--accent-soft);color:var(--accent)}
@@ -240,5 +260,6 @@
 }
 @media(prefers-reduced-motion:reduce) {
   #yearChart[open],.year-art img {animation:none}
-  :is(#yearRail,#homeEraTabs) button,:is(#yearRail,#homeEraTabs) button::after {transition:none}
+  :is(#yearRail,#homeEraTabs) button,:is(#yearRail,#homeEraTabs) button::after,
+  :is(#yearRail,#homeEraTabs) button::before {transition:none}
 }

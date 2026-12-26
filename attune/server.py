@@ -30,6 +30,7 @@ from musicdl.modules import MusicClientBuilder
 from musicdl.modules.sources.base import BaseMusicClient
 
 from attune import audio_quality as aq
+from attune.annual import chart_response
 from attune.photo_search import gallery as photo_search
 from attune import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
 from attune.quotes import get_hourly_quote, get_quiz_batch
@@ -3300,7 +3301,7 @@ def api_check_update():
                 timeout=4.5,
             )
             loc = r.headers.get('Location', '')
-            m = re.search(r'/tag/v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)', loc)
+            m = re.search(r'/tag/v?([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})/?$', loc)
             if m:
                 v = m.group(1)
                 return (_parse_ver_tuple(v), v, '', f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', f'https://github.com/FuerYang0624/Attune/releases/download/v{v}/{fname}')
@@ -3314,7 +3315,7 @@ def api_check_update():
             if r.status_code == 200:
                 vj = r.json()
                 v = str(vj.get('version') or '').lstrip('vV').strip()
-                if v:
+                if re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', v):
                     c_urls = vj.get(plat_key) or []
                     dl = str(c_urls[0]) if (isinstance(c_urls, list) and c_urls) else ''
                     return (_parse_ver_tuple(v), v, str(vj.get('notes') or '')[:420], vj.get('release_url') or f'https://github.com/FuerYang0624/Attune/releases/tag/v{v}', dl)
@@ -3332,7 +3333,7 @@ def api_check_update():
             if r.status_code == 200:
                 d = r.json()
                 v = str(d.get('tag_name') or '').lstrip('vV').strip()
-                if v:
+                if re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', v) and not d.get('prerelease') and not d.get('draft'):
                     want = '.dmg' if plat == 'darwin' else ('.zip' if plat.startswith('win') else '.tar.gz')
                     dl = ''
                     for a in (d.get('assets') or []):
@@ -3383,7 +3384,9 @@ def api_check_update():
                 notes = c[2]
                 break
     direct_gh = f'https://github.com/FuerYang0624/Attune/releases/download/v{latest}/{fname}'
-    dl_url = manifest_dl or direct_gh
+    # Do not propagate arbitrary links provided by a third-party manifest.
+    release_url = f'https://github.com/FuerYang0624/Attune/releases/tag/v{latest}'
+    dl_url = direct_gh
     has_update = best_t > _parse_ver_tuple(cur)
     cand_urls = []
     for u in (
@@ -3399,7 +3402,8 @@ def api_check_update():
         'current_version': cur,
         'latest_version': latest,
         'has_update': has_update,
-        'can_auto_install': (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')),
+        'can_auto_install': request.remote_addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+                            and (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')),
         'platform': plat,
         'release_url': release_url,
         # Manual downloads launch directly. Installed and older clients still expect a ZIP.
@@ -3661,27 +3665,41 @@ if (Test-Path -LiteralPath $next) {
 
 def _run_linux_self_update(urls, version):
     import tempfile, tarfile
-    tgz_path = os.path.join(tempfile.gettempdir(), f'Attune-Update-{version or "latest"}.tar.gz')
-    stage_dir = tempfile.mkdtemp(prefix='attune_lin_upd_')
     try:
         _set_update_job('downloading', 3, f'正在连接高速镜像下载 Linux 版 v{version}…', version)
-        ok, err = _download_update_archive(urls, tgz_path, version)
-        if not ok:
-            _set_update_job('error', 0, f'自动下载失败（{err}），可点击右侧链接手动下载')
-            return
-        _set_update_job('installing', 85, '下载完成，正在解压新版安装包…')
-        with tarfile.open(tgz_path, 'r:gz') as tf:
-            tf.extractall(stage_dir)
-        entries = [os.path.join(stage_dir, n) for n in os.listdir(stage_dir)]
-        src_root = entries[0] if (len(entries) == 1 and os.path.isdir(entries[0])) else stage_dir
-        dl_dest = os.path.join(os.path.expanduser('~'), 'Downloads', f'Attune-v{version}-Linux')
-        shutil.rmtree(dl_dest, ignore_errors=True)
-        shutil.copytree(src_root, dl_dest)
+        downloads = os.path.expanduser('~/Downloads')
+        os.makedirs(downloads, exist_ok=True)
+        # Unpack privately on the destination filesystem and keep all prior downloads.
+        with tempfile.TemporaryDirectory(prefix='.attune-linux-', dir=downloads) as stage:
+            archive = os.path.join(stage, 'update.tar.gz')
+            ok, err = _download_update_archive(urls, archive, version)
+            if not ok:
+                _set_update_job('error', 0, f'自动下载失败（{err}），可点击右侧链接手动下载')
+                return
+            _set_update_job('installing', 85, '下载完成，正在解压新版安装包…')
+            if not hasattr(tarfile, 'data_filter'):
+                raise RuntimeError('当前运行环境不支持安全解压，请手动下载')
+            root = os.path.join(stage, 'payload')
+            os.mkdir(root)
+            with tarfile.open(archive, 'r:gz') as tf:
+                tf.extractall(root, filter='data')
+            # build_linux.sh ships dist/Attune/ with an executable called Attune.
+            src = os.path.join(root, 'Attune')
+            exe = os.path.join(src, 'Attune')
+            if (os.listdir(root) != ['Attune'] or os.path.islink(src) or os.path.islink(exe)
+                    or not os.path.isfile(exe) or not os.access(exe, os.X_OK)):
+                raise ValueError('Linux 安装包缺少启动程序')
+            base = dl_dest = os.path.join(downloads, f'Attune-v{version}-Linux')
+            suffix = 1
+            while os.path.lexists(dl_dest):
+                dl_dest = f'{base} ({suffix})'
+                suffix += 1
+            os.rename(src, dl_dest)
         try:
             subprocess.Popen(['xdg-open', dl_dest], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
-        _set_update_job('restarting', 100, f'v{version} 已下载并解压至 ~/Downloads/Attune-v{version}-Linux！')
+        _set_update_job('ready', 100, f'已解压至 ~/Downloads/{os.path.basename(dl_dest)}，请从新目录启动 Attune')
     except Exception as e:
         _set_update_job('error', 0, f'Linux 自动更新出错：{str(e)[:90]}')
 
@@ -3844,6 +3862,12 @@ def _pick_home_hot_comment(force_new=False, previous=''):
     # Do not present a fabricated comment or like count when offline.
     items = [item for item in _HOME_CMT_CACHE['items'] if item['song_name'] != previous]
     return random.choice(items) if items else None
+
+
+@app.get('/api/annual-chart/<int:year>')
+def api_annual_chart(year):
+    payload, status = chart_response(year)
+    return jsonify(payload), status
 
 
 @app.route('/api/quote')

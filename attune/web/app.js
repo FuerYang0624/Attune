@@ -615,9 +615,7 @@ async function init() {
   if ($('#searchInput')) setTimeout(() => $('#searchInput').focus(), 120);
 
   postNative({ type: 'ready', theme: currentTheme });
-  if (localStorage.getItem('attune_auto_update_check') !== '0') {
-    setTimeout(() => checkForUpdates(false), 3200);
-  }
+
 }
 
 /* ------------------------------------------------------------------ */
@@ -631,12 +629,16 @@ if ($('#prefAutoUpdateChk')) {
   $('#prefAutoUpdateChk').onchange = () => {
     const on = $('#prefAutoUpdateChk').checked;
     localStorage.setItem('attune_auto_update_check', on ? '1' : '0');
-    toast(on ? '已开启启动时自动检查新版本' : '已关闭启动自动检查（随时可手动点击检查更新）');
+    if (on) checkForUpdates(false);
+    else desktopUpdates.close();
+    toast(on ? '已开启自动更新提醒' : '已关闭自动提醒，仍可手动检查');
   };
 }
 
 async function startDesktopAutoUpdate() {
-  if (!lastUpdateInfo || !lastUpdateInfo.latest_version) return;
+  if (!lastUpdateInfo?.has_update || !lastUpdateInfo.can_auto_install || updatePollTimer ||
+      $('#updateAutoInstallBtn').disabled) return;
+  desktopUpdates.close();
   const autoBtn = $('#updateAutoInstallBtn');
   const aboutBtn = $('#aboutAutoUpdateBtn');
   const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
@@ -650,7 +652,8 @@ async function startDesktopAutoUpdate() {
       body: JSON.stringify({ version: lastUpdateInfo.latest_version, urls: lastUpdateInfo.download_urls || [] }),
     }).then(r => r.json());
     if (!res.ok) {
-      toast(res.message || '自动更新不可用，请点击手动下载');
+      $('#updateBannerText').textContent = res.message || '自动更新不可用，请点击手动下载';
+      toast($('#updateBannerText').textContent);
       [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
       return;
     }
@@ -666,6 +669,11 @@ async function startDesktopAutoUpdate() {
           clearInterval(updatePollTimer);
           updatePollTimer = null;
           toast(txt || `Attune v${job.version || lastUpdateInfo.latest_version} 安装完成，正在自动重启…`);
+        } else if (job.state === 'ready') {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          toast(txt);
+          [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '重新下载'; } });
         } else if (job.state === 'error') {
           clearInterval(updatePollTimer);
           updatePollTimer = null;
@@ -675,71 +683,64 @@ async function startDesktopAutoUpdate() {
       } catch {
         clearInterval(updatePollTimer);
         updatePollTimer = null;
+        $('#updateBannerText').textContent = '更新进度暂不可用，可稍后重试';
+        [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b=>{ if (b) { b.disabled=false; b.textContent='重试更新'; } });
       }
     }, 750);
   } catch {
-    toast('启动自动更新失败，请点击手动下载');
+    $('#updateBannerText').textContent = '启动自动更新失败，请点击手动下载';
+    toast($('#updateBannerText').textContent);
     [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
   }
 }
 
-async function checkForUpdates(manual = false) {
-  if (!manual) {
-    const snoozedVer = localStorage.getItem('attune_update_snooze_ver') || '';
-    const snoozedAt = Number(localStorage.getItem('attune_update_snooze_at') || 0);
-    if (snoozedVer && Date.now() - snoozedAt < 6 * 3600 * 1000) {
-      // Still query lightly if user never saw a newer tag
+const desktopUpdates = AttuneUpdates.create({
+  scope:'desktop',
+  enabled:()=>localStorage.getItem('attune_auto_update_check')!=='0',
+  busy:()=>!!updatePollTimer || !!$('#updateAutoInstallBtn')?.disabled,
+  notify:toast,
+  async probe() {
+    const ctrl=new AbortController();
+    const timeout=setTimeout(()=>ctrl.abort(),15000);
+    let d;
+    try {
+      d=await fetch('/api/check-update',{cache:'no-store',signal:ctrl.signal}).then(r=>r.json());
+    } finally { clearTimeout(timeout); }
+    if (!d?.ok || (d.has_update && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(d.latest_version))) return null;
+    lastUpdateInfo=d;
+    const version=d.latest_version, current=d.current_version;
+    const supported=d.has_update && d.can_auto_install;
+    for (const button of [$('#updateAutoInstallBtn'),$('#aboutAutoUpdateBtn'),$('#coffeeAutoUpdateBtn')]) {
+      if (button) button.hidden=!supported;
     }
-  } else {
-    toast('正在检查最新版本…');
-  }
-  try {
-    const d = await fetch('/api/check-update').then(r => r.json());
-    if (!d.ok) {
-      if (manual) toast(d.message || '检查更新失败，请稍后重试');
-      return;
+    const status=$('#updateStatusText');
+    $('#updateBanner').hidden=true;
+    if (!d.has_update) {
+      if (status) status.textContent='当前已是最新版本 v'+current;
+      return {current};
     }
-    lastUpdateInfo = d;
-    const statusEl = $('#updateStatusText');
-    const autoBtn = $('#updateAutoInstallBtn');
-    const aboutBtn = $('#aboutAutoUpdateBtn');
-    const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
-    const dlLink = $('#updateDownloadLink');
-    if (d.has_update) {
-      const snoozedVer = localStorage.getItem('attune_update_snooze_ver') || '';
-      const snoozedAt = Number(localStorage.getItem('attune_update_snooze_at') || 0);
-      const isSnoozedSame = !manual && snoozedVer === d.latest_version && (Date.now() - snoozedAt < 6 * 3600 * 1000);
-      $('#updateBannerText').textContent = `发现新版本 Attune · 知音 v${d.latest_version}（当前 v${d.current_version}）`;
-      if (dlLink) {
-        dlLink.href = d.download_url || d.release_url;
-        dlLink.textContent = d.can_auto_install ? '直连下载' : '立即下载更新';
-        dlLink.className = d.can_auto_install ? 'btn-subtle btn-xs' : 'btn-accent btn-xs';
-      }
-      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) b.hidden = !d.can_auto_install; });
-      if (!isSnoozedSame) $('#updateBanner').hidden = false;
-      if (statusEl) statusEl.textContent = `发现新版 v${d.latest_version}（当前 v${d.current_version}）${d.can_auto_install ? ' · 支持应用内一键自动更新' : ''}`;
-      if (manual) toast(`发现新版本 v${d.latest_version}！${d.can_auto_install ? '点击「一键自动更新」即可自动完成升级' : '已在顶部弹出下载链接'}`);
-    } else {
-      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) b.hidden = true; });
-      if (statusEl) statusEl.textContent = `当前 v${d.current_version} 已是最新版本 · Created by Fuer Yang`;
-      if (manual) toast(`当前 v${d.current_version} 已是最新版本`);
-    }
-  } catch {
-    if (manual) toast('检查更新失败，请检查网络连接');
-  }
-}
+    if (status) status.textContent='发现新版本 v'+version+' · 当前 v'+current;
+    const link=$('#updateDownloadLink');
+    link.href=d.download_url || AttuneUpdates.release(version);
+    link.textContent='手动下载';
+    return {
+      version,current,notes:d.notes,
+      hint:!supported ? '查看官方发布页。网页版由运行知音的电脑更新。' :
+        d.platform==='linux' ? '新版会下载并解压到下载文件夹，完成后请从新目录启动。' :
+        '更新完成后应用会重启，请先保存正在编辑的内容。',
+      install:supported ? startDesktopAutoUpdate :
+        ()=>window.open(AttuneUpdates.release(version),'_blank','noopener,noreferrer'),
+    };
+  },
+});
+function checkForUpdates(manual=false) { return desktopUpdates.check(manual); }
+desktopUpdates.start();
 if ($('#updateAutoInstallBtn')) $('#updateAutoInstallBtn').onclick = startDesktopAutoUpdate;
 if ($('#coffeeAutoUpdateBtn')) $('#coffeeAutoUpdateBtn').onclick = startDesktopAutoUpdate;
 if ($('#aboutAutoUpdateBtn')) $('#aboutAutoUpdateBtn').onclick = startDesktopAutoUpdate;
 if ($('#checkUpdateBtn')) $('#checkUpdateBtn').onclick = () => checkForUpdates(true);
 if ($('#coffeeCheckUpdateBtn')) $('#coffeeCheckUpdateBtn').onclick = () => checkForUpdates(true);
-if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => {
-  $('#updateBanner').hidden = true;
-  localStorage.setItem('attune_update_snooze_at', String(Date.now()));
-  if (lastUpdateInfo && lastUpdateInfo.latest_version) {
-    localStorage.setItem('attune_update_snooze_ver', lastUpdateInfo.latest_version);
-  }
-};
+if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => { $('#updateBanner').hidden=true; };
 
 function updateDateCard() {
   const now = new Date();
@@ -1531,7 +1532,7 @@ $('#stageFxBtn').onclick = () => openPreferences('effects');
 $('#prefsBtn').onclick = () => openPreferences('appearance');
 $('#prefsModalClose').onclick = () => { $('#prefsModal').hidden = true; };
 $('#prefsModal').addEventListener('click', (e) => { if (e.target.id === 'prefsModal') $('#prefsModal').hidden = true; });
-$('#coffeeBtn').onclick = () => { closeAllMenus(); $('#coffeeModal').hidden = false; };
+$('#coffeeBtn').onclick = () => { closeAllMenus(); $('#coffeeModal details.support-invite').open = false; $('#coffeeModal').hidden = false; };
 $('#coffeeModalClose').onclick = () => { $('#coffeeModal').hidden = true; };
 $('#coffeeModal').addEventListener('click', (e) => { if (e.target.id === 'coffeeModal') $('#coffeeModal').hidden = true; });
 // Toggleable sidebar coffee button (synced across Appearance, About & Coffee Modal!)
@@ -5381,6 +5382,7 @@ function renderMyCommentsJournal() {
       try {
         const res = await fetch(`/api/comments/user/${encodeURIComponent(cid)}`, { method: 'DELETE' }).then(r => r.json());
         if (res.ok) {
+          desktopComments.clear();
           myCommentsJournalItems = myCommentsJournalItems.filter(x => x.id !== cid);
           if (activeCommentsData) {
             activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(x => x.id !== cid);
@@ -5508,6 +5510,7 @@ function renderActiveComments() {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ comment_id: cid }),
         });
+        desktopComments.clear();
       } catch {}
     };
   });
@@ -5591,6 +5594,7 @@ async function submitPersonalListeningComment(t, txt) {
     }),
   }).then(r => r.json());
   if (res && res.ok && res.comment) {
+    desktopComments.clear();
     myCommentsJournalItems = [res.comment, ...myCommentsJournalItems.filter(x => x.id !== res.comment.id)];
     if (typeof res.total_mine_count === 'number') syncMyCommentsCountUI(res.total_mine_count);
     else syncMyCommentsCountUI(myCommentsJournalItems.length);
@@ -5624,38 +5628,56 @@ if ($('#cmtComposerForm')) {
   });
 }
 
+const desktopComments = AttuneTimeline.memo(24, 180000, data => data && data.ok !== false);
+let commentsRequest = 0;
+function commentKey(track) {
+  return JSON.stringify([recordingKey(track), track.song_name, track.singers]);
+}
+async function fetchMetadata(url, low, controller = new AbortController()) {
+  const timer = setTimeout(()=>controller.abort(), low ? 9500 : 20000);
+  try {
+    const r = await fetch(url,{signal:controller.signal,cache:'no-store',priority:low?'low':'auto'});
+    if (!r.ok) throw new Error('Metadata unavailable');
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+function requestComments(track, force=false, low=false) {
+  return desktopComments.read(commentKey(track), () => {
+    const qs = new URLSearchParams({
+      song:track.song_name || '', artist:track.singers || '',
+      source_id:track.source_id || '', identifier:track.identifier || '',
+    });
+    return fetchMetadata('/api/comments?'+qs,low);
+  },force);
+}
+
 async function loadCommentsForTrack(track, force = false) {
   if (!track || !track.song_name) return;
   activeCommentsTrack = track;
-  const key = `${track.song_name}::${track.singers}`;
+  const key = commentKey(track), request = ++commentsRequest;
   const stayOnMine = activeCommentPlatform === 'mine';
   if (stayOnMine) renderMyCommentsJournal();
-  if (!force && key === lastCommentsTrackKey && activeCommentsData && ($('#commentsList').children.length > 0)) {
+  if (!force && key === lastCommentsTrackKey && activeCommentsData && desktopComments.get(key)) {
     if (!stayOnMine) renderActiveComments();
     return;
   }
   lastCommentsTrackKey = key;
+  activeCommentsData = null;
   if (!stayOnMine) {
     activeCommentPlatform = 'all';
     $('#commentsMeta').textContent = `全网热评 · ${track.song_name}`;
     $('#commentsList').innerHTML = `<div class="loading-row"><span class="spin"></span> 正在并发聚合网易云 / QQ音乐 / 酷狗热评…</div>`;
   }
   try {
-    const qs = new URLSearchParams({
-      song: track.song_name || '',
-      artist: track.singers || '',
-      source_id: track.source_id || '',
-      identifier: track.identifier || '',
-    });
-    const data = await fetch(`/api/comments?${qs.toString()}`).then(r => r.json());
-    if (key !== lastCommentsTrackKey) return;
+    const data = await requestComments(track,force);
+    if (request !== commentsRequest || key !== commentKey(track)) return;
     activeCommentsData = data;
     if (typeof data.total_mine_count === 'number') syncMyCommentsCountUI(data.total_mine_count);
     likedCommentIds = new Set(data.liked_ids || []);
     if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
     else renderActiveComments();
   } catch {
-    if (!stayOnMine) $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
+    if (request === commentsRequest && activeCommentPlatform !== 'mine') $('#commentsList').innerHTML = `<div class="dl-empty">加载热评失败，请稍后重试</div>`;
   }
 }
 
@@ -5904,7 +5926,6 @@ let immBubbleCursor = 0;
 let immBubbleTimer = null;
 let immBubbleTrackKey = '';
 let immBubbleHovered = false;
-const immCommentsCache = new Map();
 let fakeLikedBubbles = new Set();
 try { fakeLikedBubbles = new Set(JSON.parse(localStorage.getItem('attune_fake_likes') || '[]')); } catch {}
 let userLocalBubbles = {};
@@ -6094,30 +6115,15 @@ async function refreshImmBubblesForTrack(track) {
     if (ov && !immBubblesOn) ov.setAttribute('data-bubbles-empty', 'false');
     return;
   }
-  const key = trackDlKey(track) || `${track.song_name}::${track.singers}`;
+  const key = commentKey(track);
   immBubbleTrackKey = key;
-  let hot = immCommentsCache.get(key);
-  if (!hot) {
-    ov.setAttribute('data-bubbles-empty', 'true');
-    try {
-      const qs = new URLSearchParams({
-        song: track.song_name || '',
-        artist: track.singers || '',
-        source_id: track.source_id || '',
-        identifier: track.identifier || '',
-      });
-      const data = await fetch(`/api/comments?${qs.toString()}`).then(r => r.json());
-      if (immBubbleTrackKey !== key) return;
-      hot = [...(data.hot_comments || []), ...(data.latest_comments || [])]
-        .filter(c => c && c.content && String(c.content).trim().length >= 4)
-        .sort((a, b) => (b.liked_count || 0) - (a.liked_count || 0))
-        .slice(0, 24);
-      immCommentsCache.set(key, hot);
-    } catch {
-      hot = [];
-    }
-  }
-  if (immBubbleTrackKey !== key) return;
+  ov.setAttribute('data-bubbles-empty', 'true');
+  const data = await requestComments(track).catch(()=>({}));
+  if (immBubbleTrackKey !== key || key !== commentKey(track) || !immBubblesOn || ov.hidden) return;
+  const hot = [...(data.hot_comments || []), ...(data.latest_comments || [])]
+    .filter(c => c && c.content && String(c.content).trim().length >= 4)
+    .sort((a, b) => (b.liked_count || 0) - (a.liked_count || 0))
+    .slice(0, 24);
   // Strict Daily Separation: Immersive floating bubbles show ONLY online netizens' hot comments!
   immBubblePool = [...(hot || [])];
   immBubbleCursor = 0;
@@ -6831,50 +6837,52 @@ function playPrev() {
   playAtIndex((queueIndex - 1 + playQueue.length) % playQueue.length);
 }
 
-const prefetchedLyrics = new Map();
+const prefetchedLyrics = AttuneTimeline.memo(40, 900000, data => !!data?.lyric);
+function requestLyrics(track, seconds, {token=track.token, force=false, controller, low=false}={}) {
+  const key = lyricCacheKey(track,seconds);
+  return prefetchedLyrics.read(key, () => {
+    const params = {refresh:force?'1':'0', duration:String(Math.round(seconds))};
+    const url = token && !track.is_local
+      ? '/api/lyric/'+encodeURIComponent(token)+'?'+new URLSearchParams(params)
+      : '/api/lyric/lookup?'+new URLSearchParams({
+          song:track.song_name || '', artist:track.singers || '',
+          source_id:track.source_id || '', identifier:track.identifier || '',
+          local_path:track.local_path || '', ...params,
+        });
+    controller?.signal.addEventListener('abort',()=>prefetchedLyrics.delete(key),{once:true});
+    return fetchMetadata(url,low,controller);
+  },force);
+}
+const queueMetadata = AttuneTimeline.prefetcher({
+  mobile:false, artwork:coverSrcFor,
+  ready:()=>!pendingSwitch && !resolvingStreams.size && (audio.paused || audio.readyState>=3),
+  lyrics:t=>requestLyrics(t, Number(t.duration_sec)||parseDurSecs(t.duration)||0, {low:true}),
+  comments:t=>requestComments(t,false,true),
+});
 
 function schedulePrefetchNext() {
   clearTimeout(prefetchTimer);
-  if (playQueue.length <= 1 || repeatMode === 'one') return;
-  const nextIdx = (queueIndex + 1) % playQueue.length;
-  const nextTrack = playQueue[nextIdx];
-  if (!nextTrack) return;
+  queueMetadata.cancel();
+  if (!AttuneTimeline.canPrefetch() || playQueue.length<=1 || repeatMode==='one') return;
+  const list=playQueue, idx=queueIndex, request=playRequestId;
+  const valid=()=>list===playQueue && idx===queueIndex && request===playRequestId &&
+    !audio.paused && repeatMode!=='one' && AttuneTimeline.canPrefetch();
   prefetchTimer = setTimeout(async () => {
-    if (playQueue[nextIdx] !== nextTrack || currentTrack() === nextTrack) return;
-    const tier = playQuality, oldToken = nextTrack.token;
-    if (!canUseToken(nextTrack, tier)) {
+    if (!valid() || pendingSwitch || audio.readyState<3) return;
+    const nextIdx = (idx+1)%list.length;
+    const next = list[nextIdx];
+    // Preserve the existing fast next-track handoff. Only that one item may
+    // resolve a playback token; the metadata workers never call resolve.
+    if (next && (nextIdx || repeatMode==='all') && !canUseToken(next,playQuality)) {
+      const tier=playQuality, token=next.token;
       try {
-        const result = await resolveStream(nextTrack, tier);
-        if (tier !== playQuality || nextTrack.token !== oldToken || currentTrack() === nextTrack || playQueue[nextIdx] !== nextTrack) return;
-        Object.assign(nextTrack, result);
-      } catch { return; }
+        const result = await resolveStream(next,tier);
+        if (!valid() || tier!==playQuality || list[nextIdx]!==next || next.token!==token) return;
+        Object.assign(next,result);
+      } catch { /* Adjacent covers and text can still be useful. */ }
     }
-    // Queue IDs survive source changes. Warm the exact recording and duration.
-    if (nextTrack.track_id && nextTrack.song_name) {
-      try {
-        const durVal = Number(nextTrack.duration_sec) || parseDurSecs(nextTrack.duration) || 0;
-        const key = lyricCacheKey(nextTrack, durVal);
-        if (prefetchedLyrics.has(key)) return;
-        const generation = lyricRequestId;
-        const lrcUrl = (nextTrack.token && !nextTrack.is_local)
-          ? `/api/lyric/${encodeURIComponent(nextTrack.token)}?refresh=0&duration=${encodeURIComponent(Math.round(durVal))}`
-          : `/api/lyric/lookup?${new URLSearchParams({
-              song: nextTrack.song_name || '',
-              artist: nextTrack.singers || '',
-              source_id: nextTrack.source_id || '',
-              identifier: nextTrack.identifier || '',
-              local_path: nextTrack.local_path || '',
-              duration: String(Math.round(durVal)),
-              refresh: '0',
-            }).toString()}`;
-        const lrcData = await fetch(lrcUrl).then(r => r.json());
-        if (generation === lyricRequestId && lrcData?.lyric) {
-          if (prefetchedLyrics.size > 40) prefetchedLyrics.delete(prefetchedLyrics.keys().next().value);
-          prefetchedLyrics.set(key, lrcData);
-        }
-      } catch {}
-    }
-  }, 650);
+    if (valid()) queueMetadata.schedule(list,idx,{loop:repeatMode==='all',current:valid});
+  }, 750);
 }
 
 /* ------------------------------------------------------------------ */
@@ -6937,6 +6945,7 @@ function syncPlayQualityUI() {
   const output = audioCtx?.sampleRate ? '混音采样率 · ' + (audioCtx.sampleRate / 1000) + ' kHz' : '';
   if (btn) {
     btn.textContent = actualLabel || '音质';
+    btn.dataset.quality = actual;
     btn.classList.toggle('is-hires', Boolean(actual && verifiedLossless(cur)));
     btn.title = [headline, details, output, footer].filter(Boolean).join('\n');
     btn.setAttribute('aria-label', btn.title);
@@ -6975,6 +6984,7 @@ function cancelStreamChange() {
   ++playRequestId;
   ++switchRequestId;
   clearTimeout(prefetchTimer);
+  queueMetadata.cancel();
   clearTimeout(pendingSwitch?.timer);
   pendingSwitch = null;
   mediaTrack = null;
@@ -7142,9 +7152,10 @@ async function playAtIndex(idx) {
   renderQueue();
   saveSessionState();
 
-  // Resolve known recordings in parallel. A generic queue item can resolve to
-  // any platform, so avoid fetching a speculative timeline for it.
-  if (track.is_local || track.identifier || canUseToken(track, playQuality)) loadLyrics(track);
+  // Show already warmed chart text while resolving. Once the actual recording
+  // is known, the source and duration checks below replace provisional text.
+  const warmed = prefetchedLyrics.get(lyricCacheKey(track, Number(track.duration_sec)||parseDurSecs(track.duration)||0));
+  if (warmed || track.is_local || track.identifier || canUseToken(track, playQuality)) loadLyrics(track);
 
   try {
     const changed = await ensureLiveToken(track, myReq);
@@ -7215,6 +7226,7 @@ function updateStreamBadges(t) {
   const qTag = $('#npQuality');
   syncPlayQualityUI();
   const tierVal = inferAltTier(t);
+  qTag.dataset.quality = tierVal;
   qTag.hidden = !verifiedLossless(t);
   qTag.textContent = tierVal === 'hires' ? 'Hi-Res' : '无损';
   qTag.title = streamDescription(t);
@@ -7751,49 +7763,18 @@ async function loadLyrics(trackOrToken, forceRefresh = false, exactDurOverride =
   lyricOffset = loadSavedLyricOffset(track);
   pushNativeLyric(true);
   const token = typeof trackOrToken === 'string' ? trackOrToken : (track && track.token);
-  const refreshQ = forceRefresh ? '1' : '0';
   const durVal = exactDurOverride > 20
     ? exactDurOverride
     : ((isFinite(audio.duration) && audio.duration > 20 && mediaTrack === track && !pendingSwitch) ? audio.duration : (Number(track.duration_sec) || parseDurSecs(track.duration) || 0));
   lyricFetchedDuration = durVal;
 
-  const key = lyricCacheKey(track, durVal);
-  if (forceRefresh) prefetchedLyrics.delete(key);
-  if (!forceRefresh && prefetchedLyrics.has(key)) {
-    const data = prefetchedLyrics.get(key);
-    prefetchedLyrics.delete(key);
-    if (data && data.lyric) {
-      lyricAlts = Array.isArray(data.alternatives) && data.alternatives.length
-        ? data.alternatives
-        : [{ lyric: data.lyric, source: data.source || '同步歌词' }];
-      lyricAltIdx = 0;
-      renderLyricCandidate(data.lyric, data.source || '');
-      return;
-    }
-  }
-
-  let url = '';
-  if (token && !(track && track.is_local)) {
-    url = `/api/lyric/${encodeURIComponent(token)}?refresh=${refreshQ}&duration=${encodeURIComponent(Math.round(durVal))}`;
-  } else if (track && track.song_name) {
-    const p = new URLSearchParams({
-      song: track.song_name || '',
-      artist: track.singers || '',
-      source_id: track.source_id || '',
-      identifier: track.identifier || '',
-      local_path: track.local_path || '',
-      duration: String(Math.round(durVal)),
-      refresh: refreshQ,
-    });
-    url = `/api/lyric/lookup?${p.toString()}`;
-  } else {
+  if (!token && !track.song_name) {
     targets.forEach(s => { s.innerHTML = '<div class="empty">暂无歌词</div>'; });
     return;
   }
-
   const controller = lyricLookupController = new AbortController();
   try {
-    const data = await fetch(url, {signal: controller.signal, cache: 'no-store'}).then(r => r.json());
+    const data = await requestLyrics(track,durVal,{token,force:forceRefresh,controller});
     if (!valid()) return;
     lyricAlts = Array.isArray(data.alternatives) && data.alternatives.length
       ? data.alternatives
@@ -8684,8 +8665,7 @@ function renderHomeComment(c) {
   $('#homeCmtSong').textContent=c.song_name;
   $('#homeCmtArtist').textContent=c.singers;
   $('#homeCmtUser').textContent=c.user || '知音乐迷';
-  const count = Number(c.liked_count || 0);
-  $('#homeCmtLikes').textContent = count>=10000 ? (count/10000).toFixed(1)+' 万' : count.toLocaleString();
+  renderReviewLike($('#homeCmtLike'), c, c, toast);
   const img = $('#homeCmtCover');
   img.onerror=()=>{img.hidden=true};
   img.hidden=false;
@@ -8733,7 +8713,7 @@ function refreshHomeFeed() {
 }
 function initAttuneHomeFun() {
   quoteLastHourKey = `${new Date().getFullYear()}-${new Date().getMonth()}-${new Date().getDate()}-${new Date().getHours()}`;
-  window.AttuneTimeline.mount({mobile:false,artwork:coverSrcFor,play(list,i,year) {
+  window.AttuneTimeline.mount({mobile:false,artwork:coverSrcFor,prefetch:queueMetadata.schedule,play(list,i,year) {
     isRoamMode=false;
     startQueueFromList(list,i,'home_era:'+year);
   }});

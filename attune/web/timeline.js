@@ -2,15 +2,49 @@
 (() => {
   'use strict';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const cache = new Map();
+  // The chart and the active queue share these in-memory stores. Only exact
+  // recordings can share lyrics; a forced refresh supersedes pending work.
+  function memo(limit, ttl, usable) {
+    const entries = new Map();
+    function get(key) {
+      const hit = entries.get(key);
+      if (hit?.until > Date.now()) return hit.task;
+      entries.delete(key);
+    }
+    function read(key, load, force = false) {
+      const previous = !force && get(key);
+      if (previous) return previous;
+      const entry = {until:Date.now()+30000};
+      const forget = () => { if (entries.get(key)===entry) entries.delete(key); };
+      entry.task = Promise.resolve(load()).then(value => {
+        if (usable(value)) entry.until = Date.now()+ttl;
+        else forget();
+        return value;
+      }, error => { forget(); throw error; });
+      entries.delete(key);
+      entries.set(key,entry);
+      if (entries.size>limit) entries.delete(entries.keys().next().value);
+      return entry.task;
+    }
+    return {read,get,delete:key=>entries.delete(key),clear:()=>entries.clear()};
+  }
+  function canPrefetch() {
+    const net = navigator.connection;
+    return !document.hidden && navigator.onLine !== false && !net?.saveData &&
+      net?.type !== 'cellular' && !['slow-2g','2g','3g'].includes(net?.effectiveType) &&
+      !matchMedia('(prefers-reduced-data: reduce)').matches;
+  }
+  const cache = memo(128, 1800000, Boolean);
   const clean = s => String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  async function phoneArtwork(track) {
-    const key = track.song_name + ' ' + track.singers.split(/[/+&、]/)[0].trim();
-    if (cache.has(key)) return cache.get(key);
+  function phoneArtwork(track) {
+    const key = track.song_name + ' ' + String(track.singers || '').split(/[/+&、]/)[0].trim();
+    return cache.read(key, () => findArtwork(track,key));
+  }
+  async function findArtwork(track, key) {
     const E = window.AttuneEngine;
     const artist = clean(track.singers);
     const title = clean(track.song_name);
-    for (const lookup of [E.searchKuwo, E.searchQQDirect]) {
+    for (const lookup of [E.searchQQDirect, E.searchKuwo]) {
       if (!lookup) continue;
       const rows = await lookup(key, 6).catch(() => []);
       const match = rows.find(t => {
@@ -20,11 +54,66 @@
       });
       if (match) {
         const url = match.cover_url.replace(/^http:/, 'https:');
-        cache.set(key, url);
         return url;
       }
     }
     return '';
+  }
+
+  // No player methods, stream URLs or audio elements enter this work queue.
+  // Active work keeps its slot when the user skips so rapid skips cannot
+  // multiply the number of background requests.
+  function prefetcher({mobile, artwork, lyrics, comments, ready}) {
+    const covers = memo(64, 900000, Boolean);
+    async function sleeve(track, current) {
+      const url = mobile ? track.cover_url || await phoneArtwork(track) : artwork(track);
+      if (!url || !current() || !canPrefetch() || !ready()) return;
+      if (mobile ? !/^https?:\/\//i.test(url) || /\.(?:m4a|mp3|flac|ape|ogg|wav)(?:[?#]|$)/i.test(url)
+          : !/^\/(?:api\/cover(?:\/|-url\?)|static\/)/.test(url)) return;
+      await covers.read(url, async () => {
+        const image = new Image();
+        image.decoding = 'async';
+        if (!mobile) image.crossOrigin = 'anonymous';
+        image.fetchPriority = 'low';
+        image.referrerPolicy = 'no-referrer';
+        const timeout = setTimeout(() => image.removeAttribute('src'), 7000);
+        try {
+          image.src = url;
+          await image.decode();
+          return true;
+        } finally { clearTimeout(timeout); }
+      });
+      if (mobile && current() && !track.cover_url) track.cover_url = url;
+    }
+    const lanes = {queue:[], chart:[]};
+    let active = 0;
+    function pump() {
+      while (active < (mobile ? 1 : 2)) {
+        const job = lanes.queue.shift() || lanes.chart.shift();
+        if (!job) break;
+        if (!canPrefetch() || !ready() || !job.current()) continue;
+        active++;
+        Promise.resolve().then(()=>{ if (job.current()) return job.load(job.track,job.current); })
+          .catch(()=>{}).finally(()=>{ active--; pump(); });
+      }
+    }
+    function schedule(list, index, {chart=false, loop=false, current=()=>true}={}) {
+      const lane = chart ? 'chart' : 'queue';
+      const pending = lanes[lane] = [];
+      if (!canPrefetch() || !list[index]) return;
+      const seen = new Set();
+      for (const delta of (chart ? [0,1,-1,2,-2] : [1,-1,2,-2])) {
+        const n = loop ? (index+delta+list.length)%list.length : index+delta;
+        const track = list[n];
+        if (!track?.song_name || seen.has(track) || (!chart && n===index)) continue;
+        seen.add(track);
+        for (const load of [sleeve, lyrics, comments]) {
+          pending.push({load,track,current:()=>lanes[lane]===pending && list[n]===track && current()});
+        }
+      }
+      pump();
+    }
+    return {schedule, cancel:()=>{ lanes.queue=[]; lanes.chart=[]; }};
   }
 
   // Mix separates repeat artists while retaining the chart as the strongest signal.
@@ -65,12 +154,128 @@
     return scored.sort((a,b)=>a.score-b.score).map(item=>item.track);
   }
 
-  function mount({mobile, play, artwork}) {
+  // Retarget one animation per strip. Keep fractional positions between frames
+  // so that small trackpad deltas survive browsers rounding scrollLeft.
+  function glide(node) {
+    let frame=0, previous, position, goal, snapAt, snap, origin, limit;
+    function stop() {
+      if (frame) cancelAnimationFrame(frame);
+      frame=0;
+      node.removeAttribute('data-gliding');
+    }
+    function tick(now) {
+      if (snapAt && now>=snapAt) {
+        const distance=goal-origin;
+        // A single short wheel notch should advance one sleeve, not bounce back.
+        if (Math.abs(distance)>=snap*.24 && Math.abs(distance)<snap*.5)
+          goal=origin+Math.sign(distance)*snap;
+        goal = Math.max(0,Math.min(limit, goal>limit-snap/2 ? limit : Math.round(goal/snap)*snap));
+        snapAt=0;
+      }
+      const dt = Math.max(0,now-previous);
+      previous=now;
+      position += (goal-position) * (1-Math.exp(-dt/57));
+      if (reduced.matches || (!snapAt && Math.abs(position-goal)<.6)) {
+        node.scrollLeft=goal;
+        stop();
+      } else {
+        node.scrollLeft=position;
+        frame=requestAnimationFrame(tick);
+      }
+    }
+    function to(x, instant=false, spacing=0) {
+      limit=Math.max(0,node.scrollWidth-node.clientWidth);
+      goal=Math.max(0,Math.min(x,limit));
+      if (instant || reduced.matches || !limit) {
+        stop();
+        node.scrollLeft=goal;
+        return;
+      }
+      const now=performance.now();
+      if (spacing && (!frame || !snapAt)) origin=frame ? position : node.scrollLeft;
+      snap=spacing;
+      snapAt=snap ? now+76 : 0;
+      if (frame) return;
+      position=node.scrollLeft;
+      if (position===goal && !snap) return;
+      previous=now;
+      node.setAttribute('data-gliding','');
+      frame=requestAnimationFrame(tick);
+    }
+    // Touch hands control back to native momentum / scroll snap immediately.
+    node.addEventListener('touchstart',stop,{passive:true});
+    return {to,stop,get target(){return frame ? goal : node.scrollLeft;}};
+  }
+
+  // Chart dates follow Hit FM in Taipei, even while the listener is travelling.
+  const chartYear = () => new Date(Date.now()+8*3600000).getUTCFullYear();
+  const annualKey = 'attune_hitfm_v1_';
+  const annualPage = 'https://www.hitoradio.com/newweb/chart_2.php?ch_year=';
+  function readAnnual(key) {
+    try { return JSON.parse(localStorage.getItem(annualKey+key)); } catch { return null; }
+  }
+  function writeAnnual(key,value) {
+    try { localStorage.setItem(annualKey+key,JSON.stringify(value)); } catch { /* session only */ }
+  }
+
+  async function fetchAnnual(year,mobile) {
+    if (!mobile) {
+      const controller = new AbortController();
+      const timer = setTimeout(()=>controller.abort(),15000);
+      try {
+        const response = await fetch('/api/annual-chart/'+year,{cache:'no-store',signal:controller.signal});
+        if (!response.ok) throw Error('Chart request failed');
+        const result = await response.json();
+        if (result.year !== year || !['pending','published'].includes(result.state)) throw Error('Unconfirmed year');
+        return result.state === 'pending' ? null : result.songs;
+      } finally { clearTimeout(timer); }
+    }
+    // The standalone phone has no local server. Parse inert markup only; never
+    // attach any remote nodes, scripts, links or images to the document.
+    const http = window.Capacitor?.Plugins?.CapacitorHttp;
+    const songs = [];
+    for (const page of [0,1]) {
+      const url = annualPage+year+(page ? '&pageNum_rsList=1' : '');
+      const res = await http.request({url,method:'GET',responseType:'text',connectTimeout:3000,
+        readTimeout:4500,disableRedirects:true});
+      if (res.status!==200 || typeof res.data!=='string' || res.data.length>524288) throw Error('Chart unavailable');
+      const template = document.createElement('template');
+      template.innerHTML = res.data;
+      const options = [...template.content.querySelectorAll('select[name="ch_year"] option')];
+      const selected = options.filter(o=>o.hasAttribute('selected'));
+      const rows = template.content.querySelectorAll('table.top100 tr');
+      if (!page && options.length && !options.some(o=>o.value===String(year)) && !rows.length) return null;
+      if (selected.length!==1 || selected[0].value!==String(year) || rows.length!==50) throw Error('Incomplete chart');
+      for (const row of rows) {
+        const cells = [...row.cells].map(td=>td.textContent.trim().replace(/\s+/g,' '));
+        if (cells.length!==4 || cells[0]!==String(songs.length+1)) throw Error('Invalid chart rank');
+        songs.push([cells[1],cells[3]]);
+      }
+    }
+    return songs;
+  }
+
+  function acceptChart(catalog,year,songs) {
+    if (!Array.isArray(songs) || songs.length!==100 || !songs.every(pair=>
+      Array.isArray(pair) && pair.length===2 && pair.every(s=>typeof s==='string' && s.trim() && s.length<=300))
+      || new Set(songs.map(pair=>JSON.stringify(pair))).size!==100) return false;
+    // A redirected or stale page must not silently duplicate a previous chart.
+    if (Object.values(catalog).some(old=>old.every(([title,artist,original,credit],i)=>
+      [title,original].includes(songs[i][0]) && [artist,credit].includes(songs[i][1])))) return false;
+    catalog[year]=songs;
+    return true;
+  }
+
+  function mount({mobile, play, artwork, prefetch}) {
     const $ = id => document.getElementById(id);
     const catalog = window.AttuneYears;
+    for (let year=Number(Object.keys(catalog).at(-1))+1;year<=chartYear();year++) {
+      if (!acceptChart(catalog,year,readAnnual(year))) break;
+    }
     const years = Object.keys(catalog);
     const rail = $(mobile ? 'yearRail' : 'homeEraTabs');
     const list = $(mobile ? 'yearTracks' : 'homeEraList');
+    const dialMotion=glide(rail), trackMotion=glide(list);
     const refresh = $(mobile ? 'refreshYears' : 'homeEraRefreshBtn');
     const key = mobile ? 'attune_mob_year' : 'attune_chart_year';
     const saved = localStorage.getItem(key);
@@ -102,13 +307,26 @@
         <small id="chartCount" aria-live="polite"></small>
       </div>
       <div id="chartRows" role="group" aria-label="点击歌曲，从此处播放"></div>
-      <footer><span id="chartReason"></span><a id="chartSource" target="_blank" rel="noopener noreferrer">榜单来源 ↗</a></footer>`;
+      <footer><div><span id="chartReason"></span>
+        <button type="button" id="chartUpdate" aria-live="polite">检查最新年榜</button>
+      </div><a id="chartSource" target="_blank" rel="noopener noreferrer">榜单来源 ↗</a></footer>`;
     document.body.appendChild(popup);
     const query = $('chartQuery'), rows = $('chartRows');
     const modes = [...popup.querySelectorAll('[data-mode]')];
     years.forEach(y => $('chartYear').appendChild(new Option(y+' 年',y)));
     const waiting = new Set();
     const cards = new WeakMap();
+    let dwell, interest=0;
+    function leave() { clearTimeout(dwell); interest++; }
+    function hover(btn, i) {
+      if (!prefetch) return;
+      leave();
+      const year = generation, intent = interest;
+      const current = () => year===generation && intent===interest && btn.isConnected && !!btn.getClientRects().length;
+      dwell = setTimeout(() => {
+        if (current()) prefetch(tracks,i,{chart:true,current});
+      }, 750);
+    }
     // Never resolve audio to populate a sleeve. Limit concurrent lookups, and
     // let a quick wheel gesture settle before asking for the selected year.
     async function load(node) {
@@ -145,7 +363,7 @@
         else waiting.delete(entry.target);
       }
       pump();
-    }, {rootMargin:'0px 40px'});
+    }, {rootMargin:canPrefetch() ? '135px 340px' : '0px'});
     function trackButton(track, i, full) {
       const btn = document.createElement('button');
       btn.className = full ? 'chart-row' : 'year-track';
@@ -162,7 +380,13 @@
       btn.children[3].textContent = String(track.chartRank).padStart(2,'0');
       cards.set(art,track);
       observer.observe(art);
+      btn.onpointerenter = e => { if (e.pointerType==='mouse') hover(btn,i); };
+      btn.onpointerleave = e => { if (e.pointerType==='mouse') leave(); };
+      btn.onfocus = () => hover(btn,i);
+      btn.onblur = leave;
+      btn.dataset.index = i;
       btn.onclick = () => {
+        leave();
         if (full) popup.close();
         play(tracks,i,years[index]);
       };
@@ -200,7 +424,7 @@
     function updateChart() {
       const y = years[index];
       $('chartYear').value = y;
-      $('chartSource').href = 'https://www.hitoradio.com/newweb/chart_2.php?ch_year='+y;
+      $('chartSource').href = annualPage+y;
       modes.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.mode===sort.value)));
       const reason = {
         rank:'按原榜名次排列，年份为上榜年。',
@@ -211,6 +435,13 @@
       sort.title = reason;
       if (popup.open) showRows();
     }
+    rows.addEventListener('scroll',()=>{
+      if (!prefetch || !popup.open || !rows.clientHeight) return;
+      // Filtered rows retain their real position in the full playback queue.
+      const r = rows.getBoundingClientRect();
+      const btn = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)?.closest('.chart-row');
+      if (btn && rows.contains(btn)) hover(btn,Number(btn.dataset.index));
+    },{passive:true});
     function render(direction=0) {
       const y = years[index];
       generation++;
@@ -225,7 +456,7 @@
       });
       tracks = ordered(data,sort.value,profile);
       list.replaceChildren(...tracks.map((track,i)=>trackButton(track,i,false)));
-      list.scrollTo({left:0,behavior:'instant'});
+      trackMotion.to(0,true);
       if (!reduced.matches && direction && !popup.open) {
         list.getAnimations().forEach(animation=>animation.cancel());
         if (!mobile) {
@@ -234,8 +465,8 @@
           year.animate([{transform:'translateY('+direction*6+'px)',opacity:.38},{transform:'none',opacity:1}],
             {duration:290,easing:'ease-out'});
         }
-        list.animate([{opacity:.35,transform:'translateX('+direction*12+'px)'},{opacity:1,transform:'translateX(0)'}],
-          {duration:270,easing:'cubic-bezier(.22,.66,.26,1)'});
+        list.animate([{opacity:.7,transform:'translateX('+direction*8+'px)'},{opacity:1,transform:'translateX(0)'}],
+          {duration:220,easing:'cubic-bezier(.22,.66,.26,1)'});
       }
       $('eraCount').textContent = tracks.length;
       if (mobile) $('yearCredit').textContent = 'Hit FM · '+y;
@@ -263,6 +494,7 @@
       query.value='';
       popup.showModal();
       updateChart();
+      checkAnnual();
       if (!mobile) query.focus();
     }
     $('yearOpen').onclick = openChart;
@@ -290,38 +522,107 @@
       }
       rows.replaceChildren();
     });
-    const buttons = years.map((y,i) => {
+    function yearButton(y,i) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = y;
+      b.tabIndex = -1;
+      b.setAttribute('aria-pressed','false');
       b.setAttribute('aria-label',y+' 年');
       if (Number(y)%5===0) b.classList.add('year-major');
       b.onclick = () => select(i);
       rail.appendChild(b);
       return b;
-    });
-    // A native horizontal swipe settles on a year. Vertical gestures scroll the page.
-    let swiping = false, settle;
-    rail.addEventListener('touchstart',()=>{swiping=true; clearTimeout(settle);},{passive:true});
-    function settleSwipe() {
-      if (!swiping) return;
-      clearTimeout(settle);
-      settle = setTimeout(()=>{
-        swiping=false;
-        const centre = rail.scrollLeft + rail.clientWidth/2;
-        const distance = b=>Math.abs(b.offsetLeft+b.offsetWidth/2-centre);
-        select(buttons.reduce((best,b,i)=>distance(b)<distance(buttons[best])?i:best,0));
-      },130);
     }
-    rail.addEventListener('touchend',settleSwipe,{passive:true});
-    rail.addEventListener('touchcancel',()=>{swiping=false;clearTimeout(settle);},{passive:true});
+    const buttons = years.map(yearButton);
+    const update = $('chartUpdate');
+    let checking = false, visible = false;
+    function status(text) {
+      update.textContent = text;
+      $('yearOpen').title = text;
+    }
+    async function checkAnnual(force=false) {
+      if (checking || document.hidden || !(visible || popup.open)) return;
+      const now = chartYear();
+      const latest = () => Number(years.at(-1));
+      if (latest()>=now) return status('查看最新年榜 · '+latest());
+      const cached = readAnnual('check');
+      if (!force && cached?.year===latest()+1 && cached.calendar===now &&
+          Date.now()>=cached.time && Date.now()-cached.time<cached.ttl) return status(cached.message);
+      if (navigator.onLine===false) return status('离线 · 年榜已收录至 '+latest());
+      checking = update.disabled = true;
+      status('正在检查年榜…');
+      const wait = (message,ttl) => {
+        status(message);
+        writeAnnual('check',{year:latest()+1,calendar:now,time:Date.now(),ttl,message});
+      };
+      try {
+        // On a long-offline install, fill missed years in order. Append only:
+        // a background update never changes selection, search results or playback.
+        while (latest()<now) {
+          const year = latest()+1;
+          const songs = await fetchAnnual(year,mobile);
+          if (songs===null) return wait(year+' 年榜尚未发布 · 检查更新',6*3600000);
+          if (!acceptChart(catalog,year,songs)) throw Error('Invalid chart');
+          writeAnnual(year,songs);
+          const y = String(year);
+          years.push(y);
+          buttons.push(yearButton(y,years.length-1));
+          $('chartYear').appendChild(new Option(y+' 年',y));
+          if (!mobile) $('eraNext').disabled=false;
+        }
+        status('查看最新年榜 · '+latest());
+      } catch {
+        wait('年榜已收录至 '+latest()+' · 重试更新',15*60000);
+      } finally {
+        checking = update.disabled = false;
+      }
+    }
+    update.onclick = () => {
+      if (Number(years.at(-1))<chartYear()) return checkAnnual(true);
+      query.value='';
+      if (index===years.length-1) showRows();
+      else select(years.length-1);
+    };
+    new IntersectionObserver(([entry])=>{
+      visible = entry.isIntersecting;
+      if (visible) setTimeout(()=>checkAnnual(),1200);
+    }).observe(rail);
+    document.addEventListener('visibilitychange',()=>checkAnnual());
+    window.addEventListener('online',()=>checkAnnual(true));
+    setInterval(()=>checkAnnual(),15*60000);
+    // A native horizontal swipe settles on a year. Vertical gestures scroll the page.
+    let swiping=false, touching=false, startLeft, settle;
+    rail.addEventListener('touchstart',()=>{
+      touching=swiping=true;
+      startLeft=rail.scrollLeft;
+      clearTimeout(settle);
+    },{passive:true});
+    function endSwipe() {
+      if (!swiping || touching) return;
+      swiping=false;
+      clearTimeout(settle);
+      // A vertical page swipe or a tap must not change the year.
+      if (Math.abs(rail.scrollLeft-startLeft)<2) return;
+      const centre = rail.scrollLeft+rail.clientWidth/2;
+      const distance = b=>Math.abs(b.offsetLeft+b.offsetWidth/2-centre);
+      select(buttons.reduce((best,b,i)=>distance(b)<distance(buttons[best])?i:best,0));
+    }
+    function settleSwipe() {
+      if (!swiping || touching) return;
+      clearTimeout(settle);
+      // Fallback for WebViews that do not yet dispatch scrollend.
+      settle = setTimeout(endSwipe,105);
+    }
+    rail.addEventListener('touchend',()=>{touching=false;settleSwipe();},{passive:true});
+    rail.addEventListener('touchcancel',()=>{touching=swiping=false;clearTimeout(settle);},{passive:true});
     rail.addEventListener('scroll',settleSwipe,{passive:true});
+    rail.addEventListener('scrollend',endSwipe,{passive:true});
     function center(smooth) {
       swiping=false;
       clearTimeout(settle);
       const b = buttons[index];
-      if (rail.clientWidth) rail.scrollTo({left:b.offsetLeft+(b.offsetWidth-rail.clientWidth)/2,
-        behavior:smooth && !reduced.matches ? 'smooth':'instant'});
+      if (rail.clientWidth) dialMotion.to(b.offsetLeft+(b.offsetWidth-rail.clientWidth)/2,!smooth);
     }
     function select(i, keyboard=false, initial=false) {
       const n = Math.min(years.length-1, Math.max(0,i));
@@ -346,24 +647,53 @@
       list.classList.toggle('has-before',list.scrollLeft>2);
       list.classList.toggle('has-after',list.scrollLeft+list.clientWidth<list.scrollWidth-2);
     }
-    list.addEventListener('scroll',edges,{passive:true});
+    let spacing=0;
+    function cardStep() {
+      if (spacing) return spacing;
+      const [first,second]=list.children;
+      if (!second) return list.clientWidth;
+      spacing=second.getBoundingClientRect().left-first.getBoundingClientRect().left;
+      return spacing;
+    }
+    list.addEventListener('scroll',() => {
+      edges();
+      if (!prefetch || !list.clientWidth) return;
+      const step = cardStep();
+      if (!step) return;
+      const i = Math.floor((list.scrollLeft+list.clientWidth/2)/step);
+      if (list.children[i]) hover(list.children[i],i);
+    },{passive:true});
     list.onkeydown = e => {
-      const i = [...list.children].indexOf(e.target);
-      if (i<0 || !['ArrowRight','ArrowLeft'].includes(e.key)) return;
+      const i = Number(e.target.dataset.index);
+      if (!Number.isInteger(i)) return;
+      const end=list.children.length-1;
+      const step=cardStep();
+      const count=Math.max(1,Math.floor(list.clientWidth/step));
+      const next = {ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:end,PageDown:i+count,PageUp:i-count}[e.key];
+      if (next==null) return;
       e.preventDefault(); e.stopPropagation();
-      list.children[i+(e.key==='ArrowRight'?1:-1)]?.focus();
+      const n=Math.min(end,Math.max(0,next));
+      list.children[n].focus({preventScroll:true});
+      const left=trackMotion.target;
+      if (n*step<left || (n+1)*step>left+list.clientWidth)
+        trackMotion.to((n-Math.floor(count/2))*step);
     };
     const dial = mobile ? rail : rail.parentElement;
     const distance = e => (Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.deltaY) *
       (e.deltaMode===1 ? 28 : e.deltaMode===2 ? 280 : 1);
-    let sum = 0, last = 0, stepped = 0;
+    let sum = 0, last = 0, stepped = 0, lastDelta = 0;
     dial.addEventListener('wheel', e => {
       if (e.ctrlKey || e.metaKey || !distance(e)) return;
       e.preventDefault(); e.stopPropagation();
       const delta = distance(e), now = performance.now();
-      if (now-last>175 || Math.sign(sum)!==Math.sign(delta)) sum=0;
+      const fresh=now-last>160 || lastDelta*delta<0;
+      if (fresh) sum=stepped=0;
+      lastDelta=delta;
       sum+=delta;
-      if (Math.abs(sum)>=30 && (now-last>100 || now-stepped>140 || !stepped)) {
+      // One wheel notch per year. Filter the small inertial tail of a trackpad
+      // so that we never rebuild all 100 sleeves for every touchpad event.
+      if (Math.abs(sum)>=(!stepped || now-last>85 ? 28 : 62) &&
+          (!stepped || now-stepped>=90 || (now-last>42 && Math.abs(delta)>=80))) {
         select(index + Math.sign(sum)); sum=0; stepped=now;
       }
       last=now;
@@ -371,7 +701,7 @@
     list.addEventListener('wheel',e => {
       if (e.ctrlKey || e.metaKey || !distance(e) || list.scrollWidth<=list.clientWidth) return;
       e.preventDefault(); e.stopPropagation();
-      list.scrollLeft += distance(e);
+      trackMotion.to(trackMotion.target+distance(e),false,cardStep());
     },{passive:false});
     if (mobile) $('yearDeck').hidden = false;
     else {
@@ -380,10 +710,11 @@
     }
     refresh.onclick = () => {
       // Move by one visible batch. Preserve the canonical queue order and rank.
-      const step = list.children[1].offsetLeft-list.children[0].offsetLeft;
-      const next = list.scrollLeft+Math.max(1,Math.floor(list.clientWidth/step))*step;
-      list.scrollTo({left:list.scrollLeft+list.clientWidth>=list.scrollWidth-2 ? 0 : next,
-        behavior:reduced.matches ? 'instant':'smooth'});
+      const step=cardStep();
+      if (!step) return;
+      const left=trackMotion.target;
+      const next=(Math.round(left/step)+Math.max(1,Math.floor(list.clientWidth/step)))*step;
+      trackMotion.to(left+list.clientWidth>=list.scrollWidth-2 ? 0 : next);
     };
     $(mobile ? 'playYear' : 'eraPlayAll').onclick = () => play(tracks,0,years[index]);
     new ResizeObserver(() => {
@@ -393,12 +724,15 @@
         const width = rail.clientWidth - 20;
         const slots = Math.max(3,Math.min(27,2*Math.floor(width/138)+1));
         rail.style.setProperty('--dial-year',width/slots+'px');
+        rail.style.setProperty('--dial-edge',(rail.clientWidth-width/slots)/2+'px');
       }
+      spacing=0;
+      trackMotion.stop();
       center(false);
       edges();
     }).observe(rail);
     select(index,false,true);
     if (sort.value==='taste') setOrder('taste');
   }
-  window.AttuneTimeline = {mount};
+  window.AttuneTimeline = {mount,memo,canPrefetch,prefetcher};
 })();

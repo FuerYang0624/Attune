@@ -20,13 +20,13 @@ def check_web():
     for name in set(assets) | {"vendor/jsQR.min.js", "photos/catalog.json", "photos/online.json"}:
         if not (WWW / name).stat().st_size:
             raise ValueError(f"Empty mobile asset: {name}")
-    for module in ("space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css"):
+    for module in ("space.js", "voyage.js", "weather.js", "fx.js", "years.js", "timeline.js", "timeline.css", "search-flow.js", "photo_keywords.js", "gallery.js", "gallery.css", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
         if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
             raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
     for dep in ("space", "voyage", "weather"):
         if assets.index(f"{dep}.js") >= assets.index("fx.js"):
             raise ValueError(f"Load {dep}.js before fx.js")
-    for dep in ("fx", "engine", "years", "timeline", "search-flow", "icons/catalog"):
+    for dep in ("fx", "engine", "years", "timeline", "search-flow", "icons/catalog", "updates", "review-like"):
         if assets.index(f"{dep}.js") >= assets.index("app.js"):
             raise ValueError(f"Load {dep}.js before app.js")
     for path in sorted(WWW.rglob("*.js")):
@@ -54,7 +54,7 @@ def adb(*args):
     return subprocess.check_output(["adb", "-e", *args], text=True, timeout=60).strip()
 
 
-def wait_for_control(name):
+def wait_for_control(name, *, suffix=False, overlay=False):
     # Reading the WebView accessibility tree catches a blank page or failed
     # JS boot even when Android reports the main Activity as successfully opened.
     deadline = time.monotonic() + 50
@@ -64,14 +64,15 @@ def wait_for_control(name):
             if not adb("shell", "pidof", APP_ID):
                 raise RuntimeError("Android app stopped after launch")
             adb("shell", "rm", "-f", path)
-            adb("shell", "uiautomator", "dump", path)
+            adb("shell", "uiautomator", "dump", *(["--windows"] if overlay else []), path)
             tree = ET.fromstring(adb("exec-out", "cat", path))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             # During SplashScreen -> WebView transitions the root node may be null.
             time.sleep(1)
             continue
         for node in tree.iter("node"):
-            if node.get("package") == APP_ID and name in (node.get("text", "").strip(), node.get("content-desc", "").strip()):
+            labels = (node.get("text", "").strip(), node.get("content-desc", "").strip())
+            if node.get("package") == APP_ID and any(value.endswith(name) if suffix else value == name for value in labels):
                 bounds = [int(x) for x in re.findall(r"-?\d+", node.get("bounds", ""))]
                 if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
                     return bounds
@@ -79,19 +80,36 @@ def wait_for_control(name):
     raise RuntimeError(f"Mobile UI did not show {name}")
 
 
+def tap(name, **options):
+    left, top, right, bottom = wait_for_control(name, **options)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
 def check_boot(apk):
     if not any(adb("shell", "getprop", prop) == "1" for prop in ("ro.boot.qemu", "ro.kernel.qemu")):
         raise RuntimeError("Expected a disposable emulator")
     adb("install", "-r", str(apk))
+    adb("shell", "appops", "set", APP_ID, "SYSTEM_ALERT_WINDOW", "allow")
     status = adb("shell", "am", "start", "-W", "-S", "-n", f"{APP_ID}/.MainActivity")
     if "Status: ok" not in status:
         raise RuntimeError(status)
     # The effects switch starts hidden and appears only after JS initialization.
     wait_for_control("播放特效")
-    left, top, right, bottom = wait_for_control("发现")
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    tap("发现")
     wait_for_control("音乐时光机")
     print("Installed APK, cold launch and navigation to Discover OK")
+    tap("我的")
+    tap("设置")
+    tap("播放自检")
+    wait_for_control("播放自检通过")
+    print("Native offline WAV route, decoder and playback clock OK")
+    tap("开启")
+    tap("拖动调整位置，点击设置", suffix=True, overlay=True)
+    tap("锁定", overlay=True)
+    tap("解锁桌面歌词，可拖动把手", overlay=True)
+    tap("关闭桌面歌词", overlay=True)
+    wait_for_control("开启")
+    print("Floating lyric controls, lock, independent unlock and close OK")
 
 
 if __name__ == "__main__":

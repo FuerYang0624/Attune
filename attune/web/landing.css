@@ -17,22 +17,35 @@
   mask-image:linear-gradient(to right, black calc(100% - 18px),transparent);
 }
 #placeholder .hq-chips::-webkit-scrollbar, #homeEraTabs::-webkit-scrollbar { display:none }
-#placeholder .hq-chips .tag-pill { flex:none; margin:0; color:var(--text); font-size:12.5px; padding:4px 11px }
+#placeholder .hq-chips .tag-pill {
+  flex:none; margin:0; color:var(--text); font-size:12.5px; padding:4px 12px; min-height:29px;
+  border:0;background:color-mix(in srgb,var(--text) 6%,transparent);
+}
+#placeholder .hq-chips .tag-pill:is(:hover,:focus-visible) {background:var(--accent-soft);color:var(--accent)}
 #searchEmptyNotice { order:-1; padding:16px; background:var(--panel-base); border-radius:14px }
 #attuneQuoteCard {
   isolation:isolate;
+  overflow:hidden;
   min-height:203px;
   justify-content:center;
   padding:19px 24px;
   gap:5px;
-  background:#111a31 var(--scene-art) center 48% / cover;
+  background:#111a31;
   color:#fff;
   border-radius:19px;
-  border-color:#ffffff2e;
+  border:0;box-shadow:0 4px 14px #0b15330c;
   backdrop-filter:none;
   -webkit-backdrop-filter:none;
 }
-#quoteScene { position:absolute; inset:0; width:100%; height:100%; z-index:-2; pointer-events:none; background:#111a31 }
+/* Only the card clips the scene. Overdraw one CSS pixel so fractional WebKit
+   layer bounds cannot reveal a strip of the photo under a live canvas. */
+#quoteScene, #attuneQuoteCard::after, #attuneQuoteCard::before {
+  position:absolute; inset:-1px; pointer-events:none;
+}
+#quoteScene { width:calc(100% + 2px); height:calc(100% + 2px); z-index:-2; background:#111a31 }
+#attuneQuoteCard:has(#quoteScene[hidden])::after {
+  content:""; z-index:-2; background:var(--scene-art) center 48% / cover no-repeat;
+}
 #attuneQuoteCard::before {
   background:linear-gradient(92deg,rgba(7,13,29,.93),rgba(9,15,34,.74) 33%,rgba(6,11,24,.42) 53%,transparent 71%);
   z-index:-1;
@@ -115,9 +128,9 @@
 #attuneQuoteCard .aq-en {font-size:clamp(14px,1.13cqw,18px)}
 #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot) {max-width:none}
 #attuneQuoteCard .aq-acts {display:flex;gap:6px}
-#attuneQuoteCard .aq-btn {display:inline-flex;align-items:center;justify-content:center;gap:0;min-width:31px;min-height:31px;padding:6px 8px}
+#attuneQuoteCard .aq-btn {display:inline-flex;align-items:center;justify-content:center;gap:0;min-width:34px;min-height:34px;padding:6px 8px}
 #attuneQuoteCard .aq-btn span {margin-left:6px}
-#attuneQuoteCard .aq-btn .sf {width:15px;height:15px;flex:none}
+#attuneQuoteCard .aq-btn .sf {width:16px;height:16px;stroke-width:1.65;flex:none}
 @media(hover:hover) and (pointer:fine) {
   #attuneQuoteCard .aq-btn span {
     margin-left:0;white-space:nowrap;max-width:0;overflow:hidden;opacity:0;
@@ -151,7 +164,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
 .era-credit,#homeGenre {font-size:12px;color:var(--muted);letter-spacing:.015em}
 .era-dial {gap:6px}
 #eraYear {font:italic 480 clamp(38px,3.6cqw,56px)/1.04 Georgia,serif;letter-spacing:-.055em;min-width:2.23em;padding:0 4px 4px 0}
-.era-step {height:38px;width:28px}
+.era-step {height:38px;width:31px}
 #homeEraTabs {
   display:flex;flex:1;position:relative;min-width:0;scrollbar-width:none;overflow:auto hidden;overscroll-behavior-x:contain;
   mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent);
@@ -196,8 +209,6 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
 #homeCmtSong {font-size:14px;font-weight:600}
 #homeCmtArtist {font-size:12px;margin-top:2px;color:var(--muted)}
 #homeCmtUser {margin-left:auto;min-width:0}
-.hc-likes {display:flex;align-items:center;gap:5px;flex:none}
-.hc-likes svg {width:14px;height:14px}
 @container landing (min-width:1500px) {
   #homeTrendList{grid-template-columns:repeat(3,minmax(0,1fr));align-content:space-around}
   #homeTrendList .hm-meta strong{font-size:15px}
@@ -213,11 +224,12 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
   .era-step{width:22px}
   #homeCmtFoot{gap:8px}
   #attuneQuoteCard {padding:90px 14px 16px}
-  #attuneQuoteCard::before {background:linear-gradient(transparent,#091027c7 42%,#091027e8)}
-  html #attuneQuoteCard.light-scene::before {background:linear-gradient(transparent,#f1f5ffe0 42%,#f1f5ff 76%)}
+  /* Fade to solid before the short mobile canvas ends at 54%. */
+  #attuneQuoteCard::before {background:linear-gradient(transparent,#091027d9 38%,#10162c 53%)}
+  html #attuneQuoteCard.light-scene::before {background:linear-gradient(transparent,#f1f5ffe0 38%,#f1f5ff 53%)}
   #attuneQuoteCard :is(.aq-zh,.aq-en,.aq-foot){width:100%}
   #attuneQuoteCard #heroSceneBtn {bottom:auto;top:10px;right:10px}
-  #attuneQuoteCard #quoteScene {height:54%}
+  #attuneQuoteCard #quoteScene {height:calc(54% + 2px)}
   #homeEraCard,#placeholder .attune-tile{padding:12px}
   #homeTrendList .hm-item{gap:7px}
   #homeTrendList{column-gap:4px}
@@ -288,8 +300,7 @@ html #attuneQuoteCard.light-scene .aq-acts button:hover {background:#fff}
 #immersiveOverlay :is(.immersive-title,.immersive-artist) {text-shadow:0 1px 7px #0d102caa}
 #homeEraTabs {mask-image:linear-gradient(to right, transparent, black 9px, black calc(100% - 9px), transparent)}
 @media (max-width:720px) {
-  #attuneQuoteCard {background-color:#10162c;background-image:none}
-  #attuneQuoteCard:has(#quoteScene[hidden]) {background-image:var(--scene-art)}
+  #attuneQuoteCard {background-color:#10162c}
   #lyricsScroll .lr {font-size:16px}
   #sideDock .dock-col {padding-bottom:env(safe-area-inset-bottom)}
   .player .np-title-row .quality-tag {display:none}
