@@ -26,7 +26,7 @@ In his [*First Ode to the Red Cliff*](https://zh.wikisource.org/zh-hans/前赤�
 
 **Keep a collection in place.** Point Attune at a music folder on a local drive or mounted NAS. Import public playlist links together and retry individual imports. These links bring in track listings, so playback still depends on access to each recording. When you start a song from a playlist, you can jump back to its place in the list.
 
-**Remember a line.** Keep one, two or three lines of lyrics on your desktop. Adjust alignment, spacing, text size and timing. Write a note at a particular moment or save a comment with the song, author and date. Search your saved comments later and return to the same second when a playback position is available. **Likes are local to Attune. They never post to another service.**
+**Remember a line.** Keep one, two or three lines of lyrics on your desktop. Adjust alignment, spacing, text size and timing. Write a note at a particular moment or save a comment with the song, author and date. Open 我的评论 on desktop or 我的 → 评论 on mobile to review your notes or remove a like under 赞过的. Search your saved comments and return to the same second when a playback position is available. **Likes are local to Attune. They never post to another service.**
 
 **Take a different route home.** Choose a familiar artist or leave room for new voices in a 15, 30 or 45 minute mix. Browse the combined chart or hear a single service’s chart in its own order. On desktop, the Music Time Machine takes you through annual Hit FM selections going back to 1998.
 

@@ -2554,7 +2554,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.6.10') {
+  async function checkAppUpdate(currentVersion = '3.6.11') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');

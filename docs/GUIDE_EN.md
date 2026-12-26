@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 3.6.10**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 3.6.11**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -25,7 +25,7 @@ On Android, run 我的 → 设置 → 播放自检 to test the local decoder and
 
 ## Finding settings
 
-Click the sliders at the bottom left of the desktop window to open Preferences (偏好设置). The shortcut is <kbd>⌘</kbd> + <kbd>,</kbd> on macOS or <kbd>Ctrl</kbd> + <kbd>,</kbd> on Windows and Linux. Preview changes alongside the main view. Press <kbd>Esc</kbd> to close the panel.
+Click the sliders at the bottom left of the desktop window to open Preferences (偏好设置). The shortcut is <kbd>⌘</kbd> + <kbd>,</kbd> on macOS or <kbd>Ctrl</kbd> + <kbd>,</kbd> on Windows and Linux. Drag the title bar to move the panel or double-click to reset its position. Click 看效果 to hide the panel while previewing your changes. Click 继续调整 to resume where you left off. Press <kbd>Esc</kbd> to close the panel.
 
 | Desktop tab | What you can change |
 | --- | --- |
@@ -77,7 +77,7 @@ Glass mode offers **20 desktop themes** including Follow System, plus **6 glass 
 
 ### Separate effects for the app and player
 
-![Switch between app and player effects in the left panel. The preview uses offline sample data.](attune-effects.png)
+![Switch between app and player effects in the floating settings window. The preview uses offline sample data.](attune-effects.png)
 
 | View | Desktop | Phone |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Open Search on desktop. Hover over the quote card (此刻一言) and click the i
 
 ### Liked comments
 
-Tap the heart beside a comment to save it. Tap again to remove it. Open 赞过的评论 from the desktop sidebar or from My Library (我的) on your phone. Likes stay on this device and are never sent to the original platform.
+Tap the heart beside a comment to save it. Tap again to remove it. Open 我的评论 from the desktop sidebar or 我的 → 评论 on your phone. Switch between your notes (我写的) and saved comments (赞过的). Choose 取消点赞 to remove an individual like. Likes stay on this device and are never sent to the original platform.
 
 Each entry shows the song title, original text, author, time you liked it and original posting time when available. If you were playing the same song when you liked the comment, you can listen again from that position. For older likes stored as IDs alone, Attune can recover the text only when it encounters the same comment again. Missing timestamps stay unknown.
 

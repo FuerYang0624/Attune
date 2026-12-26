@@ -1,4 +1,4 @@
-// Offline end-to-end: real cards, IndexedDB, native dialog and app playback dispatch.
+// Offline end-to-end: real cards, IndexedDB, in-page journal and app playback dispatch.
 // Run with playwright-core on NODE_PATH and Chrome installed. No user data or media.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
@@ -21,6 +21,20 @@ async function mount({mobile, legacy}) {
   };
   const other={...c,id:'ne:test-2',content:'第二条记录，另一位用户。',user:'行走的云',liked:4,liked_count:4};
   window.mediaCalls=[];
+  window.written = [{...track,id:'mine:1',content:'雨后日记',time_str:'2025-06-04 12:45',listen_pos_str:'01:16'},
+                    {...track,id:'mine:2',content:'另一篇随笔',timeStr:'2025-06-05 09:33',listenSummary:'旅途（听到 02:18 时写下）'}];
+  if (mobile) { mobMyJournal = written; saveMobMyJournal(); }
+  else {
+    window.fetch = async (url,options) => {
+      if (url === '/api/comments/user/all') return Response.json({ok:true, items:written});
+      if (options?.method==='DELETE') {
+        if (window.rejectDelete) return Response.json({ok:false});
+        written = written.filter(c=>!url.endsWith(encodeURIComponent(c.id)));
+        return Response.json({ok:true,total_mine_count:written.length});
+      }
+      return Response.json({});
+    };
+  }
   HTMLMediaElement.prototype.play=function(){ mediaCalls.push('unexpected audio'); return Promise.resolve(); };
   Object.defineProperty(mobile ? audioDirect : audio, 'currentTime', {get:()=>74.85});
   if (mobile) {
@@ -94,7 +108,7 @@ async function checkAmbiguousIDs() {
   check(!AttuneLikes.list().length,'recycling an empty card clears its old handler');
 }
 
-async function checkStorageFallback(page, mode) {
+async function checkStorageFallback(page, mode, nav) {
   await page.evaluate(value=>sessionStorage.setItem('storage-fault',value),mode);
   await page.reload();
   await page.evaluate(async()=>{
@@ -105,8 +119,8 @@ async function checkStorageFallback(page, mode) {
     document.body.append(button);
     AttuneLikes.bind(button,{song_name:'隔离样本'},{id:'test:unavailable',content:'测试存储故障'},()=>{});
     button.click();
-    LikedCommentsView.open();
   });
+  await nav();
   await page.waitForFunction(()=>document.querySelector('.lc-error').textContent.includes('本次'));
   assert.ok(await page.evaluate(()=>messages.some(m=>m.includes('本次')) && !messages.some(m=>m.includes('已存到'))));
   await page.click('.lc-unlike');
@@ -119,14 +133,17 @@ async function exercise(browser,mobile) {
   if (mobile) await page.setViewportSize({width:350,height:725});
   const nav=async()=>{
     if(mobile) await page.evaluate(()=>$('#stbMine').click());
-    await page.click('#navLikedComments');
-    await page.waitForSelector('#likedCommentsDialog[open]');
+    await page.click(mobile?'[data-lib="journal"]':'#navMyComments');
+    await page.click('[data-journal="liked"]');
+    assert.equal(await page.locator('#likedCommentsDialog,#navLikedComments').count(),0);
+    assert.ok(await page.isVisible(mobile?'#viewLibrary #commentLibrary':'#viewComments.active #commentLibrary'));
+    assert.ok(await page.evaluate(()=>$('#commentLibrary').scrollWidth<=$('#commentLibrary').clientWidth+1));
   };
   const sync=async(total)=>{
     await page.waitForFunction(n=>document.querySelectorAll('.lc-list article').length===n,total);
   };
   const search=async(query,expected)=>{
-    await page.fill('#likedCommentsDialog input',query);
+    await page.fill('#commentLibrary input',query);
     await sync(expected);
   };
   const reload=async legacy=>{
@@ -172,7 +189,7 @@ async function exercise(browser,mobile) {
   await search('码头',1);
   await page.click('.lc-play');
   assert.deepEqual(await page.evaluate(()=>mediaCalls),[['远方的小灯塔',74,true,'queue']]);
-  assert.equal(await page.evaluate(()=>LikedCommentsView.isOpen()),false);
+  assert.equal(await page.isVisible('#commentLibrary'),!mobile);
 
   await reload(false);
   await page.evaluate(mobile=>{
@@ -186,6 +203,34 @@ async function exercise(browser,mobile) {
   assert.deepEqual(await page.evaluate(()=>mediaCalls),[['远方的小灯塔',74,true,'new']]);
   await nav();
   await search('码头',1);
+  await page.click('[data-journal="written"]');
+  await sync(2);
+  await search('雨后日记',1);
+  assert.match(await page.locator('.lc-play').textContent(),/1:16/);
+  if(mobile) await page.evaluate(()=>{
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,...args) {
+      if(key==='attune_mob_my_journal_v1') {
+        Storage.prototype.setItem=set;
+        throw Error('simulated write failure');
+      }
+      return set.call(this,key,...args);
+    };
+  });
+  else await page.evaluate(()=>window.rejectDelete=true);
+  await page.click('.lc-delete');
+  await page.waitForFunction(()=>document.querySelector('.lc-error').textContent.includes('失败'));
+  await sync(1);
+  await page.evaluate(()=>window.rejectDelete=false);
+  await page.click('.lc-delete');
+  await sync(0);
+  await search('',1);
+  assert.match(await page.locator('.lc-play').textContent(),/2:18/);
+  await page.click('.lc-play');
+  assert.deepEqual(await page.evaluate(()=>mediaCalls.at(-1)),['远方的小灯塔',138,true,'new']);
+  await nav();
+  await sync(1);
+  assert.equal(await page.inputValue('#commentLibrary input'),'码头');
   await page.click('.lc-unlike');
   await sync(0);
   await page.evaluate(()=>{q.checkState(false,1);q.second.click();q.checkState(false,0);});
@@ -236,8 +281,8 @@ async function exercise(browser,mobile) {
       return put.apply(this,args);
     };
   });
-  await checkStorageFallback(page,'write');
-  await checkStorageFallback(page,'read');
+  await checkStorageFallback(page,'write',nav);
+  await checkStorageFallback(page,'read',nav);
   await page.close();
   console.log('PASS liked comments',mobile?'mobile':'desktop','shared hearts, metadata, dates, filters, persistence, replay, removal, legacy IDs, anonymous posts, storage failure');
 }

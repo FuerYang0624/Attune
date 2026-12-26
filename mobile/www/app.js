@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v3.6.10
+   Attune · 知音 Mobile Controller v3.6.11
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '3.6.10';
+let APP_VERSION = '3.6.11';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -709,7 +709,6 @@ $('#fcCloseBtn').onclick = openFullLyrics;
 let lastBackPressAt = 0;
 window.__attuneHandleBack = window.__lyraHandleBack = function () {
   if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
-  if (window.LikedCommentsView?.isOpen()) { LikedCommentsView.close(); return true; }
   if (window.AttuneGallery?.back?.()) return true;
   if ($('#mobFxSheet').hasAttribute('open')) { closeFxSheet(); return true; }
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
@@ -1685,10 +1684,12 @@ function renderLibrary() {
   const plView = $('#libPlaylistsView');
   const trView = $('#libTracksView');
   const ul = $('#libTrackList');
-  const jBox = $('#libJournalList');
+  const jBox = $('#commentLibrary');
   const clearBtn = $('#libClearHistBtn');
   if (clearBtn) clearBtn.hidden = true;
-  if (jBox) jBox.hidden = true;
+  jBox.hidden = activeLibTab !== 'journal';
+  $('#libHeaderCard').hidden = !jBox.hidden;
+  if (jBox.hidden) CommentLibrary.hide();
   if (ul) ul.hidden = false;
 
   if (activeLibTab === 'playlists' && !openedCustomPlId) {
@@ -1764,13 +1765,8 @@ function renderLibrary() {
   trView.hidden = false;
 
   if (activeLibTab === 'journal') {
-    $('#libBackToPlsBtn').hidden = true;
-    $('#libActiveTitle').textContent = '我的评论手札';
-    $('#libActiveMeta').textContent = `共 ${mobMyJournal.length} 条听歌留念（点击直接播放该曲）`;
-    $('#libPlayAllBtn').hidden = true;
     ul.hidden = true;
-    jBox.hidden = false;
-    renderJournalIntoBox(jBox);
+    CommentLibrary.show();
     return;
   }
 
@@ -3496,11 +3492,13 @@ function scrollActiveLyric(instant) {
 // ---------------- Full-Screen Hot Comments & Independent "我的评论" Journal ----------------
 let mobCmtData = null;
 let mobCmtPlat = 'all';
-let mobCmtLikes = new Set(loadJSON('attune_mob_cmt_likes', []));
-let mobMyJournal = loadJSON('attune_mob_my_journal_v1', []);
-if (!Array.isArray(mobMyJournal)) mobMyJournal = [];
+const legacyLikes = loadJSON('attune_mob_cmt_likes', []);
+let mobCmtLikes = new Set(Array.isArray(legacyLikes) ? legacyLikes : []);
+const savedJournal = loadJSON('attune_mob_my_journal_v1', []);
+let mobMyJournal = Array.isArray(savedJournal) ? savedJournal.filter(note=>note?.content) : [];
 
 AttuneLikes.configure({
+  savedMessage:'已存到「我的 → 评论 → 赞过的」',
   notify:toast,
   cover:track=>track.cover_url || '',
   position:track=>curTrack() && currentStream && trackKey(track)===trackKey(curTrack()) ? audioDirect.currentTime : -1,
@@ -3511,13 +3509,43 @@ AttuneLikes.configure({
     switchTab('player');
   }
 });
-function saveMobMyJournal() {
-  saveJSON('attune_mob_my_journal_v1', mobMyJournal);
-  if ($('#mobCmtTabMine')) {
-    $('#mobCmtTabMine').textContent = mobMyJournal.length > 0 ? `我的评论 ${mobMyJournal.length}` : '我的评论';
-  }
+function syncWrittenComments() {
+  $('#mobCmtTabMine').textContent = mobMyJournal.length ? '我的评论 '+mobMyJournal.length : '我的评论';
+  CommentLibrary.refresh();
 }
-saveMobMyJournal();
+function saveMobMyJournal() {
+  try {
+    localStorage.setItem('attune_mob_my_journal_v1', JSON.stringify(mobMyJournal));
+  } catch { toast('本机存储不可用，评论改动仅在本次使用中生效'); }
+  syncWrittenComments();
+}
+function removeMobileNote(item) {
+  const index = mobMyJournal.indexOf(item);
+  if (index < 0) throw Error('Missing comment');
+  const next = mobMyJournal.slice();
+  next.splice(index,1);
+  // Commit the deletion only after storage accepts the replacement array.
+  localStorage.setItem('attune_mob_my_journal_v1', JSON.stringify(next));
+  mobMyJournal = next;
+  syncWrittenComments();
+  if (mobCmtPlat === 'mine') renderMobComments(curTrack());
+  toast('已删除这条评论');
+}
+function replayMobileNote(item, position = Math.max(0, CommentLibrary.notePosition(item))) {
+  const snap = item.trackSnapshot || {id:'mine:'+item.id, song_name:item.song_name, singers:item.singers, cover_url:item.cover_url || ''};
+  const index = queue.findIndex(t => trackKey(t)===trackKey(snap));
+  if (index >= 0) playAt(index, true, position);
+  else startQueue([snap], 0, true, position);
+  closeFullComments();
+  switchTab('player');
+}
+CommentLibrary.configure({
+  written:()=>mobMyJournal,
+  count:()=>mobMyJournal.length,
+  play:replayMobileNote,
+  remove:removeMobileNote,
+});
+syncWrittenComments();
 
 function mobPeriodLabel(d) {
   const h = d.getHours();
@@ -3562,20 +3590,16 @@ function renderJournalIntoBox(box) {
       if (e.target.closest('[data-mdel]')) return;
       const item = mobMyJournal[Number(card.dataset.mjournal)];
       if (!item) return;
-      const snap = item.trackSnapshot || { id: `mine:${item.id}`, song_name: item.song_name, singers: item.singers, cover_url: item.cover_url || '' };
-      startQueue([snap], 0, true);
-      closeFullComments();
-      switchTab('player');
+      replayMobileNote(item);
       toast(`已跳转播放《${item.song_name}》`);
     };
   });
   box.querySelectorAll('[data-mdel]').forEach(btn => {
     btn.onclick = (e) => {
       e.stopPropagation();
-      mobMyJournal = mobMyJournal.filter(x => x.id !== btn.dataset.mdel);
-      saveMobMyJournal();
-      renderJournalIntoBox(box);
-      toast('已删除该条我的评论');
+      const note = mobMyJournal.find(item => String(item.id) === btn.dataset.mdel);
+      try { removeMobileNote(note); }
+      catch { toast('未能删除这条评论，请重试'); }
     };
   });
 }
@@ -3675,7 +3699,7 @@ $('#npCmtComposerForm').addEventListener('submit', (e) => {
     content: txt,
     timeStr: mobFmtDateTime(nowD, true),
     listenSummary: `${mobFmtDateTime(startD, false).slice(0, 10)} ${mobPeriodLabel(startD)} ${mobFmtDateTime(startD, false).slice(11)}${posTxt}`,
-    ts: Date.now(),
+    ts: Date.now(), listen_pos_sec: posSec,
     trackSnapshot: { ...t, _alts: undefined },
   };
   mobMyJournal = [item, ...mobMyJournal].slice(0, 300);

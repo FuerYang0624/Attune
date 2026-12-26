@@ -11,22 +11,22 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_moon_ru.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_moon_ru.png">
-<link rel="stylesheet" href="/static/style.css?v=30610">
+<link rel="stylesheet" href="/static/style.css?v=30611">
 <link rel="stylesheet" href="/static/update.css">
-<link rel="stylesheet" href="/static/review-like.css?v=30610">
-<link rel="stylesheet" href="/static/liked-comments.css?v=30610">
-<link rel="stylesheet" href="/static/discovery.css?v=30610">
+<link rel="stylesheet" href="/static/review-like.css?v=30611">
+<link rel="stylesheet" href="/static/liked-comments.css?v=30611">
+<link rel="stylesheet" href="/static/discovery.css?v=30611">
 <link rel="stylesheet" href="/static/recommendations.css">
-<link rel="stylesheet" href="/static/gallery.css?v=30610">
-<link rel="stylesheet" href="/static/landing.css?v=30610">
+<link rel="stylesheet" href="/static/gallery.css?v=30611">
+<link rel="stylesheet" href="/static/landing.css?v=30611">
 <link rel="stylesheet" href="/static/search-flow.css">
-<link rel="stylesheet" href="/static/timeline.css?v=30610">
-<link rel="stylesheet" href="/static/transport.css?v=30610">
+<link rel="stylesheet" href="/static/timeline.css?v=30611">
+<link rel="stylesheet" href="/static/transport.css?v=30611">
 <link rel="stylesheet" href="/static/support.css">
-<link rel="stylesheet" href="/static/moments.css?v=30610">
-<link rel="stylesheet" href="/static/identity.css?v=30610">
+<link rel="stylesheet" href="/static/moments.css?v=30611">
+<link rel="stylesheet" href="/static/identity.css?v=30611">
 <link rel="stylesheet" href="/static/surfaces.css">
-<link rel="stylesheet" href="/static/preferences.css?v=30610">
+<link rel="stylesheet" href="/static/preferences.css?v=30611">
 </head>
 <body>
 <div class="scene-backdrop" id="sceneBackdrop" aria-hidden="true"></div>
@@ -93,15 +93,10 @@
         <span class="nav-title">已下载</span>
         <span class="nav-count" id="navLocalCount">0</span>
       </button>
-      <button class="nav-item" type="button" id="navMyComments" title="查看我的听歌随笔（再次点击关闭）">
+      <button class="nav-item" type="button" id="navMyComments" data-view="comments" title="我写的和赞过的评论">
         <svg class="sf" viewBox="0 0 24 24"><path d="M21.25 11.5c0 4.85-4.05 8.5-9.25 8.5a10 10 0 0 1-3.8-.7l-5.1 1.6 1.4-4.7A8 8 0 0 1 2.75 11.5C2.75 6.8 6.8 3 12 3s9.25 3.8 9.25 8.5Z"/><path d="M8 11.5h.01m4 0h.01m4 0h.01" stroke-width="2.45"/></svg>
         <span class="nav-title">我的评论</span>
         <span class="nav-count" id="navMyCommentsCount">0</span>
-      </button>
-      <button class="nav-item" id="navLikedComments" type="button" aria-haspopup="dialog">
-        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.25 11.2a9 9 0 0 1-9.3 8.8 11 11 0 0 1-3.8-.7l-5.1 1.6 1.4-4.7A8 8 0 0 1 2.75 11.2a9.3 8.8 0 0 1 18.5 0Z"/><path d="M12 15.4 8.6 12a2.35 2.35 0 0 1 3.4-3.25A2.35 2.35 0 0 1 15.4 12Z" fill="currentColor" stroke-width=".65"/></svg>
-        <span class="nav-title">赞过的评论</span>
-        <span class="nav-count" id="navLikedCount">0</span>
       </button>
     </nav>
 
@@ -510,7 +505,7 @@
                 <h3>灵魂热评</h3>
                 <span id="homeCmtUser" class="review-byline"></span>
                 <button type="button" class="review-more" aria-controls="homeCmtText" aria-expanded="false" hidden>全文</button>
-                <button type="button" class="review-archive-link" aria-haspopup="dialog">赞过</button>
+                <button type="button" class="review-archive-link">赞过</button>
                 <button type="button" class="home-action" id="homeCmtNextBtn" aria-label="换一条热评" title="换一条热评，每半小时自动更新">
                   <svg class="sf" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5a8 8 0 0 1-14 4l-2-3m0 6v-6h6"/></svg>
                 </button>
@@ -675,6 +670,10 @@
         </div>
       </div>
     </div>
+
+    <section class="view" id="viewComments" aria-label="我的评论">
+      <div id="commentLibrary"></div>
+    </section>
 
     <!-- VIEW 4: Recently Played History -->
     <div class="view" id="viewHistory">
@@ -902,7 +901,7 @@
       <div class="dock-col-head">
         <div class="dock-mini-tabs">
           <button class="dock-tab active" data-tab="queue" id="tabQueue">待播 <em id="tabQueueCount">0</em></button>
-          <button class="dock-tab" data-tab="downloads" id="tabDownloads">下载 <em id="tabDlCount">0</em></button>
+          <button class="dock-tab" data-tab="downloads" id="tabDownloads">下载 <em id="tabDlCount" hidden></em></button>
         </div>
         <div class="dock-head-actions">
           <button class="icon-mini" id="dockCloseBtn" title="关闭队列栏">
@@ -921,8 +920,9 @@
       </div>
       <div class="dock-pane" id="paneDownloads">
         <div class="queue-bar">
-          <span>下载任务</span>
-          <button class="link-btn" id="dlOpenFinderBtn">在访达中打开</button>
+          <span id="dlSummary" role="status">下载任务</span>
+          <button class="link-btn" type="button" id="dlClearBtn" title="只清理已结束的任务记录，保留下载文件" hidden>清理记录</button>
+          <button class="link-btn" type="button" id="dlOpenFinderBtn">打开目录</button>
         </div>
         <ul class="dl-list" id="dlList">
           <li class="dl-empty">暂无下载任务</li>
@@ -1242,12 +1242,23 @@
   </div>
 </div>
 
-<!-- Live settings take the place of the sidebar, leaving the stage usable. -->
-<div class="modal-backdrop" id="prefsModal" role="region" aria-label="偏好设置" hidden>
-  <div class="modal modal-lg">
-    <div class="modal-head">
+<!-- The floating panel leaves the workspace and its scroll position intact. -->
+<div class="modal-backdrop" id="prefsModal" role="dialog" aria-modal="false" aria-label="偏好设置" hidden>
+  <button type="button" id="prefsResume" aria-controls="prefsWindow" hidden>
+    <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h11m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg>
+    继续调整
+  </button>
+  <div class="modal modal-lg" id="prefsWindow">
+    <div class="modal-head" id="prefsHandle" title="拖动标题栏移动，双击复位">
+      <svg class="prefs-grip" width="9" height="16" viewBox="0 0 9 16" aria-hidden="true" fill="currentColor">
+        <circle cx="2" cy="3" r="1.2"/><circle cx="7" cy="3" r="1.2"/><circle cx="2" cy="8" r="1.2"/><circle cx="7" cy="8" r="1.2"/><circle cx="2" cy="13" r="1.2"/><circle cx="7" cy="13" r="1.2"/>
+      </svg>
       <h3>偏好设置</h3>
       <span class="prefs-current" id="prefsHeading"></span>
+      <button type="button" id="prefsPeek" title="暂时收起设置，查看完整画面" aria-controls="prefsWindow">
+        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        看效果
+      </button>
       <button class="icon-mini" id="prefsModalClose" title="返回主界面 (Esc)" aria-label="关闭设置">
         <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
@@ -1484,11 +1495,11 @@
         </div>
         <div class="builtin-wp-grid" id="builtinWallpaperGrid"></div>
         <div class="wallpaper-tune-row" id="wallpaperTuneRow" hidden>
-          <label>模糊度 <span id="wpBlurVal">10</span>px
-            <input type="range" id="wpBlurRange" class="mac-range mac-range-sm" min="0" max="24" step="1" value="10">
+          <label>模糊度 <span id="wpBlurVal">0</span>px
+            <input type="range" id="wpBlurRange" class="mac-range mac-range-sm" min="0" max="24" step="1" value="0">
           </label>
-          <label>遮罩浓度 <span id="wpDimVal">46</span>%
-            <input type="range" id="wpDimRange" class="mac-range mac-range-sm" min="15" max="82" step="2" value="46">
+          <label>遮罩浓度 <span id="wpDimVal">25</span>%
+            <input type="range" id="wpDimRange" class="mac-range mac-range-sm" min="15" max="82" step="2" value="25">
           </label>
         </div>
 
@@ -1893,7 +1904,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.6.10</strong>
+            <strong>Attune · 知音 v3.6.11</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -2121,7 +2132,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.6.10)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.6.11)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · musicdl (PolyForm Noncommercial 1.0.0)</span>
@@ -2239,7 +2250,7 @@
         <svg class="sf" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5.5h17M3 12h10M3 18.5h8"/><path d="M16 12.5v7l5-3.5Z" stroke-width="1.4" fill="currentColor"/></svg>
         <span class="mini-badge" id="queueBadge" hidden>0</span>
       </button>
-      <button class="player-icon-btn" id="playerMoreBtn" title="更多播放选项">
+      <button class="player-icon-btn" id="playerMoreBtn" title="更多播放选项" aria-controls="playerMoreMenu" aria-expanded="false">
         <svg class="sf" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
         <span class="mini-dot" id="moreActiveDot" hidden></span>
       </button>
@@ -2342,19 +2353,19 @@
 <div class="toast" id="toast"></div>
 <script src="/static/vendor/qrcode.js?v=204"></script>
 <script src="/static/updates.js"></script>
-<script src="/static/launch.js?v=30610"></script>
-<script src="/static/source-icons.js?v=30610"></script>
-<script src="/static/like-store.js?v=30610"></script>
-<script src="/static/liked-comments.js?v=30610"></script>
-<script src="/static/review-like.js?v=30610"></script>
-<script src="/static/timeline.js?v=30610"></script>
-<script src="/static/years.js?v=30610"></script>
-<script src="/static/space.js?v=30610"></script>
-<script src="/static/voyage.js?v=30610"></script>
-<script src="/static/weather.js?v=30610"></script>
-<script src="/static/fx.js?v=30610"></script>
-<script src="/static/photo_keywords.js?v=30610"></script>
-<script src="/static/gallery.js?v=30610"></script>
+<script src="/static/launch.js?v=30611"></script>
+<script src="/static/source-icons.js?v=30611"></script>
+<script src="/static/like-store.js?v=30611"></script>
+<script src="/static/liked-comments.js?v=30611"></script>
+<script src="/static/review-like.js?v=30611"></script>
+<script src="/static/timeline.js?v=30611"></script>
+<script src="/static/years.js?v=30611"></script>
+<script src="/static/space.js?v=30611"></script>
+<script src="/static/voyage.js?v=30611"></script>
+<script src="/static/weather.js?v=30611"></script>
+<script src="/static/fx.js?v=30611"></script>
+<script src="/static/photo_keywords.js?v=30611"></script>
+<script src="/static/gallery.js?v=30611"></script>
 <dialog id="playlistCreator" aria-labelledby="pcHeading">
   <form id="pcForm">
     <div class="pc-header">
@@ -2378,7 +2389,7 @@
   </form>
 </dialog>
 <script src="/static/search-flow.js"></script>
-<script src="/static/moments.js?v=30610"></script>
-<script src="/static/app.js?v=30610"></script>
+<script src="/static/moments.js?v=30611"></script>
+<script src="/static/app.js?v=30611"></script>
 </body>
 </html>

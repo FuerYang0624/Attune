@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core');
 const { launchApp } = require('./check_lyrics.cjs');
 
 async function exercise({mobile, reloaded}) {
+  await AttuneLikes.ready;
   const track = {song_name:'fixture', singers:'test'};
   const pair = [0,1].map(i=>({user:'anon',content:'test '+i,liked:51,liked_count:51,id:'ne:'+i}));
   if (mobile) {
@@ -45,6 +46,20 @@ async function exercise({mobile, reloaded}) {
     state(true);
   }
   check(!sent,'no remote reaction');
+  // Wait behind pending writes before reloading the page.
+  if (!reloaded) {
+    await Promise.resolve();
+    await new Promise((resolve,reject)=>{
+      const request=indexedDB.open('attune_liked_comments');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result;
+        const count=db.transaction('liked').objectStore('liked').count();
+        count.onsuccess=()=>{db.close();resolve();};
+        count.onerror=()=>reject(count.error);
+      };
+    });
+  }
 }
 
 (async()=>{

@@ -4,8 +4,6 @@
 (() => {
   const rows = new Map(), removed = new Set();
   const bindings = new WeakMap();
-  const nav = document.querySelector('#navLikedComments');
-  const count = document.querySelector('#navLikedCount');
   let hooks = {}, hydrated = false, failed = false;
   const legacy = name=>{
     try { const ids=JSON.parse(localStorage.getItem(name)); return new Set(Array.isArray(ids)?ids:[]); }
@@ -62,7 +60,6 @@
       position:Number.isFinite(position)&&position>=0 ? Math.floor(position) : -1};
   }
   function changed() {
-    if (count) count.textContent=rows.size;
     document.dispatchEvent(new Event('attune-likes-changed'));
   }
   function paint(key) {
@@ -108,7 +105,7 @@
       tx.oncomplete=()=>{
         if (!notify || failed) return;
         if (record.removed ? !rows.has(record.key) : rows.get(record.key)===record)
-          hooks.notify?.(record.removed?'已取消本机点赞':'已存到「赞过的评论」');
+          hooks.notify?.(record.removed ? '已取消本机点赞' : hooks.savedMessage || '已存到「我的评论 → 赞过的」');
       };
       tx.objectStore('liked').put(record);
     }).catch(unavailable);
@@ -121,7 +118,7 @@
     changed();
   }
   function remove(item) {
-    if (!rows.delete(item.key)) return;
+    if (rows.get(item.key)!==item || !rows.delete(item.key)) return;
     // A tombstone prevents an old ID-only heart from being imported again.
     removed.add(item.key);
     write({key:item.key,removed:true},true);
@@ -163,9 +160,9 @@
     configure(next) { hooks=next; },
     get storageWarning() { return failed ? warning : ''; },
     ready, bind, remove,
+    get size() { return rows.size; },
     list:()=>Array.from(rows.values()).sort((a,b)=>b.likedAt-a.likedAt),
     replay:item=>hooks.play?.({...item.track},Math.max(0,item.position)),
     cover:item=>hooks.cover?.(item.track) || ''
   };
-  if (nav) nav.onclick=()=>window.LikedCommentsView.open();
 })();

@@ -97,6 +97,51 @@ async function mobile() {
   check($('#npSwitchSrcBtn').getAttribute('aria-label').includes('网易云'), 'accessible source name');
 }
 
+async function desktopLayout(page) {
+  await page.setViewportSize({width:1634,height:1038});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>{
+    const rect = sel => $(sel).getBoundingClientRect();
+    applyGlassTuning();
+    applyTheme('mist_blue',false);
+    applyPolarity('light',false);
+    AttuneFX.setMode('orbital_city');
+    const panel = rect('#viewCharts'), player = rect('#player');
+    check(panel.left===player.left && panel.right===player.right && panel.right<innerWidth,'align chart panel to player');
+    check(panel.bottom<player.top,'no player overlap');
+    check(getComputedStyle($('#chartsResults .row')).textShadow!=='none','local text protection on active scene');
+    document.documentElement.classList.add('has-wallpaper');
+    wpDim=25; wpBlur=0; applyWallpaperTuning();
+    for(const tone of ['light','dark']){
+      applyPolarity(tone,false);
+      const wall=getComputedStyle($('#appWallpaper'),'::after');
+      check(wall.backgroundImage==='none' && wall.backgroundColor.endsWith('0.25)'),tone+' wallpaper respects opacity');
+    }
+    openCols={lyrics:true,comments:true,utility:false};syncDockColumnsUI(true);
+    check(rect('#sideDock').width<innerWidth/3,'compact double dock');
+    check(rect('#lyricsCol').left-rect('#viewCharts').right>=10,'space around dock splitter');
+    check(rect('#chartsResultsWrap').width>0 && $('#chartsResultsWrap').scrollWidth<=$('#chartsResultsWrap').clientWidth+1,'chart grid fits');
+  });
+  await page.press('#dockResizer','Home');
+  await page.evaluate(()=>{
+    check($('#commentsCol').offsetWidth===220,'minimum comment width');
+    check($('#cmtPlatTabs').scrollWidth<=$('#cmtPlatTabs').clientWidth+1,'comment tabs fit at minimum width');
+    openCols.comments=false;syncDockColumnsUI(true);
+    check($('#lyricsCol').offsetWidth>220 && $('#lyricsCol').offsetWidth<innerWidth/5,'solo width independent of pair');
+  });
+  const divider=await page.locator('#dockResizer').boundingBox();
+  const before=await page.locator('#lyricsCol').boundingBox();
+  await page.mouse.move(divider.x+3,120);
+  await page.mouse.down();
+  await page.mouse.move(divider.x+43,120,{steps:4});
+  await page.mouse.up();
+  await page.evaluate(width=>{
+    check(Math.abs($('#lyricsCol').offsetWidth-width+40)<1,'resize follows pointer');
+    check(+localStorage.getItem('attune_dock_single_w')===$('#lyricsCol').offsetWidth,'persist custom width');
+    check(!document.body.classList.contains('dock-resizing'),'drag completed');
+  },before.width);
+}
+
 (async()=>{
   const browser = await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
@@ -115,6 +160,7 @@ async function mobile() {
       });
       if(process.env.ATTUNE_CHART_SHOTS) await p.screenshot({path:process.env.ATTUNE_CHART_SHOTS+'/source-chart-'+width+'.png'});
     }
+    await desktopLayout(p);
     await p.close();
     const m=await launchApp(browser,'mobile/www');
     await m.setViewportSize({width:320,height:700});

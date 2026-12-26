@@ -19,7 +19,17 @@ async function desktop(browser) {
       const settings = $('#prefsModal');
       const rect = settings.getBoundingClientRect();
       const stage = $('.main-stage').getBoundingClientRect();
-      check(rect.right <= stage.left+1 || rect.top >= stage.bottom-1, 'stage covered at ' + innerWidth);
+      const layout = () => ['.main-stage','#workspace','#sidebar','#player'].map(sel=>{
+        const r=$(sel).getBoundingClientRect();
+        return [r.x,r.y,r.width,r.height].join(',');
+      }).join('|');
+      const original = layout();
+      settings.hidden=true;
+      check(layout()===original,'settings shifted the stage at '+innerWidth);
+      settings.hidden=false;
+      check(rect.left>=0 && rect.top>=0 && rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1,'window offscreen');
+      check(getComputedStyle(settings).backdropFilter==='none', 'workspace is not blurred');
+      if (innerWidth>720) check(rect.left>stage.left && rect.bottom<=$('#player').getBoundingClientRect().top,'initial position');
       check(!$('#stageFxBtn') && !$('#stageGalleryBtn') && !$('#stageThemeBtn'), 'duplicate controls');
       check(rect.width <= innerWidth && rect.height <= innerHeight, 'bounds');
       for(const tab of settings.querySelectorAll('.prefs-tab')) {
@@ -32,6 +42,22 @@ async function desktop(browser) {
     });
   }
   await page.setViewportSize({width:1360,height:800});
+  const drag = async (x,y) => {
+    const head = await page.locator('#prefsHandle').boundingBox();
+    await page.mouse.move(head.x+44,head.y+18);
+    await page.mouse.down();
+    await page.mouse.move(x,y,{steps:8});
+    await page.mouse.up();
+  };
+  await drag(148,109);
+  const moved = await page.locator('#prefsWindow').boundingBox();
+  assert.ok(Math.abs(moved.x-104)<2 && Math.abs(moved.y-91)<2,'move preferences');
+  await drag(1355,790);
+  await page.setViewportSize({width:764,height:536});
+  const clamped=await page.locator('#prefsWindow').boundingBox();
+  assert.ok(clamped.x>=0 && clamped.y>=0 && clamped.x+clamped.width<=765 && clamped.y+clamped.height<=537,'clamp on resize');
+  await page.setViewportSize({width:1360,height:800});
+  await page.locator('#prefsHandle h3').dblclick();
   await page.evaluate(() => {
     switchPrefsTab('effects');
     const fx = AttuneFX;
@@ -45,6 +71,16 @@ async function desktop(browser) {
     $('#ppEffects [data-fx-int=vivid]').click();
     check(fx.getScope()==='player' && fx.getWeather()==='off', 'preview');
   });
+  const scrolled=await page.evaluate(()=>{const body=$('#prefsWindow .modal-body');body.scrollTop=135;return body.scrollTop});
+  await page.locator('#prefsPeek').click();
+  await page.evaluate(()=>{
+    check(AttuneFX.getScope()==='player' && !$('#prefsResume').hidden,'preserve preview');
+    const rect=$('#prefsWindow').getBoundingClientRect();
+    check(!$('#prefsModal').contains(document.elementFromPoint(rect.x+25,rect.y+60)),'full page is interactive');
+    check(getComputedStyle($('#prefsWindow')).visibility==='hidden','hide the whole inspector');
+  });
+  await page.locator('#prefsResume').click();
+  assert.equal(await page.locator('#prefsWindow .modal-body').evaluate(el=>el.scrollTop),scrolled,'restore scroll');
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
     const fx = AttuneFX;

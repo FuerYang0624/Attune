@@ -2,33 +2,33 @@
 (() => {
   'use strict';
   const pageSize = 32;
-  const dialog = document.createElement('dialog');
-  dialog.id = 'likedCommentsDialog';
-  dialog.setAttribute('aria-labelledby', 'lcTitle');
+  const root = document.querySelector('#commentLibrary');
+  let host, active = false, tab = 'written', status = '', retry;
+  const filters = { written: {query:'', order:'new'}, liked: {query:'', order:'new'} };
   const icons = {
     heart: 'M20 5a5.6 5.6 0 0 0-8 0 5.6 5.6 0 0 0-8 8l8 8 8-8a5.6 5.6 0 0 0 0-8Z',
     search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15.5 15.5 21 21',
-    close: 'M6 6l12 12M18 6 6 18',
+    delete: 'M4 6h16M10 3h4M6 6l1 15h10l1-15m-8 4v7m4-7v7',
     down: 'M6 9l6 6 6-6',
     music: 'M9 17V6l12-3v12M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
     play: 'M6 5Q6 3 8 4L20 11Q22 12 20 13L8 20Q6 21 6 19Z',
   };
   const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>';
   // Only trusted static icons and labels go into markup.
-  dialog.innerHTML = [
-    '<header><div class="lc-heading"><i>'+icon('heart')+'</i><h2 id="lcTitle">赞过的评论</h2>',
-    '<span class="lc-count" role="status"></span>',
-    '<button type="button" class="lc-close" aria-label="关闭" title="关闭">'+icon('close')+'</button></div>',
+  root.innerHTML = [
+    '<header><div class="lc-heading" role="group" aria-label="我的评论">',
+    '<button type="button" data-journal="written" aria-pressed="true">我写的<span id="lcWrittenCount">0</span></button>',
+    '<button type="button" data-journal="liked" aria-pressed="false">赞过的<span id="navLikedCount">0</span></button></div>',
     '<div class="lc-tools"><label>'+icon('search'),
-    '<input type="search" placeholder="搜评论、歌名、用户或日期" aria-label="搜索评论、歌曲、歌手、用户、平台或日期" maxlength="160" autocomplete="off" enterkeyhint="search"></label>',
-    '<label class="lc-sort"><select aria-label="按点赞时间排序"><option value="new">最新点赞</option><option value="old">最早点赞</option></select>',
+    '<input type="search" placeholder="搜评论、歌曲或日期" aria-label="搜索评论、歌曲、歌手、用户、平台或日期" maxlength="160" autocomplete="off" enterkeyhint="search"></label>',
+    '<label class="lc-sort"><select aria-label="按时间排序"><option value="new">最新在前</option><option value="old">最早在前</option></select>',
     icon('down')+'</label></div></header>',
-    '<div class="lc-error" role="alert"></div>',
+    '<div class="lc-count" role="status"></div><div class="lc-error" role="alert"></div>',
     '<div class="lc-scroll" tabindex="0" role="region" aria-label="评论列表"><div class="lc-list"></div>',
-    '<div class="lc-empty" hidden><i>'+icon('heart')+'</i><strong></strong><p></p><button type="button">清空搜索</button></div>',
+    '<div class="lc-empty" hidden><strong></strong><p></p><button type="button">清空搜索</button></div>',
     '<button type="button" class="lc-more" hidden>加载更多</button></div>',
   ].join('');
-  const $ = s => dialog.querySelector(s);
+  const $ = s => root.querySelector(s);
   const input = $('input'), order = $('select'), scroller = $('.lc-scroll'), list = $('.lc-list');
   const empty = $('.lc-empty'), more = $('.lc-more'), error = $('.lc-error');
   const expanded = new Set();
@@ -60,11 +60,28 @@
   const normalize = text => String(text).normalize('NFKC').toLowerCase()
     .replace(/(\d{4})[-/.年](\d\d?)[-/.月](\d\d?)日?/g, (_,y,m,d)=>y+'-'+pad(m)+'-'+pad(d))
     .replace(/(\d{4})[-/.年](\d\d?)月?/g, (_,y,m)=>y+'-'+pad(m));
+  // Both clients have older notes with only a formatted timestamp. The
+  // clock in the date itself must never be mistaken for a playback position.
+  function notePosition(note) {
+    if (Number.isFinite(note.listen_pos_sec) && note.listen_pos_sec >= 0) return note.listen_pos_sec;
+    const time = note.listen_pos_str || /听到\s*(\d+:\d{2})/.exec(note.listenSummary || note.listen_summary)?.[1];
+    const match = /^(\d+):([0-5]\d)$/.exec(time);
+    return match ? Number(match[1])*60 + Number(match[2]) : -1;
+  }
+  function noteEntry(note) {
+    return entry({
+      key:'mine:'+note.id, track:note.playable_track || note.trackSnapshot || note,
+      content:note.content, note, user:note.user || '我', position:notePosition(note),
+      commentTime:note.time_str || note.timeStr || likedStamp(note.ts),
+      summary:note.listen_summary || note.listenSummary || note.listen_started_str || '',
+    });
+  }
   function entry(item) {
     const t = item.track || {}, stamp = likedStamp(item.likedAt), time = clock(item.position);
-    const search = normalize([item.content, item.user, item.platform, item.commentTime, stamp,
-      t.song_name, t.singers, time].filter(Boolean).join(' '));
-    return {item, stamp, time, search};
+    const search = normalize([item.content, item.user, item.platform, item.commentTime, stamp, item.summary,
+      t.song_name, t.singers, t.album, time].filter(Boolean).join(' '));
+    const timestamp = Number(item.note?.ts || item.likedAt) || Date.parse(normalize(item.commentTime)) || 0;
+    return {item, stamp, time, search, timestamp: item.note || stamp ? timestamp : 0};
   }
   function measure() {
     if (measureFrame) return;
@@ -79,18 +96,26 @@
     const article = append(parent, 'article');
     const top = append(article, 'div', 'lc-top');
     const author = append(top, 'div', 'lc-author');
-    append(author, 'strong', '', item.user || '乐迷');
+    if (!item.note) append(author, 'strong', '', item.user || '乐迷');
     if (item.platform) append(author,'span','lc-platform',item.platform);
-    if (item.commentTime) append(author, 'time','',item.commentTime).title = '评论时间';
-    const unlike = button(top, 'lc-unlike', '取消对'+(item.user || '乐迷')+'评论的点赞', 'heart');
-    unlike.title = '取消点赞';
-    unlike.onclick = async () => {
-      if (unlike.disabled) return;
-      unlike.disabled = true;
+    if (item.commentTime) append(author,'time','',item.commentTime).title = '评论时间';
+    if (item.summary && item.summary!==item.commentTime) {
+      const summary = append(author,'small','lc-summary',item.summary);
+      summary.title = item.summary;
+    }
+    const label = item.note ? '删除这条评论' : '取消点赞';
+    const remove = button(top, item.note ? 'lc-delete' : 'lc-unlike', label, item.note ? 'delete' : 'heart');
+    remove.title = label;
+    remove.onclick = async () => {
+      if (remove.disabled) return;
+      remove.disabled = true;
       try {
-        if (await window.AttuneLikes.remove(item) !== false) refresh();
-      } catch { error.textContent='未能取消点赞，请重试'; }
-      finally { unlike.disabled=false; }
+        if (item.note) await host.remove(item.note);
+        else await AttuneLikes.remove(item);
+        expanded.delete(item.key);
+        refresh();
+      } catch { if (remove.isConnected) error.textContent = label+'失败，请重试'; }
+      finally { remove.disabled = false; }
     };
     const body = append(article, 'blockquote', '', item.content);
     const toggle = button(article, 'lc-toggle', '展开评论');
@@ -136,11 +161,11 @@
       const replay = button(foot, 'lc-play', title, 'play');
       replay.title = title;
       append(replay,'span','',time ? '回听 '+time : '回听');
-      replay.onclick = () => {
+      replay.onclick = async () => {
         try {
-          window.AttuneLikes.replay(item);
-          close();
-        } catch { error.textContent='暂时无法回听，请重试'; }
+          if (item.note) await host.play(item.note,Math.max(0,item.position));
+          else await AttuneLikes.replay(item);
+        } catch { if (replay.isConnected) error.textContent='暂时无法回听，请重试'; }
       };
     }
   }
@@ -159,14 +184,16 @@
     results = rows.filter(row => terms.every(s => row.search.includes(s)));
     const direction = order.value==='old' ? 1 : -1;
     results.sort((a,b) => {
-      if (!a.stamp || !b.stamp) return Number(!!b.stamp) - Number(!!a.stamp);
-      return (a.item.likedAt-b.item.likedAt)*direction;
+      if (!a.timestamp || !b.timestamp) return Number(!!b.timestamp) - Number(!!a.timestamp);
+      return (a.timestamp-b.timestamp)*direction;
     });
-    $('.lc-count').textContent = (terms.length ? results.length+' / ' : '')+rows.length+' 条';
-    empty.hidden = !!results.length;
+    $('.lc-count').textContent = terms.length ? '找到 '+results.length+' 条评论' : '';
+    const likes = tab === 'liked';
+    empty.hidden = !!results.length || (!rows.length && !!error.textContent);
     if (!results.length) {
-      $('.lc-empty strong').textContent = rows.length ? '没有找到相关评论' : '还没有赞过的评论';
-      $('.lc-empty p').textContent = rows.length ? '换个关键词，或输入日期试试' : '点亮评论旁的爱心，就能在这里找回它';
+      $('.lc-empty strong').textContent = rows.length ? '没有找到相关评论' : likes ? '还没有赞过的评论' : '还没有写过评论';
+      $('.lc-empty p').textContent = rows.length ? '换个关键词，或输入日期试试' : likes
+        ? '点亮评论旁的爱心，就能在这里找回它' : '在歌曲评论区写下感受，保留那一刻的播放进度。';
       $('.lc-empty button').hidden = !rows.length;
     }
     list.replaceChildren();
@@ -174,64 +201,78 @@
     nextPage(n);
     scroller.scrollTop = top;
   }
+  function counts() {
+    $('#navLikedCount').textContent = AttuneLikes.size;
+    $('#lcWrittenCount').textContent = host?.count() || 0;
+  }
   function load(preserve) {
-    error.textContent = window.AttuneLikes.storageWarning || '';
-    try { rows = window.AttuneLikes.list().map(entry); }
-    catch { rows=[]; error.textContent='评论暂时无法读取，请稍后重试'; }
+    const likes = tab === 'liked';
+    error.textContent = likes ? AttuneLikes.storageWarning : status;
+    if (!likes && retry) {
+      const action = button(error,'lc-retry','重新加载');
+      action.textContent = '重试';
+      action.onclick = retry;
+    }
+    try {
+      rows = likes ? AttuneLikes.list().map(entry) : host.written().filter(note => note?.content).map(noteEntry);
+    } catch { rows=[]; error.textContent='评论暂时无法读取，请稍后重试'; }
     filter(preserve);
   }
   function refresh() {
-    if (!dialog.open || pending) return;
+    counts();
+    if (!active || pending) return;
     pending = requestAnimationFrame(() => {
       pending=0;
-      if (dialog.open) load(true);
+      if (active) load(true);
     });
   }
-  function open() {
-    if (dialog.open) return;
-    if (!dialog.isConnected) document.body.appendChild(dialog);
-    expanded.clear();
-    input.value = '';
-    const touch = matchMedia('(pointer: coarse), (max-width: 620px)').matches;
-    input.autofocus = !touch;
-    scroller.autofocus = touch;
-    dialog.showModal();
+  function show(next=tab) {
+    if (active && tab===next) return;
+    clearTimeout(searchTimer);
+    tab=next;
+    active=true;
+    counts();
+    root.querySelectorAll('[data-journal]').forEach(btn => btn.setAttribute('aria-pressed',btn.dataset.journal===tab));
+    input.value = filters[tab].query;
+    order.value = filters[tab].order;
     load(false);
   }
-  function close() {
-    if (dialog.open) dialog.close();
-  }
-  $('.lc-close').onclick = close;
-  $('.lc-empty button').onclick = () => { input.value=''; filter(); input.focus(); };
-  order.onchange = () => filter();
-  more.onclick = () => nextPage();
-  scroller.onscroll = () => {
-    if (!more.hidden && scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight < 240) nextPage();
-  };
-  input.oninput = () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => filter(), 95);
-  };
-  dialog.addEventListener('keydown', event => {
-    event.stopPropagation();
-    if (event.key==='Enter' && event.target===input && !event.isComposing) input.blur();
-  });
-  dialog.addEventListener('click', event => {
-    if (event.target !== dialog) return;
-    const b = dialog.getBoundingClientRect();
-    if (event.clientX<b.left || event.clientX>b.right || event.clientY<b.top || event.clientY>b.bottom) close();
-  });
-  dialog.addEventListener('close', () => {
-    if (dialog.open) return;
+  function hide() {
+    if (!active) return;
+    active=false;
     clearTimeout(searchTimer);
     cancelAnimationFrame(pending);
     cancelAnimationFrame(measureFrame);
     pending = measureFrame = 0;
     rows = []; results = []; expanded.clear();
-    input.value = '';
     list.replaceChildren();
-  });
-  document.addEventListener('attune-likes-changed',refresh);
-  window.addEventListener('resize',()=>{ if (dialog.open) measure(); });
-  window.LikedCommentsView = {open,close,isOpen:()=>dialog.open};
+  }
+  root.querySelectorAll('[data-journal]').forEach(btn => btn.onclick=()=>show(btn.dataset.journal));
+  $('.lc-empty button').onclick = () => { filters[tab].query=input.value=''; filter(); input.focus(); };
+  order.onchange = () => { filters[tab].order=order.value; filter(); };
+  more.onclick = () => nextPage();
+  scroller.onscroll = () => {
+    if (!more.hidden && scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight < 240) nextPage();
+  };
+  input.oninput = () => {
+    filters[tab].query=input.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => filter(), 95);
+  };
+  input.onkeydown = e => {
+    if (e.key==='Enter' && !e.isComposing) input.blur();
+  };
+  document.addEventListener('attune-likes-changed',()=>tab==='liked' ? refresh() : counts());
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(()=>{if(active) measure();}).observe(root);
+  else window.addEventListener('resize',()=>{ if(active) measure(); });
+  window.CommentLibrary = {
+    configure(options) { host=options; counts(); },
+    show,hide,refresh,notePosition,
+    writtenStatus(message='', retryAction=null) {
+      status=message;
+      retry=retryAction;
+      if (tab==='written') refresh();
+      else counts();
+    },
+  };
 })();

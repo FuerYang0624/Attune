@@ -239,11 +239,77 @@
 #viewCharts :is(#chartCatPills, #chartPlatformPills) button:focus-visible { outline-offset: -2px; }
 #viewCharts .source-emblem { height: 15px; width: 15px; flex: none; }
 #chartPlatformPills .source-emblem { height: 17px; width: 17px; }
-/* On a changing backdrop, a single wash keeps fine figures legible without
-   adding 100 moving glass layers to the scroll area. */
-html:not([data-surface]) #fxCanvas:not([hidden]) ~ .workspace #viewCharts {
-  background: color-mix(in srgb, var(--menu-bg) 75%, transparent);
+/* Align list panels with both ends of the player. The two splitters already
+   occupy 6px each, so the gap beside an open dock is 4 + 6 = 10px. */
+@media (min-width:721px) {
+  .workspace.dock-open { --list-end: 4px; }
+  .workspace :is(#viewCharts,#viewPlaylist,#viewHistory,#viewLocal,#viewImport,#viewSearch:has(#placeholder[hidden])) {
+    margin-inline: 6px var(--list-end,12px);
+  }
+}
+
+/* Keep detail visible between columns. A halo follows each glyph. Photos
+   receive a little more contrast around the labels at low dim settings. */
+html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]))) .workspace {
+  --list-shade: calc(2% + 14% * var(--glass-alpha,.58));
+  --list-ink: color-mix(in srgb,var(--text) 78%,var(--muted));
+  --list-note-paper: color-mix(in srgb,var(--panel-base) 35%,transparent);
+  --list-halo: 0 0 2px var(--panel-base), 0 0 5px var(--panel-base);
+  --list-paper: linear-gradient(110deg,
+    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) + 12%),transparent),
+    color-mix(in srgb,var(--panel-base) var(--list-shade),transparent) 70%,
+    color-mix(in srgb,var(--panel-base) calc(var(--list-shade) * .85),transparent));
+}
+html:not([data-surface]).has-wallpaper #workspace {
+  --list-shade: clamp(0%,calc(43% - var(--wp-dim) * 60%),34%);
+}
+.workspace :is(.charts-header,.playlist-hero) {
+  background-image: linear-gradient(105deg,var(--list-note-paper),transparent 80%);
+}
+html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]))) #workspace .results-head {
+  color: var(--list-ink);
+  background: color-mix(in srgb,var(--panel-base) 80%,transparent) !important;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.workspace .pl-filter-box input::placeholder { color:var(--muted); opacity:1; }
+.workspace .playlist-hero .btn-subtle.danger { color:color-mix(in srgb,var(--danger) 57%,var(--text)); }
+.workspace :is(.charts-sub,.pl-hero-meta,.r-dur,.r-album,.artist-link) { font-weight:500; }
+.workspace :is(.pl-hero-tag,.chart-spot-tag,.r-src .tag.src-plat) { font-size:11.5px; }
+html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]))) #placeholder .hq-chips .tag-pill:not(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--panel-base) 65%,transparent);
+}
+.workspace :is(#viewCharts,#viewPlaylist,#viewHistory,#viewLocal,#viewImport,#viewSearch:has(#placeholder[hidden])) {
+  background-image: var(--list-paper,none);
   border-radius: 16px;
+}
+html:not([data-surface]):where(.has-wallpaper,:has(body > #fxCanvas:not([hidden]))) .workspace
+  :is(.results,.stage-top,.playlist-hero,.list-toolbar,.plaza-grid,.cover-grid,.placeholder:not(#placeholder),
+      .listen-page,.home-quick-strip,#stageNavBar) {
+  --muted: var(--list-ink);
+  --listen-note: var(--list-ink);
+  text-shadow: var(--list-halo);
+}
+.workspace :is(.artist-link,#chartCatPills button,#chartPlatformPills button,.listen-page button:not(.btn-accent)) {
+  text-shadow: var(--list-halo,none);
+}
+/* Retain the user's glass controls, but use a shallower blur over artwork.
+   Dragging remains a filter-free operation. */
+@media not (prefers-reduced-transparency:reduce) {
+  html[data-glass]:not([data-surface]):is(.has-wallpaper,:has(body > #fxCanvas:not([hidden])))
+    body:not(.dock-resizing) #workspace :is(#homeEraCard,.attune-tile,.dock-col.open) {
+    --muted: var(--list-ink);
+    --muted-2: color-mix(in srgb,var(--list-ink) 82%,transparent);
+    background-color: color-mix(in srgb,var(--panel-base) calc(32% + 43% * var(--glass-alpha)),transparent);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * .17));
+    backdrop-filter: blur(calc(var(--glass-blur) * .17));
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  html:not([data-surface]) #workspace {
+    --list-paper:linear-gradient(var(--panel-base),var(--panel-base));
+    --list-halo:none;
+  }
 }
 #chartsHead {
   color: var(--muted);
@@ -309,13 +375,17 @@ html:not([data-surface]) #fxCanvas:not([hidden]) ~ .workspace #viewCharts {
   min-width: 0;
 }
 #chartsResults .board-rank { display: grid; min-width: 0; justify-items: center; }
-#chartsResults .board-rank b { font-weight: 500; line-height: 1.45; }
+#chartsResults .board-grid {
+  background: radial-gradient(ellipse 69% 50%,var(--list-note-paper) 44%,transparent);
+  padding-block: 6px;
+}
+#chartsResults .board-rank b { font-weight: 600; font-size: 12.5px; line-height: 1.45; }
 #chartsResults .board-rank .board-top {
-  color: color-mix(in srgb, var(--text) 15%, var(--accent));
+  color: color-mix(in srgb, var(--text) 33%, var(--accent));
   font-weight: 700;
 }
 #chartsResults .board-rank small { font-size: 10px; line-height: 1.3; max-width: 100%; }
-#chartsResults .board-missing { color: color-mix(in srgb, var(--muted) 40%, transparent); }
+#chartsResults .board-missing { color: color-mix(in srgb, var(--muted) 65%, transparent); }
 #chartsResultsWrap .board-brief { display: none; }
 @container results (max-width: 979px) {
   #chartsResultsWrap .chart-cols {

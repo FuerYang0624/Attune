@@ -90,8 +90,8 @@ const DEFAULT_APP_ICON = 'attune_moon_ru';
 let currentAppIcon = localStorage.getItem('attune_app_icon') || DEFAULT_APP_ICON;
 let currentUiFont = localStorage.getItem('attune_ui_font') || 'system';
 let hasCustomWallpaper = false;
-let wpBlur = Number(localStorage.getItem('attune_wp_blur') ?? 10);
-let wpDim = Number(localStorage.getItem('attune_wp_dim') ?? 46);
+let wpBlur = Number(localStorage.getItem('attune_wp_blur') ?? 0);
+let wpDim = Number(localStorage.getItem('attune_wp_dim') ?? 25);
 let isMiniPlayerMode = false;
 let lastNativeLyricKey = '';
 let downloadedTrackKeys = new Set();
@@ -517,7 +517,8 @@ let openCols = { lyrics: false, comments: false, utility: false };
 let utilityTab = 'queue';
 let dockOpen = false;
 let dockTab = 'lyrics';
-let dlCount = 0;
+const activeLiveDls = new Map();
+let unreadDownloadIssue = false;
 let pendingAddTracks = [];
 let pendingDefaultPlName = '';
 
@@ -1252,7 +1253,7 @@ $$('[data-ui-font]').forEach(btn => { btn.onclick = () => applyUiFont(btn.datase
 
 function applyWallpaperTuning() {
   const b = Math.min(24, Math.max(0, Number(wpBlur) || 0));
-  const d = Math.min(82, Math.max(15, Number(wpDim) || 46));
+  const d = Math.min(82, Math.max(15, Number(wpDim) || 25));
   document.documentElement.style.setProperty('--wp-blur', `${b}px`);
   document.documentElement.style.setProperty('--wp-dim', String((d / 100).toFixed(2)));
   if ($('#wpBlurRange')) { $('#wpBlurRange').value = b; $('#wpBlurVal').textContent = String(b); }
@@ -1368,13 +1369,14 @@ function updateAmbientFromImage(img) {
 /* ------------------------------------------------------------------ */
 const VIEW_LABELS = {
   search: '搜索', discover: '为你推荐', charts: '热榜 Top 100',
-  import: '歌单馆', history: '最近播放', local: '已下载', playlist: '歌单',
+  import: '歌单馆', history: '最近播放', comments:'我的评论', local: '已下载', playlist: '歌单',
 };
 const tabStacks = {
   search:   { items: [{ view: 'search', kind: 'home', query: '', label: '搜索灵感主页' }], idx: 0 },
   discover: { items: [{ view: 'discover', kind: 'root', label: '为你推荐' }], idx: 0 },
   charts:   { items: [{ view: 'charts', kind: 'cat', category: 'all', platform: 'all', label: '全网热榜 Top 100' }], idx: 0 },
   import:   { items: [{ view: 'import', kind: 'plaza', subTab: 'plaza', label: '歌单馆' }], idx: 0 },
+  comments: { items: [{ view: 'comments', kind: 'root', label: '我的评论' }], idx: 0 },
   history:  { items: [{ view: 'history', kind: 'root', label: '最近播放' }], idx: 0 },
   local:    { items: [{ view: 'local', kind: 'root', label: '已下载' }], idx: 0 },
   playlist: { items: [], idx: -1 },
@@ -1580,6 +1582,7 @@ function switchView(view, playlistId = null) {
     search:   '#viewSearch',
     import:   '#viewImport',
     history:  '#viewHistory',
+    comments: '#viewComments',
     local:    '#viewLocal',
     playlist: '#viewPlaylist',
   };
@@ -1602,6 +1605,10 @@ function switchView(view, playlistId = null) {
       new Date(chartsCheckedAt).toDateString() !== new Date().toDateString();
     if ((!chartsRendered || outdated) && !$('#chartsRefreshBtn').disabled) loadCharts(false, chartCategory, true);
   }
+  if (view === 'comments') {
+    CommentLibrary.show();
+    refreshWrittenComments();
+  } else CommentLibrary.hide();
   if (view === 'history') loadHistory();
   if (view === 'local') loadLocalLibrary();
   if (view === 'discover') {
@@ -1636,12 +1643,54 @@ if ($('#mobNavSearch')) $('#mobNavSearch').onclick = () => { switchView('search'
 if ($('#mobNavPrefs')) $('#mobNavPrefs').onclick = () => openPreferences('appearance');
 
 /* ------------------------------------------------------------------ */
-/* Live preferences occupy their own space, leaving the main view usable. */
+/* A non-modal inspector. Folding it keeps the selected scope and scroll offset. */
+function setPrefsPreview(preview) {
+  const panel = $('#prefsModal');
+  panel.classList.toggle('is-preview',preview);
+  $('#prefsWindow').inert = preview;
+  $('#prefsResume').hidden = !preview;
+  $('#prefsBtn').setAttribute('aria-expanded', String(!preview && !panel.hidden));
+  if (!panel.hidden) (preview ? $('#prefsResume') : $('#prefsPeek')).focus({preventScroll:true});
+}
+
+(() => {
+  const panel = $('#prefsModal'), bar = $('#prefsHandle');
+  let drag;
+  const finish = e => {
+    if (!drag || (e?.pointerId != null && e.pointerId !== drag.id)) return;
+    drag = null;
+    panel.classList.remove('is-moving');
+  };
+  bar.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary || e.target.closest('button')) return;
+    const rect = panel.getBoundingClientRect();
+    drag = {id:e.pointerId, x:e.clientX-rect.left, y:e.clientY-rect.top};
+    bar.setPointerCapture(e.pointerId);
+    panel.classList.add('is-moving');
+    e.preventDefault();
+  };
+  bar.onpointermove = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    // Clamp in CSS so a window resize cannot leave the title bar off screen.
+    panel.style.setProperty('--prefs-x', Math.round(e.clientX-drag.x)+'px');
+    panel.style.setProperty('--prefs-y', Math.round(e.clientY-drag.y)+'px');
+  };
+  bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = finish;
+  window.addEventListener('blur',finish);
+  bar.ondblclick = e => {
+    if (e.target.closest('button')) return;
+    panel.style.removeProperty('--prefs-x');
+    panel.style.removeProperty('--prefs-y');
+  };
+  $('#prefsPeek').onclick = () => setPrefsPreview(true);
+  $('#prefsResume').onclick = () => setPrefsPreview(false);
+})();
+
 function openPreferences(tab = 'appearance') {
   if (!$('#immersiveOverlay').hidden) closeImmersive();
   closeAllMenus();
   $('#prefsModal').hidden = false;
-  $('#prefsBtn').setAttribute('aria-expanded', 'true');
+  setPrefsPreview(false);
   switchPrefsTab(tab);
   $('#prefsModal .prefs-tab.active')?.focus({preventScroll:true});
 }
@@ -1649,7 +1698,7 @@ function openPreferences(tab = 'appearance') {
 function closePreferences() {
   const restoreFocus = $('#prefsModal').contains(document.activeElement);
   $('#prefsModal').hidden = true;
-  $('#prefsBtn').setAttribute('aria-expanded', 'false');
+  setPrefsPreview(false);
   if (window.AttuneFX?.getScope() === 'player' && $('#immersiveOverlay').hidden) {
     window.AttuneFX.setScope('app');
     syncFxUI();
@@ -1683,7 +1732,11 @@ function switchPrefsTab(tab) {
   if (tab === 'sync') loadSyncPanel();
 }
 
-$('#prefsBtn').onclick = () => openPreferences('appearance');
+$('#prefsBtn').onclick = () => {
+  if ($('#prefsModal').hidden) openPreferences('appearance');
+  else if (!$('#prefsResume').hidden) setPrefsPreview(false);
+  else closePreferences();
+};
 $('#prefsModalClose').onclick = closePreferences;
 $('#coffeeBtn').onclick = () => { closeAllMenus(); $('#coffeeModal details.support-invite').open = false; $('#coffeeModal').hidden = false; };
 $('#coffeeModalClose').onclick = () => { $('#coffeeModal').hidden = true; };
@@ -1972,7 +2025,7 @@ async function executeCloudSync(direction) {
   if (res.error) { toast(res.error); return; }
   await refreshPlaylists();
   loadStats();
-  if (openCols.comments && activeCommentPlatform === 'mine') loadAllMyCommentsJournal();
+  if (activeView === 'comments' || (openCols.comments && activeCommentPlatform === 'mine')) refreshWrittenComments();
   await loadSyncPanel();
   toast(`同步完成：${res.playlists} 个歌单、${res.history} 条记录、${res.user_comments || 0} 条我的评论`);
 }
@@ -2041,6 +2094,7 @@ setInterval(async () => {
 function closeAllMenus() {
   $('#ctxMenu').hidden = true;
   $('#playerMoreMenu').hidden = true;
+  $('#playerMoreBtn').setAttribute('aria-expanded', 'false');
   if ($('#immMoreMenu')) $('#immMoreMenu').hidden = true;
   if ($('#immTuningPop')) $('#immTuningPop').hidden = true;
   if ($('#immLyricPop')) $('#immLyricPop').hidden = true;
@@ -2065,7 +2119,7 @@ function buildMenuHTML(items) {
   return items.map((it, idx) => {
     if (it.sep) return '<div class="ctx-sep"></div>';
     return `<button type="button" class="ctx-item ${it.danger ? 'danger' : ''}" data-midx="${idx}">
-      ${it.icon || ''}<span>${esc(it.label)}</span>${it.hint ? `<span class="ctx-hint">${esc(it.hint)}</span>` : ''}
+      ${it.icon || ''}<span>${esc(it.label)}</span>${it.hint || it.liveHint ? `<span class="ctx-hint"${it.liveHint ? ' data-live-hint' : ''}>${esc(it.hint || '')}</span>` : ''}
     </button>`;
   }).join('');
 }
@@ -2123,9 +2177,10 @@ function openTrackMenu(track, x, y, opts = {}) {
 
 function openPlayerMoreMenu(anchorEl) {
   const menu = $('#playerMoreMenu');
-  if (!menu.hidden) { menu.hidden = true; return; }
+  if (!menu.hidden) { closeAllMenus(); return; }
   closeAllMenus();
   const cur = currentTrack();
+  const eqHint = [wantsEq() ? 'EQ' : '', playbackSpeed !== 1 ? `${playbackSpeed}×` : ''].filter(Boolean).join(' · ');
   const sleepHint = sleepMode === 'track' ? '播完本首' : (sleepMode === 'time' ? `${Math.max(1, Math.ceil((sleepEndAt - Date.now()) / 60000))}m` : '关闭');
   const items = [];
   if (cur) {
@@ -2150,9 +2205,9 @@ function openPlayerMoreMenu(anchorEl) {
   items.push(
     { icon: SVG.splitPane, label: openCols.lyrics ? '隐藏侧栏歌词' : '展开侧栏歌词', action: () => toggleDockCol('lyrics') },
     { icon: SVG.comment,   label: openCols.comments ? '隐藏热评栏' : '展开热评栏', action: () => toggleDockCol('comments') },
-    { icon: SVG.sliders,   label: '均衡器与倍速设置', hint: playbackSpeed !== 1 ? `${playbackSpeed}x` : '', action: () => { $('#eqModal').hidden = false; } },
+    { icon: SVG.sliders,   label: '均衡器与倍速设置', hint: eqHint, action: () => { $('#eqModal').hidden = false; } },
     { icon: SVG.disc,      label: '切换背景场景', hint: window.AttuneFX ? (window.AttuneFX.MODES.find(m => m.id === window.AttuneFX.getMode())?.name || '关') : '', action: () => cyclePoeticFx() },
-    { icon: SVG.download,  label: '下载管理列表', hint: dlCount ? `${dlCount}` : '', action: () => setDock(true, 'downloads') },
+    { icon: SVG.download,  label: '下载管理列表', liveHint: true, hint: downloadHint(), action: showDownloadList },
     { icon: SVG.moon,      label: '睡眠定时关闭', hint: sleepHint, action: () => { $('#sleepModal').hidden = false; } },
     { sep: true },
     { icon: SVG.sliders,   label: '偏好设置与外观…', action: () => openPreferences('appearance') },
@@ -2168,10 +2223,15 @@ function openPlayerMoreMenu(anchorEl) {
       it && it.action && it.action();
     };
   });
-  const rect = anchorEl.getBoundingClientRect();
+  // Anchor to the whole bar. Measuring the scaled pop animation clips tall menus.
+  const barTop = $('#player').getBoundingClientRect().top;
+  menu.style.bottom = `${window.innerHeight - barTop + 12}px`;
+  menu.style.maxHeight = `${Math.max(0, barTop - 24)}px`;
+  menu.style.right = `${Math.max(12, window.innerWidth - anchorEl.getBoundingClientRect().right)}px`;
   menu.hidden = false;
-  const mRect = menu.getBoundingClientRect();
-  positionMenu(menu, rect.right - mRect.width, rect.top - mRect.height - 10);
+  menu.scrollTop = 0;
+  anchorEl.setAttribute('aria-expanded', 'true');
+  markDownloadsRead();
 }
 
 $('#playerMoreBtn').onclick = (e) => { e.stopPropagation(); openPlayerMoreMenu(e.currentTarget); };
@@ -5494,6 +5554,7 @@ function syncDockColumnsUI(layoutOnly = false) {
   $$('#utilityCol .dock-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === utilityTab));
   if ($('#paneQueue')) $('#paneQueue').classList.toggle('active', utilityTab === 'queue');
   if ($('#paneDownloads')) $('#paneDownloads').classList.toggle('active', utilityTab === 'downloads');
+  if (openCols.utility && utilityTab === 'downloads') markDownloadsRead();
 
   if (openCount > 1) scheduleDockReveal();
   $('#dockSplitToggle').classList.toggle('on', openCols.lyrics);
@@ -5532,8 +5593,8 @@ function syncDockColumnsUI(layoutOnly = false) {
   // Scope dock variables to the dock so a drag never invalidates the whole app.
   const width = {
     sidebar: [root, '--sidebar-w', 'attune_sidebar_w', 176,320],
-    solo: [wrap.style,'--dock-single-w','attune_dock_single_w',268,520],
-    other: [wrap.style,'--dock-col-w','attune_dock_col_w',250,480],
+    solo: [wrap.style,'--dock-single-w','attune_dock_single_w',220,520],
+    other: [wrap.style,'--dock-col-w','attune_dock_col_w',220,480],
     pair: [wrap.style,'--dock-multi-w','attune_dock_multi_w',220,400],
     triple: [wrap.style,'--dock-triple-w','attune_dock_triple_w',220,320],
   };
@@ -5749,18 +5810,7 @@ if ($('#commentsToggle')) {
     toggleDockCol('comments');
   };
 }
-if ($('#navMyComments')) {
-  $('#navMyComments').onclick = () => {
-    // Toggle off cleanly when clicking left-sidebar "我的评论" a second time!
-    if (openCols.comments && activeCommentPlatform === 'mine') {
-      openCols.comments = false;
-      syncDockColumnsUI();
-      updateCommentPlatformTabs();
-      return;
-    }
-    openMyCommentsJournal();
-  };
-}
+$('#navMyComments').onclick = () => switchView('comments');
 $('#queueToggle').onclick = () => toggleDockCol('queue');
 
 let activeCommentsTrack = null;
@@ -5774,7 +5824,8 @@ let mineSearchKeyword = '';
 
 function syncMyCommentsCountUI(cnt) {
   myCommentsTotalCount = Math.max(0, Number(cnt) || 0);
-  if ($('#navMyCommentsCount')) $('#navMyCommentsCount').textContent = String(myCommentsTotalCount);
+  updateCommentLibraryCount();
+  CommentLibrary.refresh();
   if ($('#cmtTabMine')) {
     $('#cmtTabMine').textContent = myCommentsTotalCount > 0 ? `我的评论 ${myCommentsTotalCount}` : '我的评论';
   }
@@ -5807,19 +5858,16 @@ function updateCommentPlatformTabs() {
       btn.textContent = cnt > 0 ? `${byId[pid].label.replace(/音乐$/, '')} ${cnt}` : byId[pid].label.replace(/音乐$/, '');
     }
   });
-  if ($('#navMyComments')) {
-    $('#navMyComments').classList.toggle('active', Boolean(openCols.comments && isMine));
-  }
 }
 
-function jumpAndPlayMyCommentSong(item) {
+function jumpAndPlayMyCommentSong(item, position = Math.max(0, CommentLibrary.notePosition(item))) {
   if (!item || !item.song_name) return;
   const targetKey = trackDlKey({ song_name: item.song_name, singers: item.singers });
   // 1. If already in current playQueue, jump straight to that index!
   const qHit = playQueue.findIndex(t => (targetKey && trackDlKey(t) === targetKey) || (item.track_id && t.track_id === item.track_id));
   if (qHit >= 0) {
     consecutiveErrors = 0;
-    playAtIndex(qHit);
+    playAtIndex(qHit, position);
     toast(`正在重温《${stripSiteWm(item.song_name)}》`);
     return;
   }
@@ -5838,7 +5886,7 @@ function jumpAndPlayMyCommentSong(item) {
     duration_sec: Number(item.duration_sec || 0),
   };
   isRoamMode = false;
-  startQueueFromList([normalizeTrackMeta(rawTr)], 0, 'my_comments');
+  startQueueFromList([normalizeTrackMeta(rawTr)], 0, 'my_comments', position);
   toast(`已跳转播放《${stripSiteWm(item.song_name)}》`);
 }
 
@@ -5916,52 +5964,75 @@ function renderMyCommentsJournal() {
   box.querySelectorAll('[data-del-cid]').forEach(btn => {
     btn.onclick = async (e) => {
       e.stopPropagation();
-      const cid = btn.dataset.delCid;
-      try {
-        const res = await fetch(`/api/comments/user/${encodeURIComponent(cid)}`, { method: 'DELETE' }).then(r => r.json());
-        if (res.ok) {
-          desktopComments.clear();
-          myCommentsJournalItems = myCommentsJournalItems.filter(x => x.id !== cid);
-          if (activeCommentsData) {
-            activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(x => x.id !== cid);
-          }
-          syncMyCommentsCountUI(typeof res.total_mine_count === 'number' ? res.total_mine_count : myCommentsJournalItems.length);
-          renderMyCommentsJournal();
-          toast('已删除该条我的评论');
-        }
-      } catch {}
+      const note = myCommentsJournalItems.find(item => String(item.id) === btn.dataset.delCid);
+      if (!note || btn.disabled) return;
+      btn.disabled = true;
+      try { await removeWrittenComment(note); }
+      catch { toast('未能删除这条评论，请重试'); }
+      finally { btn.disabled = false; }
     };
   });
 }
 
-async function loadAllMyCommentsJournal() {
-  const box = $('#commentsList');
-  activeCommentPlatform = 'mine';
-  updateCommentPlatformTabs();
-  if (box && !myCommentsJournalItems.length) {
-    box.innerHTML = `<div class="loading-row"><span class="spin"></span> 正在读取我的评论与听歌时刻记录…</div>`;
+let writtenRequest = 0;
+function updateCommentLibraryCount() {
+  $('#navMyCommentsCount').textContent = String(myCommentsTotalCount + AttuneLikes.size);
+}
+document.addEventListener('attune-likes-changed',updateCommentLibraryCount);
+
+async function removeWrittenComment(note) {
+  if (!note.id) throw Error('Missing comment id');
+  const response = await fetch('/api/comments/user/'+encodeURIComponent(note.id), {method:'DELETE'});
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw Error('Delete failed');
+  ++writtenRequest;
+  desktopComments.clear();
+  myCommentsJournalItems = myCommentsJournalItems.filter(c => c.id !== note.id);
+  if (activeCommentsData) {
+    activeCommentsData.user_comments = (activeCommentsData.user_comments || []).filter(c => c.id !== note.id);
   }
-  try {
-    const d = await fetch('/api/comments/user/all').then(r => r.json());
-    if (d && d.ok) {
-      myCommentsJournalItems = Array.isArray(d.items) ? d.items : [];
-      syncMyCommentsCountUI(myCommentsJournalItems.length);
-    }
-  } catch {}
-  if (activeCommentPlatform === 'mine') {
-    renderMyCommentsJournal();
-  }
+  syncMyCommentsCountUI(result.total_mine_count ?? myCommentsJournalItems.length);
+  if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
+  CommentLibrary.writtenStatus();
+  toast('已删除这条评论');
 }
 
-function openMyCommentsJournal() {
-  activeCommentPlatform = 'mine';
-  if (!openCols.comments) {
-    openCols.comments = true;
-    syncDockColumnsUI();
-  } else {
-    loadAllMyCommentsJournal();
+async function refreshWrittenComments() {
+  const request = ++writtenRequest;
+  if (!myCommentsJournalItems.length) {
+    CommentLibrary.writtenStatus('正在读取评论…');
+    if (activeCommentPlatform === 'mine') $('#commentsList').textContent='正在读取评论…';
   }
+  try {
+    const response = await fetch('/api/comments/user/all', {cache:'no-store'});
+    const data = await response.json();
+    if (request !== writtenRequest) return;
+    if (!response.ok || !data.ok || !Array.isArray(data.items)) throw Error('Read failed');
+    myCommentsJournalItems = data.items.filter(note => note?.content);
+    syncMyCommentsCountUI(myCommentsJournalItems.length);
+    CommentLibrary.writtenStatus();
+  } catch {
+    if (request !== writtenRequest) return;
+    CommentLibrary.writtenStatus('评论暂时无法刷新', refreshWrittenComments);
+    if (activeCommentPlatform === 'mine' && !myCommentsJournalItems.length) {
+      $('#commentsList').textContent='评论暂时无法读取，请刷新重试。';
+      return;
+    }
+  }
+  if (activeCommentPlatform === 'mine') renderMyCommentsJournal();
 }
+
+function loadAllMyCommentsJournal() {
+  activeCommentPlatform = 'mine';
+  updateCommentPlatformTabs();
+  return refreshWrittenComments();
+}
+CommentLibrary.configure({
+  written:()=>myCommentsJournalItems,
+  count:()=>myCommentsTotalCount,
+  play:jumpAndPlayMyCommentSong,
+  remove:removeWrittenComment,
+});
 
 AttuneLikes.configure({
   notify:toast,
@@ -5980,7 +6051,7 @@ AttuneLikes.configure({
     }
   }
 });
-$('.review-archive-link').onclick=()=>LikedCommentsView.open();
+$('.review-archive-link').onclick = () => { switchView('comments'); CommentLibrary.show('liked'); };
 
 function renderActiveComments() {
   const box = $('#commentsList');
@@ -6071,7 +6142,6 @@ $$('#cmtPlatTabs [data-cplat]').forEach(btn => {
     // Clicking "我的评论" tab a second time toggles smoothly back to online Hot Comments!
     if (targetPlat === 'mine' && activeCommentPlatform === 'mine') {
       activeCommentPlatform = 'all';
-      if ($('#navMyComments')) $('#navMyComments').classList.remove('active');
       if (!activeCommentsData && currentTrack()) loadCommentsForTrack(currentTrack(), true);
       else renderActiveComments();
       return;
@@ -6080,7 +6150,6 @@ $$('#cmtPlatTabs [data-cplat]').forEach(btn => {
     if (targetPlat === 'mine') {
       loadAllMyCommentsJournal();
     } else {
-      if ($('#navMyComments')) $('#navMyComments').classList.remove('active');
       if (!activeCommentsData && currentTrack()) loadCommentsForTrack(currentTrack(), true);
       else renderActiveComments();
     }
@@ -6144,6 +6213,8 @@ async function submitPersonalListeningComment(t, txt) {
   }).then(r => r.json());
   if (res && res.ok && res.comment) {
     desktopComments.clear();
+    ++writtenRequest;
+    CommentLibrary.writtenStatus();
     myCommentsJournalItems = [res.comment, ...myCommentsJournalItems.filter(x => x.id !== res.comment.id)];
     if (typeof res.total_mine_count === 'number') syncMyCommentsCountUI(res.total_mine_count);
     else syncMyCommentsCountUI(myCommentsJournalItems.length);
@@ -8451,8 +8522,10 @@ function dragControl(track, onSet) {
 /* Sleep Timer                                                         */
 /* ------------------------------------------------------------------ */
 function updateMoreDot() {
-  const eqActive = (eqEnabled && eqGains.some(g => g !== 0)) || playbackSpeed !== 1;
-  $('#moreActiveDot').hidden = !(sleepMode || dlCount > 0 || eqActive);
+  // Persistent playback settings have their own status labels in the menu.
+  $('#moreActiveDot').hidden = !unreadDownloadIssue;
+  $('#playerMoreBtn').title = ['更多播放选项', unreadDownloadIssue && '下载异常，点击查看',
+    sleepMode && '定时已开启', wantsEq() && '均衡器已开启', playbackSpeed !== 1 && `${playbackSpeed}×`].filter(Boolean).join(' · ');
 }
 
 function syncSleepQuickUI(shortTxt = '') {
@@ -9120,9 +9193,49 @@ $$('.dlq-opt').forEach(btn => {
 });
 
 /* Floating Live Visual Download Progress Capsule State */
-const activeLiveDls = new Map();
 let liveDlHideDismissed = false;
 let liveDlDoneTimer = null;
+
+function showDownloadList() {
+  if (!$('#immersiveOverlay').hidden) closeImmersive();
+  setDock(true, 'downloads');
+}
+
+function markDownloadsRead() {
+  unreadDownloadIssue = false;
+  updateMoreDot();
+}
+
+function downloadHint(issue = unreadDownloadIssue) {
+  if (issue) return '有异常';
+  return activeLiveDls.size ? `${activeLiveDls.size} 项进行中` : '';
+}
+
+function syncDownloadStatus(issue = false) {
+  const count = activeLiveDls.size;
+  const visible = openCols.utility && utilityTab === 'downloads' && $('#immersiveOverlay').hidden;
+  if (issue && !visible && $('#playerMoreMenu').hidden) unreadDownloadIssue = true;
+  const hint = $('#playerMoreMenu [data-live-hint]');
+  if (hint) hint.textContent = downloadHint(issue || unreadDownloadIssue);
+  $('#tabDlCount').hidden = count === 0;
+  $('#tabDlCount').textContent = count ? String(count) : '';
+  $('#dlSummary').textContent = count ? `${count} 项进行中` : '下载任务';
+  $('#dlClearBtn').hidden = !$('#dlList .dl-item:is(.done,.error)');
+  updateMoreDot();
+}
+
+$('#dlClearBtn').onclick = () => {
+  // Only remove finished rows from this session. Files and the local index stay intact.
+  $$('#dlList .dl-item:is(.done,.error)').forEach(row => row.remove());
+  if (!$('#dlList .dl-item')) {
+    $('#dlList').innerHTML = '<li class="dl-empty">暂无下载任务</li>';
+    $('#liveDlCapsule').hidden = true;
+    clearTimeout(liveDlDoneTimer);
+  }
+  unreadDownloadIssue = false;
+  syncDownloadStatus();
+  toast('已清理结束的任务记录，下载文件已保留');
+};
 
 function renderLiveDlCapsule(finishedTitle = '', isError = false, errMsg = '') {
   const cap = $('#liveDlCapsule');
@@ -9164,7 +9277,7 @@ function renderLiveDlCapsule(finishedTitle = '', isError = false, errMsg = '') {
     if (pctEl) pctEl.textContent = isError ? '!' : '100%';
     if (barEl) barEl.style.width = isError ? '0%' : '100%';
     if (tagEl) tagEl.hidden = true;
-    if (titleEl) titleEl.textContent = isError ? `下载失败：《${finishedTitle}》` : `下载完成：《${finishedTitle}》`;
+    if (titleEl) titleEl.textContent = isError ? `下载异常：《${finishedTitle}》` : `下载完成：《${finishedTitle}》`;
     if (metaEl) metaEl.textContent = isError ? (errMsg || '音源连接异常') : '已写入本地 / NAS 离线曲库';
     clearTimeout(liveDlDoneTimer);
     liveDlDoneTimer = setTimeout(() => {
@@ -9175,11 +9288,10 @@ function renderLiveDlCapsule(finishedTitle = '', isError = false, errMsg = '') {
   }
 }
 
-if ($('#liveDlOpenListBtn')) {
-  $('#liveDlOpenListBtn').onclick = () => { setDock(true, 'downloads'); };
-}
+if ($('#liveDlOpenListBtn')) $('#liveDlOpenListBtn').onclick = showDownloadList;
 if ($('#liveDlHideBtn')) {
   $('#liveDlHideBtn').onclick = () => {
+    markDownloadsRead();
     liveDlHideDismissed = true;
     if ($('#liveDlCapsule')) $('#liveDlCapsule').hidden = true;
   };
@@ -9195,8 +9307,9 @@ async function startDownload(t, btn, silent = false, quality = defaultDlQuality,
     return;
   }
   if (btn) btn.classList.add('busy');
+  let res;
   try {
-    const res = await fetch('/api/download', {
+    res = await fetch('/api/download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         token: t.token || null,
@@ -9207,24 +9320,30 @@ async function startDownload(t, btn, silent = false, quality = defaultDlQuality,
         force: forceReplace,
       }),
     }).then(r => r.json());
-    if (res.skipped || res.already_exists) {
-      if (btn) btn.classList.remove('busy');
+  } catch {
+    res = null;
+  }
+  if (res?.skipped || res?.already_exists) {
+    if (btn) btn.classList.remove('busy');
+    if (res.already_exists) {
       const k = res.dl_key || dk;
       if (k) { downloadedTrackKeys.add(k); markRowDownloadedInDOM(k); }
       syncNowPlayingDlBtn();
-      if (!silent) toast(res.message || `《${stripSiteWm(t.song_name)}》已在本地曲库中，自动跳过重复下载`);
-      return;
     }
-    if (res.error) { if (!silent) toast(res.error); if (btn) btn.classList.remove('busy'); return; }
-    if (activeLiveDls.size === 0) liveDlHideDismissed = false;
-    const srcLabel = res.source || cleanPlatformShort(t) || '';
-    const qualLabel = res.quality_label || DL_QUALITY_LABELS[res.quality] || '待确认';
-    const metaLabel = [srcLabel, qualLabel].filter(Boolean).join(' · ');
-    const item = addDlItem(t, srcLabel, qualLabel);
-    await new Promise((resolve) => trackDownload(res.download_id, item, btn, t, resolve, metaLabel));
-  } catch {
-    if (!silent) toast('下载启动失败'); if (btn) btn.classList.remove('busy');
+    if (!silent) toast(res.message || (res.already_exists ? '已在本地曲库中，已跳过' : '该歌曲正在下载中'));
+    return;
   }
+  if (activeLiveDls.size === 0) liveDlHideDismissed = false;
+  const srcLabel = res?.source || cleanPlatformShort(t) || '';
+  const qualLabel = res?.quality_label || DL_QUALITY_LABELS[res?.quality] || '';
+  const item = addDlItem(t, srcLabel, qualLabel);
+  if (!res?.download_id || res.error) {
+    if (btn) btn.classList.remove('busy');
+    reportDownloadIssue(item, t.song_name || '音频', res?.error || '下载启动失败，请重试');
+    return;
+  }
+  const metaLabel = [srcLabel, qualLabel].filter(Boolean).join(' · ');
+  await new Promise(resolve => trackDownload(res.download_id, item, btn, t, resolve, metaLabel));
 }
 
 function addDlItem(t, srcName = '', qualLabel = '') {
@@ -9239,32 +9358,51 @@ function addDlItem(t, srcName = '', qualLabel = '') {
     <div class="dl-bar"><i></i></div>
     <div class="dl-stat"><span class="prog">准备中…</span><span class="s"></span></div>`;
   list.prepend(li);
-  dlCount++;
-  $('#tabDlCount').textContent = String(dlCount);
-  updateMoreDot();
   return li;
+}
+
+function reportDownloadIssue(item, title, message, interrupted = false) {
+  item.classList.add('error');
+  item.querySelector('.prog').textContent = interrupted ? '进度中断' : '失败';
+  item.querySelector('.s').textContent = message;
+  syncDownloadStatus(true);
+  renderLiveDlCapsule(title, true, message);
 }
 
 function trackDownload(id, item, btn, trackObj = null, onFinish = null, metaLabel = '') {
   let settled = false;
   const songTitle = stripSiteWm((trackObj && trackObj.song_name) || '音频');
   activeLiveDls.set(id, { title: songTitle, meta: metaLabel, done: 0, total: 0, speed: 0, pct: 4 });
+  syncDownloadStatus();
   renderLiveDlCapsule();
-  const doneCb = () => { if (!settled) { settled = true; onFinish && onFinish(); } };
-  const es = new EventSource(`/api/download/${id}/progress`);
+  let es;
+  const finish = (message = '', interrupted = false) => {
+    if (settled) return;
+    settled = true;
+    es?.close();
+    activeLiveDls.delete(id);
+    if (btn) btn.classList.remove('busy');
+    if (message) reportDownloadIssue(item, songTitle, message, interrupted);
+    else {
+      syncDownloadStatus();
+      renderLiveDlCapsule(songTitle);
+    }
+    onFinish?.();
+  };
+  const lostProgress = () => finish('请在下载目录确认文件状态', true);
+  try {
+    es = new EventSource(`/api/download/${id}/progress`);
+  } catch { lostProgress(); return; }
+  es.onerror = lostProgress;
   es.addEventListener('progress', (ev) => {
-    const d = JSON.parse(ev.data);
+    if (settled) return;
+    let d;
+    try { d = JSON.parse(ev.data); } catch { lostProgress(); return; }
+    if (!['starting', 'downloading', 'done', 'error'].includes(d?.status)) { lostProgress(); return; }
+    if (d.status === 'error') { finish(d.message || '下载失败，请重试'); return; }
     const bar = item.querySelector('.dl-bar i');
     const prog = item.querySelector('.prog');
     const s = item.querySelector('.s');
-    if (d.status === 'error') {
-      item.classList.add('error'); prog.textContent = '失败';
-      const msg = (d.message || '').slice(0, 28);
-      s.textContent = msg;
-      activeLiveDls.delete(id);
-      renderLiveDlCapsule(songTitle, true, msg);
-      es.close(); if (btn) btn.classList.remove('busy'); doneCb(); return;
-    }
     const total = d.total || 0, done = d.downloaded || 0;
     const pct = total ? Math.min(100, done / total * 100) : 16;
     bar.style.width = pct + '%';
@@ -9281,9 +9419,7 @@ function trackDownload(id, item, btn, trackObj = null, onFinish = null, metaLabe
       a.className = 'dl-save'; a.href = `/api/file/${id}`; a.textContent = '浏览器另存';
       a.setAttribute('download', '');
       item.appendChild(a);
-      activeLiveDls.delete(id);
-      renderLiveDlCapsule(songTitle, false);
-      es.close(); if (btn) btn.classList.remove('busy'); doneCb();
+      finish();
       if (trackObj) {
         const dk = trackDlKey(trackObj);
         if (dk) { downloadedTrackKeys.add(dk); markRowDownloadedInDOM(dk); }
@@ -9293,11 +9429,6 @@ function trackDownload(id, item, btn, trackObj = null, onFinish = null, metaLabe
       if (activeView === 'local') loadLocalLibrary();
     }
   });
-  es.onerror = () => {
-    activeLiveDls.delete(id);
-    renderLiveDlCapsule();
-    es.close(); if (btn) btn.classList.remove('busy'); doneCb();
-  };
 }
 function mb(b) { return (b / 1048576).toFixed(1) + 'MB'; }
 
