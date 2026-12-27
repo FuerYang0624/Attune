@@ -23,7 +23,7 @@ from urllib.parse import urlparse, quote
 from werkzeug.http import parse_date, parse_cache_control_header
 import requests
 from tinytag import TinyTag
-from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
+from flask import Flask, request, Response, jsonify, send_file, send_from_directory, stream_with_context
 
 from musicdl import musicdl
 from musicdl.modules import MusicClientBuilder
@@ -31,6 +31,7 @@ from musicdl.modules.sources.base import BaseMusicClient
 
 from attune import audio_quality as aq
 from attune.mobile_catalogue import MobileCatalogue
+from attune.local_relay import LocalRelay
 from attune.annual import chart_response
 from attune.photo_search import gallery as photo_search
 from attune import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
@@ -5033,6 +5034,7 @@ _GARBAGE_ID3_ARTIST_RE = re.compile(
 # Only a foreground library operation may populate this process-local snapshot.
 # Keep the root and its rows together so an old directory never supplies a new one.
 _volume_index = ('', ())
+_LOCAL_RELAY = LocalRelay()
 
 
 def _volume_scan_pending():
@@ -5057,6 +5059,7 @@ def _scan_local_downloads():
     items = []
     if not os.path.isdir(root_real):
         _volume_index = ('', ())
+        _LOCAL_RELAY.index('', ())
         return items
     for dirpath, dirnames, filenames in os.walk(root_real):
         dirnames[:] = [
@@ -5143,6 +5146,7 @@ def _scan_local_downloads():
                 'mtime': mtime,
             })
     items.sort(key=lambda x: -x['mtime'])
+    _LOCAL_RELAY.index(active_dir, items)
     if _mac_volume_path(active_dir):
         _volume_index = (active_dir, tuple(dict(item) for item in items))
     else:
@@ -6880,6 +6884,24 @@ def _active_desktop_relay(track_id):
     return dict(result, track_id=track_id, token=relay[0], stream_duration=relay[1])
 
 
+def _indexed_phone_audio(track_id, quality):
+    # Never interpret a phone-supplied filename. Use a local-library ID or
+    # the metadata of an existing row on this desktop. No disk scan here.
+    if not isinstance(track_id, str) or not track_id:
+        return None
+    root = SETTINGS.get_configured_download_dir() or DEFAULT_DOWNLOAD_DIR
+    if re.fullmatch(r'library:[0-9a-f]{24}', track_id):
+        return _LOCAL_RELAY.issue(root, track_id, track_id, 0, quality)
+    row = PLAYLISTS.find_track_record(track_id) or HISTORY.find(track_id)
+    if not row or not row.get('song_name') or not row.get('singers'):
+        return None
+    if _GARBAGE_ID3_ARTIST_RE.match(str(row['singers'])) or row.get('is_preview'):
+        return None
+    seconds = _clean_duration_and_secs(row.get('duration_sec') or row.get('duration'))[1]
+    key = _dl_dedup_key(row['song_name'], row['singers'])
+    return _LOCAL_RELAY.issue(root, track_id, key, seconds, quality)
+
+
 @app.route('/api/resolve', methods=['POST'])
 def api_resolve():
     data = request.get_json(force=True, silent=True) or {}
@@ -6889,7 +6911,7 @@ def api_resolve():
     exact_source = bool(data.get('exact_source'))
     force_quality = bool(data.get('force_quality') or data.get('force_refresh'))
     if data.get('handoff') is True and not force_quality and not exact_source:
-        active = _active_desktop_relay(track_id)
+        active = _active_desktop_relay(track_id) or _indexed_phone_audio(track_id, quality)
         if active:
             return jsonify(active), 200, {'Cache-Control': 'no-store'}
     previous = data.get('track') if isinstance(data.get('track'), dict) else {}
@@ -7004,6 +7026,14 @@ def _relay_cache_control(headers):
 @app.route('/api/stream/<token>')
 def api_stream(token):
     entry = REGISTRY.get(token)
+    if not entry and request.args.get('handoff') == '1':
+        local = _LOCAL_RELAY.resolve(SETTINGS.get_configured_download_dir() or DEFAULT_DOWNLOAD_DIR, token)
+        if local:
+            path, ext = local
+            response = send_file(path, mimetype=RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream'),
+                                 download_name='audio.' + ext, conditional=True, etag=token)
+            response.headers['Cache-Control'] = 'private, max-age=1800'
+            return response
     if not entry:
         return 'expired', 404
 

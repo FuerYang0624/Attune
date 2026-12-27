@@ -8,6 +8,7 @@ Supports zero-server-cost & optional account sync across macOS, Windows, Linux, 
   4. LAN Mobile Direct Connect helper (detects Mac local Wi-Fi IP for phone access)
 """
 
+import hashlib
 import os
 import re
 import json
@@ -366,6 +367,11 @@ _TRACK_FIELDS = frozenset("""
 """.split())
 
 
+def library_id(track_id):
+    """Keep local file names out of handoff and sync payloads."""
+    return 'library:' + hashlib.sha256(track_id.encode('utf-8', 'surrogatepass')).hexdigest()[:24]
+
+
 def portable_track(row):
     """Only catalogue values may cross the sync boundary, including old backups."""
     if not isinstance(row, dict):
@@ -374,6 +380,12 @@ def portable_track(row):
     for key in ('id', 'track_id', 'identifier'):
         if re.match(r'^(?:/|\\|[a-z]:[/\\]|(?:https?|data|blob|file|content):)', str(out.get(key, '')).strip(), re.I):
             out.pop(key, None)
+    if str(out.get('track_id', '')).startswith('local:') or out.get('source_id') == 'LocalLibrary':
+        for key in ('id', 'track_id', 'identifier'):
+            if str(out.get(key, '')).startswith('local:'):
+                out[key] = library_id(out[key])
+        out.update(source='电脑曲库', source_label='电脑曲库')
+        out.pop('sourceLabel', None)
     for key in ('cover', 'cover_url'):
         if key in out and not re.match(r'^https?://', str(out[key]), re.I):
             out.pop(key)
@@ -415,7 +427,6 @@ def _norm_sync_track(t: dict) -> dict:
     out["singers"] = singers or "未知艺人"
     tid = str(out.get("track_id") or out.get("id") or "").strip()
     if not tid:
-        import hashlib
         tid = "sync:" + hashlib.md5(f"{song.lower()}::{singers.lower()}".encode("utf-8")).hexdigest()[:14]
     out["track_id"] = tid
     out.setdefault("id", tid)

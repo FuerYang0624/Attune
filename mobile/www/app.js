@@ -6455,7 +6455,7 @@ async function fromDesktop(link,track,tier,signal,target=desktopRow(link,track),
       !/^[a-f0-9]{16}$/i.test(res?.token || '') || !matches(track) || !matches(target) ||
       E.truncatedAudio(track,measured,recording) ||
       (measured>0 && expected && Math.abs(measured-expected)>12)) return null;
-  return {url:link.base+'/api/stream/'+res.token+'?handoff=1', desktop:true, sourceLabel:'电脑',
+  return {url:link.base+'/api/stream/'+res.token+'?handoff=1', desktop:true, sourceLabel:res.source_id==='LocalLibrary' ? '电脑曲库' : '电脑',
     ext:res.ext,codec:res.ext,bitrate:res.bitrate_kbps,bitDepth:res.bit_depth,sampleRate:res.sample_rate,
     channels:res.channels,quality:res.quality_tier || 'unknown',verifiedLossless:!!res.verified_lossless,
     recording,desktopRevision:link.revision};
