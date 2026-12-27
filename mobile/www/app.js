@@ -1348,19 +1348,15 @@ async function loadMobDlSources(t, seq) {
   if (cntEl) cntEl.textContent = '检索中…';
   listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:12px"><span class="spin"></span>正在匹配可选版本…</div>`;
   renderMobDlSelectionUI();
-  try {
-    const alts = await E.findTrackAlternatives(t);
-    if (seq !== mobDlPickSeq) return;
-    mobLoadedDlAlts = alts || [];
-    if (!mobLoadedDlAlts.length) {
-      if (cntEl) cntEl.textContent = '自动优选';
-      listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:10px">点击下方「立即下载」将按所选音质直接下载</div>`;
-      renderMobDlSelectionUI();
-      return;
-    }
-    if (cntEl) cntEl.textContent = `${mobLoadedDlAlts.length} 个音源`;
-    listEl.innerHTML = '';
-    mobLoadedDlAlts.forEach((alt, idx) => {
+  const seen=new Set();
+  function append(alts) {
+    if (seq!==mobDlPickSeq || !alts?.length) return;
+    if (!mobLoadedDlAlts.length) listEl.replaceChildren();
+    for (const alt of alts) {
+      const key=alt.source+':'+(alt.id || alt.track_id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const idx=mobLoadedDlAlts.push(alt)-1;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mob-dl-src-item' + (idx === mobSelectedDlIdx ? ' selected' : '');
@@ -1380,13 +1376,17 @@ async function loadMobDlSources(t, seq) {
         renderMobDlSelectionUI();
       };
       listEl.appendChild(btn);
-    });
-    renderMobDlSelectionUI();
-  } catch {
-    if (seq === mobDlPickSeq) {
-      if (cntEl) cntEl.textContent = '直接下载';
-      listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:10px">点击右下角「立即下载」即可下载</div>`;
     }
+    if (cntEl) cntEl.textContent = `${mobLoadedDlAlts.length} 个候选版本`;
+    renderMobDlSelectionUI();
+  }
+  try {
+    append(await E.findTrackAlternatives(t,undefined,append));
+  } catch {}
+  if (seq===mobDlPickSeq && !mobLoadedDlAlts.length) {
+    if (cntEl) cntEl.textContent='自动优选';
+    listEl.innerHTML='<div class="muted-sm" style="text-align:center;padding:10px">下载时按所选音质匹配版本</div>';
+    renderMobDlSelectionUI();
   }
 }
 
@@ -1407,7 +1407,7 @@ function downloadMobileTrack(t, btnEl = null) {
   loadMobDlSources(t, ++mobDlPickSeq);
 }
 
-const closeMobDlModal = () => { $('#mobDlQualModal').hidden = true; pendingMobDl = null; };
+const closeMobDlModal = () => { ++mobDlPickSeq; $('#mobDlQualModal').hidden = true; pendingMobDl = null; };
 if ($('#mobDlQualCancelBtn')) $('#mobDlQualCancelBtn').onclick = closeMobDlModal;
 if ($('#mobDlCancelBtn2')) $('#mobDlCancelBtn2').onclick = closeMobDlModal;
 $$('[data-pick-dlq]').forEach(btn => {
@@ -3491,7 +3491,7 @@ async function openMobSwitchSourceModal() {
       listEl.appendChild(btn);
     });
   }
-  const jobs=[E.findTrackAlternatives(cur).then(show)];
+  const jobs=[E.findTrackAlternatives(cur,undefined,show).then(show)];
   if (connected) jobs.push(linkedSearch(E.phoneTitle(cur),'',1,rows=>{
     if (!active() || link!==desktopSession()) return;
     show(rows.filter(t=>link.refs.has(t.track_id) && !t.is_preview && !t.catalog_only &&

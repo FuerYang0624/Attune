@@ -10,7 +10,9 @@ async function phone(scenario) {
     if (/\/api\/(search\/get\/web|cloudsearch\/pc)\?/.test(url)) {
       const term=new URL(url).searchParams.get('s');
       queries.push(term);
-      const songs=scenario==='filtered' && term==='海岸' ?
+      const songs=scenario==='credit' ? [555,777,888].map(id=>({
+        id,name:title,artists:[{name:id===777?'同名翻唱者':singer}],duration:210000,
+      })) : scenario==='filtered' && term==='海岸' ?
         [{id:888,name:title,artists:[{name:singer}],duration:210000}] : [];
       return {status:200,data:{result:{songs}}};
     }
@@ -20,7 +22,7 @@ async function phone(scenario) {
     async probeAudioUrl({url}) {
       const id=new URL(url).searchParams.get('id')?.split('.')[0];
       calls.push(id);
-      return {ok:true,codec:'mp3',bitrateKbps:320,totalBytes:(id==='888'?210:30)*40000,
+      return {ok:true,codec:'mp3',bitrateKbps:320,totalBytes:(id==='888'||id==='777'?210:30)*40000,
         finalUrl:'https://offline.invalid/'+id+'.mp3'};
     },
   });
@@ -34,6 +36,9 @@ async function phone(scenario) {
     E.resetPhoneSearch();
     const cold=await pick({...directory,_syncTitle:true});
     check(cold.error,'used stale ID after network change');
+  } else if (scenario==='credit') {
+    result=await pick({...directory,_syncTitle:true});
+    check(!calls.includes('777'),'another singer displaced the confirmed artist');
   } else if (scenario==='seventh') {
     const alts=[101,102,103,104,105,106,107,888].map(item);
     result=await pick({...alts[0],_alts:alts});
@@ -92,6 +97,62 @@ async function officialQQ() {
   const backup=await E.unifiedSearch('备用测试','qq',null,2);
   check(backup.length===5 && [317,185,144,0,210].every((s,i)=>backup.find(t=>t.qqMid==='Test'+i)?.duration_sec===s),
     'QQ alternate interval and publication date must not be confused');
+}
+
+async function incrementalSources() {
+  const title='试音回声',singers='试音员',fresh={song_name:title,singers,duration_sec:213};
+  const t={...fresh,source:'soda',id:'soda:99',_syncTitle:true,duration_sec:30};
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const ok=data=>({status:200,data});
+  let release,late=false;
+  const slow=new Promise(resolve=>{release=resolve;});
+  window.Capacitor.Plugins.CapacitorHttp={async request({url}) {
+    if(url.includes('music.163.com/api/search/get/web')) return ok({result:{
+      songs:[{id:111,name:title,duration:213000,artists:[{name:singers}]},
+        {id:222,name:title,duration:213000,artists:[{name:'同名歌曲的其他艺人'}]}]}});
+    if(url.includes('searchMusicBykeyWord')) {
+      await wait(75);
+      return ok({abslist:[{MUSICRID:'MUSIC_999',SONGNAME:title,ARTIST:singers,DURATION:213}]});
+    }
+    if(url.includes('u.y.qq.com/cgi-bin/musicu.fcg')) {
+      await slow;
+      late=true;
+      return ok({req_1:{data:{body:{song:{list:[
+        {name:title,mid:'LateQQ',singer:[{name:singers}],interval:213},
+      ]}}}}});
+    }
+    return {status:404,data:{}};
+  }};
+  const quick=await E.findTrackAlternatives(t);
+  check(!late && quick.some(a=>a.rid==='999') && quick.some(a=>a.neteaseId==='111') && !quick.some(a=>a.neteaseId==='222'),
+    'manual choices dropped providers that arrived after the first batch');
+  const original=E.findTrackAlternatives;
+  let update,done;
+  E.findTrackAlternatives=(target,signal,onResults)=>{
+    update=onResults;
+    return new Promise(resolve=>{done=resolve;});
+  };
+  const a={...fresh,id:'qq:111',source:'qq'}, b={...fresh,id:'kuwo:999',source:'kuwo'};
+  const sheet=loadMobDlSources(t,++mobDlPickSeq);
+  update([a]);
+  document.querySelector('#mobDlSourcesList button').click();
+  done([b,a]);
+  await sheet;
+  check(mobLoadedDlAlts.length===2 && mobLoadedDlAlts[mobSelectedDlIdx]===a &&
+    document.querySelectorAll('#mobDlSourcesList button.selected').length===1,'late rows replaced the chosen version');
+  const obsolete=loadMobDlSources(t,++mobDlPickSeq);
+  closeMobDlModal();
+  done([b]);
+  await obsolete;
+  check(!mobLoadedDlAlts.length,'closed selection accepted stale results');
+  E.findTrackAlternatives=original;
+  const partial=[];
+  const picker=E.findTrackAlternatives(t,undefined,rows=>partial.push(rows));
+  await wait(250);
+  release();
+  const finished=await picker;
+  check(partial.some(list=>list.some(a=>a.rid==='999')) && finished.some(a=>a.qqMid==='LateQQ'),
+    'slow platform must appear after the initial mobile list');
 }
 
 async function offers() {
@@ -266,12 +327,14 @@ async function selection(phone) {
   try {
     const page=await launchApp(browser,'mobile/www');
     await page.addInitScript(()=>{window.Capacitor={Plugins:{AttuneNative:{}}};});
-    for(const scenario of ['directory','seventh','filtered']) {
+    for(const scenario of ['directory','seventh','filtered','credit']) {
       await page.reload();
       try {await page.evaluate(phone,scenario);} catch(e){errors.push(e.message.split('\n')[0]);}
     }
     await page.reload();
     await page.evaluate(officialQQ);
+    await page.reload();
+    await page.evaluate(incrementalSources);
     await page.reload();
     await page.evaluate(offers);
     await page.reload();

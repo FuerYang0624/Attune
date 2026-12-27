@@ -3475,16 +3475,26 @@
     })();
     // A matching title does not guarantee a playable URL. Keep the original
     // search alive for a second pass, even if the first result arrives early.
-    return {q, lookup, failed, first:Promise.race([usable, lookup.then(()=>null)])};
+    return {q, lookup, failed, snapshot:()=>batches.flat(), first:Promise.race([usable, lookup.then(()=>null)])};
   }
 
-  async function findTrackAlternatives(track, signal) {
+  async function findTrackAlternatives(track, signal, onResults) {
     if (!track?.song_name) return [];
     track=mobileRecording(track);
-    const {lookup, first} = alternateLookup(track, signal);
+    const {lookup, first, snapshot} = alternateLookup(track, signal);
     const early = await first;
-    const hits = early ? await withBudget(lookup,600,early) : await lookup;
-    return rankAlternatives(track, signal, hits);
+    if (!early) return rankAlternatives(track, signal, await lookup);
+    // The first match wakes us up, but its array does not contain other
+    // catalogues that finish during the grace period. Read the live batches.
+    // Interactive sheets append late choices without replacing the selection.
+    for (const delay of onResults ? [170,480] : [600]) {
+      const complete=await withBudget(lookup,delay,null);
+      if (signal?.aborted) return [];
+      const rows=rankAlternatives(track,signal,complete || snapshot(),!complete && !!onResults);
+      if (complete || !onResults) return rows;
+      if (rows.length) onResults(rows);
+    }
+    return rankAlternatives(track,signal,await lookup);
   }
 
   // Both manual and automatic changes draw from the same candidate set.
@@ -3523,9 +3533,16 @@
     return [...scored.values()].sort((a,b)=>b._sc-a._sc);
   }
 
-  function rankAlternatives(track, signal, hits) {
+  function rankAlternatives(track, signal, hits, partial=false) {
     if (signal?.aborted) return [];
-    const scored = rankedCandidates(track,hits);
+    let scored = rankedCandidates(track,hits);
+    // Search by title, even when desktop credits are stale. Prefer matching
+    // performers once found. Don't fill the menu with unrelated names while
+    // the matching catalogue is still in flight.
+    if (track._syncTitle && contributors(track.singers).length) {
+      const credited=scored.filter(t=>artistMatch(track,t));
+      if (credited.length || partial) scored=credited;
+    }
     scored.sort((a, b) => b._sc - a._sc);
     return scored.map(({ _sc, ...rest }) => rest);
   }
@@ -3900,6 +3917,10 @@
       ]);
       const first=ready && syncTitleHit(imported,ready) && opts.ticket.quality===(opts.quality || 'high') ?
         ready : candidates[0] || await firstPhoneHit(imported,opts.signal);
+      // Once a fresh phone result confirms the credit, don't let an unrelated
+      // cover race the identified recording during automatic failover. Stale
+      // desktop credits still allow the normal title-only recovery.
+      if (contributors(imported.singers).length && artistMatch(imported,first)) imported._requireArtist=true;
       track=candidates.length>1 || (candidates.length && first!==candidates[0]) ?
         {...first,_alts:[...(first._alts || []),...candidates]} : first;
       // Start lyrics while the phone probes this recording, never against
