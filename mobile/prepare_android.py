@@ -47,9 +47,15 @@ def prepare(main):
     app.set(A + "usesCleartextTraffic", "true")
     app.set(A + "resizeableActivity", "true")
     activity.attrib.setdefault(A + "screenOrientation", "unspecified")
-    if not any(node.get(NAME) == ".AttuneBackgroundService" for node in app.findall("service")):
-        ET.SubElement(app, "service", {NAME: ".AttuneBackgroundService", A + "exported": "false",
-                                       A + "foregroundServiceType": "mediaPlayback"})
+    service = next((n for n in app.findall("service") if n.get(NAME) == ".AttuneBackgroundService"), None)
+    if service is None:
+        service = ET.SubElement(app, "service", {NAME: ".AttuneBackgroundService"})
+    service.set(A + "exported", "false")
+    service.set(A + "foregroundServiceType", "mediaPlayback")
+    service.set(A + "stopWithTask", "true")
+    drawable = main / "res/drawable"
+    drawable.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "android_native/ic_attune_status.xml", drawable / "ic_attune_status.xml")
 
     # A launcher alias must follow its target. Keep the actual Activity enabled
     # for notification taps, direct starts and the running audio service.

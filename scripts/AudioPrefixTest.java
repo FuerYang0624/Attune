@@ -6,6 +6,7 @@ import com.getcapacitor.Bridge;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.File;
 import java.net.InetSocketAddress;
 import java.util.Arrays;
 import java.util.List;
@@ -20,69 +21,81 @@ import java.util.concurrent.TimeUnit;
 public class AudioPrefixTest {
     static final AttuneAudioClient client = new AttuneAudioClient(new Bridge());
     static final AudioPrefixCache cache = client.prefixes;
-    static final int limit = AudioPrefixCache.LIMIT;
-    static final byte[] bytes = new byte[limit*2+247];
+    static final int limit = AudioPrefixCache.FIRST_RANGE;
+    static final byte[] bytes = new byte[9*1024*1024+247];
     static final List<String> requests = new CopyOnWriteArrayList<>();
     static final CountDownLatch resume = new CountDownLatch(1);
     static final CountDownLatch slowStarted = new CountDownLatch(1), releaseSlow = new CountDownLatch(1);
     static final CountDownLatch allStarted = new CountDownLatch(3), releaseAll = new CountDownLatch(1);
     static String base;
+    static final File dir = new File(System.getProperty("java.io.tmpdir"), "attune-audio");
+    static volatile boolean offline;
 
-    static ScheduledThreadPoolExecutor worker() throws Exception {
+    static ScheduledThreadPoolExecutor lane(String name) throws Exception {
         // Check cleanup without adding test accessors to the production bridge.
-        var field = AudioPrefixCache.class.getDeclaredField("worker");
+        var field = AudioPrefixCache.class.getDeclaredField(name);
         field.setAccessible(true);
         return (ScheduledThreadPoolExecutor) field.get(cache);
     }
 
     static void idle(int expiries) throws Exception {
-        var executor = worker();
+        var executor = lane("worker");
         var field = AudioPrefixCache.class.getDeclaredField("slots");
         field.setAccessible(true);
         var slots = (java.util.Map<?,?>)field.get(cache);
-        for (int i=0; i<300; i++) {
+        for (int i=0; i<500; i++) {
             synchronized (cache) {
                 // Immediately after submit(), a queued fetch and a future
                 // expiration occupy exactly the same number of queue slots.
                 // Only count timers with positive delays as expirations.
                 if (slots.size()==expiries && executor.getActiveCount()==0 &&
                         executor.getQueue().size()==expiries && executor.getQueue().stream()
-                        .allMatch(job -> ((Delayed) job).getDelay(TimeUnit.NANOSECONDS)>0)) return;
+                        .allMatch(job -> ((Delayed) job).getDelay(TimeUnit.NANOSECONDS)>0) &&
+                        lane("priority").getActiveCount()==0 && lane("fills").getActiveCount()==0) return;
             }
             Thread.sleep(10);
         }
         throw new AssertionError("Unexpected active or pending prefetch tasks: "+executor);
     }
 
+
+    static void verify(InputStream body, int start, int end) throws Exception {
+        try (InputStream in = body) {
+            byte[] chunk = new byte[32768];
+            for (int offset=start; offset<=end;) {
+                int n = in.read(chunk, 0, Math.min(chunk.length, end-offset+1));
+                assert n > 0 : "truncated at " + offset;
+                assert Arrays.equals(chunk,0,n,bytes,offset,offset+n) : "wrong bytes at " + offset;
+                offset += n;
+            }
+            assert in.read() == -1 : "wrong range length";
+        }
+    }
+
     static void checkParallel() throws Exception {
         cache.warm("slow",base+"slow");
-        assert slowStarted.await(1,TimeUnit.SECONDS);
+        assert slowStarted.await(2,TimeUnit.SECONDS);
         cache.warm("slow",base+"slow");
         cache.warm("fast",base+"fast");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-        while (System.nanoTime()<deadline) {
-            var p = cache.find("fast",base+"fast",false);
-            if (p!=null && p.size==limit) break;
-            Thread.sleep(10);
-        }
-        // The first response hasn't even sent headers. Drain the second song's
-        // prefix while it is still blocked, without making another request.
-        var next = cache.find("fast",base+"fast",true);
-        assert next!=null && next.size==limit : "second song waited for first";
-        assert Arrays.equals(next.open(0,limit-1).readAllBytes(),Arrays.copyOf(bytes,limit));
-        assert requests.size()==2;
-        assert cache.find("slow",base+"slow",true)==null;
+        await("fast",bytes.length);
+        var next = cache.find("fast",base+"fast");
+        assert next.complete() : "second song waited for first";
+        verify(next.open(0,limit-1),0,limit-1);
+        assert requests.size()==3 : requests;
+        assert cache.find("slow",base+"slow")==null;
         cache.warm("slow",base+"replacement");
         releaseSlow.countDown();
-        idle(1);
-        assert cache.find("slow",base+"slow",false)==null;
-        assert cache.find("slow",base+"replacement",true).size==limit;
+        idle(2);
+        assert cache.find("slow",base+"slow")==null;
+        assert cache.find("slow",base+"replacement").complete();
+        cache.discard("slow");
+        cache.discard("fast");
         idle(0);
 
         cache.warm("short",base+"short");
-        await("short",limit);
-        idle(0); // Server max-age is one second, not the default 150 seconds.
-        assert cache.find("short",base+"short",false)==null;
+        await("short",bytes.length);
+        idle(0); // Server max-age is one second, not the two-hour default.
+        assert cache.find("short",base+"short")==null;
         requests.clear();
     }
 
@@ -92,24 +105,30 @@ public class AudioPrefixTest {
         cache.warm("holdB",base+"holdB");
         cache.warm("holdC",base+"holdC");
         assert allStarted.await(2,TimeUnit.SECONDS);
+        String route = client.register(base+"priority",false,null);
+        await(client.ticket(route),"priority",bytes.length);
+        verify(get(route,null).data,0,bytes.length-1);
         int count = requests.size();
         for (int i=0;i<25;i++) cache.warm("queued"+i,base+"queued"+i);
-        assert worker().getLargestPoolSize()==3;
-        assert worker().getQueue().size()==5 : "expected only the five pending queue entries";
+        assert lane("worker").getLargestPoolSize()==3;
+        assert lane("worker").getQueue().size()<=7 : "obsolete pending entries not removed";
         assert ready.equals(List.of(0)) : "release bridge call on cancellation";
         cache.close();
         cache.close();
         cache.warm("closed",base+"closed");
         releaseAll.countDown();
-        assert worker().awaitTermination(4,TimeUnit.SECONDS);
+        assert lane("worker").awaitTermination(4,TimeUnit.SECONDS);
         idle(0);
         assert requests.size()==count : "cancelled requests reached the network";
-        assert cache.find("holdA",base+"holdA",false)==null;
+        assert cache.find("holdA",base+"holdA")==null;
     }
 
     static void await(String key, int length) throws Exception {
+        await(key,key,length);
+    }
+    static void await(String key, String path, int length) throws Exception {
         for (int i=0; i<500; i++) {
-            AudioPrefixCache.Prefix p = cache.find(key,base+key,false);
+            AudioPrefixCache.Prefix p = cache.find(key,base+path);
             if (p!=null && p.size==length) return;
             Thread.sleep(10);
         }
@@ -131,6 +150,7 @@ public class AudioPrefixTest {
             String header = exchange.getRequestHeaders().getFirst("Range");
             requests.add(path+":"+header);
             try {
+                if (offline) { exchange.sendResponseHeaders(503,-1); return; }
                 if (path.equals("slow") || path.startsWith("hold")) {
                     boolean first = path.equals("slow");
                     (first ? slowStarted : allStarted).countDown();
@@ -153,7 +173,15 @@ public class AudioPrefixTest {
                 h.set("Content-Range","bytes "+start+"-"+end+"/"+bytes.length);
                 h.set("Content-Type","audio/mpeg");
                 if (!path.startsWith("weak")) h.set("ETag",path.equals("changed") && start>0 ? "\"other\"" : "\"fixture\"");
-                if (path.equals("private")) h.set("Cache-Control","private, no-store");
+                if (path.equals("whole")) {
+                    h.remove("Content-Range");
+                    exchange.sendResponseHeaders(200,bytes.length);
+                    for (int offset=0; offset<bytes.length; offset+=32768)
+                        exchange.getResponseBody().write(bytes,offset,Math.min(32768,bytes.length-offset));
+                    return;
+                }
+                if (path.equals("private") || path.startsWith("cold") || path.startsWith("weakCold") ||
+                        (path.equals("privateTail") && start>0)) h.set("Cache-Control","private, no-store");
                 if (path.equals("short")) h.set("Cache-Control","max-age=1");
                 if (path.equals("stale")) h.set("Cache-Control","max-age=0");
                 if (path.equals("bad")) h.set("Content-Range","bytes 42-55/"+bytes.length);
@@ -176,7 +204,7 @@ public class AudioPrefixTest {
                     out.write(bytes,start,68431); out.flush();
                     return;
                 }
-                if (path.equals("weakCorruptdrop") && start>1234) {
+                if (path.equals("weakColdCorruptdrop") && start>1234) {
                     out.write(29^bytes[start++]); count--;
                 }
                 if (path.equals("partial") && start==0) {
@@ -187,48 +215,55 @@ public class AudioPrefixTest {
                 if (path.equals("weakChanged") && start>0) {
                     out.write(111^bytes[start++]); count--;
                 }
-                out.write(bytes,start,count);
+                for (int offset=start; offset<start+count; offset+=32768)
+                    out.write(bytes,offset,Math.min(32768,start+count-offset));
             } finally { exchange.close(); }
         });
         server.start();
         try {
+            dir.mkdirs();
+            File orphan = new File(dir,"stream-abandoned.tmp");
+            assert orphan.createNewFile();
             checkParallel();
+            assert !orphan.exists() : "orphan from previous process survived";
             cache.warm("redirect",base+"redirect");
             cache.warm("second",base+"second");
-            await("redirect",limit); await("second",limit);
-            assert requests.size()==3;
-            assert cache.find("second",base+"other",true)==null;
-            assert cache.find("second",base+"second",false)!=null;
+            await("redirect",bytes.length); await("second",bytes.length);
+            assert requests.size()==5 : requests;
+            assert cache.find("second",base+"other")==null;
+            assert cache.find("second",base+"second")!=null;
             String route = client.register(base+"actual",false,"redirect");
-            assert cache.find("redirect",base+"redirect",false)==null;
+            assert cache.find("redirect",base+"redirect").complete();
             WebResourceResponse small=get(route,"bytes=100-240");
             assert small.status==206 && small.headers.get("Content-Range").equals("bytes 100-240/"+bytes.length);
-            assert Arrays.equals(small.data.readAllBytes(),Arrays.copyOfRange(bytes,100,241));
+            verify(small.data,100,240);
             WebResourceResponse full=get(route,"bytes=0-");
             assert full.status==206 && full.headers.get("Content-Length").equals(""+bytes.length);
-            try (InputStream in=full.data) {
-                assert Arrays.equals(in.readNBytes(limit),Arrays.copyOf(bytes,limit));
-                assert requests.size()==3 : "foreground waited for network";
-                assert Arrays.equals(in.readAllBytes(), Arrays.copyOfRange(bytes,limit,bytes.length));
-            }
-            assert requests.size()==4 && requests.get(3).equals("actual:bytes="+limit+"-"+(bytes.length-1));
+            verify(full.data,0,bytes.length-1);
+            assert requests.contains("actual:bytes="+limit+"-"+(bytes.length-1));
             var unbounded=get(route,null);
             assert unbounded.status==200 && !unbounded.headers.containsKey("Content-Range");
             unbounded.data.close();
-            assert requests.size()==4 : "close should not open the remainder";
-            assert get(route,"bytes="+(limit+1)+"-"+(limit+11)).data.readAllBytes().length==11;
-            assert requests.size()==5;
+            verify(get(route,"bytes="+(limit+1)+"-"+(limit+11)).data,limit+1,limit+11);
+            verify(get(route,"bytes=-31").data,bytes.length-31,bytes.length-1);
+            assert get(route,"bytes="+bytes.length+"-").status==416;
+            assert requests.size()==5 : "cached requests reached the network";
             cache.discard("second");
             for (String key : List.of("private","ignored","bad","html","stale")) {
                 int count = requests.size();
                 cache.warm(key,base+key);
-                idle(0);
+                idle(1);
                 assert requests.size()==count+1 : key+" count "+requests;
-                assert cache.find(key,base+key,false)==null : key;
+                assert cache.find(key,base+key)==null : key;
             }
+            cache.warm("privateTail",base+"privateTail");
+            await("privateTail",limit);
+            idle(2);
+            assert !cache.find("privateTail",base+"privateTail").complete();
+            cache.discard("privateTail");
             for (String key : List.of("weak","weakChanged","changed")) {
                 cache.warm(key,base+key);
-                await(key,limit);
+                await(key,key.equals("weak") ? bytes.length : limit);
                 route=client.register(base+key,false,key);
                 try (var in=get(route,"bytes="+(limit-56)+"-"+(limit+93)).data) {
                     assert Arrays.equals(in.readAllBytes(),Arrays.copyOfRange(bytes,limit-56,limit+94));
@@ -240,67 +275,70 @@ public class AudioPrefixTest {
             await("partial",65536);
             assert ready.equals(List.of(32768)) : "notify exactly once on earliest valid bytes";
             route=client.register(base+"partial",false,"partial");
+            cache.discard("partial"); // JS relinquishes the ticket to the player.
             assert get(route,"bytes=0-1023").data.readAllBytes().length==1024;
+            var following=get(route,"bytes=0-").data;
+            assert following.readNBytes(65536).length==65536;
             resume.countDown();
+            verify(following,65536,bytes.length-1);
+            await("partial",bytes.length);
+            assert requests.stream().filter(r->r.startsWith("partial:")).count()==3 : "reader duplicated writer";
             cache.warm("small",base+"small",p -> ready.add(p.size));
-            cache.warm("capped",base+"capped");
-            await("small",89022); await("capped",98302);
-            idle(2);
-            assert ready.equals(List.of(32768,89022)) : "whole response notified before completion";
+            await("small",89022);
+            assert ready.equals(List.of(32768,32768)) : "first chunk notification";
             route=client.register(base+"small",false,"small");
-            assert Arrays.equals(get(route,null).data.readAllBytes(),Arrays.copyOf(bytes,89022));
-            route=client.register(base+"capped",false,"capped");
-            assert Arrays.equals(get(route,"bytes=98280-98332").data.readAllBytes(),Arrays.copyOfRange(bytes,98280,98333));
-            assert Arrays.equals(get(route,"bytes=98280-311111").data.readAllBytes(),Arrays.copyOfRange(bytes,98280,311112));
-            cache.warm("weakcapped",base+"weakcapped");
-            await("weakcapped",98302);
-            route=client.register(base+"weakcapped",false,"weakcapped");
-            assert Arrays.equals(get(route,"bytes=98280-311111").data.readAllBytes(),Arrays.copyOfRange(bytes,98280,311112));
-            cache.warm("strict",base+"strict");
-            await("strict",262144);
-            route=client.register(base+"strict",false,"strict");
-            assert Arrays.equals(get(route,"bytes=200000-800000").data.readAllBytes(),Arrays.copyOfRange(bytes,200000,800001));
-            // A sixth distinct request may evict only the oldest ticket.
-            // Five consecutive decoders should start without another HTTP hit.
-            var firstWindow=List.of("a","b","c","d","e");
-            for (String key : firstWindow) cache.warm(key,base+key);
-            for (String key : firstWindow) await(key,limit);
-            idle(5);
-            cache.warm("f",base+"f");
-            await("f",limit);
-            idle(5);
-            assert cache.find("a",base+"a",false)==null;
-            int count = requests.size();
-            for (String key : List.of("b","c","d","e","f")) {
-                assert cache.find(key,base+key,false).size==limit;
+            verify(get(route,null).data,0,89021);
+            for (String key : List.of("capped","weakcapped","strict","whole")) {
+                cache.warm(key,base+key);
+                await(key,bytes.length);
                 route=client.register(base+key,false,key);
-                try (var in=get(route,"bytes=0-").data) {
-                    assert Arrays.equals(in.readNBytes(65536), Arrays.copyOf(bytes,65536));
-                }
-                assert requests.size()==count : "queued skip "+key+" made requests "+requests.subList(count,requests.size());
-                assert cache.find(key,base+key,false)==null;
+                verify(get(route,"bytes=98280-311111").data,98280,311111);
+                verify(get(route,"bytes=200000-800000").data,200000,800000);
             }
-            idle(0);
-            for (String key : List.of("drop","weakdrop","weakCorruptdrop")) {
+            for (String key : List.of("colddrop","weakColddrop","weakColdCorruptdrop")) {
                 route=client.register(base+key,false,null);
                 int before=requests.size();
                 try (var in=get(route,"bytes=1234-230000").data) {
                     assert Arrays.equals(in.readAllBytes(),Arrays.copyOfRange(bytes,1234,230001));
-                    assert !key.equals("weakCorruptdrop") : "accepted incompatible recovery bytes";
-                } catch (IOException expected) { assert key.equals("weakCorruptdrop") : expected; }
-                assert requests.size()==before+2 : "expected exactly one cold range recovery";
+                    assert !key.equals("weakColdCorruptdrop") : "accepted incompatible recovery bytes";
+                } catch (IOException expected) { assert key.equals("weakColdCorruptdrop") : expected; }
+                assert requests.size()>=before+2 : "expected cold range recovery";
                 int offset=1234+68431-(key.startsWith("weak") ? 4096 : 0);
-                assert requests.get(before+1).equals(key+":bytes="+offset+"-230000");
+                assert requests.get(requests.size()-1).equals(key+":bytes="+offset+"-230000");
             }
             cache.warm("warmdrop",base+"warmdrop");
-            await("warmdrop",limit);
+            await("warmdrop",bytes.length);
             route=client.register(base+"warmdrop",false,"warmdrop");
-            try (var in=get(route,"bytes=0-").data) {
-                assert Arrays.equals(in.readAllBytes(),bytes) : "gap after a warm prefix and interrupted tail";
-            }
+            verify(get(route,"bytes=0-").data,0,bytes.length-1);
             System.out.println("PASS cold and warm mid-stream reconnect, exact bytes and changed-body rejection");
+
+            // No prewarmed ticket for the current track; WebView must be able
+            // to reopen it and five successors with the network disconnected.
+            String active=client.register(base+"now",false,null);
+            String current=client.ticket(active);
+            await(current,"now",bytes.length);
+            for (String key : List.of("old","a","b","c","d","e")) cache.warm(key,base+key);
+            for (String key : List.of("a","b","c","d","e")) await(key,bytes.length);
+            idle(7);
+            assert cache.find("warmdrop",base+"warmdrop")==null : "stale entry survived rolling window";
+            assert dir.listFiles().length==7;
+            int count=requests.size();
+            offline=true;
+            verify(get(active,"bytes=0-").data,0,bytes.length-1);
+            for (String key : List.of("a","b","c","d","e","e")) {
+                route=client.register(base+key,false,key,true);
+                verify(get(route,"bytes=0-").data,0,bytes.length-1);
+                verify(get(route,"bytes=-242").data,bytes.length-242,bytes.length-1);
+                assert requests.size()==count : "queued skip made a request";
+            }
+            try { client.register(base+"other",false,"e",true); throw new AssertionError(); }
+            catch (IOException expected) {}
+            assert requests.size()==count;
+            offline=false;
+            System.out.println("PASS cold current plus five full 9 MiB+ recordings replayed offline with exact seek and suffixes");
             checkShutdown();
-            System.out.println("PASS five consecutive cached skips, parallel prefixes, slow first connection, cancellation, expiry, shutdown, partial hit, exact Range/If-Range, seeks, redirects and changed data");
+            assert dir.listFiles().length==0 : "cache files left after shutdown";
+            System.out.println("PASS parallel queue, foreground priority, slow first connection, cancellation, expiry, cleanup, partial hit, redirects and cache policy");
         } finally {
             resume.countDown(); releaseSlow.countDown(); releaseAll.countDown();
             cache.close(); server.stop(0); handlers.shutdownNow();

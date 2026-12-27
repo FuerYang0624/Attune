@@ -7,7 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "mobile/android_native"
 PACKAGE = "io.github.fueryang0624.attune"
 STUBS = {
-    "com.getcapacitor.Bridge": 'public String getLocalUrl(){return "https://localhost/";}',
+    "com.getcapacitor.Bridge": '''
+        public String getLocalUrl(){return "https://localhost/";}
+        public Bridge getContext(){return this;}
+        public java.io.File getCacheDir(){return new java.io.File(System.getProperty("java.io.tmpdir"));}
+    ''',
     "com.getcapacitor.BridgeWebViewClient": """
         public BridgeWebViewClient(Bridge b){}
         public android.webkit.WebResourceResponse shouldInterceptRequest(
@@ -48,4 +52,4 @@ with TemporaryDirectory() as folder:
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", tmp, *tmp.glob("*.java"),
                     NATIVE / "AttuneAudioClient.java", NATIVE / "AudioPrefixCache.java",
                     ROOT / "scripts/AudioPrefixTest.java"], check=True)
-    subprocess.run(["java", "-ea", "-cp", tmp, PACKAGE + ".AudioPrefixTest"], check=True, timeout=35)
+    subprocess.run(["java", "-ea", "-Xmx64m", f"-Djava.io.tmpdir={tmp}", "-cp", tmp, PACKAGE + ".AudioPrefixTest"], check=True, timeout=35)

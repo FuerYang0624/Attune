@@ -7,6 +7,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.net.ConnectivityManager;
@@ -63,7 +64,7 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "AttuneNative")
-public class AttuneNativePlugin extends Plugin {
+public class AttuneNativePlugin extends Plugin implements AttuneBackgroundService.Controller {
     private static final ExecutorService IO_POOL = Executors.newCachedThreadPool();
 
     private FloatingLyrics lyricsOverlay;
@@ -88,24 +89,64 @@ public class AttuneNativePlugin extends Plugin {
         call.resolve();
     }
 
+    @Override
+    public void load() {
+        super.load();
+        AttuneBackgroundService.attach(this);
+    }
+
+    @Override
+    public void onMediaCommand(String action, long positionMs) {
+        JSObject event = new JSObject();
+        event.put("action", action);
+        event.put("positionMs", positionMs);
+        notifyListeners("mediaControl", event);
+    }
+
+    // Decode small thumbnails only, off the main thread. No network requests
+    // or listener-specific URLs are handed to the notification process.
+    private static Bitmap thumbnail(String data) {
+        if (data == null || data.isEmpty() || data.length() > 512 * 1024) return null;
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            int largest = Math.max(opts.outWidth, opts.outHeight);
+            if (opts.outWidth < 1 || opts.outHeight < 1 || largest > 4096) return null;
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = 1;
+            while (largest > 256 * opts.inSampleSize) opts.inSampleSize *= 2;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        } catch (RuntimeException ignored) { return null; }
+    }
+
     @PluginMethod
     public void updatePlayback(PluginCall call) {
         Context ctx = getContext();
-        String title = call.getString("title", "Attune · 知音");
-        String artist = call.getString("artist", "");
-        boolean playing = Boolean.TRUE.equals(call.getBoolean("playing", false));
+        Intent svc = new Intent(ctx, AttuneBackgroundService.class);
         try {
-            Intent svc = new Intent(ctx, AttuneBackgroundService.class);
-            svc.putExtra(AttuneBackgroundService.EXTRA_TITLE, title);
-            svc.putExtra(AttuneBackgroundService.EXTRA_ARTIST, artist);
-            svc.putExtra(AttuneBackgroundService.EXTRA_PLAYING, playing);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(svc);
+            if (call.getData().optBoolean("stop", false)) {
+                ctx.stopService(svc);
             } else {
-                ctx.startService(svc);
+                svc.putExtra("title", call.getString("title", "Attune · 知音"));
+                svc.putExtra("artist", call.getString("artist", ""));
+                svc.putExtra("album", call.getString("album", ""));
+                svc.putExtra("sessionId", call.getString("sessionId", ""));
+                svc.putExtra("playing", call.getData().optBoolean("playing", false));
+                svc.putExtra("buffering", call.getData().optBoolean("buffering", false));
+                svc.putExtra("durationMs", call.getData().optLong("durationMs", 0));
+                svc.putExtra("positionMs", call.getData().optLong("positionMs", 0));
+                svc.putExtra("rate", (float) call.getData().optDouble("rate", 1));
+                Bitmap cover = thumbnail(call.getString("artwork"));
+                if (cover != null) svc.putExtra("artwork", cover);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(svc);
+                else ctx.startService(svc);
             }
-        } catch (Exception ignored) {}
-        call.resolve();
+            call.resolve();
+        } catch (RuntimeException blocked) {
+            call.reject("系统未能启动播放通知", blocked);
+        }
     }
 
     @PluginMethod
@@ -718,19 +759,25 @@ public class AttuneNativePlugin extends Plugin {
         call.resolve(result);
     }
 
+    private static JSObject cacheStatus(AudioPrefixCache.Prefix p) {
+        JSObject status = new JSObject();
+        status.put("complete", p != null && p.complete());
+        status.put("bytes", p == null ? 0 : p.size);
+        status.put("totalBytes", p == null ? 0 : p.total);
+        status.put("finished", p != null && p.finished);
+        if (p != null) {
+            status.put("url", p.url);
+            status.put("ttlMs", Math.max(0L, (p.until - System.nanoTime()) / 1000000L));
+        }
+        return status;
+    }
+
     @PluginMethod
     public void warmAudioPrefix(PluginCall call) {
         if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            client.prefixes.warm(call.getString("ticket", ""), call.getString("url", ""), prefix -> {
-                JSObject status = new JSObject();
-                status.put("bytes", prefix == null ? 0 : prefix.size);
-                if (prefix != null) {
-                    status.put("url", prefix.url);
-                    status.put("ttlMs", Math.max(0L, (prefix.until - System.nanoTime()) / 1000000L));
-                }
-                call.resolve(status);
-            });
+            client.prefixes.warm(call.getString("ticket", ""), call.getString("url", ""),
+                    prefix -> call.resolve(cacheStatus(prefix)));
         } else call.resolve();
     }
 
@@ -744,10 +791,8 @@ public class AttuneNativePlugin extends Plugin {
         }
         AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
         AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""),
-                call.getString("url", ""), false);
-        JSObject status = new JSObject();
-        status.put("bytes", p == null ? 0 : p.size);
-        call.resolve(status);
+                call.getString("url", ""));
+        call.resolve(cacheStatus(p));
     }
 
     @PluginMethod
@@ -763,9 +808,12 @@ public class AttuneNativePlugin extends Plugin {
     public void openAudioRoute(PluginCall call) {
         try {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            String url = client.register(call.getString("url", ""), call.getBoolean("diagnostic", false),
-                    call.getString("ticket", ""));
-            JSObject result = new JSObject();
+            String source = call.getString("url", "");
+            String url = client.register(source, call.getBoolean("diagnostic", false),
+                    call.getString("ticket", ""), call.getBoolean("cacheOnly", false));
+            String ticket = client.ticket(url);
+            JSObject result = cacheStatus(client.prefixes.find(ticket, source));
+            if (ticket != null) result.put("ticket", ticket);
             result.put("url", url);
             call.resolve(result);
         } catch (Exception e) {
@@ -793,7 +841,7 @@ public class AttuneNativePlugin extends Plugin {
         }
         if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""), targetUrl, false);
+            AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""), targetUrl);
             if (p != null) {
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
@@ -1238,6 +1286,9 @@ public class AttuneNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (AttuneBackgroundService.detach(this)) {
+            getContext().stopService(new Intent(getContext(), AttuneBackgroundService.class));
+        }
         if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
             ((AttuneAudioClient) getBridge().getWebViewClient()).prefixes.close();
         }

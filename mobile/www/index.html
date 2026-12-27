@@ -180,6 +180,9 @@
             <button type="button" class="sp-top-ico" id="playerCollapseBtn" aria-label="收起播放器" title="收起播放器">
               <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 8 8 8-8"/></svg>
             </button>
+            <button type="button" class="sp-top-ico" id="playerDesktopBtn" aria-label="接力电脑播放" title="从电脑当前进度继续听">
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 16H4a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2h13.5a2 2 0 0 1 2 2v1M8 16v4m-3 0h6"/><rect x="13.8" y="9" width="8" height="12.5" rx="1.8"/><path class="inlay" d="m7 7 3 2.7-3 2.7m10 6.4h1.5"/></svg>
+            </button>
           </div>
           <nav class="listen-pages" aria-label="播放页面"></nav>
           <div class="sp-top-right" role="group" aria-label="播放页工具">
@@ -193,7 +196,7 @@
         </header>
 
         <!-- Gestures are confined to the player. Buttons and scrubbing keep their native behavior. -->
-        <div class="sp-stage-card" id="spStageCard" aria-label="右滑看歌词，左滑看评论。上滑下一首，下滑上一首">
+        <div class="sp-stage-card" id="spStageCard" aria-label="左滑看歌词，右滑看评论。上滑下一首，下滑上一首">
           <div class="sp-cover-wrap">
             <div class="sp-cover-box" id="recordDeck" data-art="vinyl">
               <div id="npArtBox" role="button" tabindex="0" aria-label="展开全屏歌词">
@@ -239,10 +242,10 @@
               <h1 id="npTitle" aria-live="polite">正在加载推荐曲目</h1>
               <div class="sp-shortcuts" role="group" aria-label="歌曲操作">
                 <button type="button" class="sp-act-btn fav" id="npFavBtn" aria-label="喜欢">
-                  <svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+                  <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6C9 18.4 2.5 14.1 2.5 8.9A5.2 5.2 0 0 1 12 5.8a5.2 5.2 0 0 1 9.5 3.1c0 5.2-6.5 9.5-9.5 11.7Z"/></svg>
                 </button>
                 <button type="button" class="sp-pill-mini" id="npQueueBtn" aria-label="待播清单">
-                  <svg class="sf" viewBox="0 0 24 24"><path d="M3 5.5h17M3 12h10M3 18.5h8"/><path d="M16 12.5v7l5-3.5Z" stroke-width="1.4" fill="currentColor"/></svg>
+                  <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h17M3 12h9M3 18.5h6"/><path class="inlay" d="M15.5 12a.75.75 0 0 1 1.1-.66l5.1 3.27a.8.8 0 0 1 0 1.34l-5.1 3.28a.75.75 0 0 1-1.1-.66Z" fill="currentColor" stroke="none"/></svg>
                 </button>
                 <button type="button" class="sp-dots-btn" id="plMoreMenuBtn" aria-haspopup="dialog" aria-controls="playerMoreModal" aria-label="更多选项">
                   <svg class="sf-fill" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
@@ -288,7 +291,7 @@
               <svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
             </button>
             <button type="button" class="top-circle-btn" id="mineSettingsBtn" aria-label="设置" title="设置与多端同步">
-              <svg class="sf" viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>设置
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m5 0h8M3 16h9m5 0h4"/><g class="inlay"><circle cx="10.5" cy="8" r="2.5"/><circle cx="14.5" cy="16" r="2.5"/></g></svg>设置
             </button>
           </div>
         </div>
@@ -362,11 +365,11 @@
   <!-- ==================================================================== -->
   <nav class="soda-tabbar" id="tabbar" aria-label="主导航与播放">
     <button type="button" class="stb-side" data-tab="discover" id="stbDiscover">
-      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><path d="m16.1 7.9-2.5 5.7-5.7 2.5 2.5-5.7z" fill="currentColor" fill-opacity=".15"/></svg>发现
+      <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.35"/><path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z" stroke-width="1.45"/><path class="inlay" fill="currentColor" stroke="none" d="m16.5 7.5-2.8 6.2-3.4-3.4z"/></svg>发现
     </button>
 
     <button type="button" id="stbPrev" class="stb-skip" aria-label="上一首">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 5.25v13.5M18.5 6.15 9.05 12l9.45 5.85Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6a1 1 0 0 1 2 0v12a1 1 0 0 1-2 0ZM8.9 13.15a1.36 1.36 0 0 1 0-2.3l8.8-5.49A1.37 1.37 0 0 1 19.8 6.5v11a1.37 1.37 0 0 1-2.1 1.14Z" fill="currentColor"/></svg>
     </button>
     <button type="button" class="stb-center is-player" id="stbCenterBtn" aria-label="播放或回到播放页">
       <!-- Shown when on Center Player tab: Single Clean Play/Pause Circle! -->
@@ -381,10 +384,10 @@
     </button>
 
     <button type="button" id="stbNext" class="stb-skip" aria-label="下一首">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><g transform="translate(24 0) scale(-1 1)"><path d="M6 5.25v13.5M18.5 6.15 9.05 12l9.45 5.85Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></g></svg>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><g transform="translate(24 0) scale(-1 1)"><path d="M5 6a1 1 0 0 1 2 0v12a1 1 0 0 1-2 0ZM8.9 13.15a1.36 1.36 0 0 1 0-2.3l8.8-5.49A1.37 1.37 0 0 1 19.8 6.5v11a1.37 1.37 0 0 1-2.1 1.14Z" fill="currentColor"/></g></svg>
     </button>
     <button type="button" class="stb-side" data-tab="library" id="stbMine">
-      <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.1"/><path d="M4.5 19.8c0-4 3.4-6.3 7.5-6.3s7.5 2.3 7.5 6.3c0 1.1-1.5 1.2-7.5 1.2s-7.5-.1-7.5-1.2Z"/></svg>我的
+      <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.4" r="4"/><path d="M4.7 21c.2-3.2 3.3-5.2 7.3-5.2s7.1 2 7.3 5.2"/><path class="inlay" fill="none" d="M4.6 11.8V9a7.4 7.4 0 0 1 14.8 0v2.8"/></svg>我的
     </button>
   </nav>
 
@@ -499,28 +502,28 @@
       <nav id="settingsIndex" aria-label="设置目录">
         <h3>听歌</h3>
         <button type="button" data-pref="audio" aria-label="播放与下载" aria-describedby="prefQuality">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7.5 5v14M12 2v20m4.5-15v10M21 9v6"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7.5 6v12m9-11v10M21 9v6"/><path class="inlay" d="M12 3v18"/></svg>
           <span>播放与下载</span><small id="prefQuality"></small>
         </button>
         <button type="button" data-pref="lyrics" aria-label="桌面歌词" aria-describedby="prefLyricsState">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="M6 10h12M6 14h6m3 0h3"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="4"/><path d="M6.5 10h11"/><path class="inlay" d="M6.5 14H12m3 0h2.5"/></svg>
           <span>桌面歌词</span><small id="prefLyricsState"></small>
         </button>
         <button type="button" data-pref="network" aria-label="网络与自检" aria-describedby="prefNetworkHint">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r=".8" fill="currentColor"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0"/><g class="inlay"><path d="M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1.25" fill="currentColor" stroke="none"/></g></svg>
           <span>网络与自检</span><small id="prefNetworkHint">待播预读</small>
         </button>
         <h3>应用</h3>
         <button type="button" data-pref="appearance" aria-label="外观与图标" aria-describedby="prefTheme">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18m4-17v16m3-13v10"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="inlay" fill="currentColor" stroke="none" d="M12 5a7 7 0 0 1 0 14Z"/></svg>
           <span>外观与图标</span><small id="prefTheme"></small>
         </button>
         <button type="button" id="openSyncSubPageBtn" aria-label="多端同步" aria-describedby="prefSyncHint">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1 17.5h14.5"/><rect x="17" y="8.5" width="5" height="10.5" rx="1.3"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 16H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v.5M8 16v3m-3 0h6"/><rect class="inlay" x="14" y="9.5" width="8" height="11.5" rx="1.8"/><path d="M17.5 18.5h1"/></svg>
           <span>多端同步</span><small id="prefSyncHint">接力与备份</small>
         </button>
         <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
-          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v-.3"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="inlay" d="M12 11v5.3m0-8.7v.2" stroke-width="2.1"/></svg>
           <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.0.1</small>
         </button>
       </nav>
@@ -681,7 +684,7 @@
           <summary>网络自检</summary>
           <section id="queueWarmCheck" hidden>
             <div>
-              <strong>待播预读</strong>
+              <strong>整曲缓存与预读</strong>
               <button type="button" id="refreshWarmCheck" class="btn-ghost btn-sm">刷新</button>
             </div>
             <small id="queueWarmResult" role="status"></small>

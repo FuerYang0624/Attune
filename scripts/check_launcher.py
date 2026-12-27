@@ -102,7 +102,16 @@ with TemporaryDirectory() as folder:
     first = manifest.read_bytes()
     prepare(main)
     assert first == manifest.read_bytes()
-    app = ET.parse(manifest).find("application")
+    tree = ET.parse(manifest)
+    permissions = {node.get(NAME) for node in tree.findall("uses-permission")}
+    assert {"android.permission." + name for name in (
+        "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"
+    )} <= permissions
+    app = tree.find("application")
+    service, = [item for item in app.findall("service") if item.get(NAME) == ".AttuneBackgroundService"]
+    assert service.get(A + "foregroundServiceType") == "mediaPlayback"
+    assert service.get(A + "exported") == "false" and service.get(A + "stopWithTask") == "true"
+    assert ET.parse(main / "res/drawable/ic_attune_status.xml").getroot().tag == "vector"
     main_activity = app.find("activity")
     assert main_activity.find("intent-filter/action").get(NAME) == "custom.open"
     categories = app.findall(".//category")

@@ -29,38 +29,49 @@ import java.util.UUID;
  */
 final class AttuneAudioClient extends BridgeWebViewClient {
     private final String base;
-    final AudioPrefixCache prefixes = new AudioPrefixCache();
-    private String cachedRoute;
-    private AudioPrefixCache.Prefix activePrefix;
-    private final Map<String, String> routes = new LinkedHashMap<>();
-    private final Map<String, JSObject> formats = new HashMap<>();
+    final AudioPrefixCache prefixes;
+    private static final class Route {
+        final String source, ticket;
+        final boolean cacheOnly;
+        JSObject format;
+        Route(String source, String ticket, boolean cacheOnly) {
+            this.source = source;
+            this.ticket = ticket;
+            this.cacheOnly = cacheOnly;
+        }
+    }
+    private final Map<String, Route> routes = new LinkedHashMap<>();
     private static final String TEST = "silent-wav";
     private static final String AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36";
 
     AttuneAudioClient(Bridge bridge) {
         super(bridge);
+        prefixes = new AudioPrefixCache(bridge.getContext().getCacheDir());
         base = bridge.getLocalUrl().replaceAll("/+$", "") + "/_attune_media/";
     }
 
     synchronized String register(String source, boolean diagnostic, String ticket) throws IOException {
+        return register(source, diagnostic, ticket, false);
+    }
+
+    synchronized String register(String source, boolean diagnostic, String ticket, boolean cacheOnly) throws IOException {
         if (!diagnostic) checkUrl(source);
         String route = base + UUID.randomUUID().toString();
-        if (routes.size() >= 6) {
-            String oldest = routes.keySet().iterator().next();
-            routes.remove(oldest);
-            formats.remove(oldest);
-        }
-        if (!diagnostic) {
-            activePrefix = prefixes.find(ticket, source, true);
-            cachedRoute = activePrefix == null ? null : route;
-        }
-        routes.put(route, diagnostic ? TEST : source);
+        Route entry = diagnostic ? new Route(TEST, null, false)
+                : new Route(source, prefixes.activate(ticket, source, cacheOnly), cacheOnly);
+        if (routes.size() >= 6) routes.remove(routes.keySet().iterator().next());
+        routes.put(route, entry);
         return route;
     }
 
+    synchronized String ticket(String route) {
+        Route entry = routes.get(route);
+        return entry == null ? null : entry.ticket;
+    }
+
     synchronized JSObject format(String route) {
-        JSObject info = formats.get(route);
-        return info != null ? info : new JSObject();
+        Route entry = routes.get(route);
+        return entry != null && entry.format != null ? entry.format : new JSObject();
     }
 
     static boolean documentType(String type) {
@@ -106,9 +117,12 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             if (total != null) info.put("totalBytes", Long.parseLong(total));
         } catch (NumberFormatException ignored) {}
         synchronized (this) {
-            if (route.equals(cachedRoute) && activePrefix != null && activePrefix.fresh())
-                info.put("prefixBytes", activePrefix.size);
-            if (routes.containsKey(route)) formats.put(route, info);
+            Route entry = routes.get(route);
+            if (entry != null) {
+                AudioPrefixCache.Prefix cached = prefixes.find(entry.ticket, entry.source);
+                if (cached != null) info.put("prefixBytes", cached.size);
+                entry.format = info;
+            }
         }
         return type;
     }
@@ -190,21 +204,23 @@ final class AttuneAudioClient extends BridgeWebViewClient {
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
         String route = req.getUrl().toString();
         if (!route.startsWith(base)) return super.shouldInterceptRequest(view, req);
-        String source;
-        synchronized (this) { source = routes.get(route); }
-        if (source == null || !"GET".equals(req.getMethod()) || req.isForMainFrame()) return empty(404);
+        Route entry;
+        synchronized (this) { entry = routes.get(route); }
+        if (entry == null || !"GET".equals(req.getMethod()) || req.isForMainFrame()) return empty(404);
+        String source = entry.source;
         String range = null;
         for (Map.Entry<String,String> header : req.getRequestHeaders().entrySet()) {
             if ("Range".equalsIgnoreCase(header.getKey())) range = header.getValue();
         }
         if (range != null && !range.matches("bytes=[0-9]{0,18}-[0-9]{0,18}")) return empty(416);
         if (TEST.equals(source)) return sample(range);
-        AudioPrefixCache.Prefix prefix;
-        synchronized (this) { prefix = route.equals(cachedRoute) ? activePrefix : null; }
-        if (prefix != null && prefix.fresh()) {
+        AudioPrefixCache.Prefix prefix = entry.cacheOnly ? prefixes.find(entry.ticket, source)
+                : prefixes.awaitStart(entry.ticket, source);
+        if (prefix != null && (!entry.cacheOnly || prefix.complete())) {
             WebResourceResponse hit = cachedResponse(route, prefix, range);
             if (hit != null) return hit;
         }
+        if (entry.cacheOnly) return empty(503);
         HttpURLConnection connection = null;
         try {
             connection = connect(source, range, false);
@@ -254,10 +270,15 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         Map<String,String> headers = new HashMap<>();
         if (range != null) {
             String[] parts = range.substring(6).split("-", -1);
-            if (parts[0].isEmpty()) return null;
-            start = Long.parseLong(parts[0]);
-            if (!parts[1].isEmpty()) end = Math.min(end, Long.parseLong(parts[1]));
-            if (start >= p.size || start > end) return null;
+            if (parts[0].isEmpty()) {
+                if (parts[1].isEmpty()) return empty(416);
+                start = Math.max(0, p.total - Long.parseLong(parts[1]));
+            } else {
+                start = Long.parseLong(parts[0]);
+                if (!parts[1].isEmpty()) end = Math.min(end, Long.parseLong(parts[1]));
+            }
+            if (start > end) return empty(416);
+            if (start >= p.size) return null;
             headers.put("Content-Range", "bytes " + start + "-" + end + "/" + p.total);
         }
         headers.put("Content-Length", String.valueOf(end-start+1));
@@ -266,12 +287,13 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         headers.put("X-Content-Type-Options", "nosniff");
         String type = p.type.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
         if (!type.startsWith("audio/")) type = "audio/mpeg";
-        BufferedInputStream input = new BufferedInputStream(p.open(start, end));
+        BufferedInputStream input = null;
         try {
+            input = new BufferedInputStream(p.open(start, end));
             type = readFormat(route, input, type, headers, code);
             return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers, input);
         } catch (IOException | RuntimeException e) {
-            try { input.close(); } catch (IOException ignored) {}
+            if (input != null) try { input.close(); } catch (IOException ignored) {}
             return null;
         }
     }

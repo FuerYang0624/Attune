@@ -1,55 +1,91 @@
 package io.github.fueryang0624.attune;
 
-import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.SequenceInputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** WebView-local sliding window. Never keep media on disk or send bytes across the JS bridge. */
+/**
+ * A WebView-local queue of growing files in private cache storage. Tickets,
+ * URLs and headers live only in memory. A reader never sees unwritten bytes.
+ */
 final class AudioPrefixCache {
-    // Five queued prefixes share at most a quarter of the normal app heap
-    // on 128+ MiB devices. No largeHeap requirement or persistent audio files.
-    static final int LIMIT = (int)Math.min(8L * 1024 * 1024,
-            Math.max(3L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 20));
+    // This bounds the FIRST request, not the audio file. Give each upcoming
+    // song a head start before spending connections on longer lossless tails.
+    static final int FIRST_RANGE = 1024 * 1024;
     private static final int SMALL_RANGE = 256 * 1024;
     private static final int MIN = 32 * 1024;
-    // Retain a deeper queue for consecutive skips without competing with
-    // foreground playback on more sockets. Cancelled pending reads are purged.
-    private static final int WINDOW = 5;
+    private static final long MAX_FILE = 1024L * 1024 * 1024;
+    private static final long FREE_RESERVE = 128L * 1024 * 1024;
+    private static final long TTL_MS = TimeUnit.HOURS.toMillis(2);
+    private static final int WINDOW = 7; // current + five upcoming + one rollback
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern AGE = Pattern.compile("max-age\\s*=\\s*\"?(\\d+)");
+    private static final Pattern AGE = Pattern.compile("(?:^|,)\\s*max-age\\s*=\\s*\"?(\\d+)");
+    private final File directory;
     private final LinkedHashMap<String, Slot> slots = new LinkedHashMap<>();
-    private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(3, r -> {
-        Thread thread = new Thread(r, "Attune-Prefetch");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private Slot playing;
+    private final ScheduledThreadPoolExecutor worker = lane("FirstRange", 3);
+    private final ScheduledThreadPoolExecutor fills = lane("Fill", 2);
+    private final ScheduledThreadPoolExecutor priority = lane("Playing", 1);
 
-    AudioPrefixCache() {
-        worker.setRemoveOnCancelPolicy(true);
+    private static ScheduledThreadPoolExecutor lane(String name, int count) {
+        ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(count, r -> {
+            Thread thread = new Thread(r, "Attune-" + name);
+            thread.setDaemon(true);
+            return thread;
+        });
+        pool.setRemoveOnCancelPolicy(true);
+        return pool;
+    }
+
+    AudioPrefixCache(File cacheDir) {
+        directory = new File(cacheDir, "attune-audio");
+    }
+
+    // Android may terminate the process without calling onDestroy. Sweep
+    // orphan files once per process, before creating the first new file.
+    private static boolean swept;
+    private static synchronized File create(File dir) throws IOException {
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cache directory unavailable");
+        if (!swept) {
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) {
+                if (f.getName().startsWith("stream-") && f.getName().endsWith(".tmp")) f.delete();
+            }
+            swept = true;
+        }
+        return File.createTempFile("stream-", ".tmp", dir);
     }
 
     interface Ready { void accept(Prefix prefix); }
 
     private static final class Slot {
-        final String source;
+        final String id, source;
         Ready onReady;
         Future<?> task, expiry;
+        int generation;
+        boolean running;
         volatile boolean cancelled;
         volatile Prefix ready;
-        Slot(String url, Ready callback) { source = url; onReady = callback; }
+        Slot(String id, String url, Ready callback) { this.id = id; source = url; onReady = callback; }
         void notifyOnce() {
             Ready callback = onReady;
             onReady = null;
             if (callback != null) callback.accept(cancelled ? null : ready);
+        }
+        boolean matches(String url) {
+            return (source.equals(url) || (ready != null && ready.url.equals(url))) &&
+                (ready == null || ready.fresh());
         }
     }
 
@@ -61,66 +97,129 @@ final class AudioPrefixCache {
             return;
         }
         Slot old = slots.get(id);
-        if (old != null) {
-            if (url.equals(old.source) && (old.ready == null || old.ready.fresh())) {
-                if (callback != null) callback.accept(old.ready);
-                return;
-            }
-            discard(id);
+        if (old != null && (old == playing || old.matches(url))) {
+            if (callback != null) callback.accept(old.matches(url) ? old.ready : null);
+            return;
         }
-        if (slots.size() >= WINDOW) discard(slots.keySet().iterator().next());
-        Slot slot = new Slot(url, callback);
-        slots.put(id, slot);
-        slot.task = worker.submit(() -> {
-            try { fetch(slot); }
-            finally { finish(id, slot); }
+        if (old != null) remove(old);
+        Slot slot = new Slot(id, url, callback);
+        put(slot);
+        schedule(slot);
+    }
+
+    private void put(Slot slot) {
+        slots.put(slot.id, slot);
+        if (slots.size() <= WINDOW) return;
+        java.util.Iterator<Slot> order = slots.values().iterator();
+        Slot oldest = order.next();
+        remove(oldest == playing ? order.next() : oldest);
+    }
+
+    // Transferring ownership to a decoder must not stop an in-flight writer.
+    // A cold start gets a dedicated lane even if every background CDN hangs.
+    synchronized String activate(String id, String source, boolean cacheOnly) throws IOException {
+        if (worker.isShutdown()) throw new IOException("Closed");
+        Slot next = slots.get(id);
+        if (next != null && !next.matches(source)) next = null;
+        if (cacheOnly && (next == null || next.ready == null || !next.ready.complete()))
+            throw new IOException("Track not fully buffered");
+        if (playing != null && playing != next && (playing.ready == null || !playing.ready.complete()))
+            remove(playing);
+        if (next == null) next = new Slot(UUID.randomUUID().toString(), source, null);
+        playing = next;
+        slots.remove(next.id);
+        put(next);
+        if (!next.running && (next.ready == null || !next.ready.complete())) {
+            if (next.task != null) next.task.cancel(false);
+            if (next.expiry != null) next.expiry.cancel(false);
+            if (next.ready != null) next.ready.finished = false;
+            schedule(next);
+        }
+        return next.id;
+    }
+
+    private void schedule(Slot slot) {
+        ScheduledThreadPoolExecutor pool = slot == playing ? priority : slot.ready == null ? worker : fills;
+        int generation = ++slot.generation;
+        slot.task = pool.submit(() -> {
+            synchronized (this) {
+                if (slot.cancelled || slot.generation != generation) return;
+                slot.running = true;
+            }
+            boolean more = false;
+            try { more = fetch(slot); }
+            catch (IOException | RuntimeException ignored) {
+                // Keep a valid partial cache. Normal playback may still
+                // recover the tail through a fresh validated range request.
+            } finally {
+                synchronized (this) {
+                    slot.running = false;
+                    if (!slot.cancelled) {
+                        if (more) schedule(slot);
+                        else finish(slot);
+                    }
+                }
+            }
         });
     }
 
-    // A slow first CDN cannot occupy the second song's lane. Keep an expiry
-    // only for usable bytes, respecting shorter lifetimes returned by the CDN.
-    private synchronized void finish(String id, Slot slot) {
-        if (slots.get(id) != slot) return;
+    private void finish(Slot slot) {
         slot.notifyOnce();
-        long remaining = slot.ready == null ? 0 : slot.ready.until - System.nanoTime();
-        if (remaining <= 0) {
-            slots.remove(id);
-            return;
-        }
+        Prefix p = slot.ready;
+        if (p != null) p.finish();
+        notifyAll();
+        if (p == null || !p.fresh()) { remove(slot); return; }
         slot.expiry = worker.schedule(() -> {
             synchronized (AudioPrefixCache.this) {
-                // An already-running timeout must never evict a newer ticket.
-                if (slots.get(id) == slot) slots.remove(id);
+                if (slots.get(slot.id) == slot && !p.fresh()) remove(slot);
             }
-        }, remaining, TimeUnit.NANOSECONDS);
+        }, p.until - System.nanoTime(), TimeUnit.NANOSECONDS);
     }
 
     synchronized void discard(String id) {
-        Slot slot = slots.remove(id);
-        if (slot != null) {
-            slot.cancelled = true;
-            slot.notifyOnce();
-            slot.task.cancel(true);
-            if (slot.expiry != null) slot.expiry.cancel(false);
+        Slot slot = slots.get(id);
+        // JS releases its warmup ticket as soon as playback takes over.
+        if (slot != null && slot != playing) remove(slot);
+    }
+
+    private void remove(Slot slot) {
+        slots.remove(slot.id);
+        if (playing == slot) playing = null;
+        slot.cancelled = true;
+        slot.notifyOnce();
+        if (slot.task != null) slot.task.cancel(slot.running);
+        if (slot.expiry != null) slot.expiry.cancel(false);
+        if (slot.ready != null) {
+            slot.ready.finish();
+            slot.ready.file.delete();
         }
+        notifyAll();
     }
 
     synchronized void close() {
-        while (!slots.isEmpty()) discard(slots.keySet().iterator().next());
-        worker.shutdownNow();
+        while (!slots.isEmpty()) remove(slots.values().iterator().next());
+        for (ScheduledThreadPoolExecutor pool : new ScheduledThreadPoolExecutor[]{worker,fills,priority})
+            pool.shutdownNow();
     }
 
-    // Both the queue ticket and the actual URL must match. The decoder can
-    // start from the bytes already received even if the worker is still busy.
-    synchronized Prefix find(String id, String url, boolean take) {
+    synchronized Prefix find(String id, String url) {
         Slot slot = slots.get(id);
-        if (slot == null) return null;
-        Prefix p = slot.ready;
-        if (!url.equals(slot.source) && (p == null || !url.equals(p.url))) return null;
-        // If foreground playback won the race, it will open its own stream.
-        // Cancel the unused request even when no complete chunk arrived.
-        if (take || (p != null && !p.fresh())) discard(id);
-        return p != null && p.fresh() ? p : null;
+        return slot != null && slot.matches(url) ? slot.ready : null;
+    }
+
+    // Wait only for the first validated chunk on a cold route, never for a
+    // whole track. Noncacheable responses immediately wake the network path.
+    synchronized Prefix awaitStart(String id, String url) {
+        long stop = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(450);
+        while (true) {
+            Slot slot = slots.get(id);
+            if (slot == null || !slot.matches(url)) return null;
+            if (slot.ready != null) return slot.ready;
+            long left = stop - System.nanoTime();
+            if (left <= 0) return null;
+            try { TimeUnit.NANOSECONDS.timedWait(this, left); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
     }
 
     private static long lifetime(HttpURLConnection c) {
@@ -128,9 +227,9 @@ final class AudioPrefixCache {
         if (policy.contains("no-store") || policy.contains("no-cache") ||
                 "no-cache".equalsIgnoreCase(c.getHeaderField("Pragma"))) return 0;
         Matcher age = AGE.matcher(policy);
-        if (age.find()) return 1000 * Math.min(150L, Long.parseLong(age.group(1)) - c.getHeaderFieldInt("Age",0));
+        if (age.find()) return 1000 * Math.min(TTL_MS / 1000, Long.parseLong(age.group(1)) - c.getHeaderFieldInt("Age",0));
         long expires = c.getExpiration();
-        return expires > 0 ? Math.min(150000L, expires - System.currentTimeMillis()) : 150000L;
+        return expires > 0 ? Math.min(TTL_MS, expires - System.currentTimeMillis()) : TTL_MS;
     }
 
     private static long checkRange(HttpURLConnection c, long start, long end) throws IOException {
@@ -147,7 +246,6 @@ final class AudioPrefixCache {
 
     // Accept a shorter valid interval as well. Some CDNs cap each range, and
     // many short recordings fit entirely within the requested first interval.
-    // Never synthesize a resumable range from a large ordinary 200 response.
     private static final class InitialRange {
         final long total;
         final int length;
@@ -158,96 +256,184 @@ final class AudioPrefixCache {
         if (c.getResponseCode() == 200) {
             String encoding = c.getContentEncoding();
             long length = AttuneAudioClient.contentLength(c);
-            if (length < 4096 || length > LIMIT || AttuneAudioClient.documentType(c.getContentType())
+            if (length < 4096 || length > MAX_FILE || AttuneAudioClient.documentType(c.getContentType())
                     || (encoding != null && !"identity".equalsIgnoreCase(encoding))) return null;
             return new InitialRange(length, (int)length);
         }
         Matcher range = RANGE.matcher(String.valueOf(c.getHeaderField("Content-Range")));
         if (!range.matches()) return null;
         long end = Long.parseLong(range.group(2));
-        if (end < 4095 || end >= LIMIT) return null;
+        if (end < 4095 || end >= FIRST_RANGE) return null;
         long total = checkRange(c, 0, end);
-        return total > end ? new InitialRange(total, (int)end + 1) : null;
+        return total > end && total <= MAX_FILE ? new InitialRange(total, (int)end + 1) : null;
     }
 
-    private void fetch(Slot slot) {
-        HttpURLConnection c = null;
+    // A queued download yields its lane once the first range lands. Resumes
+    // share the decoder's ETag/overlap validation and never splice entities.
+    private boolean fetch(Slot slot) throws IOException {
+        if (slot.cancelled) return false;
+        if (slot.ready != null) {
+            Prefix p = slot.ready;
+            if (p.complete() || !p.fresh()) return false;
+            try (Tail tail = new Tail(p, p.total - 1, p.size, true)) {
+                write(slot, p, tail, p.total);
+            }
+            return false;
+        }
+        long started = System.nanoTime();
+        HttpURLConnection c = AttuneAudioClient.connect(slot.source, "bytes=0-" + (FIRST_RANGE-1), true, null, true);
         try {
-            if (slot.cancelled) return;
-            long started = System.nanoTime();
-            c = AttuneAudioClient.connect(slot.source, "bytes=0-" + (LIMIT-1), true, null, true);
-            if (slot.cancelled) return;
-            // Some servers reject a large first range instead of clamping it.
-            // Retry the range once at a smaller size, never on access errors.
+            if (slot.cancelled) return false;
+            // Retry a bounded interval only for range rejection, never on
+            // authorization failures. An ordinary 200 can fill in one pass.
             boolean smallRange = c.getResponseCode() == 416;
             if (smallRange) {
                 c.disconnect();
                 c = AttuneAudioClient.connect(slot.source, "bytes=0-" + (SMALL_RANGE-1), true, null, true);
-                if (slot.cancelled) return;
             }
             InitialRange range = initialRange(c);
             long ttl = lifetime(c);
             if (ttl <= 0 || range == null || slot.cancelled ||
-                    (smallRange && range.length>SMALL_RANGE)) return;
-            boolean completeOnly = c.getResponseCode() == 200;
-            int target = range.length;
+                    (smallRange && c.getResponseCode() == 206 && range.length > SMALL_RANGE)) return false;
             long until = started + TimeUnit.MILLISECONDS.toNanos(ttl);
-            long stop = Math.min(until, started + TimeUnit.SECONDS.toNanos(9));
-            if (System.nanoTime() >= stop) return;
-            String tag = c.getHeaderField("ETag");
-            boolean strong = tag != null && tag.startsWith("\"");
-            String validator = strong ? tag : c.getHeaderField("Last-Modified");
-            byte[] bytes = new byte[target];
-            try (InputStream in = c.getInputStream()) {
-                int used = 0;
-                while (!slot.cancelled && used < target && System.nanoTime() < stop) {
-                    int n = in.read(bytes, used, Math.min(MIN - used % MIN, target-used));
-                    if (n <= 0 || slot.cancelled || System.nanoTime() >= stop) break;
-                    used += n;
-                    if (used < target && (completeOnly || used % MIN != 0)) continue;
-                    if (slot.ready == null && AttuneAudioClient.documentBody(bytes, used)) return;
-                    // Only publish an immutable prefix of the append-only array.
-                    slot.ready = new Prefix(bytes, used, range.total, c.getURL().toString(), c.getContentType(),
-                            strong ? "ETag" : "Last-Modified", validator, until, smallRange);
-                    // The JS resolver can validate the actual format and pick
-                    // the right recording while the remaining bytes arrive.
-                    if (used == MIN || used == target) {
-                        synchronized (this) { slot.notifyOnce(); }
+            if (System.nanoTime() >= until) return false;
+            File file = create(directory);
+            try {
+                if (directory.getUsableSpace() < FREE_RESERVE + range.total) return false;
+                Prefix p = new Prefix(file, range.total, c, until, smallRange);
+                try (Tail first = new Tail(p, range.length - 1, 0, true)) {
+                    first.segmentEnd = range.length - 1;
+                    first.in = c.getInputStream();
+                    write(slot, p, first, range.length);
+                }
+                return !slot.cancelled && p.fresh() && p.size == range.length && !p.complete();
+            } finally {
+                if (slot.ready == null || slot.cancelled) file.delete();
+            }
+        } finally { c.disconnect(); }
+    }
+
+    private void write(Slot slot, Prefix p, InputStream input, long target) throws IOException {
+        byte[] buffer = new byte[MIN];
+        if (p.size != p.file.length()) throw new IOException("Cache entry changed");
+        try (FileOutputStream out = new FileOutputStream(p.file, true)) {
+            int written = p.size;
+            while (!slot.cancelled && written < target && p.fresh()) {
+                if (written % (4 * 1024 * 1024) == 0 && directory.getUsableSpace() < FREE_RESERVE)
+                    throw new IOException("Insufficient cache space");
+                int size = (int)Math.min(buffer.length, target - written);
+                for (int filled = 0; filled < size;) {
+                    int n = input.read(buffer, filled, size - filled);
+                    if (n <= 0 || slot.cancelled || !p.fresh()) return;
+                    filled += n;
+                }
+                if (written == 0) {
+                    if (AttuneAudioClient.documentBody(buffer, size)) return;
+                    System.arraycopy(buffer, 0, p.bytes, 0, p.bytes.length);
+                }
+                out.write(buffer, 0, size);
+                written += size;
+                p.publish(written);
+                if (slot.ready == null) {
+                    synchronized (this) {
+                        if (slot.cancelled) return;
+                        slot.ready = p;
+                        notifyAll();
+                        slot.notifyOnce();
                     }
                 }
             }
-        } catch (IOException | RuntimeException ignored) {
-            // A speculative failure must never skip a track or poison the normal resolver.
         } finally {
-            if (c != null) c.disconnect();
+            // A cancellation can unlink the file immediately before opening
+            // the append stream recreates it.
+            if (slot.cancelled) p.file.delete();
         }
     }
 
     static final class Prefix {
-        final byte[] bytes;
-        final int size;
-        final long total, until;
+        final File file;
+        final byte[] bytes = new byte[4096]; // immutable header for the format probe
+        final long total;
         final boolean smallRange;
         final String url, type, validatorName, validator;
-        Prefix(byte[] data, int size, long total, String url, String type, String name, String validator, long until,
-               boolean smallRange) {
-            bytes = data;
-            this.size = size;
+        volatile int size;
+        volatile long until;
+        volatile boolean finished;
+        Prefix(File file, long total, HttpURLConnection c, long until, boolean smallRange) {
+            this.file = file;
             this.total = total;
-            this.url = url;
-            this.type = type == null ? "" : type;
-            validatorName = name;
-            this.validator = validator;
+            this.url = c.getURL().toString();
+            String mime = c.getContentType();
+            type = mime == null ? "" : mime;
+            String tag = c.getHeaderField("ETag");
+            boolean strong = tag != null && tag.startsWith("\"");
+            validatorName = strong ? "ETag" : "Last-Modified";
+            validator = strong ? tag : c.getHeaderField("Last-Modified");
             this.until = until;
             this.smallRange = smallRange;
         }
         boolean fresh() { return System.nanoTime() < until; }
+        boolean complete() { return size == total && file.length() == total; }
+        synchronized void publish(int written) { size = written; notifyAll(); }
+        synchronized void finish() { finished = true; notifyAll(); }
+        synchronized int availableAt(long position) throws IOException {
+            long stop = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(850);
+            while (position >= size && !finished && fresh()) {
+                long left = stop - System.nanoTime();
+                if (left <= 0) break;
+                try { TimeUnit.NANOSECONDS.timedWait(this, left); }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted cache read", e);
+                }
+            }
+            return size;
+        }
+        InputStream open(long start, long end) throws IOException {
+            return new Reader(this, start, end);
+        }
+    }
 
-        InputStream open(long start, long end) {
-            InputStream head = new ByteArrayInputStream(bytes, (int)start, (int)(Math.min(end+1,size)-start));
-            if (end < size) return head;
-            // Opening the tail is lazy: decoder probes and cancelled skips never wait for a CDN.
-            return new SequenceInputStream(head, new Tail(this,end));
+    /** Each WebView range owns its own cursor. Follow the current writer in
+     * preference to opening another socket. If it stalls, resume at the exact
+     * byte delivered to the decoder, even if a background fill has failed. */
+    private static final class Reader extends InputStream {
+        private final Prefix prefix;
+        private final long end;
+        private final RandomAccessFile file;
+        private volatile boolean closed;
+        private long next;
+        private Tail tail;
+        Reader(Prefix p, long start, long end) throws IOException {
+            this.prefix = p;
+            this.end = end;
+            this.next = start;
+            file = new RandomAccessFile(p.file, "r");
+            file.seek(start);
+        }
+        @Override public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one,0,1) < 0 ? -1 : one[0]&255;
+        }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (closed) throw new IOException("Closed cache stream");
+            if (len == 0) return 0;
+            if (next > end) return -1;
+            if (tail != null) return tail.read(b, off, len);
+            long available = Math.min(end+1, prefix.availableAt(next)) - next;
+            if (available > 0) {
+                int n = file.read(b, off, (int)Math.min(len, available));
+                if (n <= 0) throw new IOException("Incomplete cache file");
+                next += n;
+                return n;
+            }
+            if (closed) throw new IOException("Closed cache stream");
+            tail = new Tail(prefix, end, next, false);
+            return tail.read(b, off, len);
+        }
+        @Override public void close() throws IOException {
+            closed = true;
+            try { file.close(); } finally { if (tail != null) tail.close(); }
         }
     }
 
@@ -269,12 +455,9 @@ final class AudioPrefixCache {
             } catch (NumberFormatException malformed) { return raw; }
         }
         if (end < start || total <= end || total <= 0 || end-start < 4096) return raw;
-        String tag = c.getHeaderField("ETag");
-        boolean strong = tag != null && tag.startsWith("\"");
-        Prefix metadata = new Prefix(new byte[0], 0, total, c.getURL().toString(), c.getContentType(),
-                strong ? "ETag" : "Last-Modified", strong ? tag : c.getHeaderField("Last-Modified"), 0, false);
-        Tail tail = new Tail(metadata, end);
-        tail.next = start;
+
+        Prefix metadata = new Prefix(null, total, c, 0, false);
+        Tail tail = new Tail(metadata, end, start, false);
         tail.segmentEnd = end;
         tail.in = raw;
         return tail;
@@ -290,13 +473,19 @@ final class AudioPrefixCache {
         private volatile boolean closed;
         private boolean resumed;
         private int overlapUsed;
-        Tail(Prefix prefix, long end) {
+
+        private final boolean writing;
+        Tail(Prefix prefix, long end, long start, boolean writing) throws IOException {
             this.prefix = prefix;
             this.end = end;
-            next = prefix.size;
+            this.writing = writing;
+            next = start;
             overlap = new byte[prefix.validator == null ? 4096 : 0];
-            if (prefix.size >= overlap.length) {
-                System.arraycopy(prefix.bytes, prefix.size-overlap.length, overlap, 0, overlap.length);
+            if (overlap.length > 0 && prefix.file != null && start >= overlap.length) {
+                try (RandomAccessFile file = new RandomAccessFile(prefix.file, "r")) {
+                    file.seek(start - overlap.length);
+                    file.readFully(overlap);
+                }
                 overlapUsed = overlap.length;
             }
         }
@@ -316,6 +505,11 @@ final class AudioPrefixCache {
                         checkRange(connection, start, segmentEnd) != prefix.total || (prefix.validator != null &&
                         !prefix.validator.equals(connection.getHeaderField(prefix.validatorName))))
                     throw new IOException("Media changed");
+                if (writing) {
+                    long ttl = lifetime(connection);
+                    if (ttl <= 0) throw new IOException("Response cannot be stored");
+                    prefix.until = Math.min(prefix.until, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttl));
+                }
                 in = connection.getInputStream();
                 // For endpoints without a validator, compare an overlap before joining.
                 if (overlap.length > 0) {

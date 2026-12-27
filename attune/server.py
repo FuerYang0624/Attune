@@ -21,6 +21,7 @@ import threading
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 from urllib.parse import urlparse, quote
+from werkzeug.http import parse_date, parse_cache_control_header
 import requests
 from tinytag import TinyTag
 from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
@@ -6203,6 +6204,13 @@ def api_sync_handoff():
             _HANDOFF_STATE['pending_to_desktop'] = snap
         else:
             _HANDOFF_STATE['desktop_now_playing'] = snap
+            # Never put a media capability in the public heartbeat, playlist
+            # or disk. A remote device cannot nominate a registry entry.
+            active = None
+            if playing and request.remote_addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+                duration = _clean_duration_and_secs(data.get('playing_duration'))[1]
+                active = _desktop_relay_entry(track, data.get('playing_token'), duration)
+            _HANDOFF_STATE['active_relay'] = (active['token'], duration) if active else None
     return jsonify({'ok': True, 'handoff': snap})
 
 
@@ -6619,6 +6627,67 @@ def _compare_streams(previous, current):
     }
 
 
+def _desktop_relay_entry(track, token, duration):
+    if (not isinstance(token, str) or not re.fullmatch(r'[a-f0-9]{16}', token) or
+            not isinstance(track.get('track_id'), str) or not track['track_id'].strip() or duration < 62):
+        return None
+    entry = REGISTRY.get(token)
+    if (not entry or entry.get('token') != token or
+            not (entry.get('download_url') or entry.get('downloaded_contents'))):
+        return None
+    payload = entry['payload']
+    # The desktop preserves the queue's original track_id on a manual source
+    # change. The selected token belongs to the new provider's recording. Only
+    # its exact, non-placeholder catalogue ID can bridge those two identities.
+    source = payload.get('source_id')
+    identifier = str(payload.get('identifier') or '')
+    if (payload.get('is_preview') or track.get('is_preview') or not payload.get('track_id') or
+            not isinstance(source, str) or source not in SOURCE_METADATA or
+            source != entry.get('source') or source != track.get('source_id') or
+            identifier != str(track.get('identifier') or '') or
+            not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', identifier) or
+            re.fullmatch(r'0+|-1|null|none|unknown|undefined|nan|false|true', identifier, re.I) or
+            any(not payload.get(k) or payload[k] != track.get(k) for k in ('song_name', 'singers'))):
+        return None
+    if payload['track_id'] != track['track_id']:
+        formats = {
+            'QQMusicClient': r'[A-Za-z0-9]{1,32}', 'KugouMusicClient': r'[A-Fa-f0-9]{32}',
+            'NeteaseMusicClient': r'[1-9][0-9]{0,19}', 'KuwoMusicClient': r'(?:MUSIC_)?[1-9][0-9]{0,19}',
+            'MiguMusicClient': r'[A-Za-z0-9]{1,32}', 'SodaMusicClient': r'[1-9][0-9]{0,19}',
+        }
+        if (source not in formats or not re.fullmatch(formats[source], identifier) or
+                payload['singers'] in ('未知歌手', '未知艺人', '群星') or
+                not _clean_duration_and_secs(payload.get('duration_sec') or payload.get('duration'))[1] or
+                (payload.get('album') and track.get('album') and payload['album'] != track['album'])):
+            return None
+    for raw in (payload.get('duration_sec') or payload.get('duration'), payload.get('stream_duration'),
+                track.get('duration_sec'), track.get('duration')):
+        seconds = _clean_duration_and_secs(raw)[1]
+        if seconds and abs(seconds - duration) > 12:
+            return None
+    return entry
+
+
+def _active_desktop_relay(track_id):
+    with _HANDOFF_LOCK:
+        snap = _HANDOFF_STATE.get('desktop_now_playing')
+        relay = _HANDOFF_STATE.get('active_relay')
+    if (not relay or not snap or snap['track'].get('track_id') != track_id or
+            not 0 <= time.time() - snap['updated_at'] <= 45):
+        return None
+    # STREAMINFO may arrive after the first heartbeat. Recheck at selection.
+    entry = _desktop_relay_entry(snap['track'], *relay)
+    if not entry:
+        return None
+    # Persisted records can carry arbitrary extra fields. Only expose the
+    # metadata needed to verify identity and display the actual stream tier.
+    fields = ('track_id', 'song_name', 'singers', 'album', 'duration_sec', 'duration',
+              'source_id', 'source', 'identifier', 'ext', 'quality_tier', 'verified_lossless',
+              'sample_rate', 'bit_depth', 'channels', 'bitrate_kbps')
+    result = {k: entry['payload'][k] for k in fields if k in entry['payload']}
+    return dict(result, track_id=track_id, token=relay[0], stream_duration=relay[1])
+
+
 @app.route('/api/resolve', methods=['POST'])
 def api_resolve():
     data = request.get_json(force=True, silent=True) or {}
@@ -6627,6 +6696,10 @@ def api_resolve():
     quality = str(data.get('quality') or 'high').strip().lower()
     exact_source = bool(data.get('exact_source'))
     force_quality = bool(data.get('force_quality') or data.get('force_refresh'))
+    if data.get('handoff') is True and not force_quality and not exact_source:
+        active = _active_desktop_relay(track_id)
+        if active:
+            return jsonify(active), 200, {'Cache-Control': 'no-store'}
     previous = data.get('track') if isinstance(data.get('track'), dict) else {}
     record = REGISTRY.to_persisted(previous.get('token')) if previous.get('token') else None
     if record and record.get('track_id') != track_id:
@@ -6675,6 +6748,41 @@ def api_stream_quality(token):
         prior = dict(REGISTRY.get(compare) or {})
         metrics.update(_compare_streams(prior if prior.get('stream_metrics') else {}, entry))
     return jsonify(metrics), 200, {'Cache-Control': 'no-store'}
+
+
+def _relay_cache_control(headers):
+    # The decoder may privately cache only the remaining *explicit* upstream
+    # freshness. Do not re-start the clock at each Range request or grant
+    # heuristic freshness to protected streams.
+    raw = headers.get('Cache-Control', '').lower()
+    policy = parse_cache_control_header(raw)
+    if policy.no_store:
+        return 'no-store'
+    deny = 'private, no-cache'
+    if 'no-cache' in policy or 'no-cache' in headers.get('Pragma', '').lower():
+        return deny
+    age = headers.get('Age', '0').strip()
+    if not re.fullmatch(r'[0-9]{1,12}', age):
+        return deny
+    now = time.time()
+    date = parse_date(headers.get('Date'))
+    started = min(now, date.timestamp()) if date else now
+    limits = []
+    if 'max-age' in policy:
+        if (policy.max_age is None or policy.max_age <= 0 or
+                len(re.findall(r'(?:^|,)\s*max-age\s*=', raw)) != 1):
+            return deny
+        limits.append(min(policy.max_age, 2**31 - 1))
+    if 'Expires' in headers:
+        expires = parse_date(headers['Expires'])
+        if not expires:
+            return deny
+        limits.append(expires.timestamp() - started)
+    if not limits:
+        return deny
+    remaining = min(limits) - max(int(age), now - started)
+    ttl = int(min(7200, remaining))
+    return f'private, max-age={ttl}' if ttl > 0 else deny
 
 
 @app.route('/api/stream/<token>')
@@ -6752,12 +6860,22 @@ def api_stream(token):
 
     upstream_headers = dict(entry['headers'])
     upstream_headers['Accept-Encoding'] = 'identity'
+    handoff = request.args.get('handoff') == '1'
     if range_header:
         upstream_headers['Range'] = range_header
+        if handoff and request.headers.get('If-Range'):
+            upstream_headers['If-Range'] = request.headers['If-Range']
 
     try:
         up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
                           stream=True, timeout=(5, 18), verify=False)
+        if handoff and range_header and up.status_code == 416:
+            content_range = up.headers.get('Content-Range', '')
+            up.close()
+            denied = Response(status=416, headers={'Cache-Control': 'no-store'})
+            if re.fullmatch(r'bytes \*/[0-9]+', content_range):
+                denied.headers['Content-Range'] = content_range
+            return denied
         if up.status_code not in (200, 206) or _non_audio_response(up.headers):
             up.close()
             return f'upstream status {up.status_code}', 502
@@ -6788,6 +6906,11 @@ def api_stream(token):
         # the HTTP cache permission to persist the provider's private media.
         'Cache-Control': 'no-store' if 'no-store' in up.headers.get('Cache-Control', '').lower() else 'private, no-cache',
     }
+    if handoff:
+        resp_headers['Cache-Control'] = _relay_cache_control(up.headers)
+        for h in ('ETag', 'Last-Modified'):
+            if h in up.headers:
+                resp_headers[h] = up.headers[h]
     for h in ('Content-Length', 'Content-Range'):
         if h in up.headers:
             resp_headers[h] = up.headers[h]

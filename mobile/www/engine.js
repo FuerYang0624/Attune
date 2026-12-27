@@ -293,12 +293,20 @@
     ['毛不易', 'maobuyi'], ['张杰', 'jasonzhang'], ['华晨宇', 'huachenyu'],
     ['单依纯', 'shanyichun'], ['方大同', 'khalilfong'], ['蔡健雅', 'tanyachua'],
     ['林宥嘉', 'yogalin'], ['田馥甄', 'hebe', 'hebetien'], ['伍佰', 'wubai', '伍佰chinablue'],
-    ['beyond', '黄家驹'],
+    ['beyond', '黄家驹'], ['gala', 'gala乐队', 'gala樂隊'],
   ];
   const _ALIAS_LOOKUP = new Map();
   ARTIST_ALIAS_GROUPS.forEach((grp, idx) => {
     grp.forEach(a => _ALIAS_LOOKUP.set(foldTrad(a.toLowerCase()).replace(/[^\p{L}\p{N}]+/gu, ''), idx));
   });
+
+  // Only normalize explicitly listed band aliases. General search aliases
+  // may refer to an individual member and must not combine their libraries.
+  function catalogueArtist(key) {
+    const alias = foldTrad(key).replace(/\s+/g,'');
+    const base = alias.replace(/[乐樂][队隊]$/,'');
+    return _ALIAS_LOOKUP.has(alias) && _ALIAS_LOOKUP.get(alias)===_ALIAS_LOOKUP.get(base) ? base : key;
+  }
 
   function normClean(x) {
     return foldTrad(String(x || '').toLowerCase())
@@ -733,7 +741,22 @@
     return null;
   }
 
+  // Reject a short or already-failed URL *before* the provider ranks its
+  // encodings. A 30 s MP3 and a complete FLAC can share the same catalogue ID.
+  // Waiting until the winner reaches resolvePlayable loses the other encodings.
   async function probeRealAudio(url, ticket) {
+    if (ticket?.rejectedUrls?.has(url)) return false;
+    const probe = await readAudioHeader(url, ticket);
+    if (!probe || ticket?.rejectedUrls?.has(probe.finalUrl)) return false;
+    if (ticket?.acceptHeader && !ticket.acceptHeader(probe)) {
+      ticket.rejectedUrls.add(url);
+      if (probe.finalUrl) ticket.rejectedUrls.add(probe.finalUrl);
+      return false;
+    }
+    return probe;
+  }
+
+  async function readAudioHeader(url, ticket) {
     const native = global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative);
     if (native && typeof native.probeAudioUrl === 'function') {
       try {
@@ -927,7 +950,7 @@
         if (retRid === '399760698' || (retRid && retRid !== String(rid)) || (bitrate > 0 && bitrate <= 64) || url.includes('923755598.mp3')) {
           continue;
         }
-        const valid = await probeRealAudio(url);
+        const valid = await probeRealAudio(url,ticket);
         if (!valid) continue;
         const isFlac = (kv.format || fmt) === 'flac';
         return {
@@ -2176,7 +2199,11 @@
     if (mainChannels.includes(existing) && (existing!==source || streamIdentity(track,existing))) return track;
     const explicit = String(track.identifier || '').trim();
     const suffix = ids.find(([key,value])=>value && (key===client || channelKey(key)===source))?.[1];
-    const id = explicit && client && !placeholderId.test(explicit) ? explicit : String(suffix || '').trim();
+    const catalogueId = explicit && client && !placeholderId.test(explicit) ? explicit : String(suffix || '').trim();
+    const numericQQ = source==='qq' && client && /^[1-9]\d{0,19}$/.test(track.qqSongId || track.qq_song_id)
+      ? String(track.qqSongId || track.qq_song_id) : '';
+    const id = numericQQ && (placeholderId.test(catalogueId) || /^0+$/.test(catalogueId) ||
+      !/^[a-z0-9]{1,32}$/i.test(catalogueId)) ? numericQQ : catalogueId;
     if (!id || placeholderId.test(id) || /^0+$/.test(id)) return track;
     const numeric = /^\d{1,20}$/;
     const hash = /^[a-f0-9]{32}$/i;
@@ -2225,6 +2252,15 @@
     const cover=String(row.cover_url||row.cover||'');
     const track={...copy,id:copy.id||copy.track_id||fallback,track_id:copy.track_id||copy.id||fallback,
       song_name:title,singers,cover_url:/^https?:\/\//i.test(cover) ? cover : ''};
+    // Older desktop heartbeats carry a formatted duration and a generic
+    // chart ID. Restore seconds and the provider's ID before prefetch starts.
+    const duration = trackSeconds(track);
+    if (duration) track.duration_sec = duration;
+    // A desktop handoff may request the same tier. Playback reports still
+    // use describeStream's measured format, not this preference.
+    if (['standard','high','lossless','hires'].includes(row.quality_tier)) track.quality_tier = row.quality_tier;
+    if (!track.qqSongId && track.source_id==='QQMusicClient' && /^[1-9]\d{0,19}$/.test(row.qq_song_id))
+      track.qqSongId = String(row.qq_song_id);
     if (row.kugou_variants) {
       track.kugou_variants={};
       for (const key of ['FileHash','HQFileHash','SQFileHash']) {
@@ -2240,8 +2276,23 @@
   function preferIdentified(first, other) {
     if (!first) return other;
     const identified = t => mainChannels.some(key => streamIdentity(t,key));
-    if (identified(first) || !identified(other) || !sameRecording(first,other)) return first;
-    return {...other,cover_url:other.cover_url || first.cover_url};
+    if (!other || !identified(other) || !sameCatalogueRecording(first,other)) return first;
+    if (!identified(first)) return {...other,cover_url:other.cover_url || first.cover_url};
+    // The phone may already know a QQ ID whose only response is a clip.
+    // Keep its place and primary ID, but retain the synchronized desktop ID
+    // for a second platform. Never merge transient URLs, cookies or tokens.
+    let merged = first;
+    for (const key of mainChannels) {
+      if (streamIdentity(first,key) || !streamIdentity(other,key)) continue;
+      if (merged === first) merged = {...first};
+      const fields = key==='qq' ? ['qqMid','qqSongId'] :
+        key==='kugou' ? ['kugouHash','kugou320Hash','kugouSqHash'] :
+        key==='migu' ? ['miguContentId','miguCopyrightId'] : [channels[key].field];
+      for (const field of fields) if (other[field]) merged[field] = other[field];
+    }
+    if (!trackSeconds(first) && trackSeconds(other))
+      merged = {...merged,duration_sec:trackSeconds(other),duration:fmtSec(trackSeconds(other))};
+    return merged;
   }
 
   function normalizeJournalEntry(c) {
@@ -2275,7 +2326,7 @@
         !['history','playlists','taste','user_comments'].some(k=>k in remote) ||
         ('taste' in remote && (!remote.taste || typeof remote.taste!=='object' || Array.isArray(remote.taste))))
       throw Error('同步文件结构异常，已停止写入');
-    const tracks = new Map(), playlists = new Map(), recent = new Map();
+    const tracks = new Map(), playlists = new Map(), recent = [], historyPositions = new Map();
     const time = value => {
       const n = Math.floor(Number(value));
       if (!Number.isFinite(n) || n<=0) return 0;
@@ -2284,8 +2335,24 @@
     const normalize = t => {
       const track=portableTrack(t);
       if (!track) return null;
-      const key=track.song_name.toLowerCase()+'::'+track.singers.split(/[/,]/)[0].trim().toLowerCase();
+      const lead=track.singers.normalize('NFKC').split(/[/,]/)[0].trim().toLowerCase();
+      const key=track.song_name.normalize('NFKC').toLowerCase()+'::'+catalogueArtist(lead);
       return {key,track};
+    };
+    // A title/lead artist can have several recordings. Prefer the same
+    // edition, then a verified short-import correction in either direction.
+    // Unrelated versions keep their own position, even after another sync.
+    const position = (positions, entries, {key,track}) => {
+      const versions=positions.get(key) || [];
+      const pos=versions.find(i=>{
+        const t=entries[i];
+        return sameRecording(t,track) ||
+          (t.id===track.id && t.album===track.album && trackSeconds(t)===trackSeconds(track));
+      }) ?? versions.find(i=>restoresFullRecording(entries[i],track) || restoresFullRecording(track,entries[i]));
+      if (pos!=null) return pos;
+      versions.push(entries.length);
+      positions.set(key,versions);
+      return entries.length;
     };
     const comments = new Map();
     for (const payload of [local,remote]) {
@@ -2305,8 +2372,7 @@
         for (const row of p.tracks||[]) {
           const item=normalize(row);
           if (!item) continue;
-          if (!positions.has(item.key)) positions.set(item.key,entries.length);
-          const pos=positions.get(item.key);
+          const pos=position(positions,entries,item);
           entries[pos]=preferIdentified(entries[pos],item.track);
         }
       }
@@ -2314,9 +2380,10 @@
         const item=normalize(row);
         if (!item) continue;
         const played_at=time(row.played_at);
-        const old=recent.get(item.key);
+        const pos=position(historyPositions,recent,item);
+        const old=recent[pos];
         const chosen=old && old.played_at<played_at ? preferIdentified(item.track,old) : preferIdentified(old,item.track);
-        recent.set(item.key,{...chosen,played_at:Math.max(old?.played_at||0,played_at)});
+        recent[pos]={...chosen,played_at:Math.max(old?.played_at||0,played_at)};
       }
       for (const raw of payload.user_comments||[]) {
         const entry=normalizeJournalEntry(raw);
@@ -2326,7 +2393,7 @@
       }
     }
     return {updated_at:Date.now(), playlists:[...playlists.values()],
-      history:[...recent.values()].sort((a,b)=>b.played_at-a.played_at).slice(0,200),
+      history:recent.sort((a,b)=>b.played_at-a.played_at).slice(0,200),
       user_comments:[...comments.values()].sort((a,b)=>b.ts-a.ts).slice(0,500),
       ...(remote.taste ? {taste:remote.taste} : {})};
   }
@@ -2478,7 +2545,11 @@
       timeout: 10000,
     });
     if (!res || !res.ok) throw new Error('无法连接电脑端 Attune，请确认两台设备在同一 Wi-Fi 下且电脑端已打开');
-    return { baseUrl: base, nowPlaying: res.now_playing || null, merged: mergeSyncData(localPayload, res) };
+    const merged = mergeSyncData(localPayload, res);
+    // Duplicate rows can have different library IDs on each device. Keep
+    // the desktop's list of IDs for this LAN session only, outside the union.
+    const desktopTracks = (res.playlists || []).flatMap(p=>p?.tracks || []).map(portableTrack).filter(Boolean);
+    return { baseUrl: base, nowPlaying: res.now_playing || null, merged, desktopTracks };
   }
 
   async function handoffPullFromDesktop(lanUrl) {
@@ -2642,18 +2713,46 @@
     return merged;
   }
 
-  function alternateLookup(track, signal, onBatch) {
+  function catalogueQueries(track) {
     const cleanSong = String(track.song_name || '').replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
     const primaryArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
     const q = primaryArtist && primaryArtist!=='未知艺人' ? `${cleanSong} ${primaryArtist}` : cleanSong;
-    let found;
+    return {q,cleanSong};
+  }
+
+  function alternateLookup(track, signal, onBatch) {
+    const {q,cleanSong} = catalogueQueries(track);
+    const batches = [];
+    let found, matched = false;
     const usable = new Promise(resolve => { found = resolve; });
-    const lookup = unifiedSearch(q, 'all', results => {
+    const search = (query,index) => unifiedSearch(query,'all',results => {
       if (signal?.aborted) return;
+      batches[index] = results;
+      matched ||= results.some(h => (h._alts || [h]).some(item => {
+        const id = streamIdentity(item,item.source);
+        if (!id || id===streamIdentity(track,item.source)) return false;
+        return shortCatalogueRow(track) ? restoresFullRecording(track,item) : sameRecording(track,item);
+      }));
       if (onBatch) onBatch(results);
-      else if (results.some(h => sameRecording(track,h) &&
-          streamIdentity(h,h.source) !== streamIdentity(track,track.source))) found(results);
+      else if (matched) found(batches.flat());
     }).catch(() => []);
+    const lookup = (async () => {
+      const start = Date.now();
+      const primary = search(q,0);
+      // Some catalogues require their exact spelling of the artist. Retry
+      // metadata by title, but never use a title match alone for playback.
+      if (cleanSong && q!==cleanSong) {
+        await withBudget(primary,350,null);
+        // A plausible catalogue ID can still be unavailable. In playback
+        // mode give it a head start, then retry unless a stream already won.
+        const grace = 350 - (Date.now() - start);
+        if (matched && onBatch && grace>0 && !signal?.aborted)
+          await new Promise(done=>setTimeout(done,grace));
+        if ((!matched || onBatch) && !signal?.aborted) await search(cleanSong,1);
+      }
+      await primary;
+      return batches.flat();
+    })();
     // A matching title does not guarantee a playable URL. Keep the original
     // search alive for a second pass, even if the first result arrives early.
     return {q, lookup, first:Promise.race([usable, lookup.then(()=>null)])};
@@ -2678,21 +2777,21 @@
       if (id) raw.push({...track,id,source,sourceLabel});
     }
     raw.push(...(track._alts || []).map(mobileRecording), ...hits.flatMap(h => h._alts || [h]));
-    const scored = [];
-    const seen = new Set();
+    const scored = new Map();
     for (const h of raw) {
       if (h.is_preview) continue;
-      const sc = studioVersionScore(h, track.song_name, track.singers, track.duration_sec || 0);
+      const restored = restoresFullRecording(track,h);
+      const sc = studioVersionScore(h, track.song_name, track.singers, restored ? trackSeconds(h) : track.duration_sec || 0)
+        + (restored ? 45 : 0);
       const vTag = versionTagOf(h, track.song_name);
       if (vTag === '正式原版' && sc < 72) continue;
       if (vTag !== '正式原版' && sc < 20) continue;
       const dk = streamIdentity(h, h.source);
-      if (!dk || seen.has(dk)) continue;
-      seen.add(dk);
+      if (!dk || scored.get(dk)?._sc >= sc) continue;
       const { _resolvedSource, _alts, ...candidate } = h;
-      scored.push({ ...candidate, versionTag: vTag, _sc: sc });
+      scored.set(dk,{ ...candidate, versionTag: vTag, _sc: sc });
     }
-    return scored.sort((a,b)=>b._sc-a._sc);
+    return [...scored.values()].sort((a,b)=>b._sc-a._sc);
   }
 
   async function rankAlternatives(track, signal, hits, q) {
@@ -2766,28 +2865,77 @@
     return !a || !b || Math.abs(a-b)<=Math.min(12,Math.max(4,a*.07));
   }
 
+  // Qishui imports may describe a short edit and carry no usable playback
+  // identity. Keep normal recording checks strict for every identified track.
+  function shortCatalogueRow(t) {
+    if (!t || t.is_preview || t.localUri ||
+        ![t.source,t.source_id].some(v=>/^(?:soda_import|SodaMusicClient|汽水音乐|汽水)$/.test(v))) return false;
+    const seconds = trackSeconds(t);
+    return seconds>0 && seconds<=180 && !mainChannels.some(k=>streamIdentity(t,k));
+  }
+
+  function restoresFullRecording(row, candidate) {
+    if (!shortCatalogueRow(row) || !candidate || candidate.is_preview ||
+        !streamIdentity(candidate,candidate.source)) return false;
+    const a = trackSeconds(row), b = trackSeconds(candidate);
+    if (b<Math.max(120,a*1.5,a+45) || b>600) return false;
+    // Do not strip bracketed qualifiers: a live session, cover, radio edit
+    // or remix can otherwise look exactly like the longer studio recording.
+    const canonical = s => foldTrad(cleanHtml(s).normalize('NFKC').toLowerCase()).replace(/[^\p{L}\p{N}]+/gu,'');
+    const name = canonical(row.song_name);
+    if (!name || name!==canonical(candidate.song_name)) return false;
+    for (const t of [row,candidate]) {
+      if (versionTagOf(t)!=='正式原版' ||
+          /混音|不插电|慢速|精简|剪辑|节选|选段|抢先|短版|加长|重制|重录|翻录|instrumental|karaoke|acoustic|slowed|sped up|\b(?:edit|extended|demo|remaster(?:ed)?)\b/i.test(t.song_name+' '+(t.album||''))) return false;
+    }
+    const artist = t => {
+      const raw = cleanHtml(t.singers).normalize('NFKC');
+      if (/[/,&、;]|\b(?:feat|ft)\.?\s+/i.test(raw)) return null;
+      const key = canonical(raw);
+      if (!key || /^(?:未知艺人|未知歌手|群星|本地音乐|variousartists|unknown)$/.test(key)) return null;
+      return catalogueArtist(key);
+    };
+    const lead = artist(row);
+    return lead!=null && lead===artist(candidate);
+  }
+
+  function sameCatalogueRecording(track, other) {
+    return sameRecording(track,other) || restoresFullRecording(track,other);
+  }
+
   // A shared playlist may contain only a title and artist. If the first ID
   // is missing or unusable, prepare ONE matching domestic alternative. Only
   // use public search metadata, and recheck its identity on handoff.
   async function prepareAlternateAddress(track, quality, signal, previous) {
     if (signal.aborted || !track.song_name || !normClean(track.singers) ||
         track.singers==='未知艺人' || track.localUri || track.is_preview) return null;
-    const select = rows => rows.filter(t=>sameRecording(track,t) &&
-      streamIdentity(t,t.source) && streamIdentity(t,t.source)!==previous?.id);
     track = mobileRecording(track);
+    const short = shortCatalogueRow(track);
+    let reserve;
+    const select = rows => rows.filter(t=>{
+      const id = streamIdentity(t,t.source);
+      if (!id || id===previous?.id || !sameCatalogueRecording(track,t)) return false;
+      // Give the full-length entry priority over a short or untimed hit.
+      if (short && !restoresFullRecording(track,t)) { reserve ||= t; return false; }
+      return true;
+    });
     let candidate = select((track._alts || []).map(mobileRecording))[0];
     if (!candidate) {
       const other = mainChannels.find(k=>streamIdentity(track,k) && k!==previous?.key);
       if (other) candidate = {...track,source:other};
     }
     if (!candidate) {
-      const artist = String(track.singers).split(/[/,&、，]/)[0].trim();
-      const query = (track.song_name + ' ' + artist).trim();
-      const read = fn => () => signal.aborted ? [] : fn(query,10,1,true).then(select);
+      const {q,cleanSong} = catalogueQueries(track);
+      const read = fn => async () => {
+        if (signal.aborted) return [];
+        const first = fn(q,10,1,true).then(select).catch(()=>[]);
+        if (q===cleanSong) return first;
+        return firstBatch(()=>first,()=>signal.aborted ? [] : fn(cleanSong,10,1,true).then(select),550);
+      };
       const sources = previous?.key==='netease_direct' ? [searchKugouDirect,searchQQDirect] :
         [searchNetEaseDirect,searchKugouDirect];
       const rows = await withBudget(firstBatch(read(sources[0]),read(sources[1]),350).catch(()=>[]),2400,[]);
-      candidate = rows[0];
+      candidate = rows[0] || reserve;
     }
     if (!candidate || signal.aborted) return null;
     const ticket = prepareAddress(candidate,quality,signal);
@@ -2822,7 +2970,7 @@
   }
   function truncatedAudio(track, actual, recording) {
     if (track?.is_preview || !Number.isFinite(actual) || actual <= 0) return false;
-    const expected = trackSeconds(track) || trackSeconds(recording);
+    const expected = restoresFullRecording(track,recording) ? trackSeconds(recording) : trackSeconds(track) || trackSeconds(recording);
     if (!expected) return [30,60].some(cut=>Math.abs(actual-cut) < .25);
     return expected - actual > 12 && (actual <= 61 || actual < expected * .8);
   }
@@ -2882,13 +3030,14 @@
     const abort = () => job.abort();
     const started = Date.now();
     const reserved = new Set(opts.excludeIds || []);
+    const rejectedUrls = new Set(opts.excludeUrls || []);
     const exact = Boolean(opts.exactSource);
     const distance = candidate => tierDistance(candidate.quality, quality);
     let fallback = null, unverified = null, clipped = false;
     let notifyFallback;
     const available = new Promise(resolve=>{ notifyFallback = resolve; });
     const ticket = opts.ticket;
-    const alternate = !exact && ticket?.alternate && sameRecording(track,ticket.alternate) ? ticket.alternate : null;
+    const alternate = !exact && ticket?.alternate && sameCatalogueRecording(track,ticket.alternate) ? ticket.alternate : null;
     const prepared = ticket && !opts.download && ticket.quality===quality && ticket.id &&
       streamIdentity(alternate || track,ticket.key)===ticket.id && (!exact || ticket.key===channelKey(track.source));
     const failures = new Set();
@@ -2904,7 +3053,7 @@
         for (const t of tracks) {
           const id = streamIdentity(t, key);
           if (!id || planned.has(id) || (t !== track && t.is_preview)) continue;
-          if (t !== track && !sameRecording(track,t)) continue;
+          if (t !== track && !sameCatalogueRecording(track,t)) continue;
           planned.add(id);
           candidates.push({key, t});
         }
@@ -2939,23 +3088,31 @@
           const joined = prepared && t===(alternate || track) && key===ticket.key;
           const link = joined ? {...ticket} : {};
           link.failed = reason => failures.add(reason);
+          link.rejectedUrls = rejectedUrls;
+          const matchSeconds = restoresFullRecording(track,t) ? trackSeconds(t) : expected;
+          link.acceptHeader = probe => {
+            if (clippedHeader(probe,track,t)) {
+              clipped = true;
+              return false;
+            }
+            // A full but different edit must not displace another encoding
+            // of the requested recording, even on the same platform.
+            return !(probe.codec === 'flac' && probe.frames && probe.sampleRate &&
+              matchSeconds > 30 && Math.abs(probe.frames / probe.sampleRate - matchSeconds) > 12);
+          };
           const raw = await withBudget(channels[key].read(t, quality, request.signal, opts, link)
             .catch(() => null), Math.min(slice,remaining()), undefined);
           if (raw === undefined) failures.add('超时');
           group.signal.removeEventListener('abort', cancel);
           cancel();
-          if (!raw || group.signal.aborted || opts.excludeUrls?.includes(raw.url) ||
-              opts.excludeUrls?.includes(raw.probe?.finalUrl)) continue;
-          if (clippedHeader(raw.probe,track,t)) {
-            clipped = true;
-            continue;
-          }
-          const stream = describeStream(raw, t.duration_sec || track.duration_sec);
-          if (stream.frames && track.duration_sec > 30 && Math.abs(stream.frames / stream.sampleRate - track.duration_sec) > 12) continue;
+          if (!raw || group.signal.aborted || rejectedUrls.has(raw.url) ||
+              rejectedUrls.has(raw.probe?.finalUrl)) continue;
+          const stream = describeStream(raw, trackSeconds(t) || expected);
           stream.cover = t.cover_url;
           if (joined) {
             stream.prepared = true;
-            if (link.prefixId) stream.prefixId = link.prefixId;
+            if (link.prefixId && link.prefixUrl && (link.prefixUrl === raw.url || link.prefixUrl === raw.probe?.finalUrl))
+              stream.prefixId = link.prefixId;
           }
           // Keep the URL stable for comparing retries. The native transport may
           // follow a redirect to a short-lived media URL.
@@ -2966,7 +3123,7 @@
           stream.recording = {
             source: key, [field]: t[field], id: streamIdentity(t, key),
             song_name: t.song_name || track.song_name, singers: t.singers || track.singers,
-            duration_sec: t.duration_sec || track.duration_sec,
+            duration_sec: trackSeconds(t) || expected,
           };
           // These IDs belong to the same selected recording, and are
           // required to request a different encoding without a title search.
@@ -3008,7 +3165,9 @@
       const primary = prepared ? ticket.key : channelKey(track.source);
       const keys = exact ? [channelKey(track.source)] : main.includes(primary)
         ? [primary,...main.filter(key=>key!==primary)] : main;
-      const known = exact ? [track] : [track, ...(track._alts || []).map(mobileRecording)];
+      const short = shortCatalogueRow(track);
+      const known = exact ? [track] : [track, ...(track._alts || []).map(mobileRecording)]
+        .filter(t=>!short || restoresFullRecording(track,t));
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
       // Consume matches as each catalogue answers. A slow first match must
@@ -3019,9 +3178,16 @@
         const pending = [], queued = new Set(), active = new Set();
         const perProvider = new Map();
         let complete = false, closed = false;
+        // A quick untimed or short hit must not occupy the same provider's
+        // only worker before its title-only results arrive. Never hold a
+        // legitimate short track indefinitely if one catalogue stalls.
+        let waitForFull = short;
+        const release = () => { waitForFull = false; pump(); };
+        const grace = short ? setTimeout(release,650) : null;
         const finish = result => {
           if (closed) return;
           closed = true;
+          clearTimeout(grace);
           resolve(result);
         };
         job.signal.addEventListener('abort', () => finish(null), {once:true});
@@ -3029,7 +3195,8 @@
           while (!closed && pending.length && active.size < 3 && remaining()) {
             // A stalled platform may return multiple IDs for a single song.
             // Leave a slot free so the next platform can start immediately.
-            const index = pending.findIndex(r=>!active.has(channelKey(r.source)));
+            const index = pending.findIndex(r=>!active.has(channelKey(r.source)) &&
+              (!waitForFull || restoresFullRecording(track,r)));
             if (index<0) break;
             const [item] = pending.splice(index,1);
             const key = channelKey(item.source);
@@ -3043,24 +3210,36 @@
               if (stream) finish(stream);
             }).catch(()=>{}).finally(() => { active.delete(key); pump(); });
           }
-          if (!active.size && complete) finish(null);
+          if (!active.size && complete) {
+            if (waitForFull && pending.length && remaining()) release();
+            else finish(null);
+          }
         }
         function enqueue(rows) {
           if (closed || job.signal.aborted) return;
-          const newRows=rankedCandidates(track,rows).filter(r=>sameRecording(track,r));
+          const newRows=rankedCandidates(track,rows).filter(r=>sameCatalogueRecording(track,r));
           for (const r of newRows) {
             // Retain later IDs even while the first one is pending. A small
             // queue used to lose playable choices visible in the source menu.
             // pump() still caps concurrency independently of this backlog.
             const key=channelKey(r.source), id=streamIdentity(r,key);
             const count=perProvider.get(key) || 0;
-            if (!id || reserved.has(id) || queued.has(id) || count>=SOURCE_CHOICES) continue;
+            if (!id || reserved.has(id)) continue;
+            if (queued.has(id)) {
+              if (waitForFull && restoresFullRecording(track,r)) {
+                const earlier=pending.findIndex(t=>streamIdentity(t,t.source)===id);
+                if (earlier>=0) pending[earlier]=r;
+              }
+              continue;
+            }
+            if (count>=SOURCE_CHOICES) continue;
             perProvider.set(key,count+1);
             queued.add(id);
             pending.push(r);
           }
           pump();
         }
+        if (short && track._alts?.length) enqueue([]);
         const {q,lookup}=alternateLookup(track,job.signal,enqueue);
         lookup.then(async rows=>{
           enqueue(rows);
@@ -3094,13 +3273,15 @@
         } else selected = await preferred;
       }
       if (job.signal.aborted) throw new Error('已取消');
-      if (!selected && !fallback && !unverified && clipped)
-        throw Object.assign(new Error('音源仅返回片段，未找到完整录音'), {code:'PREVIEW'});
       if (!selected && !fallback && !unverified) {
         const reason = ['域名解析失败','证书或安全连接异常','连接失败','超时','平台限制访问','无效音频']
           .find(value=>failures.has(value)) || (!remaining() ? '超时' : '');
         const code = !reason ? 'NO_MATCH' : reason==='平台限制访问' ? 'RESTRICTED' :
           reason==='无效音频' ? 'BAD_AUDIO' : 'NETWORK';
+        // One confirmed clip plus a failed connection to the remaining
+        // providers is not a conclusive preview-only result. Allow recovery.
+        if (clipped && code !== 'NETWORK')
+          throw Object.assign(new Error('音源仅返回片段，未找到完整录音'), {code:'PREVIEW'});
         throw Object.assign(new Error(exact ? '所选音源暂不可用' : '未找到可播放的原版，请换源重试'),{code,reason});
       }
       return selected || fallback || unverified;
@@ -3280,7 +3461,7 @@
 
   const exportedEngine = {
     mobileRecording, portableTrack, preferIdentified,
-    sameRecording,
+    sameRecording, sameCatalogueRecording, trackSeconds, lanJsonRequest,
     checkConnectivity,
     neteaseCoverBatch,
     NETEASE_CHARTS,

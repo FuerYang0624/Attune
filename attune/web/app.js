@@ -2120,6 +2120,8 @@ setInterval(async () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           from: 'desktop',
+          playing_token: cur.token,
+          playing_duration: Number(audio.duration) || 0,
           track: {
             track_id: cur.track_id,
             song_name: cur.song_name,
@@ -2128,6 +2130,13 @@ setInterval(async () => {
             cover_url: cur.cover_url || '',
             source_id: cur.source_id || '',
             identifier: cur.identifier || '',
+            duration_sec: Number.isFinite(audio.duration) && audio.duration>0 ? audio.duration : cur.duration_sec,
+            quality_tier: cur.quality_tier,
+            qq_song_id: cur.qq_song_id,
+            kugou_variants: cur.kugou_variants && {
+              FileHash:cur.kugou_variants.FileHash, HQFileHash:cur.kugou_variants.HQFileHash,
+              SQFileHash:cur.kugou_variants.SQFileHash,
+            },
             duration: cur.duration || '',
           },
           position_sec: isFinite(audio.currentTime) ? audio.currentTime : 0,

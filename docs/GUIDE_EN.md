@@ -12,8 +12,8 @@ This guide covers **Attune 4.0.1**. See the [project home](../README_EN.md) for 
 
 | Desktop key | Action | Phone gesture | Action |
 | --- | --- | --- | --- |
-| <kbd>/</kbd> | Focus search | Swipe right | From the player, open lyrics. From comments, return to the player. |
-| <kbd>Space</kbd> | Play or pause | Swipe left | From the player, open comments. From lyrics, return to the player. |
+| <kbd>/</kbd> | Focus search | Swipe right | From the player, open comments. From lyrics, return to the player. |
+| <kbd>Space</kbd> | Play or pause | Swipe left | From the player, open lyrics. From comments, return to the player. |
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
 

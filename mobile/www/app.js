@@ -876,7 +876,7 @@ function openSyncSubPage() {
 function closeSyncSubPage() {
   $('#syncSubOverlay').hidden = true;
   settings.inert = false;
-  $('#openSyncSubPageBtn').focus({preventScroll:true});
+  $(settings.hidden ? '#playerDesktopBtn' : '#openSyncSubPageBtn').focus({preventScroll:true});
 }
 
 $('#mineSettingsBtn').onclick = () => openSettingsOverlay();
@@ -892,7 +892,7 @@ const listenViews = [$('#playerSwipeStage'), $('#fullLyricsOverlay'), $('#fullCo
 const listenPanes = [$('#spStageCard'), $('#npLrcScroll'), $('#npCmtList')];
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // Keep the player's stable page id (0) independent of its visual position.
-const listenOrder = [1, 0, 2];
+const listenOrder = [2, 0, 1];
 const listenNeighbor = (index,dx) => listenOrder[listenOrder.indexOf(index) + (dx<0 ? 1 : -1)];
 let listenPage = 0;
 let pageMotion, slide;
@@ -914,7 +914,7 @@ function previewSlide(from,to,dx) {
   if (slide?.to!==to) {
     clearSlide();
     const layer=listenViews[Math.max(from,to)];
-    slide={from,to,layer,side:layer===listenViews[1] ? -1 : 1,track:curTrack()};
+    slide={from,to,layer,side:layer===listenViews[listenOrder[0]] ? -1 : 1,track:curTrack()};
     for (const i of [from,to]) {
       if (!i) continue;
       listenViews[i].classList.add('paging');
@@ -2083,6 +2083,46 @@ mobileSongMore.onclick = async () => {
   }
 };
 
+// Downloads still work offline. A saved catalogue card, however, must
+// not hide a playable result, its alternate IDs or a longer studio edition.
+function catalogueMatch(row,results) {
+  // An untimed suggestion or the imported edit can arrive before a verified
+  // full studio entry. Never let that first hit mask the restored duration.
+  let compatible=-1;
+  for (let i=0;i<results.length;i++) {
+    const hit=results[i];
+    if (hit.is_preview || !E.sameCatalogueRecording(row,hit)) continue;
+    if (!E.sameRecording(row,hit)) return i;
+    if (compatible<0) compatible=i;
+  }
+  return compatible;
+}
+function joinSearchRows(library,results) {
+  if (!results.length) return library.slice();
+  const saved=[], unmatched=[];
+  const used=new Set();
+  for (const row of library) {
+    const index=catalogueMatch(row,results);
+    if (row.localUri || index<0) {
+      (row.localUri ? saved : unmatched).push(row);
+      if (row.localUri && index>=0) used.add(index);
+    } else if (!used.has(index)) {
+      used.add(index);
+      const hit=results[index];
+      // Preserve a local provider as a fallback for the same cut only.
+      const extras=E.sameRecording(row,hit) ? [row,...(row._alts || [])] : [];
+      const variants=[...(hit._alts || [hit])];
+      for (const other of extras) {
+        if (!other.id || variants.some(t=>t.id===other.id)) continue;
+        const {_alts,...alt}=other;
+        variants.push(alt);
+      }
+      saved.push({...hit,_alts:variants});
+    }
+  }
+  return [...saved,...results.filter((_,i)=>!used.has(i)),...unmatched];
+}
+
 async function runSongSearch(q) {
   mobileSongPage = 1;
   mobileSongKeyword = q;
@@ -2100,13 +2140,7 @@ async function runSongSearch(q) {
   const library = mode === 'all' || mode === 'soda' ? searchLibrary(q, mode === 'soda') : [];
   const display = (results, loading) => {
     if (request !== songRequest) return;
-    const seen = new Set();
-    searchRaw = [...library, ...results].filter(t => {
-      const key = trackKey(t);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    searchRaw = joinSearchRows(library,results);
     if (loading && !searchRaw.length) return;
     showPreviews = searchRaw.length > 0 && !searchRaw.some(t => !t.is_preview);
     renderSearchList();
@@ -2646,11 +2680,12 @@ async function openPlaybackStream(stream, position, job, startBeforeFormat = fal
     let timeout;
     try {
       const route = await Promise.race([
-        Native.openAudioRoute({url:direct, ticket:stream.prefixId}),
+        Native.openAudioRoute({url:direct, ticket:stream.prefixId, cacheOnly:!!stream.cacheOnly}),
         new Promise(resolve => { timeout=setTimeout(()=>resolve(null), 1200); }),
       ]);
       if (job.signal.aborted) throw new DOMException('已取消','AbortError');
       if (route?.url) {
+        if (route.ticket) stream.prefixId=route.ticket;
         await loadMediaSource(route.url,position,job,audioDirect,stream);
         if (Native.audioRouteFormat && !job.signal.aborted) {
           const format = observePlaybackFormat(route.url,stream,job);
@@ -2662,10 +2697,11 @@ async function openPlaybackStream(stream, position, job, startBeforeFormat = fal
     } catch (e) {
       // A stalled CDN should not cost two consecutive decoder timeouts for
       // the same URL. Immediate bridge/HTTP failures still get direct playback.
-      if (job.signal.aborted || e.code === 'PREVIEW' || e.code === 'LOAD_TIMEOUT') throw e;
+      if (stream.cacheOnly || job.signal.aborted || e.code === 'PREVIEW' || e.code === 'LOAD_TIMEOUT') throw e;
     } finally { clearTimeout(timeout); }
   }
   if (job.signal.aborted) throw new DOMException('已取消','AbortError');
+  if (stream.cacheOnly) throw Object.assign(Error('本机缓存已过期'),{code:'NETWORK'});
   return loadMediaSource(direct,position,job,audioDirect,stream);
 }
 
@@ -2690,6 +2726,14 @@ function loadMediaSource(url, position, job, element = audioDirect, stream = nul
       if (element === audioDirect && !stream?.local && E.truncatedAudio(curTrack(),duration,stream?.recording)) {
         reject(Object.assign(new Error('音源仅返回片段'),{code:'PREVIEW'}));
         return;
+      }
+      if (element===audioDirect && stream?.recording && duration>0 && Number.isFinite(duration) &&
+          !E.sameRecording(curTrack(),stream.recording) && E.sameCatalogueRecording(curTrack(),stream.recording)) {
+        // A short imported catalogue row has been corrected by a full
+        // studio match. Keep playlist identity but use the decoder clock.
+        curTrack().duration_sec=duration;
+        curTrack().duration=E.fmtSec(duration);
+        setPlayerDuration(duration);
       }
       if (position > 0 && position < duration - .5) {
         try { element.currentTime = position; } catch {}
@@ -2790,6 +2834,7 @@ async function switchStream(alt = null) {
       AttuneComparison.note(stream.quality,stream,stream.observed ? '实播 · 手动换源' : '探测 · 手动换源');
     }
     recoveredOnce = false;
+    keepActiveTicket(cur,stream);
     if (alt) selectedSource = alt;
     cur._resolvedSource = stream.sourceLabel;
     updateNowPlayingUI(cur);
@@ -2819,6 +2864,7 @@ async function switchStream(alt = null) {
       if (replaced && previous && currentStream === previous) syncLyrics(activeAudio.currentTime || 0, true);
     }
     endMediaOperation(job);
+    if (active() && replaced && currentStream) updateMediaSession(cur);
     if (active()) refreshWarmup();
   }
 }
@@ -2964,6 +3010,62 @@ function sameQueueRecording(a,b) {
      'rid','miguContentId','miguCopyrightId','duration_sec','duration','is_preview','localUri']
       .every(k=>a[k]===b[k]));
 }
+// Tickets belong to a single native process. Keep only a small list of
+// in-memory references. Disk data stays private and the native reader always
+// verifies identity, length and expiry before committing an offline route.
+let recentAudio=[];
+function keepActiveTicket(track,stream) {
+  if (!track || !stream?.prefixId || !Native?.audioPrefixStatus) return;
+  recentAudio=[{track,stream,tier:mobPlayQual},...recentAudio.filter(r=>r.stream.prefixId!==stream.prefixId)]
+    .slice(0,AUDIO_WINDOW+2);
+}
+async function diskSnapshot(stream) {
+  const ticket=stream?.prefixId, url=stream?.effectiveUrl || stream?.url;
+  if (!ticket || !url || !Native?.audioPrefixStatus) return null;
+  let timer;
+  try {
+    return await Promise.race([Native.audioPrefixStatus({ticket,url}),
+      new Promise(done=>{timer=setTimeout(()=>done(null),600);})]);
+  } catch {return null;} finally {clearTimeout(timer);}
+}
+function fullyBuffered(state) {
+  return !!state?.complete && state.bytes>0 && state.totalBytes===state.bytes;
+}
+async function findOfflineAudio(track) {
+  const matched=[...nextAddresses,...recentAudio].filter(slot=>slot.stream?.prefixId &&
+    !slot.failed && slot.tier===mobPlayQual && sameQueueRecording(track,slot.track));
+  for (const slot of matched) {
+    const stream=slot.stream, state=await diskSnapshot(stream);
+    if (fullyBuffered(state)) {
+      slot.complete=true;
+      slot.expires=Date.now()+state.ttlMs;
+      return {...stream,cacheOnly:true,prepared:true};
+    }
+  }
+  return null;
+}
+// An Android write in progress can finish while the screen is locked.
+// Keep its native lifetime until it finishes or is reported interrupted.
+// Older bridges and failed partial writes still renew their signed URLs.
+let lastDiskCheck=0;
+async function checkDiskWindow() {
+  if (!Native?.audioPrefixStatus || Date.now()-lastDiskCheck<8000) return;
+  lastDiskCheck=Date.now();
+  for (const slot of nextAddresses) {
+    if (!slot.disk || slot.complete || !slot.stream?.prefixId || slot.checking) continue;
+    slot.checking=true;
+    const stream=slot.stream;
+    diskSnapshot(stream).then(state=>{
+      if (!nextAddresses.includes(slot) || stream!==slot.stream || !state) return;
+      if (fullyBuffered(state)) {
+        slot.complete=true;
+        slot.expires=Date.now()+state.ttlMs;
+      } else if (state.finished || !state.bytes) {
+        slot.disk=false;
+      }
+    }).finally(()=>{slot.checking=false;});
+  }
+}
 function preparedRecording(track) {
   return nextAddresses.find(slot=>freshAddress(slot) && sameQueueRecording(slot.track,track))
     ?.stream?.recording || track;
@@ -2979,7 +3081,11 @@ async function requestPrefix(slot, url) {
   if (signal.aborted || slot.ticket.prefixId!==ticket) return;
   // Very short lifetimes expire natively. Skip stale tickets on handoff,
   // but don't continuously refresh them during a long recording.
-  if (status?.bytes && status.ttlMs>=0) slot.expires=Date.now()+status.ttlMs;
+  if (status?.bytes && status.ttlMs>=0) {
+    slot.expires=Date.now()+status.ttlMs;
+    slot.disk=typeof status.complete==='boolean' && status.totalBytes>0;
+    slot.complete=slot.disk && status.complete;
+  }
   return status;
 }
 // On WKWebView let the media stack prefetch the nearest two URLs. WebKit
@@ -3007,6 +3113,7 @@ function warmPrefix(slot) {
     if ((!slot.ticket.prefixId || (!directMatch && url!==slot.ticket.prefixUrl && url!==slot.prefix?.url)) && /^https?:\/\//i.test(url)) {
       slot.dropPrefix?.();
       slot.expires=0;
+      slot.disk=slot.complete=false;
       slot.ticket.prefixUrl=url;
       requestPrefix(slot,url).then(status=>{ if (status) slot.prefix=status; }).catch(()=>{});
       slot.stream.prefixId=slot.ticket.prefixId;
@@ -3033,9 +3140,13 @@ function validatePrepared(slot) {
   // native probe reads the prepared header locally. A skip during validation
   // joins the same promise, and a failed background lookup never skips music.
   const {track,tier,ticket,controller:{signal}}=slot;
-  slot.resolution=E.resolvePlayable(track,{quality:tier,signal,ticket}).then(stream=>{
+  ticket.desktopTried=!!desktopCandidate(track);
+  const options={quality:tier,signal,ticket};
+  slot.resolution=resolveWithDesktop(track,options,()=>E.resolvePlayable(track,options)).then(stream=>{
     if (signal.aborted || !stream?.url) return null;
-    slot.stream={...stream,prepared:true,prefixId:ticket.prefixId};
+    const same=[stream.url,stream.effectiveUrl].includes(ticket.prefixUrl) ||
+      !!slot.prefix?.url && slot.prefix.url===stream.effectiveUrl;
+    slot.stream={...stream,prepared:true,prefixId:same ? ticket.prefixId : stream.prefixId};
     if (nextAddresses.includes(slot) && canWarmAudio()) {
       warmPrefix(slot);
       // A queue row can be an import. Bind both caches to the resolved ID.
@@ -3086,7 +3197,7 @@ function scheduleNextAudio() {
 function freshAddress(slot, horizon=0, scheduling=false) {
   const expires=scheduling && slot.expires-slot.started<30000 ? Infinity : slot.expires;
   return slot.tier===mobPlayQual &&
-    Date.now()+horizon<Math.min(slot.started+NEXT_AUDIO_TTL,expires || Infinity);
+    Date.now()+horizon<((slot.disk || slot.complete) && expires ? expires : Math.min(slot.started+NEXT_AUDIO_TTL,expires || Infinity));
 }
 function audioPlan() {
   const next=upcomingTracks();
@@ -3200,12 +3311,20 @@ function resetUpcoming() {
 function refreshWarmup() {
   if (!canWarmAudio()) {
     stopMetadataWarmup();
-    if (navigator.onLine===false || navigator.connection?.saveData ||
+    if (navigator.connection?.saveData ||
         matchMedia('(prefers-reduced-data: reduce)').matches) {
       releaseStandby();
       discardNextAudio();
     }
-    else warmupDeferred=true;
+    else {
+      // A network handover is exactly when the phone needs its cached files.
+      // Do not discard them just because the browser reports an offline event.
+      warmupDeferred=true;
+      if (navigator.onLine===false) {
+        releaseStandby();
+        checkDiskWindow();
+      }
+    }
     return;
   }
   scheduleNextAudio();
@@ -3318,6 +3437,7 @@ function cancelAutoAdvance() {
   reconnectSong=null;
 }
 function pauseListening() {
+  handoffRevision++;
   interruptedOnPause=null;
   cancelAutoAdvance();
   clearStallWatch();
@@ -3338,10 +3458,13 @@ function playbackFailed(reason, position, networkError=false) {
   const chain=failureChain;
   const offline=navigator.onLine===false;
   if (!track || !chain) return;
+  // Do not leave 0:35 / 0:30 on screen after rejecting a preview.
+  setPlayerDuration(E.trackSeconds(track));
+  showMobileProgress(position,E.trackSeconds(track));
   chain.tried.add(qIdx);
   chain.network=networkError ? chain.network+1 : 0;
   if ((offline || networkError) && $('#mobAltSrcModal').hidden)
-    reconnectSong={request,track,position,offline,until:Date.now()+60000};
+    reconnectSong={request,track,position,offline,until:Date.now()+(offline?600000:60000)};
   // Even a WebView claiming to be online can have no working route. Stop
   // after two transport failures or five different unplayable queue rows.
   let next=upcomingQueueIndex(repeatMode==='one');
@@ -3361,7 +3484,7 @@ function playbackFailed(reason, position, networkError=false) {
     if (request!==playReq || list!==queue || track!==curTrack() || target!==queue[next] ||
         mediaOperation || currentStream || !$('#mobAltSrcModal').hidden) return;
     if (navigator.onLine===false) {
-      reconnectSong={request,track,position,offline:true,until:Date.now()+60000};
+      reconnectSong={request,track,position,offline:true,until:Date.now()+600000};
       reportPlayback('已离线，联网后将重试本曲',position);
       return;
     }
@@ -3435,21 +3558,44 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     // without a connection. Never promote an arbitrary URI from a shared list.
     const saved = !t.localUri && !failedStream && deviceDownloadFor(t);
     const local = localStream(saved || t);
-    if (!local && navigator.onLine === false) throw Object.assign(new Error('网络未连接'),{code:'NETWORK'});
+    const offline=navigator.onLine===false;
+    const reusable=!failedStream && recentAudio.some(r=>sameQueueRecording(t,r.track));
+    if (!local && (offline || reusable)) {
+      stream=await findOfflineAudio(t);
+      if (!active()) return;
+      if (offline && !stream) throw Object.assign(new Error('网络未连接'),{code:'NETWORK'});
+    }
     ticket=backup || (!failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null);
     if (backup) job.signal.addEventListener('abort',ticket.release,{once:true});
     if (!active()) return;
-    if (!local && ticket?.join) stream = await ticket.join();
+    if (!stream && !local && ticket?.join) {
+      try { stream=await ticket.join(); }
+      catch (error) {
+        // A lookup started before pairing has not tried the desktop yet.
+        if (!active() || ticket.desktopTried || !desktopCandidate(t)) throw error;
+        stream=await fromDesktop(desktopCandidate(t),t,mobPlayQual,job.signal).catch(()=>null);
+        if (!stream) throw error;
+      }
+    }
     if (!active()) return;
-    if (!stream) stream = local && saved ? await upgradeCachedAudio(t,local,job.signal) : local || await E.resolvePlayable(failedStream?.manual || t, {
-      quality: mobPlayQual, signal: job.signal, ticket,
-      // Allow renewal of an expired prepared link and NetEase's second URL,
-      // but never retry the same recording after a confirmed short response.
-      excludeIds: failedStream?.recording?.id && (failedStream.clipped ||
-        !failedStream.prepared && failedStream.recording.source !== 'netease_direct')
-        ? [failedStream.recording.id] : [],
-      excludeUrls: [failedStream?.url, failedStream?.effectiveUrl].filter(Boolean),
-    });
+    if (stream?.desktop && stream.desktopRevision!==networkRevision && !stream.cacheOnly) {
+      stream=fullyBuffered(await diskSnapshot(stream)) ? {...stream,cacheOnly:true} : null;
+      if (!active()) return;
+    }
+    if (!stream && local) stream=saved ? await upgradeCachedAudio(t,local,job.signal) : local;
+    if (!stream) {
+      const row=failedStream?.manual || t;
+      const options={
+        quality:mobPlayQual,signal:job.signal,ticket,skipDesktop:!!failedStream?.desktop,
+        // One short URL is not evidence against every encoding of the same
+        // recording. A confirmed mid-song cutoff can still retire its ID.
+        excludeIds: failedStream?.recording?.id && !failedStream.desktop && !failedStream.previewAtOpen && (failedStream.clipped ||
+          !failedStream.prepared && failedStream.recording.source !== 'netease_direct')
+          ? [failedStream.recording.id] : [],
+        excludeUrls: [failedStream?.url,failedStream?.effectiveUrl].filter(Boolean),
+      };
+      stream=await resolveWithDesktop(row,options,()=>E.resolvePlayable(row,options));
+    }
     if (!active()) return;
     try {
       await openPlaybackStream(stream, position, job, !local);
@@ -3489,7 +3635,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     if (stream && (!stream.local || !t.localUri) && !failedStream && navigator.onLine!==false && $('#mobAltSrcModal').hidden) {
       const clipped = error.code === 'PREVIEW';
       toast(clipped ? '当前来源只有片段，正在查找同一首歌' : '音频未就绪，正在重试同一首歌');
-      return playAt(idx, true, position, {...stream,clipped}, failureChain);
+      return playAt(idx, true, position, {...stream,clipped,previewAtOpen:clipped}, failureChain);
     }
     currentStream = null;
     audioDirect.removeAttribute('src');
@@ -3497,7 +3643,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     syncMobPlayQualUI();
     const offline = navigator.onLine === false;
     const reason = t.localUri ? '无法读取本地文件' : offline ? '已离线，联网后将重试本曲' :
-      error.code === 'PREVIEW' || failedStream?.clipped ? '仅找到试听片段' :
+      error.code === 'PREVIEW' ? '仅找到试听片段' :
       error.code === 'RESTRICTED' ? '平台限制访问，可尝试其他来源' :
       error.code === 'NETWORK' ? '音源' + (error.reason || '连接失败') :
       error.code === 'BAD_AUDIO' ? '音源返回的内容无法播放' :
@@ -3521,6 +3667,7 @@ function finishPlaybackStart(request, t, stream, recovering) {
   // Wait for actual progress before forgiving a streak of broken sources.
   failureChain.startedAt=activeAudio.currentTime || 0;
   failureChain.route=networkRevision;
+  keepActiveTicket(t,stream);
   prepareStandby();
   // A storage or metadata error must never cause a second play or clear src.
   reportPlayback();
@@ -3594,13 +3741,24 @@ async function checkPlaybackRoute(event) {
   const changed=!!(route && lastRoute && route!==lastRoute);
   if (route) lastRoute=route;
   if (!changed && !online) return;
-  networkRevision++;
+  const changedTo=++networkRevision;
+  deskLink=null;
   releaseStandby();
   retriedWarmTracks=new WeakSet();
-  // A validated prefix can still be consumed. Discard only speculative
-  // failures, missing bytes and work bound to a vanished connection.
+  // A partial LAN stream cannot reach its old host on cellular. Keep
+  // verified full files and force cache-only use after a network change.
+  const relays=nextAddresses.filter(s=>s.stream?.desktop);
+  if (relays.length) await Promise.all(relays.map(async slot=>{
+    const stream=slot.stream, state=await diskSnapshot(stream);
+    if (stream===slot.stream && fullyBuffered(state)) {
+      slot.complete=true;
+      slot.expires=Date.now()+state.ttlMs;
+      stream.cacheOnly=true;
+    }
+  }));
+  if (changedTo!==networkRevision) return;
   nextAddresses=nextAddresses.filter(slot=>{
-    if (slot.stream && slot.prefix?.bytes && freshAddress(slot)) return true;
+    if (slot.stream && freshAddress(slot) && (slot.stream.desktop ? slot.stream.cacheOnly : slot.prefix?.bytes)) return true;
     slot.controller.abort();
     return false;
   });
@@ -3680,10 +3838,59 @@ if (Native?.openAudioRoute && $('#playbackTestCard')) {
   };
 }
 
-function notifyNativePlayback(t, playing) {
-  if (!Native || typeof Native.updatePlayback !== 'function') return;
-  const tr = t || curTrack();
-  Native.updatePlayback({ title: tr ? tr.song_name : 'Attune · 知音', artist: tr ? tr.singers : '', playing: Boolean(playing) }).catch(() => {});
+// Media controls reflect only the active decoder. A queued selection or a
+// warmed URL must never start an Android foreground service on its own.
+const nativeMedia = typeof Native?.updatePlayback==='function';
+let publishedMedia=null, mediaBuffering=false;
+function sendMediaState(state) {
+  try {
+    Promise.resolve(Native.updatePlayback(state)).catch(()=>{
+      // A restricted background start can succeed when we regain focus.
+      if (publishedMedia===state) publishedMedia=null;
+    });
+  } catch { publishedMedia=null; }
+}
+async function publishMediaArt(track,sessionId) {
+  const url=coverVariant(track.cover_url,180);
+  if (!url) return;
+  // Reuse the existing, bounded image-only bridge and its CDN allowlist.
+  const image=url.startsWith('data:image/') ? url : await nativeCover(url);
+  if (!image || publishedMedia?.sessionId!==sessionId || curTrack()!==track || !currentStream) return;
+  const prefix=/^data:image\/(?:jpeg|png|webp);base64,/i.exec(image);
+  if (prefix && image.length<=512*1024)
+    sendMediaState({...publishedMedia,positionMs:Math.round(1000*(activeAudio.currentTime||0)),
+      artwork:image.slice(prefix[0].length)});
+}
+function notifyNativePlayback(t,playing) {
+  if (!nativeMedia) return;
+  if (!t) {
+    if (publishedMedia) sendMediaState({stop:true});
+    publishedMedia=null;
+    return;
+  }
+  if (!playing && !publishedMedia) return;
+  if (!currentStream) {
+    // During source replacement the new row can already be selected while
+    // the old decoder is pausing. Never combine the two songs' metadata.
+    if (publishedMedia?.playing) {
+      publishedMedia={...publishedMedia,playing:false,buffering:false};
+      sendMediaState(publishedMedia);
+    }
+    return;
+  }
+  const duration=Number.isFinite(activeAudio.duration) && activeAudio.duration>0
+    ? activeAudio.duration : Number(t.duration_sec) || 0;
+  const state={
+    sessionId:String(playReq), title:t.song_name || '知音', artist:t.singers || '', album:t.album || '',
+    playing, buffering:playing && mediaBuffering, rate:activeAudio.playbackRate || 1,
+    positionMs:Math.round(Math.max(0,activeAudio.currentTime || 0)*1000),
+    durationMs:Math.round(Math.max(0,duration)*1000)
+  };
+  if (publishedMedia && Object.keys(state).every(k=>state[k]===publishedMedia[k])) return;
+  const changed=publishedMedia?.sessionId!==state.sessionId;
+  publishedMedia=state;
+  sendMediaState(state);
+  if (changed) publishMediaArt(t,state.sessionId).catch(()=>{});
 }
 
 let displayedCover;
@@ -3751,12 +3958,23 @@ function syncPlayButtons(playing) {
         ? `<svg viewBox="0 0 24 24" width="34" height="34"><rect x="6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/></svg>`
         : `<svg viewBox="0 0 24 24" width="34" height="34"><polygon points="7.5,4.5 20,12 7.5,19.5" fill="currentColor"/></svg>`;
     }
-    notifyNativePlayback(curTrack(), p);
+  }
+  mediaBuffering=false;
+  notifyNativePlayback(curTrack(),p);
+  if (!nativeMedia && 'mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.playbackState = !curTrack() ? 'none' : p ? 'playing' : 'paused';
+      if (!curTrack()) {
+        navigator.mediaSession.metadata=null;
+        navigator.mediaSession.setPositionState?.();
+      }
+    } catch {}
   }
   if (p) startMobKaraokeLoop();
 }
 
 function togglePlayPause() {
+  handoffRevision++;
   if (advanceTimer) {
     pauseListening();
     reportPlayback('已暂停自动切歌',retryPosition);
@@ -3824,18 +4042,73 @@ function playPrev(forcePrevious = false) {
   playAt((qIdx - 1 + queue.length) % queue.length, true);
 }
 
+function handleMediaControl({action,positionMs}) {
+  if (!curTrack()) return;
+  if (action==='pause' || action==='stop') {
+    pauseListening();
+    if (action==='stop') notifyNativePlayback(null,false);
+  } else if (action==='play') {
+    if (activeAudio.paused && !mediaOperation && !advanceTimer) togglePlayPause();
+  } else if (action==='previous') playPrev(true);
+  else if (action==='next') playNext(false);
+  else if (action==='seek' && currentStream && !mediaOperation?.commit &&
+           Number.isFinite(positionMs) && Number.isFinite(activeAudio.duration)) {
+    activeAudio.currentTime=Math.max(0,Math.min(activeAudio.duration,positionMs/1000));
+  }
+}
+if (nativeMedia && Native.addListener)
+  Promise.resolve(Native.addListener('mediaControl',handleMediaControl)).catch(()=>{});
+function syncMediaClock() {
+  if (!currentStream || mediaOperation?.commit) return;
+  if (nativeMedia) return notifyNativePlayback(curTrack(),!activeAudio.paused && !activeAudio.ended);
+  const {duration,playbackRate,currentTime}=activeAudio;
+  if (Number.isFinite(duration) && duration>0 && navigator.mediaSession?.setPositionState) {
+    try { navigator.mediaSession.setPositionState({
+      duration,playbackRate,position:Math.min(duration,Math.max(0,currentTime))
+    }); } catch {}
+  }
+}
+for (const event of ['seeked','durationchange','ratechange']) {
+  audioDirect.addEventListener(event,()=>{
+    syncMediaClock();
+  });
+}
+audioDirect.addEventListener('timeupdate',()=>{
+  // Some WebViews resume the clock without delivering a second playing event.
+  if (publishedMedia?.buffering && !activeAudio.paused && activeAudio.readyState>=3 &&
+      Math.abs(activeAudio.currentTime*1000-publishedMedia.positionMs)>100) {
+    mediaBuffering=false;
+    syncMediaClock();
+  }
+});
+audioDirect.addEventListener('waiting',()=>{
+  if (currentStream && !activeAudio.paused && !mediaOperation?.commit) {
+    mediaBuffering=true;
+    syncMediaClock();
+  }
+});
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden && nativeMedia && !publishedMedia) syncMediaClock();
+});
+
 function updateMediaSession(t) {
-  if (!('mediaSession' in navigator) || !t) return;
+  syncMediaClock();
+  if (nativeMedia || !('mediaSession' in navigator) || !t) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.song_name, artist: t.singers, album: t.album || 'Attune',
-      artwork: t.cover_url ? [{ src: t.cover_url, sizes: '512x512', type: 'image/jpeg' }] : [],
+      artwork: t.cover_url ? [{ src: t.cover_url }] : [],
     });
-    navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
-    navigator.mediaSession.setActionHandler('pause', pauseListening);
-    navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
-    navigator.mediaSession.setActionHandler('nexttrack', () => playNext(false));
   } catch {}
+  for (const [key,action] of Object.entries({
+    play:'play', pause:'pause', previoustrack:'previous', nexttrack:'next', seekto:'seek', stop:'stop'
+  })) {
+    try {
+      navigator.mediaSession.setActionHandler(key,details=>handleMediaControl({
+        action,positionMs:details?.seekTime*1000
+      }));
+    } catch {}
+  }
 }
 
 // Keep the player, lyrics and comments together, bounded at both ends.
@@ -4039,7 +4312,7 @@ function recoverInterruptedTrack(clipped = false) {
   clearStallWatch();
   const position = activeAudio.currentTime || 0;
   if ((recoveredOnce && failureChain?.route===networkRevision) || !$('#mobAltSrcModal').hidden ||
-      curTrack().localUri || navigator.onLine===false) {
+      curTrack().localUri || (navigator.onLine===false && (!currentStream.prefixId || clipped || currentStream.cacheOnly))) {
     const networkError=!clipped && !currentStream.local;
     activeAudio.pause();
     currentStream=null;
@@ -4118,11 +4391,14 @@ audioDirect.addEventListener('durationchange', () => {
   if (currentStream && !mediaOperation?.commit && audioDirect.readyState >= 1)
     followPlayingRecording();
 });
-audioDirect.addEventListener('loadedmetadata', () => {
-  const d = audioDirect.duration;
+function setPlayerDuration(d) {
+  d=Number.isFinite(d) && d>0 ? d : 0;
   $('#npDurTime').textContent = E.fmtSec(d);
   if ($('#carDurTime')) $('#carDurTime').textContent = E.fmtSec(d);
-
+}
+audioDirect.addEventListener('loadedmetadata', () => {
+  const d=audioDirect.duration;
+  if (!E.truncatedAudio(curTrack(),d,currentStream?.recording)) setPlayerDuration(d);
 });
 audioDirect.addEventListener('timeupdate', () => {
   // Some WebViews start the clock before they can buffer ahead and do
@@ -4143,6 +4419,7 @@ audioDirect.addEventListener('timeupdate', () => {
     }
     if (!standby || Date.now()-standby.started>=NEXT_AUDIO_TTL-5000) prepareStandby();
   }
+  if (currentStream && !audioDirect.paused) checkDiskWindow();
   const remaining = audioDirect.duration - audioDirect.currentTime;
   const nearingEnd = remaining>0 && remaining<=25;
   if (nextAddresses.length && !nextAudioTimer && (nearingEnd ? refreshedAddressFor!==playReq :
@@ -4307,6 +4584,7 @@ $('#queueClearBtn').onclick = () => {
   waitingForPlay = reconnectSong = null;
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
+  recentAudio=[];
   queue = []; qIdx = -1; currentStream = selectedSource = pendingRecording = null;
   reportPlayback();
   endScrub();
@@ -4578,6 +4856,10 @@ async function loadLyrics(track, reqId, force=false) {
   const request = lyricRequest;
   $('#npLrc1').style.setProperty('--k-pct', '100%');
   const cached=!force && mobileLyrics.peek(mobileLyricKey(track));
+  if (!cached && navigator.onLine===false) {
+    $('#npLrcScroll').innerHTML='<div class="empty-box">离线时暂无缓存歌词</div>';
+    return;
+  }
   if (!cached) $('#npLrcScroll').innerHTML = `<div class="empty-box"><span class="spin"></span>正在匹配同步歌词…</div>`;
   // Yield to playAt so setting up audio is ahead of building the lyric list.
   const res = await (cached || requestMobileLyrics(track,force).catch(() => ({ lrc: '', tlyric: '' })));
@@ -5050,14 +5332,18 @@ function applyMergedSync(merged, label) {
   // Only invalidate speculative results for entries whose lookup IDs changed.
   const pending=new Map();
   for (const p of store.playlists) for (const track of p.tracks) {
-    const key=trackKey(track);
-    pending.set(key,E.preferIdentified(pending.get(key),track));
+    const key=desktopTitle(track);
+    if (!pending.has(key)) pending.set(key,[]);
+    pending.get(key).push(track);
   }
   const repaired=new Set();
   queue.forEach((track,index)=>{
-    const other=pending.get(trackKey(track));
-    if (!other || index===qIdx || track.localUri) return;
-    const replacement=E.preferIdentified(track,other);
+    if (index===qIdx || track.localUri) return;
+    const candidates=pending.get(desktopTitle(track));
+    if (!candidates) return;
+    const match=candidates[catalogueMatch(track,candidates)];
+    if (!match) return;
+    const replacement=E.preferIdentified(track,match);
     if (replacement!==track) {
       queue[index]={...replacement};
       repaired.add(track);
@@ -5092,6 +5378,7 @@ async function connectAndSyncLanHost(rawTarget, label = '局域网电脑同步')
       localStorage.setItem('attune_mob_lan_url', res.baseUrl);
     }
     applyMergedSync(res.merged, label);
+    linkDesktop(res.baseUrl, res.desktopTracks || []);
     return true;
   } catch (err) {
     if ($('#syncNote')) $('#syncNote').textContent = err.message || '连接电脑失败，请确认手机与电脑在同一 Wi-Fi';
@@ -5442,32 +5729,149 @@ $('#syncLanForm').addEventListener('submit', async (e) => {
   $('#syncLanBtn').disabled = false;
 });
 
-$('#handoffPullBtn').onclick = async () => {
-  let raw = $('#lanUrlInp').value.trim() || localStorage.getItem('attune_mob_lan_url') || '';
-  if (!raw) {
-    const hosts = await runLanRadarScan(false);
-    if (hosts[0]) raw = hosts[0].baseUrl;
+// Keep a LAN connection in memory only after a user-initiated handoff or sync.
+// The phone must still work away from home. Never persist a desktop audio
+// token, copy signed URLs into a playlist, or trust a URL supplied by a row.
+let deskLink=null, handoffBusy=false, handoffRevision=0;
+function linkDesktop(base, tracks, current=null) {
+  let u;
+  try { u=new URL(base); } catch { return; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password ||
+      !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/.test(u.hostname) &&
+      !u.hostname.endsWith('.local')) return;
+  // A library merge may keep the phone's ID. Retain the corresponding
+  // computer IDs in memory, scoped to this connection and this recording.
+  const reuse=current && deskLink?.base===u.origin && deskLink.revision===networkRevision;
+  const byId=reuse ? deskLink.byId : new Map();
+  for (const t of tracks) if (t?.track_id) byId.set(t.track_id,t);
+  const titles=new Map();
+  for (const t of byId.values()) {
+    const key=desktopTitle(t);
+    if (!titles.has(key)) titles.set(key,[]);
+    titles.get(key).push(t);
   }
-  if (!raw) { toast('请先自动搜索电脑或输入短码'); return; }
+  deskLink={base:u.origin,revision:networkRevision,byId,titles,current};
+}
+function desktopTitle(track) {
+  return (track.song_name||'').normalize('NFKC').toLowerCase().replace(/\s/g,'');
+}
+function desktopRow(link,track) {
+  const exact=link.byId.get(track.track_id);
+  const trusted=exact && E.sameCatalogueRecording(track,exact);
+  if (!track.singers || track.singers==='未知艺人') return trusted ? exact : null;
+  const rows=link.titles.get(desktopTitle(track)) || [];
+  const best=rows[catalogueMatch(track,rows)];
+  if (best && !E.sameRecording(track,best)) return best;
+  return trusted ? exact : best;
+}
+function desktopCandidate(track) {
+  if (!deskLink || deskLink.revision!==networkRevision || navigator.onLine===false ||
+      !E.lanJsonRequest || !desktopRow(deskLink,track)) return null;
+  return deskLink;
+}
+async function fromDesktop(link,track,tier,signal) {
+  // Ask the same local player that supplied the queue for its existing
+  // stream. The server looks up its own record by ID. No cookies, paths,
+  // preview flags or platform addresses cross the device boundary.
+  const target=desktopRow(link,track);
+  const active=link.current===target;
+  const quality=active && ['standard','high','lossless','hires'].includes(link.current.quality_tier)
+    ? link.current.quality_tier : tier;
+  const res=await E.lanJsonRequest(link.base+'/api/resolve',{
+    method:'POST',body:JSON.stringify({track_id:target.track_id,quality,handoff:true}),timeout:active?3800:2300,signal,
+  });
+  const recording=E.portableTrack(res), measured=Number(res?.stream_duration);
+  const expected=E.trackSeconds(recording) || E.trackSeconds(target);
+  if (signal.aborted || desktopCandidate(track)!==link || res?.is_preview ||
+      !/^[a-f0-9]{16}$/i.test(res?.token || '') || !E.sameCatalogueRecording(track,recording) ||
+      !E.sameCatalogueRecording(target,recording) || E.truncatedAudio(target,measured,recording) ||
+      (measured>0 && expected && Math.abs(measured-expected)>12)) return null;
+  return {url:link.base+'/api/stream/'+res.token+'?handoff=1', desktop:true, sourceLabel:'电脑',
+    ext:res.ext, quality:res.quality_tier || 'unknown', verifiedLossless:!!res.verified_lossless,
+    recording,desktopRevision:link.revision};
+}
+async function resolveWithDesktop(track,options,primary) {
+  const link=desktopCandidate(track);
+  if (!link || options.skipDesktop) return primary();
+  const active=link.current===desktopRow(link,track);
+  let timer,begin;
+  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active?0:550);});
+  let originalError;
+  const phone=primary().catch(err=>{originalError=err;begin();return null;});
+  const desktop=headStart.then(()=>{
+    if (options.signal.aborted || !timer || link!==desktopCandidate(track)) return null;
+    return fromDesktop(link,track,options.quality,options.signal);
+  }).catch(()=>null);
+  let limit;
+  const deadline=new Promise(resolve=>{limit=setTimeout(()=>resolve(null),active?4200:3200);});
+  const valid=s=>{if (!s) throw Error('暂无完整来源');return s;};
   try {
-    const res = await E.handoffPullFromDesktop(raw);
+    // For an explicit pull prefer the computer's version when it is already
+    // available, but do not wait out a slow desktop when the phone is ready.
+    const local=Promise.race([desktop,deadline]);
+    if (active) {
+      const fast=await Promise.race([local,new Promise(done=>setTimeout(done,170))]);
+      if (fast) return fast;
+    }
+    return await Promise.any([phone.then(valid),local.then(valid)]);
+  } catch { throw originalError || Object.assign(Error('暂未找到可用音源'),{code:'NO_MATCH'}); }
+  finally {clearTimeout(timer);timer=0;begin();clearTimeout(limit);}
+}
+async function pullDesktopPlayback() {
+  if (handoffBusy) return;
+  const button=$('#playerDesktopBtn'), pull=$('#handoffPullBtn'), before=playReq;
+  const revision=++handoffRevision, route=networkRevision;
+  const cancelled=()=>before!==playReq || revision!==handoffRevision || route!==networkRevision;
+  let raw=$('#lanUrlInp').value.trim() || localStorage.getItem('attune_mob_lan_url') || '';
+  handoffBusy=true;
+  button.setAttribute('aria-busy','true');
+  button.disabled=pull.disabled=true;
+  try {
+    if (!raw) {
+      if ($('#syncSubOverlay').hidden) {
+        openSyncSubPage();
+        toast('连接同一 Wi-Fi 下的电脑，再接力播放');
+        return;
+      }
+      const hosts=await runLanRadarScan(false);
+      if (cancelled() || $('#syncSubOverlay').hidden) return;
+      if (hosts.length!==1) {
+        toast(hosts.length ? '请先选择要接力的电脑' : '未发现电脑，请输入短码或扫码连接');
+        return;
+      }
+      raw=hosts[0].baseUrl;
+    }
+    const res=await E.handoffPullFromDesktop(raw);
+    if (cancelled()) return;
+    const ho=res.handoff,tr=ho.track;
+    if (ho.updated_at && Date.now()/1000-ho.updated_at>45) throw Error('电脑播放信息已过期，请在电脑上播放后再接力');
     localStorage.setItem('attune_mob_lan_url', res.baseUrl);
-    $('#lanUrlInp').value = res.baseUrl;
-    const ho = res.handoff;
-    const tr = {
-      ...ho.track,
-      id: ho.track.id || ho.track.track_id || `${ho.track.song_name}::${ho.track.singers}`,
-      song_name: ho.track.song_name || ho.track.title,
-      singers: ho.track.singers || ho.track.artist || '',
-      cover_url: ho.track.cover_url || ho.track.cover || '',
-    };
-    startQueue([tr], 0, true, Number(ho.position_sec) || 0);
-    closeSyncSubPage(); closeSettingsOverlay(); switchTab('player');
-    toast(`已接力电脑播放《${tr.song_name}》`);
+    $('#lanUrlInp').value=res.baseUrl;
+    linkDesktop(res.baseUrl,[tr],tr);
+    // Reconnect to the same playlist if we have it. A single-song queue
+    // would strand the listener as soon as the handoff finishes.
+    const match=t=>E.sameCatalogueRecording(t,tr);
+    const source=[queue,...store.playlists.map(p=>p.tracks || [])].filter(list=>list.length>1);
+    const list=source.find(a=>a.some(t=>t.track_id===tr.track_id && match(t))) ||
+      source.find(a=>a.some(match)) || [tr];
+    let index=list.findIndex(t=>t.track_id===tr.track_id && match(t));
+    if (index<0) index=Math.max(0,list.findIndex(match));
+    const rows=list.slice();
+    const prior=rows[index];
+    rows[index]=E.sameRecording(tr,prior) ? E.preferIdentified(tr,prior) : tr;
+    if (!$('#syncSubOverlay').hidden) closeSyncSubPage();
+    if (!settings.hidden) closeSettingsOverlay();
+    switchTab('player');
+    startQueue(rows,index,true,Math.max(0,Number(ho.position_sec)||0));
   } catch (err) {
-    toast(err.message || '接力失败');
+    if (!cancelled()) toast(err.message || '接力失败，请确认电脑已开启局域网连接');
+  } finally {
+    handoffBusy=false;
+    button.removeAttribute('aria-busy');
+    button.disabled=pull.disabled=false;
   }
-};
+}
+$('#playerDesktopBtn').onclick=$('#handoffPullBtn').onclick=pullDesktopPlayback;
 
 $('#handoffPushBtn').onclick = async () => {
   let raw = $('#lanUrlInp').value.trim() || localStorage.getItem('attune_mob_lan_url') || '';
@@ -5686,25 +6090,18 @@ async function inspectQueueWarmth() {
   if (!Native?.audioPrefixStatus || !card.closest('details').open || document.hidden) return;
   card.hidden=false;
   const planned=audioPlan(), play=playReq;
-  if (!planned.length) {
-    output.textContent=repeatMode==='one' ? '单曲循环中' : '暂无待播歌曲';
-    return;
-  }
   output.textContent='正在读取本机缓存…';
-  let timer;
-  const entries=await Promise.race([
-    Promise.all(planned.map(async track=>{
-      const slot=nextAddresses.find(s=>freshAddress(s) && sameQueueRecording(track,s.track));
-      const ticket=slot?.ticket?.prefixId;
-      const url=slot?.stream?.effectiveUrl || slot?.stream?.url || slot?.ticket?.prefixUrl;
-      if (!ticket || !url) return 0;
-      const state=await Native.audioPrefixStatus({ticket,url});
-      if (!Number.isFinite(state?.bytes)) throw new Error('Unavailable');
-      return slot.ticket.prefixId===ticket && nextAddresses.includes(slot) ? state.bytes : 0;
-    })).catch(()=>null),
-    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),750);}),
-  ]);
-  clearTimeout(timer);
+  const now=currentStream;
+  const [active,...entries]=await Promise.all([diskSnapshot(now), ...planned.map(async track=>{
+    const slot=nextAddresses.find(s=>freshAddress(s) && sameQueueRecording(track,s.track));
+    const ticket=slot?.ticket?.prefixId;
+    const url=slot?.stream?.effectiveUrl || slot?.stream?.url || slot?.ticket?.prefixUrl;
+    if (!ticket || !url) return {bytes:0};
+    const state=await diskSnapshot({url,prefixId:ticket});
+    if (!state || !Number.isFinite(state.bytes)) return null;
+    if (slot.ticket.prefixId!==ticket || !nextAddresses.includes(slot)) return {bytes:0};
+    return {...state,complete:slot.stream?.prefixId===ticket && fullyBuffered(state)};
+  })]);
   if (request!==warmSnapshot) return;
   const current=audioPlan();
   if (play!==playReq || current.length!==planned.length || current.some((t,i)=>t!==planned[i])) {
@@ -5715,10 +6112,26 @@ async function inspectQueueWarmth() {
   const lyrics=tracks.filter(t=>mobileLyrics.peek(mobileLyricKey(t))).length;
   const comments=tracks.filter(t=>mobileComments.peek(mobileCommentKey(t))).length;
   const total=tracks.length;
-  const bytes=entries?.reduce((sum,n)=>sum+n,0);
-  const size=bytes>=1048576 ? (bytes/1048576).toFixed(1)+' MiB' : Math.round(bytes/1024)+' KiB';
-  const audio=entries ? '音频 '+entries.filter(n=>n>0).length+'/'+total+' · '+size : '音频预读暂不可查';
-  output.textContent=audio+'\n歌词 '+lyrics+'/'+total+' · 评论 '+comments+'/'+total;
+  const size=n=>n>=1048576 ? (n/1048576).toFixed(1)+' MiB' : Math.round(n/1024)+' KiB';
+  const lines=[];
+  if (now?.local) lines.push('当前曲 · 本机文件');
+  else if (now?.prefixId) {
+    const progress=fullyBuffered(active) ? '已完整缓存 '+size(active.bytes) :
+      active?.bytes ? (active.finished?'已缓存部分 ':'正在缓存 ')+size(active.bytes)+' / '+size(active.totalBytes) :
+      '暂无可用缓存';
+    lines.push('当前曲 · '+progress);
+  }
+  if (!total) lines.push(repeatMode==='one' ? '单曲循环中' : '暂无待播歌曲');
+  else {
+    const bytes=entries.reduce((sum,n)=>sum+(n?.bytes||0),0);
+    if (entries.includes(null)) lines.push('音频预读暂不可查');
+    else {
+      lines.push('后续整曲 '+entries.filter(fullyBuffered).length+'/'+total+' · 音频 '+
+        entries.filter(n=>n.bytes>0).length+'/'+total+' · '+size(bytes));
+    }
+    lines.push('歌词 '+lyrics+'/'+total+' · 评论 '+comments+'/'+total);
+  }
+  output.textContent=lines.join('\n');
 }
 $('#queueWarmCheck').closest('details').addEventListener('toggle',inspectQueueWarmth);
 $('#refreshWarmCheck').onclick=inspectQueueWarmth;
