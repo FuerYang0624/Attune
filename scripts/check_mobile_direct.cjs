@@ -53,7 +53,7 @@ const allowed = new Map([
 // never falls back to the default route. Log only timings and statuses.
 const transport = String.raw`
 import socket, sys, ssl, json, ipaddress, http.client
-host, target, headers, timeout, interface = json.load(sys.stdin)
+host, target, headers, timeout, interface, payload = json.load(sys.stdin)
 idx = socket.if_nametoindex(interface) if interface else None
 bound_if = getattr(socket, 'IP_BOUND_IF', 25)  # Darwin netinet/in.h
 addr = next(a[4] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)
@@ -68,7 +68,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as raw:
             raise OSError('wrong interface')
         conn = http.client.HTTPSConnection(host)
         conn.sock = tls
-        conn.request('GET',target,headers=headers)
+        conn.request('POST' if payload else 'GET',target,body=payload,headers=headers)
         res = conn.getresponse()
         if res.getheader('Content-Type','').lower().startswith(('audio/', 'video/')):
             raise ValueError('expected public metadata only')
@@ -76,12 +76,17 @@ with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as raw:
         sys.stdout.buffer.write(res.read(4000000))
 `;
 
-async function request({url, method, headers, readTimeout}) {
+async function request({url, method, headers, readTimeout, data}) {
   const {protocol,host,pathname,search,searchParams,username,password} = new URL(url);
   const rule = allowed.get(host+pathname);
-  if (protocol!=='https:' || username || password || method!=='GET' ||
-      !rule || !(typeof rule==='string' ? searchParams.get(rule)==='test' : rule(searchParams)) ||
-      Object.keys(headers).some(key=>!/^(user-agent|referer|accept)$/i.test(key))) {
+  const payload=method==='POST' ? JSON.stringify(data) : null;
+  const fixedSearch=host+pathname==='u.y.qq.com/cgi-bin/musicu.fcg' && !search &&
+    headers['Content-Type']==='application/json' && payload===JSON.stringify({req_1:{
+      module:'music.search.SearchCgiService',method:'DoSearchForQQMusicDesktop',
+      param:{query:'test',page_num:1,num_per_page:1,search_type:0}}});
+  const fixedGet=method==='GET' && rule && (typeof rule==='string' ? searchParams.get(rule)==='test' : rule(searchParams));
+  if (protocol!=='https:' || username || password || !(fixedGet || fixedSearch) ||
+      Object.keys(headers).some(key=>!(fixedSearch && key==='Content-Type') && !/^(user-agent|referer|accept)$/i.test(key))) {
     console.warn('Blocked request outside fixed public probes');
     process.exitCode=1;
     throw Error('Out-of-scope request');
@@ -100,7 +105,7 @@ async function request({url, method, headers, readTimeout}) {
       resolve({status,data:body.slice(pos+1)});
     });
     child.stdin.on('error',reject);
-    child.stdin.end(JSON.stringify([host,pathname+search,headers,timeout/1000,opts.interface]));
+    child.stdin.end(JSON.stringify([host,pathname+search,headers,timeout/1000,opts.interface,payload]));
   });
 }
 

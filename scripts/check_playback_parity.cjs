@@ -43,6 +43,46 @@ async function phone(scenario) {
   check(result.recording?.neteaseId==='888',JSON.stringify({scenario,error:result.error,calls,queries}));
   check(calls.filter(id=>id==='888').length===1,'winner probed more than once');
 }
+async function officialQQ() {
+  const title='海岸校准', singer='试音甲', requests=[], probes=[], links=[];
+  const song=n=>({mid:'M'+String(n).padStart(11,'0'),id:27000+n,name:n ? title+n : title,
+    singer:[{name:singer}],album:{name:'录音棚'},interval:207});
+  window.Capacitor.Plugins.CapacitorHttp={async request(req) {
+    const u=new URL(req.url);
+    if (u.hostname==='u.y.qq.com' && u.pathname==='/cgi-bin/musicu.fcg') {
+      requests.push(req);
+      const page=req.data?.req_1?.param?.page_num || 1;
+      const list=Array.from({length:18},(_,i)=>song((page-1)*18+i));
+      return {status:200,data:{code:0,req_1:{code:page===3 || (page===2 && requests.filter(r=>r.data.req_1.param.page_num===2).length===1) ? 2001 : 0,data:{body:{song:{list}}}}}};
+    }
+    if(u.pathname.endsWith('client_search_cp')) return {status:200,data:{data:{song:{list:[song(80)]}}}};
+    if(u.pathname.endsWith('/song/link')) {
+      links.push(u.searchParams.get('mid'));
+      return {status:200,data:{data:{url:'https://offline.invalid/test.mp3',bitrate:320}}};
+    }
+    return {status:404,data:{}};
+  }};
+  window.Capacitor.Plugins.AttuneNative.probeAudioUrl=async({url})=>{
+    probes.push(url);
+    return {ok:true,codec:'mp3',bitrateKbps:320,totalBytes:207*40000,finalUrl:url};
+  };
+  const [a,b,c]=await Promise.all([1,2,3].map(p=>E.unifiedSearch(title,'qq',null,p)));
+  check(requests.length===5 && requests.every(req=>{
+    const q=req.data?.req_1;
+    return req.method==='POST' && req.headers['Content-Type']==='application/json' &&
+      req.disableRedirects && q?.module==='music.search.SearchCgiService' &&
+      q.method==='DoSearchForQQMusicDesktop' && q.param.query===title &&
+      q.param.num_per_page===18 && q.param.search_type===0;
+  }),'QQ full search request must be native JSON');
+  check(a.length===18 && b.length===18 && new Set([...a,...b].map(t=>t.qqMid)).size===36 &&
+    a[0].duration_sec===207 && a[0].qqMid===song(0).mid,'QQ pages and interval');
+  check(c.length===1 && c[0].qqMid===song(80).mid,'QQ error with stale array must use legacy search');
+  check(!probes.length && !links.length,'no audio during metadata search');
+  const found=await E.resolvePlayable({_syncTitle:true,id:'qq:stale',qqMid:'stale',source:'qq',
+    song_name:title,singers:singer},{quality:'high'});
+  check(found.recording?.qqMid===song(0).mid && links[0]===song(0).mid && probes.length===1,'fresh QQ result to audio');
+}
+
 async function offers() {
   const api='https://api.qishui.com', soda='https://v-a.douyinvod.com/test/stream.m4a?e=mock',
     art='https://opengameart.org/sites/default/files/ambient.ogg',
@@ -220,6 +260,8 @@ async function selection(phone) {
       try {await page.evaluate(phone,scenario);} catch(e){errors.push(e.message.split('\n')[0]);}
     }
     await page.reload();
+    await page.evaluate(officialQQ);
+    await page.reload();
     await page.evaluate(offers);
     await page.reload();
     await page.evaluate(matchAll);
@@ -230,7 +272,7 @@ async function selection(phone) {
     await desktop.evaluate(batchTest,false);
     await desktop.evaluate(selection,false);
     assert.deepEqual(errors,[]);
-    console.log('PASS',type.name(),'57 sync identities to fixture audio, 3 conditional offers, batches, cancellation, one-use streams');
+    console.log('PASS',type.name(),'paged QQ catalogue to validated audio, 57 sync identities to fixture audio, 3 conditional offers, batches, cancellation, one-use streams');
   } finally {await browser.close();}
   }
 })().catch(e=>{console.error(e);process.exitCode=1;});

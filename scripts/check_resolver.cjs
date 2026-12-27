@@ -204,8 +204,13 @@ const {launchApp}=require('./check_lyrics.cjs');
         return ['music.163.com','c.y.qq.com','mobiles.kugou.com','songsearch.kugou.com','www.kuwo.cn'].includes(host) &&
           /search|smartbox/i.test(path) && [...params.values()].includes('test');
       };
-      check(log.every(({req,...probe})=>req.url.startsWith('https://') && req.method==='GET' &&
-        allowed(probe) && !req.data && req.disableRedirects &&
+      const fixedQQ=({url,method,data,headers})=>url==='https://u.y.qq.com/cgi-bin/musicu.fcg' &&
+        method==='POST' && headers['Content-Type']==='application/json' && JSON.stringify(data)===JSON.stringify({
+          req_1:{module:'music.search.SearchCgiService',method:'DoSearchForQQMusicDesktop',
+            param:{query:'test',page_num:1,num_per_page:1,search_type:0}}});
+      check(log.filter(({req})=>fixedQQ(req)).length===2,'fixed QQ full catalogue check on both runs');
+      check(log.every(({req,...probe})=>req.url.startsWith('https://') &&
+        (fixedQQ(req) || req.method==='GET' && allowed(probe) && !req.data) && req.disableRedirects &&
         !Object.keys(req.headers).some(k=>/authorization|cookie/i.test(k))),'diagnostics send only fixed, public requests');
       const quick=(task,ms)=>Promise.race([task,new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);
       const chart=await quick(E.fetchNetEasePlaylist('rank',100,true),2500);

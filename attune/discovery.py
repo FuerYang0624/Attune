@@ -767,13 +767,30 @@ def qq_catalogue(keyword, limit, page=1):
     }
     headers = {**DEFAULT_HEADERS, 'Referer': 'https://y.qq.com/'}
     try:
-        response = requests.post('https://u.y.qq.com/cgi-bin/musicu.fcg',
-                                 json=payload, headers=headers, timeout=(1.4, 1.9))
-        result = response.json().get('req_1') or {}
-        songs = ((result.get('data') or {}).get('body') or {}).get('song') or {}
-        if not result.get('code') and songs.get('list'):
-            return songs['list']
-    except (requests.RequestException, ValueError, AttributeError):
+        started = time.monotonic()
+        for attempt in range(2):
+            response = requests.post('https://u.y.qq.com/cgi-bin/musicu.fcg',
+                                     json=payload, headers=headers, timeout=(1.4, 1.9) if not attempt else (0.7, 1.0),
+                                     allow_redirects=False)
+            if response.status_code != 200:
+                break
+            data = response.json()
+            result = data.get('req_1') or {}
+            if int(data.get('code') or 0):
+                break
+            code = int(result.get('code') or 0)
+            if code == 2001 and not attempt and time.monotonic() - started < 0.85:
+                # Same single, bounded retry as the phone's full catalogue.
+                time.sleep(0.22)
+                continue
+            songs = ((result.get('data') or {}).get('body') or {}).get('song') or {}
+            if not code and isinstance(songs.get('list'), list):
+                rows = [s for s in songs['list'] if isinstance(s, dict) and (s.get('songmid') or s.get('mid'))
+                        and (s.get('songname') or s.get('name') or s.get('title'))]
+                if rows:
+                    return rows
+            break
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
         pass
     # Some networks receive HTTP 200 with a nonzero application code. The
     # public suggestions endpoint carries real song IDs but has only one page.

@@ -94,11 +94,21 @@ def check(root):
         assert [c.kwargs['json']['req_1']['param']['page_num'] for c in post.call_args_list] == [1, 2]
         assert not probe.called and not external.called
     with (patch.object(requests, 'post') as post, patch.object(requests, 'get') as get):
+        post.return_value.status_code = 200
         post.return_value.json.return_value = {'code': 0, 'req_1': {'code': 2001}}
         hint = {'mid': 'hint', 'id': 123, 'name': 'Demo', 'singer': 'Tester'}
         get.return_value.json.return_value = {'data': {'song': {'itemlist': [hint]}}}
         assert discovery.qq_catalogue('Demo', 10)[0]['mid'] == 'hint'
         assert discovery.qq_catalogue('Demo', 10, 2) == [] and get.call_count == 1
+        assert post.call_count == 4
+        complete = {'name': 'Demo', 'mid': 'full', 'interval': 207}
+        post.return_value.json.side_effect = [
+            {'code': 0, 'req_1': {'code': 2001}},
+            {'req_1': {'data': {'body': {'song': {'list': [{}, complete]}}}}},
+        ]
+        assert discovery.qq_catalogue('Demo', 10, 2) == [complete] and get.call_count == 1
+        post.return_value.status_code = 429
+        assert discovery.qq_catalogue('Demo', 10, 2) == [] and post.call_count == 7
     print('PASS no eager audio resolution, single-source search, public hints, consistent page IDs and artist job sharing')
 
     # Apple returns the first n items regardless of offset. No preview URL

@@ -425,9 +425,37 @@
     // let that response cancel a usable result from a second endpoint.
     const usableRows = data => requireRows(data).filter(s =>
       String(s?.songmid || s?.mid || '').trim() && cleanHtml(s.songname || s.name || s.title));
-    const search = () => request(
+    // Same paged catalogue and fields as the desktop adapter. The native
+    // bridge serializes objects itself. A JSON string would be quoted twice.
+    const desktop = async () => {
+      const payload={req_1:{module:'music.search.SearchCgiService',method:'DoSearchForQQMusicDesktop',
+        param:{query:keyword,page_num:page,num_per_page:limit,search_type:0}}};
+      const queryCatalogue=()=>httpJson('https://u.y.qq.com/cgi-bin/musicu.fcg',{
+        publicLookup:true,method:'POST',ua:UA_DESKTOP,timeout:2650,
+        headers:{Referer:'https://y.qq.com/','Content-Type':'application/json'},
+        body:typeof global.Capacitor?.Plugins?.CapacitorHttp?.request==='function' ? payload : JSON.stringify(payload),
+      });
+      // A first response can be HTTP 200 but have no usable catalogue.
+      // Allow just one retry for this specific transient result, within
+      // the same budget. Never repeat a denied or rate-limited request.
+      const read=async()=>{
+        const start=Date.now();
+        let response=await queryCatalogue();
+        if (!Number(response?.code) && Number(response?.req_1?.code)===2001 && Date.now()-start<850) {
+          await new Promise(resolve=>setTimeout(resolve,220));
+          response=await queryCatalogue();
+        }
+        if (Number(response?.code) || Number(response?.req_1?.code)) throw Error('QQ search unavailable');
+        return usableRows(response?.req_1?.data?.body?.song?.list);
+      };
+      const rows=await withBudget(read(),2900,null);
+      if (!rows) throw Error('timeout');
+      return rows;
+    };
+    const legacy = () => request(
       `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${query}&p=${page}&n=${limit}&format=json`
     ).then(d => usableRows(d?.data?.song?.list));
+    const search = () => firstBatch(desktop,legacy,450);
     let fallback;
     const suggestions = () => request(
       `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${query}&format=json`
@@ -437,7 +465,7 @@
     });
     // The suggestion endpoint has no pagination. Do not repeat page 1
     // indefinitely when scrolling through full search results.
-    const direct = () => page === 1 ? firstBatch(search,suggestions,120) : search();
+    const direct = () => page === 1 ? firstBatch(search,suggestions,status ? 750 : 1100) : search();
     const secondary = () => httpJson(
       `https://api.vkeys.cn/v2/music/tencent?word=${query}&page=${page}&num=${limit}`,
       { ua: UA_DESKTOP, timeout: 3200 }
@@ -1661,15 +1689,15 @@
   }
 
   async function publicDirectory(keyword,source,page) {
-    const term=encodeURIComponent(keyword), offset=(page-1)*16;
-    const apple=source==='apple';
+    const apple=source==='apple', limit=apple ? 18 : 16;
+    const term=encodeURIComponent(keyword), offset=(page-1)*limit;
     // iPhone browser identifiers trigger a musics:// redirect. Request the
     // public JSON catalogue, keeping redirects and credentials disabled.
     if (apple && offset>=200) return [];
-    const url=apple ? 'https://itunes.apple.com/search?country=us&entity=song&media=music&limit='+Math.min(200,offset+16)+'&term='+term
+    const url=apple ? 'https://itunes.apple.com/search?country=us&entity=song&media=music&limit='+Math.min(200,offset+limit)+'&term='+term
       : 'https://api.deezer.com/search/track?limit=16&index='+offset+'&q='+term;
     const data=await httpJson(url,{timeout:3200,publicLookup:true,ua:'Attune (music catalogue)',headers:{Accept:'application/json'}});
-    return apple ? appleTracks(requireRows(data?.results).slice(offset,offset+16)) : deezerTracks(requireRows(data?.data));
+    return apple ? appleTracks(requireRows(data?.results).slice(offset,offset+limit)) : deezerTracks(requireRows(data?.data));
   }
 
   const SCENE_RADIOS = [
@@ -2967,8 +2995,8 @@
 
   // Playback catalogues (metadata-only directories are added to manual searches below).
   const primarySearch = {
-    netease:(q,p)=>searchNetEaseDirect(q,16,p), qq:(q,p)=>searchQQDirect(q,16,p),
-    kugou:(q,p)=>searchKugouDirect(q,12,p), kuwo:(q,p)=>searchKuwo(q,14,p),
+    netease:(q,p)=>searchNetEaseDirect(q,18,p), qq:(q,p)=>searchQQDirect(q,18,p),
+    kugou:(q,p)=>searchKugouDirect(q,18,p), kuwo:(q,p)=>searchKuwo(q,18,p),
     migu:(q,p)=>searchMiguDirect(q,MIGU_PAGE_SIZE,p),
   };
   const optionalChannels=hub?.direct || hub?.open || [];

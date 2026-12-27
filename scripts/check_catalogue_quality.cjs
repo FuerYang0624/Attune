@@ -51,7 +51,8 @@ async function catalogue() {
   check(new Set(pages.flat().map(row=>row.miguContentId)).size===40,'no dropped songs across fixed Migu pages');
   const directory=await E.unifiedSearch(title,'apple');
   const page=await E.unifiedSearch(title,'apple',null,2);
-  check(directory[0].catalog_only && !directory[0].lossless && page[0].id==='apple:1016','Apple metadata pagination');
+  check(directory[0].catalog_only && !directory[0].lossless && page[0].id==='apple:1018','Apple metadata pagination');
+  check(directory.length===18 && page.length===18 && new Set([...directory,...page].map(row=>row.id)).size===36,'Apple page size and boundaries');
   check((await E.fetchPhoneChart('appleHot'))[0]?.catalog_only,'real chart attribution');
   log.length=0;
   const winner=await E.resolvePlayable(t,{quality:'hires'});
