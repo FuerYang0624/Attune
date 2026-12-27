@@ -67,10 +67,12 @@
   const core = ['netease','qq','kugou','kuwo','migu'];
   const open = ['audius','fma','ccmixter','wikimedia'];
   const extra=global.AttunePhoneCatalogues;
-  const direct=[...open,...(extra?.keys || []).filter(k=>k==='lizhi' || k==='jamendo')];
+  // These platforms can supply an address on individual rows. Membership
+  // alone never makes a song playable (or grants a paid subscription).
+  const direct=[...open,'soda','itunes','opengameart',...(extra?.keys || []).filter(k=>k==='lizhi' || k==='jamendo')];
   const directories = [
-    'apple','soda','qianqian','streetvoice','bilibili','joox','ximalaya','qingting','jiosaavn',
-    'deezer','itunes','opengameart','moov','bodian','soundcloud','youtube','buguyy','mitu',
+    'apple','qianqian','streetvoice','bilibili','joox','ximalaya','qingting','jiosaavn',
+    'deezer','moov','bodian','soundcloud','youtube','buguyy','mitu',
     'sgogo','fivesong','leedodo',
     ...(extra?.keys || []).filter(k=>!direct.includes(k)),
   ];
@@ -91,6 +93,9 @@
   const verified = new Map();
   let networkEpoch=0;
   const allowed = {
+    soda: /^https:\/\/(?:[a-z0-9-]+\.)+(?:douyinvod\.com|qishui\.com|bytevcloudcdn\.com)\/[^?#\s]+$/i,
+    opengameart: /^https:\/\/opengameart\.org\/sites\/default\/files\/[^?#]+\.(?:ogg|oga|mp3|flac|m4a|wav)$/i,
+    itunes: /^https:\/\/(?:traffic\.megaphone\.fm|traffic\.libsyn\.com|traffic\.libsynpro\.com|media\.blubrry\.com|dts\.podtrac\.com|www\.buzzsprout\.com|audio\.simplecast\.com|chrt\.fm|episodes\.castos\.com|cdn\.simplecast\.com|pdst\.fm|podcasts\.files\.bbci\.co\.uk)\/[^?#]+\.(?:mp3|m4a|ogg)$/i,
     lizhi: /^https:\/\/cdn\d+\.lizhi\.fm\/audio\/[\w./-]+\.(?:mp3|m4a)$/i,
     jamendo: /^https:\/\/(?:[a-z0-9-]+\.storage|mp3l)\.jamendo\.com\/$/i,
     audius: /^https:\/\/api\.audius\.co\/v1\/tracks\/[\w-]+\/stream$/,
@@ -104,17 +109,54 @@
     try {uri=new URL(raw);} catch {return false;}
     if (uri.username || uri.password || !allowed[key].test(uri.origin+uri.pathname)) return false;
     if (verified.size>=1200) verified.delete(verified.keys().next().value);
-    let query='';
+    let query=key==='soda' || key==='itunes' ? uri.search : '';
     if (key==='jamendo') {
       const fmt=uri.searchParams.get('format');
       if (!/^\d+$/.test(id) || uri.searchParams.get('trackid')!==id || !['mp31','mp32','ogg','flac'].includes(fmt)) return false;
       query='?trackid='+id+'&format='+fmt;
     }
-    verified.set(key+':'+id,uri.origin+uri.pathname+query);
+    verified.set(key+':'+id,{url:uri.origin+uri.pathname+query,expires:Date.now()+300000});
     return true;
   }
+  function grant(key,id) {
+    const entry=verified.get(key+':'+id);
+    return entry && entry.expires>Date.now() && !needsGrant(key) ? entry : null;
+  }
   function address(key,row) {
-    return verified.get(key+':'+row[key+'Id']) || '';
+    return grant(key,row[key+'Id'])?.url || '';
+  }
+  // IDs in Luna responses can exceed Number.MAX_SAFE_INTEGER. Only wrap
+  // integer tokens outside string literals, preserving both text and escapes.
+  function preciseJson(text) {
+    return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+      token=>/^\d{16,}$/.test(token) ? '"'+token+'"' : token));
+  }
+  function sodaMedia(track) {
+    const span=track?.playable_range;
+    if (!(track?.duration>0 && span && Number(span.start)===0 && Number(span.duration)>=Number(track.duration)) ||
+        track.is_preview || track.is_trial || track.is_paid || track.is_vip || track.encrypted ||
+        track.can_play===false || track.hasCopyright===false) return '';
+    return track.play_url || track.audio_url || '';
+  }
+  // Re-open only metadata pages linked by the current phone search. An
+  // imported slug or a URL in a playlist must never initiate an arbitrary GET.
+  async function obtain(key,row,request,signal) {
+    const id=row[key+'Id'], entry=grant(key,id);
+    if (!entry || signal?.aborted) return '';
+    if (entry.url) return entry.url;
+    if (key!=='opengameart') return '';
+    const resource='https://opengameart.org/content/'+id;
+    const result=await request(resource,{publicLookup:true,timeout:2900,signal});
+    if (!result.ok || result.url && result.url!==resource || signal?.aborted ||
+        grant(key,id)!==entry || !result.text || result.text.length>2000000) return '';
+    const page=listing(result.text);
+    if (![...page.querySelectorAll('.license-icon a[href]')].some(a=>
+      /^https?:\/\/creativecommons\.org\/(?:publicdomain\/zero|licenses\/by(?:-sa)?)\/[\d.]+\/?$/i.test(a.getAttribute('href')))) return '';
+    const files=new Set([...page.querySelectorAll('.file a[href]')].map(a=>a.getAttribute('href'))
+      .filter(path=>allowed.opengameart.test(path)));
+    // An album or multi-file bundle is not a single recording.
+    if (files.size!==1 || !register(key,id,[...files][0])) return '';
+    return address(key,row);
   }
 
   const text=value=>String(value ?? '').replace(/<[^>]{0,1024}>/g,' ').replace(/&amp;/g,'&')
@@ -129,11 +171,16 @@
     const duration=Math.max(0,Math.round(Number(seconds) || 0));
     const coverUrl=String(cover || '').replace(/^\/\//,'https://').replace(/^http:/,'https:');
     const track_id=source.id+':'+id;
+    const detail=key==='opengameart' && /^[\w-]{1,160}$/.test(id);
+    if (detail) {
+      if (verified.size>=1200) verified.delete(verified.keys().next().value);
+      if (!grant(key,id)) verified.set(key+':'+id,{expires:Date.now()+300000});
+    }
     return {id:track_id,track_id,identifier:id,source:key,source_id:source.id,sourceLabel:source.label,
       song_name:title,singers:names(artist) || '未知艺人',album:text(album),
       duration_sec:duration,duration:duration ? Math.floor(duration/60)+':'+String(duration%60).padStart(2,'0') : '',
       cover_url:/^https:\/\//i.test(coverUrl) ? coverUrl : '',
-      ...(register(key,id,media) ? {[key+'Id']:id} : {catalog_only:true})};
+      ...(detail || register(key,id,media) ? {[key+'Id']:id} : {catalog_only:true})};
   }
 
   // Parse a detached template. Remote documents (and their image/script URLs)
@@ -153,7 +200,8 @@
       const r=await request(url,{publicLookup:true,timeout:3500,ua:'Attune (catalogue; https://github.com/FuerYang0624/Attune)',
         headers:{Accept:raw?'text/html, application/xml, text/xml':'application/json'}});
       if (!r.ok || (r.text || '').length>3000000) throw Error('HTTP '+r.status);
-      return raw ? r.text : (r.json || JSON.parse(r.text));
+      if (r.url && new URL(r.url).origin!==new URL(url).origin) throw Error('HTTP 403');
+      return raw ? r.text : key==='soda' && r.text ? preciseJson(r.text) : (r.json || JSON.parse(r.text));
     };
     const epoch=networkEpoch;
     const item=(...args)=>epoch===networkEpoch ? searchItem(key,...args) : null;
@@ -307,12 +355,20 @@
       }
       case 'itunes': {
         const d=await load('https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&country=us&term='+q+'&limit='+n+'&offset='+offset);
-        for (const r of d.results || []) add(item(r.trackId,r.trackName,r.collectionName,r.trackTimeMillis/1000,r.collectionName,r.artworkUrl160 || r.artworkUrl100));
+        for (const r of d.results || []) {
+          const episode=r.kind==='podcast-episode' && r.episodeContentType==='audio' &&
+            r.trackTimeMillis>0 && r.episodeUrl!==r.previewUrl && r.episodeUrl;
+          add(item(r.trackId,r.trackName,r.collectionName,r.trackTimeMillis/1000,r.collectionName,
+            r.artworkUrl160 || r.artworkUrl100,episode));
+        }
         break;
       }
       case 'opengameart': {
         const html=await load('https://opengameart.org/art-search-advanced?field_art_type_tid%5B%5D=12&keys='+q+'&page='+(page-1),true);
-        for (const m of html.matchAll(/class="art-preview-title"><a href="\/content\/([\w-]+)">([^<]+)</g)) add(item(m[1],m[2],'OpenGameArt'));
+        for (const a of listing(html).querySelectorAll('.art-preview-title a[href^="/content/"]')) {
+          const slug=a.getAttribute('href').slice(9);
+          if (/^[\w-]+$/.test(slug)) add(item(slug,a.textContent,'OpenGameArt'));
+        }
         break;
       }
       case 'soda': {
@@ -321,7 +377,9 @@
         const entries=d.result_groups?.flatMap(group=>group.data || []) || d.data?.tracks || d.tracks || d.data?.track_list || [];
         for (const row of entries) {
           const r=row.entity?.track_wrapper?.track || row.entity?.track || row.track || row;
-          add(item(r.id || r.track_id,r.name || r.track_name,r.artists,r.duration/1000,r.album?.name,r.album?.url_cover?.urls?.[0]));
+          const id=r.id || r.track_id;
+          if (typeof id==='number' && !Number.isSafeInteger(id)) continue;
+          add(item(id,r.name || r.track_name,r.artists,r.duration/1000,r.album?.name,r.album?.url_cover?.urls?.[0],sodaMedia(r)));
         }
         break;
       }
@@ -348,5 +406,5 @@
   }
 
   global.AttuneHub={catalogue,byKey,native,core,open,direct,directories,address,search,
-    needsGrant,states,begin,clear:()=>{++networkEpoch;++revision;states.clear();verified.clear();}};
+    needsGrant,states,begin,obtain,preciseJson,hasOffer:(key,id)=>!!grant(key,id),clear:()=>{++networkEpoch;++revision;states.clear();verified.clear();}};
 })(window);

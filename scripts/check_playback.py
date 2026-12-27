@@ -1,5 +1,6 @@
 """Offline quality regression. Run with python scripts/check_playback.py in the project venv."""
 import os
+import json
 import shutil
 import struct
 import subprocess
@@ -33,8 +34,25 @@ def extensible_wave(precision, subtype=1):
 
 def check():
     from attune import audio_quality as aq, server as app
+    # A 19-digit ID, an unrelated CDN offer and a preview on the same page.
+    tid = '7111111111111111111'
+    url = 'https://cdn.douyinvod.com/fixture.mp3?expires=1'
+    offer = dict(id=int(tid), duration=219000, playable_range=dict(start=0, duration=219000), play_url=url)
+    def share(*items):
+        return '<script>window._SSR_DATA = ' + json.dumps({'data':list(items)}) + ';</script>'
+    other = dict(offer, id=int(tid)+1)
+    assert not app._soda_share_media(share(other),tid)
+    assert app._soda_share_media(share(other, offer),tid) == url
+    for values in (dict(is_trial=True), dict(can_play=False), dict(is_paid=True),
+                   dict(playable_range=dict(start=0, duration=15000)), dict(playable_range=None),
+                   dict(play_url='https://cdn.douyinvod.com.invalid/other')):
+        assert not app._soda_share_media(share(dict(offer,**values)),tid)
     small_mp3 = b'\xff\xfb\x90\x00'
     large_mp3 = b'\xff\xfb\xe0\x00'
+    clip_url = 'https://example.invalid/preview'
+    aq.remember_probe(clip_url,small_mp3)
+    assert not app._complete_stream(dict(download_url=clip_url,file_size_bytes=480000),0)
+    assert app._complete_stream(dict(download_url=clip_url,file_size_bytes=2200000),0)
     assert aq.profile('flac', prefix=small_mp3, size=140_000_000)['quality_tier'] == 'standard'
     assert aq.profile('mp3', prefix=large_mp3, size=140_000_000)['quality_tier'] == 'high'
     assert aq.profile('flac', prefix=flac(16,44100), size=140_000_000)['quality_tier'] == 'lossless'
@@ -251,6 +269,7 @@ def check():
     from contextlib import ExitStack
     with ExitStack() as mocked:
         primary = mocked.enter_context(patch.object(app, '_direct_qq_vkeys_url', return_value=direct_low))
+        migu = mocked.enter_context(patch.object(app, '_direct_migu_resolve_for_quality', return_value=None))
         for name in ('_direct_qq_turbo_records', '_direct_kugou_turbo_records',
                      '_direct_soda_turbo_records', '_direct_kuwo_search_records'):
             mocked.enter_context(patch.object(app, name, return_value=[]))
@@ -269,8 +288,7 @@ def check():
         assert app.smart_resolve_track(record, quality='lossless', force_quality=True)[1]['quality_tier'] == 'hires'
         # Migu must take part even when QQ and NetEase both work.
         alternates.return_value = [dict(studio, download_url=direct_low['url'])]
-        migu = mocked.enter_context(patch.object(app, '_direct_migu_resolve_for_quality',
-            return_value=dict(direct('test', 'hires', None), identifier='mg1')))
+        migu.return_value = dict(direct('test', 'hires', None), identifier='mg1')
         best = app.smart_resolve_track(record, quality='hires', force_quality=True)[1]
         assert best['source_id'] == 'MiguMusicClient' and best['quality_tier'] == 'hires'
         migu.return_value = dict(migu.return_value, song_name='Test (Live)')
@@ -318,6 +336,25 @@ def check():
             alternates.return_value = [studio]
             _, upgraded = app.smart_resolve_track(saved, quality='hires', stored_record=True)
             assert upgraded['quality_tier']=='hires'
+            # The automatic queue can take a cache hit, the visible playability
+            # check must revalidate it, even at the requested tier.
+            alternates.return_value = []
+            verify.return_value = (False,0)
+            assert app.smart_resolve_track(local,quality='hires')[1]['quality_tier']=='hires'
+            assert client.post('/api/resolve',json=dict(track=local, track_id=local['track_id'],
+                       check_audio=True, quality='hires')).status_code == 503
+            # A catalogue that fails with "title artist" succeeds with the title
+            # alone. A short non-playable entry must not veto a longer master.
+            src = dict(local, track_id='SodaMusicClient:stale', identifier='stale',
+                       source_id='SodaMusicClient',duration_sec=149,song_name='追梦赤子心',singers='GALA乐队')
+            master = dict(studio, duration_sec=317, singers='GALA', song_name=src['song_name'])
+            aq.remember_probe(via, flac(24,96000,317))
+            alternates.reset_mock()
+            alternates.side_effect = lambda term, **kwargs: [master] if term == src['song_name'] else []
+            result = app.smart_resolve_track(src, quality='hires',force_quality=True)[1]
+            assert result and result['duration_sec']==317 and result['singers']=='GALA', result
+            assert [call.args[0] for call in alternates.call_args_list]==['追梦赤子心 GALA乐队','追梦赤子心']
+            alternates.side_effect = None
     with wave.open(os.path.join(app.DOWNLOAD_DIR, 'silent.wav'), 'wb') as test:
         test.setparams((2,3,48000,0,'NONE','not compressed'))
         test.writeframes(bytes(288000))

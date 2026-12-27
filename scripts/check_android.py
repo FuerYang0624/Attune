@@ -31,7 +31,7 @@ def check_web():
     for name in set(assets) | {"vendor/jsQR.min.js", "assets/vinyl.svg", "phone-theme.js", "phone-theme.css"}:
         if not (WWW / name).stat().st_size:
             raise ValueError(f"Empty mobile asset: {name}")
-    for module in ("quality-compare.js", "quality-compare.css", "source-icons.js", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "years.js", "timeline.js", "timeline.css", "search-flow.js", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
+    for module in ("playback-plan.js", "playback-plan.css", "quality-compare.js", "quality-compare.css", "source-icons.js", "launch.js", "like-store.js", "liked-comments.js", "liked-comments.css", "years.js", "timeline.js", "timeline.css", "search-flow.js", "updates.js", "update.css", "review-like.js", "review-like.css", "support.css"):
         if (WWW / module).read_bytes() != (ROOT / "attune/web" / module).read_bytes():
             raise ValueError(f"Outdated {module}, run python3 scripts/sync_gallery.py")
     for name in DESKTOP_ONLY:

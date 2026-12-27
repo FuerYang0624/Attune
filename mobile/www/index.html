@@ -11,16 +11,17 @@
   <script src="./phone-theme.js"></script>
   <link rel="icon" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
-  <link rel="stylesheet" href="./style.css?v=40303">
+  <link rel="stylesheet" href="./style.css?v=40304">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=40303">
-<link rel="stylesheet" href="./liked-comments.css?v=40303">
+  <link rel="stylesheet" href="./review-like.css?v=40304">
+<link rel="stylesheet" href="./liked-comments.css?v=40304">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
   <link rel="stylesheet" href="./quality-compare.css">
   <link rel="stylesheet" href="./controls.css">
-  <link rel="stylesheet" href="./source-hub.css?v=40303">
+  <link rel="stylesheet" href="./source-hub.css?v=40304">
+  <link rel="stylesheet" href="./playback-plan.css?v=40304">
 </head>
 <body data-active-tab="player">
   <!-- Dismissible Auto-Update Top Pill -->
@@ -180,6 +181,8 @@
           </div>
           <div class="search-meta-row">
             <span id="searchCountTag" class="muted-sm"></span>
+            <button type="button" id="checkAudio" aria-pressed="false" title="每次核验 8 首，按实际授权和网络检查音频">检查可播</button>
+            <button type="button" id="checkMoreAudio" hidden>再查一批</button>
             <button type="button" id="searchLossless" aria-pressed="false" title="按平台标注筛选，播放以实际音质为准">仅无损</button>
             <button type="button" class="text-link-sm" id="togglePreviewBtn" hidden></button>
           </div>
@@ -554,7 +557,7 @@
         </button>
         <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="inlay" d="M12 11v5.3m0-8.7v.2" stroke-width="2.1"/></svg>
-          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.3</small>
+          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.4</small>
         </button>
       </nav>
       <section class="phone-palette" data-settings-page="appearance" aria-labelledby="phoneThemeHeading" hidden>
@@ -727,7 +730,7 @@
       <div data-settings-page="about" hidden>
         <div class="about-heading">
           <img data-app-icon src="./icon.png" alt="" width="68" height="68">
-          <strong>Attune · 知音</strong><small data-ver-text>v4.3.3</small>
+          <strong>Attune · 知音</strong><small data-ver-text>v4.3.4</small>
         </div>
         <div class="set-row update-row">
           <div>
@@ -1136,7 +1139,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.3</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.4</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1235,19 +1238,20 @@
 
   <audio id="audioDirect" preload="auto" playsinline></audio>
   <div class="toast" id="toast"></div>
-  <script src="./phone-catalogues.js?v=40303"></script>
-  <script src="./source-hub.js?v=40303"></script>
-  <script src="./engine.js?v=40303"></script>
+  <script src="./phone-catalogues.js?v=40304"></script>
+  <script src="./source-hub.js?v=40304"></script>
+  <script src="./playback-plan.js?v=40304"></script>
+  <script src="./engine.js?v=40304"></script>
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=40303"></script>
-  <script src="./source-icons.js?v=40303"></script>
-  <script src="./like-store.js?v=40303"></script>
-<script src="./liked-comments.js?v=40303"></script>
-<script src="./review-like.js?v=40303"></script>
+  <script src="./launch.js?v=40304"></script>
+  <script src="./source-icons.js?v=40304"></script>
+  <script src="./like-store.js?v=40304"></script>
+<script src="./liked-comments.js?v=40304"></script>
+<script src="./review-like.js?v=40304"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
-  <script src="./app.js?v=40303"></script>
+  <script src="./app.js?v=40304"></script>
 </body>
 </html>

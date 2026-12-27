@@ -232,6 +232,17 @@ def for_record(rec, url='', prefix=None):
                    duration=rec.get('duration_sec'), prefix=prefix)
 
 
+def sample_seconds(record):
+    """Use the measured CBR frame and byte count for common preview cuts only."""
+    with _lock:
+        metrics = _recent_probe(record.get('download_url'))
+    if metrics.get('ext') != 'mp3' or metrics.get('average') or not metrics.get('bitrate_kbps'):
+        return 0
+    size = _number(record.get('file_size_bytes')) - metrics.get('tag_bytes', 0)
+    seconds = size * 8 / (metrics['bitrate_kbps'] * 1000)
+    return next((cut for cut in (15, 30, 45, 60, 90) if abs(seconds - cut) < .4), 0)
+
+
 def stream_fields(url, ext, bitrate=0):
     if bitrate:
         remember_probe(url, None, bitrate)

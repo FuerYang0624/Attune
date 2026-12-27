@@ -1213,6 +1213,7 @@ _QUALITY_TIER_LABELS = {
 }
 
 _ARTIST_ALIAS_GROUPS = (
+    ('gala', 'gala乐队'),
     ('周杰伦', 'jaychou', 'jay'),
     ('林俊杰', 'jjlin', 'jj'),
     ('陈奕迅', 'easonchan', 'eason'),
@@ -2095,40 +2096,69 @@ def _direct_kugou_turbo_records(keyword, limit=3, quality='high', target_song=''
     return out
 
 
+def _soda_full_media(track, tid):
+    """Accept an explicit full-length offer for this ID, never another song on the share page."""
+    if not isinstance(track, dict) or str(track.get('id') or track.get('track_id')) != str(tid):
+        return ''
+    if (any(track.get(k) for k in ('is_preview', 'is_trial', 'is_paid', 'is_vip', 'encrypted'))
+            or track.get('can_play') is False or track.get('hasCopyright') is False):
+        return ''
+    span = track.get('playable_range')
+    if not isinstance(span, dict):
+        return ''
+    try:
+        if not (int(span['start']) == 0 and 0 < int(track['duration']) <= int(span['duration'])):
+            return ''
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return ''
+    url = track.get('play_url') or track.get('audio_url')
+    if isinstance(url, str) and re.fullmatch(
+            r'https://(?:[a-z0-9-]+\.)+(?:douyinvod\.com|qishui\.com|bytevcloudcdn\.com)/[^#\s\\]+', url, re.I):
+        return url
+    return ''
+
+
+def _soda_share_media(html, tid):
+    # Do not scrape arbitrary URLs. In particular a CDN URL in a recommended
+    # item, an artwork or a short video is not a grant to play this track.
+    if len(html) > 4_000_000:
+        return ''
+    for marker in re.finditer(r'(?:window\.)?_SSR_DATA\s*=\s*|<script\b[^>]*\btype=["\x27]application/json["\x27][^>]*>\s*', html, re.I):
+        try:
+            data, _ = json.JSONDecoder().raw_decode(html, marker.end())
+        except (ValueError, RecursionError):
+            continue
+        nodes = [data]
+        while nodes:
+            obj = nodes.pop()
+            if isinstance(obj, dict):
+                url = _soda_full_media(obj, tid)
+                if url:
+                    return url
+                nodes.extend(obj.values())
+            elif isinstance(obj, list):
+                nodes.extend(obj)
+    return ''
+
+
 def _direct_soda_track_url(track_id):
-    '''Direct Qishui (汽水音乐) SSR share-track audio extractor (~0.4s for Qishui playlist tracks!).'''
+    """Use only explicit offers on the public track share page."""
     tid = str(track_id or '').strip()
-    if not tid or not tid.isdigit():
+    if not tid.isdigit():
         return None
     hdrs = {'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'}
     try:
-        r = requests.get(
-            'https://music.douyin.com/qishui/share/track',
-            params={'track_id': tid},
-            headers=hdrs,
-            timeout=3.2,
-            verify=False,
-        )
-        if r.status_code != 200:
+        r = requests.get('https://music.douyin.com/qishui/share/track', params={'track_id': tid},
+                         headers=hdrs, timeout=3.2, allow_redirects=False)
+        url = _soda_share_media(r.text or '', tid) if r.status_code == 200 else ''
+        if not url:
             return None
-        html = r.text or ''
-        urls = re.findall(r'https?:\\?/\\?/[^"\'\s<>]+(?:douyinvod|qishui|bytevcloudcdn|tos-cn)[^"\'\s<>]+', html)
-        for raw_u in urls:
-            u = raw_u.encode('utf-8').decode('unicode_escape') if '\\u' in raw_u else raw_u.replace('\\/', '/')
-            if any(x in u.lower() for x in ('.jpg', '.jpeg', '.png', '.webp', 'avatar', 'cover')):
-                continue
-            ok, total_b = _probe_audio_info(u, headers=hdrs, min_bytes=350000, timeout=2.5)
-            if ok:
-                low_u = u.lower()
-                ext = 'flac' if '.flac' in low_u else ('m4a' if ('.m4a' in low_u or '.mp4' in low_u) else 'mp3')
-                ext, is_ll, tier = aq.stream_fields(u, ext)
-                return {
-                    'url': u, 'ext': ext, 'lossless': is_ll,
-                    'size_bytes': total_b, 'file_size': _fmt_bytes(total_b),
-                    'headers': hdrs, 'quality_tier': tier,
-                    'quality_label': _QUALITY_TIER_LABELS.get(tier, '待确认'),
-                }
-    except Exception:
+        ok, size = _probe_audio_info(url, headers=hdrs, min_bytes=350000, timeout=2.5)
+        if ok:
+            ext, is_ll, tier = aq.stream_fields(url, 'mp3')
+            return dict(url=url, ext=ext, lossless=is_ll, size_bytes=size, file_size=_fmt_bytes(size),
+                        headers=hdrs, quality_tier=tier, quality_label=_QUALITY_TIER_LABELS.get(tier, '待确认'))
+    except (requests.RequestException, ValueError):
         pass
     return None
 
@@ -2829,8 +2859,29 @@ def _lock_for_tid(tid):
         return _RESOLVE_LOCKS.setdefault(tid, threading.Lock())
 
 
+_ID_RESOLVERS = frozenset(('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient',
+                           'KugouMusicClient', 'SodaMusicClient', 'MiguMusicClient'))
+
+
+def _complete_stream(candidate, target_dur):
+    """Apply the same clip checks to registry hits, direct IDs and alternatives."""
+    if candidate.get('is_preview') or candidate.get('catalog_only'):
+        return False
+    actual = candidate.get('stream_duration') or 0
+    if actual:
+        if target_dur > 30:
+            return abs(target_dur - actual) <= 12
+        return all(abs(actual - cut) >= .25 for cut in (30, 60))
+    cut = aq.sample_seconds(candidate)
+    if cut and not target_dur:
+        return cut not in (30, 60)
+    if cut and target_dur:
+        return not (target_dur - cut > 12 and (cut <= 61 or cut < target_dur * .8))
+    return True
+
+
 def smart_resolve_track(record, quality='high', force_quality=False, exact_source=False, *, catalogue_tokens=(),
-                        stored_record=False):
+                        stored_record=False, revalidate=False):
     """Resolve a stable track identity with a private, per-quality cache key."""
     q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
     tid = re.sub(r'(?:@@(?:standard|high|lossless|hires))+$', '', record.get('track_id') or '')
@@ -2841,19 +2892,22 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
         cache_tid = (tid, str(record.get('source_id')), str(record.get('identifier')), q_tier) if tid else ''
     target_dur = _parse_dur_sec(record.get('duration_sec') or record.get('duration') or 0)
 
-    def full_length(candidate):
-        # The catalog may describe a full track while STREAMINFO describes a
-        # preview or different edit. File size alone cannot identify previews.
-        actual = candidate.get('stream_duration') or 0
-        return not (target_dur > 30 and actual and abs(target_dur - actual) > 12)
+    short_listing = target_dur <= 180 and (record.get('catalog_only') or
+                      (record.get('source_id') == 'SodaMusicClient' and not record.get('download_url')))
+    if not exact_source and (record.get('is_preview') or short_listing):
+        # A short listing is not the duration of the complete recording.
+        target_dur = 0
 
-    if cache_tid and not force_quality:
+    def full_length(candidate):
+        return _complete_stream(candidate, target_dur)
+
+    if cache_tid and not force_quality and not revalidate:
         cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
         if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier and full_length(cached_payload):
             return cached_tok, cached_payload
 
     with _lock_for_tid(cache_tid or uuid.uuid4().hex):
-        if cache_tid and not force_quality:
+        if cache_tid and not force_quality and not revalidate:
             cached_tok, cached_payload = REGISTRY.find_cached_by_tid(cache_tid)
             if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier and full_length(cached_payload):
                 return cached_tok, cached_payload
@@ -2949,7 +3003,7 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
 
         direct_job = None
         best = None
-        if ident and orig_source in ('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'KugouMusicClient', 'SodaMusicClient', 'MiguMusicClient'):
+        if ident and not record.get('is_preview') and orig_source in _ID_RESOLVERS:
             direct_job = _DIRECT_POOL.submit(exact_match)
             try:
                 found = direct_job.result(timeout=8.5 if exact_source else 0.18)
@@ -2964,6 +3018,8 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
             return None, None
 
         def _score_rec(rec):
+            if rec.get('is_preview') or rec.get('catalog_only'):
+                return -999
             # A better container must not turn a studio track into a live,
             # instrumental or sped-up version. Manual alternatives are separate.
             candidate_duration = _parse_dur_sec(rec.get('duration_sec') or rec.get('duration') or 0)
@@ -2986,25 +3042,27 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
                 size_bytes=int(rec.get('file_size_bytes') or 0),
             )
 
-        def query_qq():
-            recs = _direct_qq_turbo_records(keyword, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
+        def query_qq(term=keyword):
+            recs = _direct_qq_turbo_records(term, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
-        def query_netease():
-            recs = _direct_netease_turbo_records(keyword, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
+        def query_netease(term=keyword):
+            recs = _direct_netease_turbo_records(term, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
-        def query_kuwo():
-            recs = _direct_kuwo_search_records(keyword, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
+        def query_kuwo(term=keyword):
+            recs = _direct_kuwo_search_records(term, limit=3, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
-        def query_kugou():
-            recs = _direct_kugou_turbo_records(keyword, limit=2, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
+        def query_kugou(term=keyword):
+            recs = _direct_kugou_turbo_records(term, limit=2, quality=q_tier, target_song=song_name, target_artist=singers, target_dur=target_dur)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
-        def query_soda():
-            recs = _direct_soda_turbo_records(keyword, limit=2)
-            return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
+        def query_soda(term=keyword):
+            # The share-site plug-in returns listings before it has seen
+            # any audio. Apply the same byte check as any other plug-in.
+            recs = _direct_soda_turbo_records(term, limit=2)
+            return [pair for rec in recs for pair in check_catalogue_record(rec)]
 
         def query_migu():
             info = _direct_migu_resolve_for_quality(song_name, singers, quality=q_tier)
@@ -3030,13 +3088,18 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
                 return []
             ok, size = _probe_audio_info(url, headers=rec.get('headers'), timeout=2.5,
                                          **({'cookies': rec['cookies']} if rec.get('cookies') else {}))
-            return [(score, dict(rec, file_size_bytes=size or rec.get('file_size_bytes')))] if ok else []
+            if not ok:
+                return []
+            verified = dict(rec, file_size_bytes=size or rec.get('file_size_bytes'))
+            verified.update(aq.for_record(verified))
+            return [(score, verified)] if full_length(verified) else []
 
         def rank(item):
             return aq.preference(item[1], q_tier), item[0]
 
         # Stagger the exact-ID attempt, then allow other sources to finish in parallel.
-        pending = {_LOOKUP_POOL.submit(job) for job in (query_netease, query_qq, query_soda, query_kugou, query_kuwo, query_migu)}
+        lookups = (query_netease, query_qq, query_soda, query_kugou, query_kuwo)
+        pending = {_LOOKUP_POOL.submit(job) for job in (*lookups, query_migu)}
         # Additional plug-ins can deliver the best full recording, even if
         # the direct catalogues have no matching IDs. Dedup just the URL.
         checked = set()
@@ -3061,8 +3124,18 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
         if direct_job:
             pending.add(direct_job)
         deadline = time.monotonic() + (4.6 if want_ll else 3.7)
-        while pending and time.monotonic() < deadline:
-            done, pending = wait(pending, timeout=max(0, deadline - time.monotonic()), return_when=FIRST_COMPLETED)
+        # Match phone lookup: if "title artist" stalls or has no complete
+        # answer, retry the title once. Keep scoring the original artist and
+        # version; never broaden an explicitly pinned source.
+        retry_at = time.monotonic() + 0.55 if keyword != song_name else None
+        while time.monotonic() < deadline:
+            if retry_at and not best and (not pending or time.monotonic() >= retry_at):
+                pending.update(_LOOKUP_POOL.submit(job, song_name) for job in lookups)
+                retry_at = None
+            if not pending:
+                break
+            until = min(deadline, retry_at) if retry_at and not best else deadline
+            done, pending = wait(pending, timeout=max(0, until - time.monotonic()), return_when=FIRST_COMPLETED)
             for future in done:
                 try:
                     for score, candidate in future.result():
@@ -6947,15 +7020,25 @@ def api_resolve():
             record = None
     previous_url = (record or {}).get('download_url')
     prior = dict(REGISTRY.get(previous['token']) or {}) if record else {}
-    if data.get('handoff') is True and exact_source and record and previous_url:
+    if record and prior.get('downloaded_contents') and not force_quality:
+        # In-memory plug-ins have no URL to re-open. Never accept bytes or a
+        # filename from the client, only the payload already in the registry.
+        original = prior['payload']
+        if _complete_stream(original, _parse_dur_sec(record.get('duration_sec'))):
+            return jsonify({**original, 'requested_quality': quality}), 200, {'Cache-Control': 'no-store'}
+    if exact_source and record and previous_url and (data.get('handoff') is True or
+            record.get('source_id') not in _ID_RESOLVERS):
         # A plug-in may only support a fresh search result, not the six
         # direct ID resolvers. A manual pin must stick to that exact result.
         if not record.get('catalog_only') and not record.get('is_preview'):
             ok, size = _probe_audio_info(previous_url, headers=record.get('headers'), timeout=2.5,
                                          **({'cookies': record['cookies']} if record.get('cookies') else {}))
             if ok:
-                meta = aq.for_record(dict(record, file_size_bytes=size or record.get('file_size_bytes')))
-                return jsonify({**portable_track(record), **meta, 'token': previous['token']})
+                verified = dict(record, file_size_bytes=size or record.get('file_size_bytes'))
+                meta = aq.for_record(verified)
+                if _complete_stream(dict(verified, **meta), _parse_dur_sec(record.get('duration_sec'))):
+                    return jsonify({**portable_track(record), **meta, 'token': previous['token'],
+                                    'requested_quality': quality}), 200, {'Cache-Control': 'no-store'}
         return jsonify(error='所选版本暂时无法播放'), 503
     client_record = False
     if not record and not data.get('handoff') and exact_source and previous.get('source_id') and previous.get('identifier'):
@@ -6974,6 +7057,8 @@ def api_resolve():
     tokens = [t.get('token') for t in variants if isinstance(t, dict)] if isinstance(variants, list) else []
     tokens = [t for t in [previous.get('token'), *tokens] if isinstance(t, str) and re.fullmatch(r'[a-f0-9]{16}', t)]
     extras = {'catalogue_tokens': tuple(dict.fromkeys(tokens))[:len(SOURCE_ORDER)]} if tokens and not exact_source else {}
+    if data.get('check_audio') is True:
+        extras['revalidate'] = True
     if not client_record and record.get('download_url'):
         extras['stored_record'] = True
     tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality, exact_source=exact_source, **extras)

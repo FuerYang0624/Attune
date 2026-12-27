@@ -89,6 +89,7 @@
   async function httpJson(url, opts = {}) {
     const res = await httpRequest(url, opts);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (opts.preciseIds && res.text && hub?.preciseJson) return hub.preciseJson(res.text);
     if (res.json) return res.json;
     return JSON.parse(res.text);
   }
@@ -293,7 +294,7 @@
     const n = (x) => foldTrad(String(x || '').toLowerCase())
       .replace(/[\(\[（【].*?[\)\]）】]/g, '')
       .replace(/[^\p{L}\p{N}]+/gu, '');
-    return `${n(title)}::${n(String(artist || '').split(/[\/,&、，]/)[0])}`;
+    return `${n(title)}::${n(global.AttunePlayback?.leadArtist(artist) ?? String(artist || '').split(/[\/,&、，]/)[0])}`;
   }
 
   // ---------------- Studio-Original-First Ranking (5 Mainstream Platforms Dominate!) ----------------
@@ -1404,7 +1405,7 @@
   async function sodaPlaylistRows(key,page) {
     const url='https://api.qishui.com/luna/search/playlist?aid=386088&q='+encodeURIComponent(key)+
       '&count=20&cursor='+((page-1)*20)+'&device_platform=web&app_name=luna&search_type=playlist';
-    const data=await httpJson(url,{publicLookup:true,timeout:2600,
+    const data=await httpJson(url,{publicLookup:true,preciseIds:true,timeout:2600,
       ua:'Attune (catalogue; https://github.com/FuerYang0624/Attune)'});
     const items=new Map();
     for (const group of data.result_groups || []) {
@@ -2012,7 +2013,7 @@
         try {
           const jd = await httpJson(
             `${host}/luna/pc/playlist/detail?playlist_id=${encodeURIComponent(plId)}&cursor=${encodeURIComponent(cursor)}&cnt=20&aid=386088&device_platform=web&channel=pc_web`,
-            { headers: lunaHdrs, ua: lunaHdrs['User-Agent'], publicLookup:true,timeout: firstPageOnly ? 1350 : 4800 }
+            { headers: lunaHdrs, ua: lunaHdrs['User-Agent'], publicLookup:true,preciseIds:true,timeout: firstPageOnly ? 1350 : 4800 }
           );
           if (jd && (jd.media_resources || jd.playlist)) { d = jd; break; }
         } catch {}
@@ -2519,7 +2520,7 @@
     const numeric = /^\d{1,20}$/;
     const hash = /^[a-f0-9]{32}$/i;
     const row = {...track,source,sourceLabel};
-    if ((hub?.direct || hub?.open)?.includes(source) && /^[\w-]+$/.test(id)) row[source+'Id']=id;
+    if (hub?.hasOffer?.(source,id)) row[source+'Id']=id;
     else if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
       // Some earlier QQ and Kuwo imports used the list position in id
       // when the provider omitted its actual ID. Never promote those.
@@ -3006,7 +3007,45 @@
     return [...matches.values()].slice(0,16);
   }
 
+  // A manually filtered result, a spelling variant and later pages can all
+  // contain IDs absent from the first title-only search. Keep only IDs and
+  // metadata obtained by THIS instance of the app, never a synced row/URL.
+  const phoneMatches=new Map();
+  const titleIndex=t=>normKey(phoneTitle(t),'').split('::')[0];
+  function rememberPhoneHits(rows) {
+    const until=Date.now()+90000;
+    for (const t of rows) {
+      const id=streamIdentity(t,t.source);
+      if (!id || t.is_preview || t.catalog_only || t._syncTitle) continue;
+      const key=titleIndex(t);
+      if (!key) continue;
+      const group=phoneMatches.get(key) || new Map();
+      const rec={};
+      for (const field of ['id','source','sourceLabel','song_name','singers','duration','duration_sec',
+        'album','cover_url','qqSongId','kugou320Hash','kugouSqHash','miguCopyrightId','miguFormats',
+        channels[channelKey(t.source)].field]) {
+        if (t[field]!=null) rec[field]=t[field];
+      }
+      group.set(id,{rec,until});
+      if (group.size>48) group.delete(group.keys().next().value);
+      phoneMatches.delete(key);
+      phoneMatches.set(key,group);
+      if (phoneMatches.size>512) phoneMatches.delete(phoneMatches.keys().next().value);
+    }
+  }
+  function freshMatches(row) {
+    const matches=phoneMatches.get(titleIndex(row));
+    if (!matches) return [];
+    const now=Date.now(), found=[];
+    for (const [id,{rec,until}] of matches) {
+      if (now>=until) matches.delete(id);
+      else if (syncTitleHit(row,rec) && (!contributors(row.singers).length || artistMatch(row,rec))) found.push(rec);
+    }
+    return found;
+  }
+
   async function lookupProvider(key,keyword,page,report,ms) {
+    const revision=lookupRevision;
     if (hub?.needsGrant?.(key)) {
       report?.(key,'需授权');
       throw Object.assign(Error('需授权'),{code:'AUTH_REQUIRED'});
@@ -3019,7 +3058,11 @@
         hub.search(keyword,key,page,httpRequest);
       const rows=await withBudget(search,ms,null);
       if (!rows) throw Error('timeout');
-      report?.(key,rows.length ? '返回 '+rows.length+' 条' : '暂无结果');
+      if (report && revision===lookupRevision) rememberPhoneHits(rows);
+      if (report) {
+        const ready=rows.filter(row=>!row.is_preview && !row.catalog_only && streamIdentity(row,row.source)).length;
+        report(key,ready ? ready+' 条待核验' : rows.length ? '仅曲目资料' : '暂无结果');
+      }
       return rows;
     } catch (error) {
       report?.(key,statusLabel(error));
@@ -3057,15 +3100,25 @@
     const seen = new Map();
     for (const batch of batches) {
       for (const raw of batch) {
-        const item = { ...raw };
+        const { _alts: nested, ...item } = raw;
         const key = normKey(item.song_name, item.singers) + ':' + versionTagOf(item);
         const editions = seen.get(key) || [];
         // Keep materially different durations apart. Copying IDs between
         // a short edit and a full track can reject the full track later.
-        const ex = editions.find(existing=>!existing.is_preview && sameRecording(existing,item));
+        const ex = !item.is_preview && editions.find(existing=>!existing.is_preview && sameRecording(existing,item));
         if (ex) {
           ex._alts = ex._alts || [{ ...ex }];
-          if (!ex._alts.some(a => a.id === item.id)) ex._alts.push(item);
+          if (!ex._alts.some(a => a.id === item.id && a.source===item.source)) ex._alts.push(item);
+          // A later playable row must own its ID, duration and source label.
+          // Do not carry the directory's sync flag onto a fresh recording.
+          if ((ex.catalog_only || ex._syncTitle) && !item.catalog_only && !item._syncTitle &&
+              streamIdentity(item,item.source)) {
+            const variants=ex._alts;
+            const cover=ex.cover_url;
+            for (const field of Object.keys(ex)) delete ex[field];
+            Object.assign(ex,item,{_alts:variants,cover_url:item.cover_url || cover});
+          }
+          if (item.catalog_only || item._syncTitle) continue;
           if (!ex.qqMid && item.qqMid) { ex.qqMid = item.qqMid; ex.qqSongId = item.qqSongId; }
           if (!ex.neteaseId && item.neteaseId) ex.neteaseId = item.neteaseId;
           if (!ex.kugouHash && item.kugouHash) {
@@ -3097,7 +3150,7 @@
     }
     // Original versions precede live or cover versions unless explicitly requested.
     const scores = new Map(merged.map(item=>[item,studioVersionScore(item,keyword)]));
-    merged.sort((a,b)=>scores.get(b)-scores.get(a));
+    merged.sort((a,b)=>scores.get(b)-scores.get(a) || (global.AttunePlayback?.compare(a,b) || 0));
     return merged;
   }
 
@@ -3264,6 +3317,9 @@
       onBatch(batches.flat());
     }
     const search=(term,i)=>searchPhone(term,'all',hits=>publish(i,hits),1,signal,true);
+    const recent=freshMatches(row);
+    if (recent.length) publish(3,recent);
+    if (!active()) return recent;
     const primary=search(q,0);
     // Don't wait for every slow catalogue to time out before trying a less
     // decorated title. Stop immediately if the foreground already won.
@@ -3273,6 +3329,9 @@
       if (simple && simple!==q) more.push(search(simple,1));
       const term=simple && syncTitleHit(row,{song_name:simple}) ? simple : q;
       more.push(secondaryLists(term,signal,hits=>publish(2,hits)));
+      const artist=metaText(row.singers).split(CREDIT_SPLIT)[0].trim();
+      if (artist && contributors(artist).length && !metaKey(term).includes(metaKey(artist)))
+        more.push(search(term+' '+artist,4));
     }
     const [result]=await Promise.allSettled([primary,...more]);
     if (!active()) return [];
@@ -3446,7 +3505,7 @@
     channels[key]={field:key+'Id',async read(track,quality,signal,opts,ticket) {
       // Never route a URL from a shared row. Only use a fresh catalogue
       // response from this phone, with a validated first-party destination.
-      const url=hub.address(key,track);
+      const url=await hub.obtain(key,track,httpRequest,signal);
       if (!url || signal?.aborted) return null;
       if (ticket===addressOnly) return {data:{url}};
       const probe=await probeRealAudio(url,ticket);
@@ -3540,6 +3599,8 @@
   // libraries, reuse local audio, or validate a LAN stream.
   function syncTitleHit(row, hit) {
     if (!hit || hit.is_preview || hit.localUri) return false;
+    if (row._requireArtist && contributors(row.singers).length && contributors(hit.singers).length &&
+        !artistMatch(row,hit)) return false;
     const name = catalogueTitle(phoneTitle(row)), title=catalogueTitle(hit.song_name);
     if (!name || !title || PREVIEW.test(title) || [15,30,45,60].includes(trackSeconds(hit))) return false;
     if (metaKey(name)===metaKey(title)) return true;
@@ -3579,7 +3640,8 @@
         EDITIONS.some(re=>re.test(left)!==re.test(right)) || !artistMatch(track,other)) return false;
     const a = trackSeconds(track), b = trackSeconds(other);
     if (!a && [15,30,45,60].includes(b)) return false;
-    return !a || !b || Math.abs(a-b)<=Math.min(12,Math.max(4,a*.07));
+    return global.AttunePlayback?.fitsDuration({duration_sec:a},{duration_sec:b}) ??
+      (!a || !b || Math.abs(a-b)<=Math.min(12,Math.max(4,Math.max(a,b)*.07)));
   }
 
   // Qishui imports may describe a short edit and carry no usable playback
@@ -3683,6 +3745,7 @@
     if (key==='qq' && (!id || placeholderId.test(id)) && /^\d+$/.test(t.qqSongId) &&
         !placeholderId.test(t.qqSongId)) return 'qq:id:'+t.qqSongId;
     if (key==='migu' && !t.miguCopyrightId) return '';
+    if (optionalChannels.includes(key) && !hub?.hasOffer?.(key,id)) return '';
     return id && !placeholderId.test(id) && !/[\s:/?#]/.test(id) ? key + ':' + id : '';
   }
 
@@ -3709,10 +3772,9 @@
       return truncatedAudio(track,probe.frames / probe.sampleRate,recording);
     // Use a measured CBR frame only. A requested bitrate, response size
     // alone or the first frame of a tagged VBR file cannot establish length.
-    if (probe.codec !== 'mp3' || !probe.bitrateKbps || !probe.totalBytes ||
-        !(trackSeconds(track) || trackSeconds(recording))) return false;
+    if (probe.codec !== 'mp3' || !probe.bitrateKbps || !probe.totalBytes) return false;
     const seconds = (probe.totalBytes - (probe.tagBytes || 0)) * 8 / (probe.bitrateKbps * 1000);
-    return [15,30,45,60,90].some(cut=>Math.abs(seconds-cut)<.4) && truncatedAudio(track,seconds,recording);
+    return [15,30,45,60,90].some(cut=>Math.abs(seconds-cut)<.4 && truncatedAudio(track,cut,recording));
   }
 
   // A requested tier or a large file alone is never evidence of resolution.
@@ -3750,14 +3812,52 @@
     return { ...result, codec, ext, lossless, verifiedLossless:lossless, quality, sampleRate, bitDepth, channels, frames, pcmTag, prefixTag, bitrate, estimated };
   }
 
+  // Some servers reject Range/CORS but do serve the media element. Verify
+  // that fallback separately without interrupting the currently playing song.
+  function confirmMedia(stream,track,signal) {
+    return new Promise((resolve,reject)=>{
+      if (signal.aborted) return reject(new DOMException('已取消','AbortError'));
+      const audio=document.createElement('audio');
+      const finish=error=>{
+        clearTimeout(timer);
+        signal.removeEventListener('abort',abort);
+        audio.onloadedmetadata=audio.onerror=null;
+        audio.removeAttribute('src');
+        audio.load();
+        if (error) reject(error); else resolve();
+      };
+      const abort=()=>finish(new DOMException('已取消','AbortError'));
+      const timer=setTimeout(()=>finish(Object.assign(Error('timeout'),{code:'NETWORK'})),4500);
+      signal.addEventListener('abort',abort,{once:true});
+      audio.onerror=()=>finish(Error('decode'));
+      audio.onloadedmetadata=()=>{
+        const seconds=audio.duration;
+        if (!isFinite(seconds) || seconds<=0) return finish(Error('duration'));
+        if (truncatedAudio(track,seconds,stream.recording))
+          return finish(Object.assign(Error('preview'),{code:'PREVIEW'}));
+        finish();
+      };
+      audio.preload='metadata';
+      audio.src=stream.url;
+    });
+  }
+
   async function resolvePlayable(track, opts = {}) {
     const started=Date.now();
     const imported=(track._syncTitle || track.catalog_only) && !opts.exactSource && !track.localUri
-      ? {_syncTitle:true,song_name:track.song_name,singers:track.singers} : null;
+      ? {_syncTitle:true,_requireArtist:!track._syncTitle,song_name:track.song_name,singers:track.singers} : null;
     if (imported) {
+      // An imported ID can be a desktop token, stale preview or playlist
+      // position. In contrast, manual directory results may already contain
+      // phone-side alternatives. Don't discard those just to search again.
       const ready=opts.ticket?.alternate;
-      track=ready && syncTitleHit(imported,ready) && opts.ticket.quality===(opts.quality || 'high') ?
-        ready : await firstPhoneHit(imported,opts.signal);
+      const candidates=syncTitleCandidates(imported,[
+        ...freshMatches(imported), ...(!track._syncTitle ? knownAlternatives(track) : []),
+      ]);
+      const first=ready && syncTitleHit(imported,ready) && opts.ticket.quality===(opts.quality || 'high') ?
+        ready : candidates[0] || await firstPhoneHit(imported,opts.signal);
+      track=candidates.length>1 || (candidates.length && first!==candidates[0]) ?
+        {...first,_alts:[...(first._alts || []),...candidates]} : first;
       // Start lyrics while the phone probes this recording, never against
       // transferred service identifiers or the duration of a desktop preview.
       if (!opts.signal?.aborted) opts.onRecording?.(track);
@@ -3809,8 +3909,8 @@
         else { firstBySource.add(key); i++; }
       }
       candidates.push(...deferred);
-      // Limit concurrent sockets, never discard the seventh service before testing it.
-      candidates.length=Math.min(Math.max(6,firstBySource.size),candidates.length);
+      // The worker count limits concurrent sockets. Keep later IDs in the
+      // backlog even when the row was assembled from more than six offers.
       for (const {key,t} of candidates) reserved.add(streamIdentity(t,key));
       // Stagger one probe per known service. A pair of stalled sockets must
       // never hold the only high-resolution candidate until the next timeout.
@@ -3819,14 +3919,16 @@
       const stop = () => group.abort();
       job.signal.addEventListener('abort', stop, {once:true});
       const attempt = async () => {
-        while (!group.signal.aborted && next < candidates.length) {
+        while (!group.signal.aborted && next < candidates.length && remaining()) {
           const {key, t} = candidates[next++];
           const request = new AbortController();
           const cancel = () => request.abort();
           group.signal.addEventListener('abort', cancel, {once:true});
           // Bound each worker independently. One unreachable host should not
           // consume the other worker's time or block the next network.
-          const slice = opts.download || exact ? budget : requestBudget;
+          const backlog=candidates.length-next;
+          const slice = opts.download || exact ? budget : backlog ?
+            Math.min(requestBudget,Math.max(1900,remaining()/Math.min(4,1+backlog))) : requestBudget;
           const joined = prepared && t===(alternate || track) && key===ticket.key;
           const link = joined ? {...ticket} : {};
           link.failed = reason => failures.add(reason);
@@ -3874,7 +3976,7 @@
           if (key === 'qq' && t.qqSongId) stream.recording.qqSongId = t.qqSongId;
           if (stream.ext === 'ape' && !opts.download && !document.createElement('audio').canPlayType('audio/ape')) continue;
           if (raw.probe?.unverified) {
-            if (!unverified) unverified = stream;
+            if (!unverified) unverified = {...stream,unverified:true};
             continue;
           }
           if (stream.quality === quality || (quality === 'lossless' && stream.quality === 'hires')) return stream;
@@ -4019,6 +4121,7 @@
           const q=phoneTitle(imported);
           phoneQueries.delete(q);
           secondQueries.delete(q);
+          phoneMatches.delete(titleIndex(imported));
         }
         // A missing secondary API is not evidence of a device outage if
         // the primary already supplied an explicit media result.
@@ -4086,7 +4189,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.3') {
+  async function checkAppUpdate(currentVersion = '4.3.4') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -4227,7 +4330,7 @@
       if (!other.length) return primary;
       return mergeSearch(query,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),other]);
     },
-    resetPhoneSearch:()=>{phoneQueries.clear();secondQueries.clear();++lookupRevision; ++directoryGeneration; hub?.clear?.();},
+    resetPhoneSearch:()=>{phoneQueries.clear();secondQueries.clear();phoneMatches.clear();++lookupRevision; ++directoryGeneration; hub?.clear?.();},
     searchQQDirect,
     resolveQQStream,
     resolveNetEaseStream,
@@ -4243,7 +4346,7 @@
     prepareAddress,
     prepareAlternateAddress,
     candidateUrl,
-    truncatedAudio,
+    truncatedAudio, confirmMedia,
     describeStream,
     fetchNetEasePlaylist,
     fetchQQPlaylist, fetchKugouPlaylist, fetchKuwoPlaylist,

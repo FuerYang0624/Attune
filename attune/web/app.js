@@ -373,6 +373,7 @@ window.__attuneNativeAction = window.__lyraNativeAction = (action, payload = {})
 };
 
 const $ = (s) => document.querySelector(s);
+const songSelection=window.AttunePlayback.selector();
 const $$ = (s) => [...document.querySelectorAll(s)];
 let audio = $('#audio');
 const audioListeners = [];
@@ -1646,6 +1647,8 @@ function pushNavEntry(entry) {
 }
 
 function resetSearchHome(pushHistory = false) {
+  songSelection.cancel();
+  desktopChecks.reset();
   stopSongPager();
   $('#searchResultsWrap').scrollTop = 0;
   if (searchES) { searchES.close(); searchES = null; }
@@ -1740,6 +1743,7 @@ if ($('#navBackBtn')) $('#navBackBtn').onclick = navigateBack;
 if ($('#navFwdBtn')) $('#navFwdBtn').onclick = navigateForward;
 
 function switchView(view, playlistId = null) {
+  songSelection.cancel();
   ++locateRequest;
   closeAllMenus();
   exitBatchMode();
@@ -3237,7 +3241,7 @@ function renderChartsList() {
   list.forEach((t, idx) => {
     ul.appendChild(createTrackRow(t, {
       mode: 'chart', boardColumns,
-      onPlay: () => { isRoamMode = false; startQueueFromList(list, idx, `charts:${chartCategory}:${chartPlatformFilter}`); },
+      onPlay: () => { selectDesktopTrack(list, idx, `charts:${chartCategory}:${chartPlatformFilter}`); },
     }));
   });
 }
@@ -3718,17 +3722,27 @@ function mergeKeyFor(t) {
     .replace(/[^\p{L}\p{N}]+/gu, '');
   const edition = String(t.song_name || '').match(/\b(?:live|remix|dj|instrumental|cover|acoustic|unplugged)\b|现场|演唱会|伴奏|翻唱|纯音乐|钢琴版|加速版|片段/ig);
   const title = norm(t.song_name) + (edition ? '#' + norm(edition.join(' ')) : '');
-  const artist = norm(String(t.singers || '').split(/[\/,&、]/)[0]);
+  const artist = norm(AttunePlayback.leadArtist(t.singers));
   return `${title}::${artist}`;
 }
 
 // A directory hit has no audio of its own. A declared extension is not proof of quality.
 function compareSearchSources(a, b) {
-  const rank = {hires:4, lossless:3, high:2, standard:1, unknown:0};
-  return Number(Boolean(a.is_preview)) - Number(Boolean(b.is_preview))
-    || Number(Boolean(a.catalog_only)) - Number(Boolean(b.catalog_only))
-    || rank[inferAltTier(b)] - rank[inferAltTier(a)]
-    || Number(Boolean(b.cover_url)) - Number(Boolean(a.cover_url));
+  return AttunePlayback.compare(a,b,inferAltTier);
+}
+
+// Never merge a preview or a very different edit into the same row simply
+// because the artist/title string matched. Preserve all tokens per edition.
+function recordingGroup(index,t) {
+  const base=mergeKeyFor(t);
+  if (base.startsWith('::')) return base;
+  let key=base, n=0;
+  while (index.has(key)) {
+    const other=index.get(key);
+    if (!!t.is_preview===!!other.is_preview && AttunePlayback.fitsDuration(t,other)) break;
+    key=base+'#'+(++n);
+  }
+  return key;
 }
 
 function renderSearchTopMatch() {
@@ -3740,9 +3754,9 @@ function renderSearchTopMatch() {
   const primaryArtist = (top.singers || '').split('/')[0].split(',')[0].trim();
   const csrc = coverSrcFor(top);
   const srcList = (top._merged_sources || [top]).map(x => x.source_label || x.source).filter(Boolean);
-  const srcSummary = srcList.length > 1 ? `${srcList[0]} 等 ${srcList.length} 源` : (srcList[0] || '');
+  const srcSummary = desktopChecks.active ? '已核验' : AttunePlayback.directoryOnly(top) ? '待匹配完整版本' : srcList.length > 1 ? `${srcList[0]} 等 ${srcList.length} 源` : (srcList[0] || '');
   box.innerHTML = `
-    <div class="tm-cover" style="${csrc ? '' : `background:${coverGradFor(top.song_name)};color:#fff`}">${csrc ? `<img src="${csrc}">` : SVG.note}</div>
+    <div class="tm-cover" style="${csrc ? '' : `background:${coverGradFor(top.song_name)};color:#fff`}">${csrc ? `<img alt="" src="${esc(csrc)}">` : SVG.note}</div>
     <div class="tm-info">
       <div class="tm-eyebrow">最佳匹配${verifiedLossless(top) ? ' · 无损音质' : ''}</div>
       <div class="tm-title">${esc(top.song_name)}</div>
@@ -3752,11 +3766,17 @@ function renderSearchTopMatch() {
       <button type="button" class="btn-accent" id="tmPlayBtn">${SVG.play}<span>立即播放</span></button>
       ${primaryArtist && primaryArtist !== '未知艺人' ? `<button type="button" class="btn-subtle" id="tmArtistBtn">看歌手全部</button>` : ''}
     </div>`;
+  const artwork=box.querySelector('.tm-cover img');
+  if (artwork) artwork.onerror=()=>{
+    const fallback=artwork.parentElement;
+    fallback.style.background=coverGradFor(top.song_name);
+    fallback.style.color='#fff';
+    fallback.innerHTML=SVG.note;
+  };
   box.hidden = false;
   box.querySelector('#tmPlayBtn').onclick = () => {
     const idx = visible.indexOf(top);
-    isRoamMode = false;
-    startQueueFromList(visible, Math.max(0, idx), `search:${activeSearchId}`);
+    selectDesktopTrack(visible, Math.max(0, idx), `search:${activeSearchId}`);
   };
   const aBtn = box.querySelector('#tmArtistBtn');
   if (aBtn) aBtn.onclick = () => quickSearchKeyword(primaryArtist);
@@ -3772,7 +3792,13 @@ function searchMatchQuality(track) {
   return 2;
 }
 
+const desktopChecks=AttunePlayback.checks({
+  rows:desktopSearchRows,resolve:checkDesktopTrack,render:rerenderSearchResults,tier:()=>playQuality,
+});
 function getFilteredSearchResults() {
+  return desktopChecks.visible(desktopSearchRows());
+}
+function desktopSearchRows() {
   let list = searchResults;
   if (!showPreviewTracks) list = list.filter(t => !t.is_preview);
   if (searchFilterMode === 'lossless') {
@@ -3792,7 +3818,7 @@ function updateSearchToolbarSummary() {
   const previewCount = searchResults.filter(t => t.is_preview).length;
   const pvBtn = $('#togglePreviewFilterBtn');
   if (pvBtn) {
-    if (previewCount > 0) {
+    if (previewCount > 0 && !desktopChecks.active) {
       pvBtn.hidden = false;
       pvBtn.textContent = showPreviewTracks ? `隐藏 ${previewCount} 个彩铃片段` : `已折叠 ${previewCount} 个彩铃片段`;
     } else {
@@ -3804,7 +3830,8 @@ function updateSearchToolbarSummary() {
   if (searchFilterMode === 'lossless') parts.push(`无损 ${visible.length} 首`);
   else parts.push(`共 ${visible.length} 首`);
   if (mergedDuplicateCount > 0) parts.push(`已合并 ${mergedDuplicateCount} 条重复`);
-  $('#searchToolbarMeta').textContent = parts.join(' · ');
+  desktopChecks.update();
+  $('#searchToolbarMeta').textContent = desktopChecks.active ? desktopChecks.message() : parts.join(' · ');
 }
 
 function rerenderSearchResults() {
@@ -3814,7 +3841,8 @@ function rerenderSearchResults() {
   searchKbdIndex = -1;
   list.forEach((t, idx) => {
     ul.appendChild(createTrackRow(t, {
-      onPlay: () => { isRoamMode = false; startQueueFromList(list, idx, `search:${activeSearchId}`); },
+      verified:desktopChecks.active,
+      onPlay: () => { selectDesktopTrack(list, idx, `search:${activeSearchId}`); },
     }));
   });
   renderSearchTopMatch();
@@ -3823,6 +3851,7 @@ function rerenderSearchResults() {
 
 $$('#searchFilterTabs .seg-tab').forEach(btn => {
   btn.onclick = () => {
+    desktopChecks.reset();
     searchFilterMode = btn.dataset.sfilter;
     $$('#searchFilterTabs .seg-tab').forEach(b => b.classList.toggle('active', b === btn));
     rerenderSearchResults();
@@ -3872,7 +3901,7 @@ $('#searchMoreBtn').onclick = async () => {
       pager.page = page;
       for (const raw of batch.tracks || []) {
         const track = normalizeTrackMeta(raw);
-        const key = mergeKeyFor(track);
+        const key = recordingGroup(pager.index,track);
         if (key.startsWith('::')) continue;
         const existing = pager.index.get(key);
         if (existing) {
@@ -4030,6 +4059,8 @@ function catalogueConnection(url,q,sources,onTrack,onDone,onFail) {
 }
 
 function runSearch(fromNav = false) {
+  songSelection.cancel();
+  desktopChecks.reset();
   const q = $('#searchInput').value.trim();
   if (!q) { resetSearchHome(false); return; }
   if (!fromNav) {
@@ -4082,7 +4113,7 @@ function runSearch(fromNav = false) {
     if (mySearchId !== activeSearchId) return;
     const t = normalizeTrackMeta(row);
     rawCount++;
-    const key = mergeKeyFor(t);
+    const key = recordingGroup(mergeMap,t);
     const existing = key && !key.startsWith('::') ? mergeMap.get(key) : null;
     if (existing) {
       mergedDuplicateCount++;
@@ -4106,7 +4137,7 @@ function runSearch(fromNav = false) {
 
     if (queueContextId === `search:${mySearchId}` && !t.is_preview && !playQueue.some(item =>
       (item.track_id && item.track_id === t.track_id) || (item.token && item.token === t.token) ||
-      (!key.startsWith('::') && mergeKeyFor(item) === key))) {
+      (!key.startsWith('::') && mergeKeyFor(item)===mergeKeyFor(t) && AttunePlayback.fitsDuration(item,t)))) {
       appendQueuedTracks([t]);
     }
   }
@@ -4487,7 +4518,7 @@ function runImportPlaylist(rawInput, src = 'auto', fromNav = false) {
           importResults.push(data);
           const idx = importResults.length - 1;
           $('#importResults').appendChild(createTrackRow(data, {
-            onPlay: () => { isRoamMode = false; startQueueFromList(importResults, idx, `import:${myImportId}`); },
+            onPlay: () => { selectDesktopTrack(importResults, idx, `import:${myImportId}`); },
           }));
           count++;
           $('#importToolbar').hidden = false;
@@ -4950,11 +4981,11 @@ function renderPlaylistRows(tracks) {
         </div>
         <div class="cg-title">${esc(t.song_name)}</div>
         <div class="cg-artist">${esc(t.singers)}</div>`;
-      card.onclick = () => { isRoamMode = false; startQueueFromList(tracks, idx, `playlist:${pid}`); };
+      card.onclick = () => { selectDesktopTrack(tracks, idx, `playlist:${pid}`); };
       card.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         openTrackMenu(t, e.clientX, e.clientY, {
-          onPlay: () => { isRoamMode = false; startQueueFromList(tracks, idx, `playlist:${pid}`); },
+          onPlay: () => { selectDesktopTrack(tracks, idx, `playlist:${pid}`); },
           onRemove: async () => {
             await fetch(`/api/playlists/${encodeURIComponent(pid)}/tracks/${encodeURIComponent(t.track_id)}`, { method: 'DELETE' });
             toast('已移出歌单');
@@ -4971,7 +5002,7 @@ function renderPlaylistRows(tracks) {
   tracks.forEach((t, idx) => {
     listEl.appendChild(createTrackRow(t, {
       playlistId: pid,
-      onPlay: () => { isRoamMode = false; startQueueFromList(tracks, idx, `playlist:${pid}`); },
+      onPlay: () => { selectDesktopTrack(tracks, idx, `playlist:${pid}`); },
       onRemove: async () => {
         await fetch(`/api/playlists/${encodeURIComponent(pid)}/tracks/${encodeURIComponent(t.track_id)}`, { method: 'DELETE' });
         toast('已移出歌单');
@@ -5613,7 +5644,7 @@ function createTrackRow(t, opts = {}) {
   const albumDisp = cleanAlbum(t.album);
   const mergedSrcs = (t._merged_sources || []).map(x => x.source_label || x.source).filter(Boolean);
   const srcHoverTip = mergedSrcs.length > 1
-    ? `可用音源：${[...new Set(mergedSrcs)].join(' / ')}`
+    ? `匹配来源：${[...new Set(mergedSrcs)].join(' / ')}`
     : `来源：${t.source_label || t.source || '全网音源'}`;
   li.title = cleanRankLabel(srcHoverTip);
 
@@ -5683,7 +5714,7 @@ function createTrackRow(t, opts = {}) {
       </div>
       ${actionsHtml}`;
   } else {
-    const platShort = cleanPlatformShort(t);
+    const platShort = opts.verified ? '已核验' : AttunePlayback.directoryOnly(t) ? '待匹配' : cleanPlatformShort(t);
     const platChip = (platShort && mode !== 'local')
       ? `<span class="tag src-plat">${esc(platShort.replace(/音乐$/, ''))}</span>`
       : '';
@@ -7463,6 +7494,31 @@ function queuedTrack(track, origin, source = track) {
   return copy;
 }
 
+function selectDesktopTrack(list,index,contextId) {
+  const row=list[index];
+  if (!row) return false;
+  const commit=result=>{
+    const next=list.slice();
+    next[index]={...row,...result};
+    isRoamMode=false;
+    startQueueFromList(next,index,contextId);
+  };
+  if (row.is_local) {commit(row);return true;}
+  return songSelection.choose(row,signal=>desktopChecks.take(row) || checkDesktopTrack(row,signal),commit);
+}
+async function checkDesktopTrack(row,signal) {
+  if (row.is_local) return row;
+  // Another search plug-in can finish while the first resolver is still
+  // running. Recheck any new token once, without replaying the old list.
+  const count=row._merged_sources?.length || 0;
+  const tier=playQuality;
+  try {return await resolveStream(row,tier,false,!!row._manualSource,false,true);}
+  catch (error) {
+    if (signal.aborted || row._manualSource || !(row._merged_sources?.length>count)) throw error;
+    return resolveStream(row,tier,false,false,false,true);
+  }
+}
+
 function startQueueFromList(list, index, contextId = null, position = 0, originalTrack = null) {
   queueContextId = contextId;
   queueOrigin = queueSource(contextId, originalTrack || list[index]);
@@ -7585,7 +7641,7 @@ async function locateCurrentPlayingInMain() {
       const ul = $('#importResults');
       ul.replaceChildren();
       importResults.forEach((tr, i) => ul.appendChild(createTrackRow(tr, {
-        onPlay: () => { isRoamMode = false; startQueueFromList(importResults, i, context); },
+        onPlay: () => { selectDesktopTrack(importResults, i, context); },
       })));
     }
     highlight($('#importResults').children[index]);
@@ -7730,6 +7786,7 @@ function renderQueue() {
 }
 
 $('#clearQueueBtn').onclick = () => {
+  songSelection.cancel();
   launch.clear();
   try { localStorage.setItem('attune_queue_cleared','1'); } catch {}
   cancelStreamChange();
@@ -8203,15 +8260,16 @@ function canUseToken(track, tier) {
     (track.requested_quality === tier && Date.now() - track._resolvedAt < 15 * 60000);
 }
 
-function resolveStream(track, tier, force = false, exact = false, low = false) {
-  const key = JSON.stringify([track.track_id, recordingKey(track), track.token, tier, force, exact]);
+function resolveStream(track, tier, force = false, exact = false, low = false, checkAudio = false) {
+  const key = JSON.stringify([track.track_id, recordingKey(track), track.token, tier, force, exact, checkAudio,
+    track._merged_sources?.map(t=>t.token).filter(Boolean)]);
   if (resolvingStreams.has(key)) return resolvingStreams.get(key);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   const task = fetch('/api/resolve', {
     priority: low ? 'low' : 'high',
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-    body: JSON.stringify({ track_id: track.track_id, playlist_id: track._playlist_id || null, track, quality: tier, force_quality: force, exact_source: exact }),
+    body: JSON.stringify({ track_id: track.track_id, playlist_id: track._playlist_id || null, track, quality: tier, force_quality: force, exact_source: exact, check_audio: checkAudio }),
   }).then(r => r.json()).then(result => {
     if (!result?.token) throw new Error(result?.error || '无法解析音源');
     return { ...result, _resolvedAt: Date.now(), _manualSource: false };
@@ -8315,6 +8373,8 @@ function finishStreamChange(ok, reason='') {
 async function setPlayQuality(tier, reloadCurrent = true) {
   if (!PLAY_QUAL_LABELS[tier]) return;
   playQuality = tier;
+  songSelection.cancel();
+  if (desktopChecks.active) {desktopChecks.reset();rerenderSearchResults();}
   localStorage.setItem('attune_play_quality', tier);
   syncPlayQualityUI();
   closeAllMenus();
@@ -8444,6 +8504,7 @@ async function ensureLiveToken(track, request) {
 }
 
 async function playAtIndex(idx,position = 0) {
+  songSelection.cancel();
   if (idx < 0 || idx >= playQueue.length) return;
   try { localStorage.removeItem('attune_queue_cleared'); } catch {}
   // Record negative quick-skip signal if user skipped previous track early (2s–18s)
@@ -8700,6 +8761,7 @@ function syncRowHighlights() {
 }
 
 $('#playBtn').onclick = () => {
+  songSelection.cancel();
   if (!currentTrack()) {
     if (playQueue.length) playAtIndex(0);
     else if ((dailyData?.tracks || []).length) startQueueFromList(dailyData.tracks, 0, `daily:${dailyData.date}:${dailySeed}`);

@@ -24,8 +24,11 @@ async function motion() {
   }
   check(rows().length===100 && rows().at(-1).querySelector('.track-rank').textContent==='100','last batch arrives');
   let choice;
-  startQueue=(list,i)=>{choice=list[i];};
+  E.resolvePlayable=async row=>({url:'https://offline.invalid/fixture',recording:row});
+  startQueue=(list,i,auto,position,stream)=>{check(stream.recording===list[i],'preflight on wrong row');choice=list[i];};
   rows()[99].click();
+  check(!choice,'old queue retained until resolution');
+  await flush();
   check(choice===tracks[99],'correct queue position after scrolling');
   switchTab('discover');
   for(const tab of ['rec','songs','rec','songs','plaza']) selectDiscoverSection(tab);

@@ -6,7 +6,7 @@ async function exercise() {
   const hub=AttuneHub;
   check(hub.catalogue.length===57 && hub.byKey.size===57,'shared sources');
   const sourceIds=hub.catalogue.map(s=>s.id);
-  check(hub.native.size===57 && hub.direct.length+hub.core.length===11 && hub.catalogue.every(s=>hub.native.has(s.key)),'native scope');
+  check(hub.native.size===57 && ['soda','itunes','opengameart','audius','jamendo'].every(k=>hub.direct.includes(k)) && hub.catalogue.every(s=>hub.native.has(s.key)),'native scope');
   check($('#hubMenu').closest('#discoverSecTabs') && !$('#hubMenu').hidden,'source selector before querying');
   const closeSheet=()=>check(window.__attuneHandleBack() && !hubSheet.open,'phone back closes the menu');
   $('#hubMenu').click();

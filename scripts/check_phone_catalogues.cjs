@@ -7,7 +7,7 @@ async function exercise(){
   const hub=AttuneHub, dirs=AttunePhoneCatalogues;
   const query='样本 & +', author='测试者', lang='春季';
   check(dirs.keys.length===27 && new Set(dirs.keys).size===27,'independent adapters');
-  check(hub.directories.length===46 && hub.catalogue.every(r=>hub.native.has(r.key)),'all native');
+  check(hub.catalogue.length===57 && hub.catalogue.every(r=>hub.native.has(r.key) && [hub.core,hub.direct,hub.directories].filter(g=>g.includes(r.key)).length===1),'all native');
   const received=[];
   const testKey='temporary_test_grant_439';
   for(const key of Object.keys(dirs.fields)){

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.3
+   Attune · 知音 Mobile Controller v4.3.4
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.3';
+let APP_VERSION = '4.3.4';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -31,6 +31,7 @@ const esc = (s) => String(s || '')
   .replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const E = window.AttuneEngine || window.LyraEngine;
+const songSelection=window.AttunePlayback.selector();
 const Native = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.AttuneNative || window.Capacitor.Plugins.LyraNative)) || null;
 const audioDirect = $('#audioDirect');
 const activeAudio = audioDirect;
@@ -854,6 +855,10 @@ function enterPage(node, direction, start, duration=230) {
 let playerOrigin='discover';
 $('#playerCollapseBtn').onclick=()=>switchTab(playerOrigin);
 function switchTab(tab) {
+  if (tab!==activeTab) {
+    songSelection.cancel();
+    if (activeTab==='discover' && phoneChecks.active) {phoneChecks.cancel();renderSearchList();}
+  }
   if (!tabOrder.includes(tab)) tab = 'player';
   const previous = activeTab;
   if (tab==='player' && previous!=='player' && searchOrigin!=='player') playerOrigin=previous;
@@ -1568,7 +1573,7 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
   // contribute a better ID to an unchanged row. Rebind actions to that row
   // without restarting its image load or changing the scroll position.
   const signature=t=>JSON.stringify([t.id,t.song_name,t.singers,t.album,t.duration,t.source,
-    t.sourceLabel,t.cover_url,!!t.localUri,downloaded.has(trackKey(t))]);
+    t.sourceLabel,t.cover_url,!!t.localUri,streaming && phoneChecks.active,AttunePlayback.directoryOnly(t),downloaded.has(trackKey(t))]);
   if (streaming) {
     const keep=new Map();
     for (const row of [...ul.children]) {
@@ -1579,7 +1584,7 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
     while (index<until) {
       const i=index++, t=tracks[i], key=signature(t);
       let row=keep.get(key);
-      const opts={downloaded,onPlay:()=>play(i)};
+      const opts={downloaded,verified:phoneChecks.active,onPlay:()=>play(i)};
       if (row) {
         keep.delete(key);
         bindTrackActions(row,t,opts);
@@ -1599,7 +1604,7 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
     while (index<until) {
       const i=index++;
       const rank = ranked ? Number(tracks[i].rank) || i+1 : 0;
-      const row=createRow(tracks[i],{downloaded,rank,onPlay:()=>play(i)});
+      const row=createRow(tracks[i],{downloaded,rank,verified:streaming && phoneChecks.active,onPlay:()=>play(i)});
       if (streaming) row.resultKey=signature(tracks[i]);
       frag.appendChild(row);
     }
@@ -1632,7 +1637,7 @@ function createRow(t, opts = {}) {
   li.dataset.tk = trackKey(t);
   const done = opts.downloaded?.has(li.dataset.tk) ?? isDownloaded(t);
   const covHtml = mobCoverImage(t.cover_url,true);
-  const srcBadge = cleanMobSourceBadge(t);
+  const srcBadge = opts.verified ? '已核验' : AttunePlayback.directoryOnly(t) ? '待匹配' : cleanMobSourceBadge(t);
   const subParts = [t.singers, t.album && t.album !== '单曲' ? t.album : '', t.duration && t.duration !== '—' ? t.duration : ''].filter(Boolean);
   li.innerHTML = `
     ${opts.rank ? `<span class="track-rank${opts.rank <= 3 ? ' podium' : ''}" aria-label="第 ${opts.rank} 名">${String(opts.rank).padStart(2, '0')}</span>` : ''}
@@ -1921,7 +1926,7 @@ function renderChartTracks(list) {
   // Give the first three songs their own covers. Keep the real order and
   // playback indices, even when selecting from the list below the covers.
   const lead = activeChart === 'taste' && list?.length >= 6 ? 3 : 0;
-  const play = idx => { startQueue(list, idx, true); switchTab('player'); };
+  const play = idx => selectPhoneTrack(list,idx);
   picks.hidden = !lead;
   picks.replaceChildren();
   for (let i=0; i<lead; i++) {
@@ -2151,6 +2156,7 @@ async function publicTracks(meta) {
   return (await publicPlaylist(meta)).tracks;
 }
 async function openPublicPlaylist(meta) {
+  songSelection.cancel();
   if (!meta) return;
   const request = ++detailRequest;
   const find=$('#plTrackFind'), refresh=$('#plDetailRefreshBtn');
@@ -2184,7 +2190,7 @@ async function openPublicPlaylist(meta) {
     const amount=partial && total>tracks.length ? tracks.length+' / '+total : tracks.length;
     $('#plDetailSub').textContent=label+' · '+amount+' 首'+(first ? ' · 正在补全' : partial ? ' · 部分可用' : '');
     refresh.disabled=first;
-    searchableTracks(ul,find,tracks,i=>playPublicList(state,i),String(request));
+    searchableTracks(ul,find,tracks,i=>playPublicList(state,i,true),String(request));
     if (top>0) ul.scrollTop=top;
   }
   try {
@@ -2223,15 +2229,17 @@ async function openPublicPlaylist(meta) {
     if (request===detailRequest) retryRows(ul,'暂时无法打开歌单',()=>openPublicPlaylist(meta));
   }
 }
-function playPublicList(state,index) {
+function playPublicList(state,index,single=false) {
   if (!state?.tracks.length) return;
+  const opened=()=>{state.started=queue;closePlDetailSheet();};
+  if (single) return selectPhoneTrack(state.tracks,index,opened);
   startQueue(state.tracks,index,true);
-  state.started=queue;
-  closePlDetailSheet();
+  opened();
   switchTab('player');
 }
 
 function closePlDetailSheet() {
+  songSelection.cancel();
   stopTrackList($('#plDetailList'));
   ++detailRequest;
   $('#plTrackFind').oninput=$('#plDetailRefreshBtn').onclick=null;
@@ -2419,7 +2427,7 @@ function openDirectories() {
   const groups=$('#hubGroups');
   groups.replaceChildren();
   const categories=[
-    ['直接播放','自动比较可用音质',s=>sourceHub.core.includes(s.key) || sourceHub.direct.includes(s.key)],
+    ['音频候选','逐首核验，优先匹配所选音质',s=>sourceHub.core.includes(s.key) || sourceHub.direct.includes(s.key)],
     ['国内目录','按歌名找可播版本',s=>sourceHub.directories.includes(s.key) && s.group.startsWith('cn_')],
     ['海外目录','部分平台需要授权',s=>sourceHub.directories.includes(s.key) && s.group==='global'],
     ['播客与有声读物','目录搜索',s=>sourceHub.directories.includes(s.key) && s.group==='audio'],
@@ -2487,7 +2495,13 @@ async function federatedSearch(q,mode,onBatch,page=1) {
   return combined();
 }
 
+const phoneChecks=AttunePlayback.checks({
+  rows:phoneSearchRows,resolve:checkPhoneTrack,render:renderSearchList,tier:()=>mobPlayQual,
+});
 function getVisibleSearch() {
+  return phoneChecks.visible(phoneSearchRows());
+}
+function phoneSearchRows() {
   const rows=showPreviews ? searchRaw : searchRaw.filter(t=>!t.is_preview);
   if (!onlyLossless) return rows;
   const tagged=t=>t.lossless || ['hires','lossless'].includes(t.quality_tier);
@@ -2501,24 +2515,25 @@ function renderSearchList() {
   $('#searchLossless').setAttribute('aria-pressed',String(onlyLossless));
   const pvCount = searchRaw.filter(t => t.is_preview).length;
   const pvBtn = $('#togglePreviewBtn');
-  if (pvCount > 0) {
+  if (pvCount > 0 && !phoneChecks.active) {
     pvBtn.hidden = false;
     pvBtn.textContent = showPreviews ? `隐藏 ${pvCount} 首片段` : `已折叠 ${pvCount} 首彩铃`;
   } else { pvBtn.hidden = true; }
   const list = getVisibleSearch();
-  $('#searchCountTag').textContent = `共 ${list.length} 首`;
+  phoneChecks.update();
+  $('#searchCountTag').textContent = phoneChecks.active ? phoneChecks.message() : '共 '+list.length+' 首';
   $('#searchPlayAllBtn').disabled = !list.length;
   const ul = $('#searchList');
   if (!list.length) {
     stopTrackList(ul);
     ul.innerHTML='<li class="empty-box"></li>';
-    ul.firstChild.textContent=onlyLossless && searchRaw.length ? '暂未找到标注无损的版本，点「仅无损」查看全部' : '未找到匹配歌曲，可切换到「歌单」试试';
+    ul.firstChild.textContent=phoneChecks.active ? phoneChecks.empty() : onlyLossless && searchRaw.length ? '暂未找到标注无损的版本，点「仅无损」查看全部' : '未找到匹配歌曲，可切换到「歌单」试试';
     return;
   }
-  showTrackList(ul,list,i=>{startQueue(list,i,true);switchTab('player');},false,true);
+  showTrackList(ul,list,i=>selectPhoneTrack(list,i),false,true);
 }
 $('#togglePreviewBtn').onclick = () => { previewChoice=showPreviews=!showPreviews; renderSearchList(); };
-$('#searchLossless').onclick = () => { onlyLossless=!onlyLossless;renderSearchList(); };
+$('#searchLossless').onclick = () => { phoneChecks.reset();onlyLossless=!onlyLossless;renderSearchList(); };
 $('#searchPlayAllBtn').onclick = () => {
   const list = getVisibleSearch();
   if (list.length) { startQueue(list, 0, true); switchTab('player'); }
@@ -2602,10 +2617,10 @@ function joinSearchRows(library,results) {
       used.add(index);
       const hit=results[index];
       // Preserve a local provider as a fallback for the same cut only.
-      const extras=E.sameRecording(row,hit) ? [row,...(row._alts || [])] : [];
+      const extras=!row._syncTitle && E.sameRecording(row,hit) ? [row,...(row._alts || [])] : [];
       const variants=[...(hit._alts || [hit])];
       for (const other of extras) {
-        if (!other.id || variants.some(t=>t.id===other.id)) continue;
+        if (other._syncTitle || !other.id || variants.some(t=>t.id===other.id)) continue;
         const {_alts,...alt}=other;
         variants.push(alt);
       }
@@ -2616,6 +2631,8 @@ function joinSearchRows(library,results) {
 }
 
 async function runSongSearch(q) {
+  songSelection.cancel();
+  phoneChecks.reset();
   mobileSongPage = 1;
   mobileSongKeyword = q;
   mobileSongMore.hidden = true;
@@ -2637,7 +2654,7 @@ async function runSongSearch(q) {
     if (loading && !searchRaw.length) return;
     showPreviews = previewChoice ?? (searchRaw.length > 0 && !searchRaw.some(t => !t.is_preview));
     renderSearchList();
-    if (loading) $('#searchCountTag').textContent += ' · 继续搜索中';
+    if (loading && !phoneChecks.active) $('#searchCountTag').textContent += ' · 继续搜索中';
     if (!loading && mode==='soda' && !searchRaw.length) {
       $('#searchList').innerHTML='<li class="empty-box">可从「发现 → 歌单 → 汽水 / 抖音」浏览，或导入公开分享链接。</li>';
     } else if (!loading && !searchRaw.length && mode!=='all' && sourceHub.needsGrant(mode)) {
@@ -2923,7 +2940,7 @@ function renderLibrary() {
     $('#libPlayAllBtn').onclick = () => toast('列表暂无歌曲');
     return;
   }
-  const play=idx=>{startQueue(tracks,idx,true);switchTab('player');};
+  const play=idx=>selectPhoneTrack(tracks,idx);
   if (tracks.length>8) searchableTracks(ul,$('#libTrackFind'),tracks,play,activeLibTab+':'+openedCustomPlId);
   else showTrackList(ul,tracks,play);
   $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); switchTab('player'); };
@@ -3406,6 +3423,8 @@ function setMobPlayQual(tier) {
   if (!['standard', 'high', 'lossless', 'hires'].includes(tier)) return;
   if (tier !== mobPlayQual) { discardNextAudio(); scheduleNextAudio(); }
   mobPlayQual = tier;
+  songSelection.cancel();
+  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();}
   localStorage.setItem('attune_mob_play_qual', tier);
   syncMobPlayQualUI();
   $('#mobPlayQualModal').hidden = true;
@@ -3926,9 +3945,41 @@ function persistQueueSnapshot() {
   });
 }
 
-function startQueue(list, idx = 0, autoPlay = true, position = 0) {
+// Resolve the selected item while keeping the current queue, playback and
+// lock-screen controls intact. Pass the winning stream once, outside the
+// persisted queue. A second tap or a route change revokes the first intent.
+async function selectPhoneTrack(list,idx,opened) {
+  const t=list[idx];
+  if (!t) return false;
+  const commit=stream=>{
+    const index=list[idx]===t ? idx : list.indexOf(t);
+    if (index<0) return;
+    startQueue(list,index,true,0,stream);
+    opened?.();
+    switchTab('player');
+  };
+  if (t.localUri || deviceDownloadFor(t)) {commit(null);return true;}
+  return songSelection.choose(t,signal=>phoneChecks.take(t) || checkPhoneTrack(t,signal),commit);
+}
+async function checkPhoneTrack(t,signal) {
+  const local=localStream(deviceDownloadFor(t) || t);
+  if (local) return local;
+  const quality=mobPlayQual;
+  const offline=navigator.onLine===false;
+  const cached=await findOfflineAudio(t,offline);
+  if (signal.aborted) throw new DOMException('已取消','AbortError');
+  if (cached) return cached;
+  if (offline) throw Object.assign(Error('offline'),{code:'NETWORK'});
+  const prepared=nextAddresses.find(slot=>slot.tier===quality && slot.stream &&
+    freshAddress(slot) && sameQueueRecording(slot.track,t));
+  const options={quality,signal};
+  const stream=prepared?.stream || await resolveWithDesktop(t,options,opts=>E.resolvePlayable(t,opts));
+  if (stream?.unverified) await E.confirmMedia(stream,t,signal);
+  return stream;
+}
+function startQueue(list, idx = 0, autoPlay = true, position = 0, selectedStream = null) {
   queue = (list || []).map(t => ({ ...E.mobileRecording(t) }));
-  playAt(idx, autoPlay, position);
+  playAt(idx, autoPlay, position, null, null, selectedStream);
 }
 
 function localStream(track) {
@@ -4018,6 +4069,7 @@ function cancelAutoAdvance() {
   reconnectSong=null;
 }
 function pauseListening() {
+  songSelection.cancel();
   handoffRevision++;
   interruptedOnPause=null;
   cancelAutoAdvance();
@@ -4089,7 +4141,8 @@ function failedCandidate(stream,prior,{clipped,transport,manual,interrupted}) {
     attempts:(prior?.attempts || 0)+1,started:prior?.started || Date.now()};
 }
 
-async function playAt(idx, autoPlay = true, position = 0, failedStream = null, chain = null) {
+async function playAt(idx, autoPlay = true, position = 0, failedStream = null, chain = null, selectedStream = null) {
+  songSelection.cancel();
   if (idx < 0 || idx >= queue.length) return;
   cancelAutoAdvance();
   const backup=failedStream && takeStandby(currentStream);
@@ -4128,7 +4181,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
   mobTrackStartedAt = Date.now();
   const reqId = ++playReq;
   const t = queue[idx];
-  pendingRecording=autoPlay && !failedStream ? preparedRecording(t) : null;
+  pendingRecording=autoPlay && !failedStream ? selectedStream?.recording || preparedRecording(t) : null;
   const freshLookup=autoPlay && t._syncTitle && !t.localUri;
   if (freshLookup && !pendingRecording) pendingRecording=failureChain.manual || t;
   delete t._resolvedSource;
@@ -4171,7 +4224,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     if (lyricRecording!==lyricRecordingKey(recording)) loadLyrics(recording,reqId);
     if (!$('#fullCommentsOverlay').hidden) refreshCommentPage();
   };
-  let stream = null, ticket = null;
+  let stream = selectedStream, ticket = null;
   try {
     // A recording previously downloaded to this device remains playable
     // without a connection. Never promote an arbitrary URI from a shared list.
@@ -4182,12 +4235,12 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     const local = localStream(saved || t);
     const reusable=!failedStream && recentAudio.some(r=>r.tier===mobPlayQual &&
       (sameQueueRecording(row,r.track) || sameSavedRecording(row,r.stream.recording)));
-    if (!local && (rescue || reusable)) {
+    if (!stream && !local && (rescue || reusable)) {
       stream=await findOfflineAudio(row,rescue,failedStream);
       if (!active()) return;
       if (offline && !stream) throw Object.assign(new Error('网络未连接'),{code:'NETWORK'});
     }
-    ticket=backup || (!failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null);
+    ticket=backup || (!stream && !failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null);
     if (backup) job.signal.addEventListener('abort',ticket.release,{once:true});
     if (!active()) return;
     if (!stream && !local && ticket?.join) {
@@ -4374,6 +4427,8 @@ async function checkPlaybackRoute(event) {
   if (route) lastRoute=route;
   if (!changed && !online) return;
   const changedTo=++networkRevision;
+  songSelection.cancel();
+  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();}
   E.resetPhoneSearch();
   deskLink=null;
   refreshSourcePairing();
@@ -4613,6 +4668,7 @@ function syncPlayButtons(playing) {
 }
 
 function togglePlayPause() {
+  songSelection.cancel();
   handoffRevision++;
   if (advanceTimer) {
     pauseListening();

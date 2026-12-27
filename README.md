@@ -7,16 +7,16 @@
 
 ## 安装与升级
 
-本页为 **4.3.3 预发布版**。想保留手机上的正式版和数据，可另装 [Android 独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android-FieldTest.apk)。测试入口在「我的 → 移动网络连播测试」。
+**4.3.4 正式版**。日常使用下载表格里的安装包。如需单独测试移动网络，可另装 [Android 独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Android-FieldTest.apk)。测试入口在「我的 → 移动网络连播测试」。
 
-| 设备 | 下载 4.3.3 | GitHub 慢时 | 安装 |
+| 设备 | 下载 4.3.4 | GitHub 慢时 | 安装 |
 | --- | --- | --- | --- |
-| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
-| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
-| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
+| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
+| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
+| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
 
-备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.3) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
+备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.4) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
 
 <details>
 <summary><strong>Mac 第一次打开提示“无法验证开发者”怎么办？</strong></summary>

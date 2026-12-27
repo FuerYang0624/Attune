@@ -65,7 +65,12 @@ async function catalogue() {
   const kw=await E.fetchKuwoPlaylist('12');
   check(kw.tracks[0].rid==='27','Kuwo mobile detail ids');
   slow=true;
-  startQueue=(tracks,index)=>{opened=index;queue=tracks.map(t=>({...t}));qIdx=index;};
+  let releaseAudio;
+  E.resolvePlayable=row=>new Promise(done=>{releaseAudio=()=>done({url:'https://offline.invalid/fixture',recording:row});});
+  startQueue=(tracks,index,auto,position,stream)=>{
+    if (stream) check(stream.recording===tracks[index],'wrong stream passed to player');
+    opened=index;queue=tracks.map(t=>({...t}));qIdx=index;
+  };
   scheduleNextAudio=()=>{};
   const meta={platform:'migu',id:'migu:41',title:'分页样本'};
   const pending=openPublicPlaylist(meta);
@@ -73,6 +78,10 @@ async function catalogue() {
   check(releasePage && $('#plDetailSaveBtn').disabled && !$('#plDetailPlayAllBtn').disabled,
     'first page is playable, cannot save a truncated playlist');
   $$('#plDetailList .t-row')[2].click();
+  await flush();
+  check(opened!==2 && releaseAudio,'hold original queue during resolution');
+  releaseAudio();
+  await flush();
   check(opened===2 && queue.length===50,'start before all pages finish');
   const playing=queue[2];
   releasePage();
@@ -109,6 +118,9 @@ async function catalogue() {
   check(!$('#plDetailRefreshBtn').disabled && $$('#plDetailList .t-row').length===1 && input.value==='歌手13 样例',
     'a failed refresh preserves the filter and rows');
   $('#plDetailList .t-row').click();
+  await flush();
+  releaseAudio();
+  await flush();
   check(opened===13 && queue.length===21,'play matched row at original position with the original queue');
   await openPublicPlaylist(card);
   check(!input.value && detailRequests===3,'incomplete pages are retried and a new list opens unfiltered');
