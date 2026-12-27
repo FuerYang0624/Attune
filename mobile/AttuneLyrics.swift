@@ -3,7 +3,7 @@
 public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AttuneLyrics"
     public let jsName = "AttuneLyrics"
-    public let pluginMethods = [
+    public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setLyricsAwake", returnType: CAPPluginReturnPromise)
     ]
 
