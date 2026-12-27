@@ -1,0 +1,83 @@
+/* Settings details use the same accent strokes as the directory. */
+.subpage-overlay .pref-name {
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.subpage-overlay .pref-name .sf {
+  flex:none;
+  width:20px;
+  height:20px;
+  stroke-width:1.7;
+}
+.subpage-overlay .set-row .pref-name + small {padding-inline-start:29px}
+#mobileAudioSettings .launch-setting {cursor:pointer;touch-action:manipulation}
+#mobileAudioSettings .launch-setting + .set-row {border-top:1px solid var(--line)}
+#settingsOverlay #mobileAudioSettings .seg-mini button,
+#settingsOverlay #mobDeskLrcCard .seg-mini button,
+#settingsOverlay #mobDeskLrcCard .set-slider,
+#settingsOverlay .tone-tabs button,
+#settingsOverlay #mobDeskLrcCard .btn-sm,
+#settingsOverlay .btn-sm,
+#settingsOverlay .set-row .btn-sm,
+#syncSubOverlay :is(button,.inline-form input),
+.mine-top-icons .top-circle-btn, .create-selector button,
+.gm-actions .btn-sm {min-height:44px}
+#settingsOverlay .tone-tabs button {min-width:44px}
+#mineSearchBtn {width:44px}
+#addToPlNewBtn {display:inline-flex;align-items:center;gap:4px}
+#addToPlNewBtn .sf {width:17px;height:17px}
+#mobDeskLrcCard .lrc-range {padding-block:10px}
+#mobDeskLrcCard .lrc-range strong {min-width:0}
+#mobDeskLrcCard .lrc-range small {margin-top:0}
+
+/* A 24 px sample in a 44 px hit area. Selection also has a visible outline. */
+#mobDeskLrcColors {
+  flex:1 0 100%;
+  max-width:340px;
+  gap:0;
+  justify-content:space-between;
+}
+#mobDeskLrcColors .sw-dot {
+  position:relative;
+  flex:0 1 44px;
+  height:44px;
+  padding:10px;
+  background-clip:content-box;
+  transform:none;
+  border:0;
+}
+#mobDeskLrcColors .sw-dot::before {
+  content:"";
+  position:absolute;
+  inset:10px;
+  border-radius:50%;
+  border:1px solid var(--line-2);
+}
+#mobDeskLrcColors .sw-dot.active::before {outline:2px solid var(--text);outline-offset:3px}
+#syncSubScanBtn, .handoff-grid button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+}
+#syncSubScanBtn .sf, .handoff-grid .sf {width:18px;height:18px;stroke-width:1.8}
+#syncSubOverlay .card-head {flex-wrap:wrap}
+#syncSubOverlay .backup-setting {margin-top:14px;flex-wrap:wrap;row-gap:12px}
+#syncSubOverlay .backup-setting > div:last-child {flex:1}
+#syncSubOverlay .backup-setting .btn-sm {flex:1;white-space:nowrap}
+#syncSubOverlay :is(button,input):focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+
+/* Keep icon and action text aligned when toggling a setting in the sheet. */
+#playerMoreModal .pmore-btn .sf {stroke-width:1.8}
+#playerMoreModal .pmore-btn:nth-child(n+3) .sf {color:var(--accent)}
+#playerMoreModal .pmore-btn span {font-variant-numeric:tabular-nums}
+@media(max-width:359px) {
+  #playerMoreModal .pmore-btn {font-size:12px;gap:4px;padding-inline:2px}
+  .subpage-overlay .pref-name {gap:6px}
+  .subpage-overlay .set-row .pref-name + small {padding-inline-start:0}
+  #settingsOverlay .tone-tabs button {padding-inline:6px}
+}

@@ -3413,7 +3413,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.0.1') {
+  async function checkAppUpdate(currentVersion = '4.0.2') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');

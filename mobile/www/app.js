@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.0.1
+   Attune · 知音 Mobile Controller v4.0.2
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.0.1';
+let APP_VERSION = '4.0.2';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -205,7 +205,7 @@ const discoveryCache = (() => {
 const staleCharts = new Set();
 
 let activeLibTab = 'playlists'; // Default '我的' opens My Playlists directory!
-let openedCustomPlId = '';
+let openedCustomPlId = '', playlistScroll = 0;
 let pendingAddTrack = null;
 let activePlazaData = null;
 
@@ -570,7 +570,7 @@ function renderDeskLrcControls() {
     $('#flDeskLrcBtn').classList.toggle('on', deskLrc.enabled);
     $('#flDeskLrcBtn').textContent = deskLrc.enabled ? '桌面歌词 · 开' : '桌面歌词';
   }
-  if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn').textContent = deskLrc.enabled ? '桌面歌词 · 开' : '桌面歌词 · 关';
+  if ($('#pmoreDeskLrcBtn')) $('#pmoreDeskLrcBtn span').textContent = deskLrc.enabled ? '桌面歌词 · 开' : '桌面歌词 · 关';
   if ($('#npDeskLrcLockBtn')) {
     $('#npDeskLrcLockBtn').hidden = !deskLrc.enabled;
     $('#npDeskLrcLockBtn').setAttribute('aria-label', deskLrc.locked ? '解锁桌面歌词' : '锁定桌面歌词');
@@ -602,7 +602,11 @@ function renderDeskLrcControls() {
   $('#samplePrev').hidden = !deskLrc.tripleLine;
   $('#sampleNext').hidden = !deskLrc.doubleLine;
   styleOverlayRows($('#mobDeskSample'),$('#samplePrev'),$('#sampleMain'),$('#sampleNext'));
-  $$('#mobDeskLrcColors .sw-dot').forEach(d => d.classList.toggle('active', d.dataset.col === deskLrc.color));
+  $$('#mobDeskLrcColors .sw-dot').forEach(d => {
+    const active = d.dataset.col === deskLrc.color;
+    d.classList.toggle('active', active);
+    d.setAttribute('aria-pressed', String(active));
+  });
 }
 
 async function pushDeskLrcState() {
@@ -758,18 +762,51 @@ $$('#mobDeskLrcColors .sw-dot').forEach(d => { d.onclick = () => { deskLrc.color
 renderDeskLrcControls();
 
 // ---------------- Navigation & Android back ----------------
+// Keep motion interruptible. The new page takes input immediately, even
+// when the previous animation has not finished yet.
+const transitions = new WeakMap();
+const tabOrder = ['discover','player','library'];
+const discoverOrder = ['rec','songs','plaza'];
+function cancelEntrance(node) {
+  transitions.get(node)?.cancel();
+  transitions.delete(node);
+}
+function enterPage(node, direction, start, duration=230) {
+  cancelEntrance(node);
+  if (quietMotion.matches || !node.animate || (!direction && !start)) return;
+  const distance = node.id==='discoverHomeArea' ? 12 : 34;
+  const motion = node.animate([
+    {transform:start || 'translate3d('+(direction*distance)+'px,0,0) scale(.986)',opacity:start ? 1 : .78},
+    {transform:'translate3d(0,0,0) scale(1)',opacity:1}
+  ],{duration,easing:'cubic-bezier(.2,.78,.2,1)'});
+  transitions.set(node,motion);
+  motion.onfinish=()=>{ if (transitions.get(node)===motion) transitions.delete(node); };
+}
 let playerOrigin='discover';
 $('#playerCollapseBtn').onclick=()=>switchTab(playerOrigin);
 function switchTab(tab) {
-  if (!['discover', 'player', 'library'].includes(tab)) tab = 'player';
-  if (tab==='player' && activeTab!=='player') playerOrigin=activeTab;
-  if (tab !== 'player' && listenPage) showListenPage(0);
+  if (!tabOrder.includes(tab)) tab = 'player';
+  const previous = activeTab;
+  if (tab==='player' && previous!=='player' && searchOrigin!=='player') playerOrigin=previous;
+  if (tab!=='discover') {
+    searchOrigin='';
+    $('#searchInput').blur();
+  }
+  if (tab!=='player') {
+    clearSlide();
+    if (listenPage) showListenPage(0);
+    pageMotion?.cancel();
+  }
   activeTab = tab;
   if (tab==='player' && !activeAudio.paused) startMobKaraokeLoop();
   document.body.setAttribute('data-active-tab', tab);
-  $$('.tab-view').forEach(v => v.classList.remove('active'));
   const map = { discover: '#viewDiscover', player: '#viewPlayer', library: '#viewLibrary' };
-  if ($(map[tab])) $(map[tab]).classList.add('active');
+  if (previous!==tab) {
+    cancelEntrance($(map[previous]));
+    $(map[previous]).classList.remove('active');
+    enterPage($(map[tab]),Math.sign(tabOrder.indexOf(tab)-tabOrder.indexOf(previous)));
+  }
+  $(map[tab]).classList.add('active');
   $('#stbDiscover').classList.toggle('active', tab === 'discover');
   $('#stbMine').classList.toggle('active', tab === 'library');
   syncMobilePlayLabel();
@@ -794,6 +831,7 @@ $('#stbNext').onclick = () => animateSwipeTransition('next', () => playNext(fals
 $('#stbDiscover').onclick = () => {
   searchOrigin = '';
   if (activeTab === 'discover') {
+    $('#searchInput').blur();
     clearSearch(false);
     selectDiscoverSection('rec');
   } else switchTab('discover');
@@ -850,10 +888,7 @@ function showSettingsPage(page = '') {
   settingsBody.scrollTop = page ? 0 : settingsScroll;
   const returnTo = !page && previous && settingsIndex.querySelector('[data-pref="' + previous + '"]');
   (returnTo || heading).focus({preventScroll:true});
-  if (page !== previous && !quietMotion.matches) {
-    settingsBody.animate?.([{transform:'translateX('+(page?14:-14)+'px)',opacity:.72}, {transform:'none',opacity:1}],
-      {duration:155,easing:'cubic-bezier(.22,.75,.24,1)'});
-  }
+  if (page !== previous) enterPage(settingsBody,page ? 1 : -1);
 }
 function openSettingsOverlay(page = '') {
   if (settings.hidden) {
@@ -861,11 +896,13 @@ function openSettingsOverlay(page = '') {
     settingsScroll = 0;
     settingsBody.scrollTop = 0;
     settings.hidden = false;
+    if (!page) enterPage(settingsBody,1);
   }
   showSettingsPage(page);
   syncVersionBadges();
 }
 function closeSettingsOverlay() {
+  cancelEntrance(settingsBody);
   settings.hidden = true;
   $('.net-test').open = false;
   settingsPage = '';
@@ -880,10 +917,15 @@ function openSyncSubPage() {
   settings.inert = true;
   $('#syncSubOverlay').hidden = false;
   $('#syncSubOverlay .spg-body').scrollTop = 0;
+  enterPage($('#syncSubOverlay .spg-body'),1);
   $('#syncSubOverlay h2').focus({preventScroll:true});
   syncVersionBadges();
 }
 function closeSyncSubPage() {
+  // A pending desktop response must not replace playback after leaving.
+  handoffRevision++;
+  cancelEntrance($('#syncSubOverlay .spg-body'));
+  if (!settings.hidden) enterPage(settingsBody,-1);
   $('#syncSubOverlay').hidden = true;
   settings.inert = false;
   $(settings.hidden ? '#playerDesktopBtn' : '#openSyncSubPageBtn').focus({preventScroll:true});
@@ -949,7 +991,7 @@ function settleSlide(commit) {
   const end=(commit ? to : from)===0 ? slide.side*innerWidth : 0;
   if (!layer.animate || quietMotion.matches || Math.abs(end-x)<1) return clearSlide();
   for (const view of listenViews.slice(1)) view.inert=view.hidden;
-  const timing={duration:120+Math.abs(end-x)/innerWidth*120,easing:'cubic-bezier(.22,.76,.18,1)',fill:'both'};
+  const timing={duration:105+Math.abs(end-x)/innerWidth*145,easing:'cubic-bezier(.2,.78,.2,1)',fill:'both'};
   slide.depth=slide.under.animate([{transform:slide.under.style.transform},
     {transform:underTransform(slide.side,end===0 ? 1 : 0)}],timing);
   const animation=slide.motion=layer.animate(
@@ -1004,7 +1046,7 @@ function showListenPage(index,sliding=false) {
   lyrics.hidden = index !== 1;
   comments.hidden = index !== 2;
   stage.inert = $('#tabbar').inert = index !== 0;
-  $('#flToolsStrip').hidden = true;
+  setLyricTools(false);
   // Reuse the decoded image in the same place on both pages. No second
   // artwork request when opening comments over a slow connection.
   if (index) $(index===1 ? '.fl-song-chip' : '.fc-top').prepend($('#flCoverImg'));
@@ -1063,7 +1105,12 @@ for (const el of [$('#npArtBox'), $('#npLiveLrc'), $('#openAnalyticsCard')]) {
   });
 }
 $('#flCloseBtn').onclick = closeFullLyrics;
-$('#flToolsBtn').onclick = () => { $('#flToolsStrip').hidden = !$('#flToolsStrip').hidden; };
+function setLyricTools(open) {
+  $('#flToolsStrip').hidden = !open;
+  $('#flToolsBtn').setAttribute('aria-expanded',String(open));
+}
+$('#flToolsBtn').onclick = () => setLyricTools($('#flToolsStrip').hidden);
+setLyricTools(false);
 $('#flPlayBtn').onclick = togglePlayPause;
 $('#flSwitchSrcBtn').onclick = () => openMobSwitchSourceModal();
 $('#flOpenCmtBtn').onclick = openFullComments;
@@ -1073,20 +1120,21 @@ $('#flDlBtn').onclick = () => downloadMobileTrack(curTrack(), $('#flDlBtn'));
 $('#fcCloseBtn').onclick = closeFullComments;
 
 let lastBackPressAt = 0;
-window.__attuneHandleBack = window.__lyraHandleBack = function () {
+function unwindPage() {
   if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
-  if (carCockpitOpen) { setCarMode(false); return true; }
   if (!$('#importPlModal').hidden) { closeLinkImport(); return true; }
   const modals = ['#analyticsModal', '#playerMoreModal', '#mobAltSrcModal', '#mobPlayQualModal', '#mobDlQualModal', '#mobCoffeeModal', '#newPlModal', '#addToPlModal'];
   for (const m of modals) {
     if ($(m) && !$(m).hidden) { $(m).hidden = true; return true; }
   }
+  if (carCockpitOpen) { setCarMode(false); return true; }
   if ($('#plDetailSheet').classList.contains('open')) { closePlDetailSheet(); return true; }
   if ($('#queueSheet').classList.contains('open')) { closeQueueSheet(); return true; }
   if (!$('#syncSubOverlay').hidden) { closeSyncSubPage(); return true; }
   if (!settings.hidden) { backFromSettings(); return true; }
   if (!$('#fullCommentsOverlay').hidden) { closeFullComments(); return true; }
+  if (!$('#flToolsStrip').hidden) { setLyricTools(false); $('#flToolsBtn').focus({preventScroll:true}); return true; }
   if (!$('#fullLyricsOverlay').hidden) { closeFullLyrics(); return true; }
   if (activeTab === 'discover') {
     if (playlistQuery || !$('#searchResultsArea').hidden || searchOrigin) {
@@ -1102,7 +1150,7 @@ window.__attuneHandleBack = window.__lyraHandleBack = function () {
     if (discoverSection !== 'rec') { selectDiscoverSection('rec'); return true; }
   }
   if (activeTab === 'library' && openedCustomPlId) {
-    openedCustomPlId = ''; renderLibrary(); return true;
+    returnToPlaylists(); return true;
   }
   if (activeTab === 'library' && activeLibTab !== 'playlists') {
     switchLibTab('playlists'); return true;
@@ -1110,6 +1158,11 @@ window.__attuneHandleBack = window.__lyraHandleBack = function () {
   if (activeTab !== 'player') {
     switchTab('player'); return true;
   }
+  return false;
+}
+document.addEventListener('pointerdown',()=>{ lastBackPressAt=0; },{capture:true,passive:true});
+window.__attuneHandleBack = window.__lyraHandleBack = function () {
+  if (unwindPage()) { lastBackPressAt=0; return true; }
   const now = Date.now();
   if (now - lastBackPressAt < 2200) {
     lastBackPressAt = 0;
@@ -1131,7 +1184,11 @@ let pendingMobDl = null;
 const MOB_QUAL_LBL = { standard: '标准', high: '极高', lossless: '无损', hires: 'Hi-Res' };
 
 function syncMobDlQualUI() {
-  $$('#mobDlQualSeg [data-mdlq]').forEach(b => b.classList.toggle('active', b.dataset.mdlq === mobDlQuality));
+  $$('#mobDlQualSeg [data-mdlq]').forEach(b => {
+    const active = b.dataset.mdlq === mobDlQuality;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
 }
 syncMobDlQualUI();
 $$('#mobDlQualSeg [data-mdlq]').forEach(b => {
@@ -1394,7 +1451,7 @@ function stopTrackList(ul) {
   trackObservers.get(ul)?.disconnect();
   trackObservers.delete(ul);
 }
-function showTrackList(ul,tracks,play) {
+function showTrackList(ul,tracks,play,ranked=false) {
   stopTrackList(ul);
   const downloaded = new Set(store.downloads.map(trackKey));
   const end = document.createElement('li');
@@ -1407,7 +1464,8 @@ function showTrackList(ul,tracks,play) {
     const until = Math.min(index+limit,tracks.length);
     while (index<until) {
       const i=index++;
-      frag.appendChild(createRow(tracks[i],{downloaded,onPlay:()=>play(i)}));
+      const rank = ranked ? Number(tracks[i].rank) || i+1 : 0;
+      frag.appendChild(createRow(tracks[i],{downloaded,rank,onPlay:()=>play(i)}));
     }
     end.before(frag);
     if (index===tracks.length) {
@@ -1464,9 +1522,10 @@ function createRow(t, opts = {}) {
 function syncFavUI() {
   const cur = curTrack();
   const liked = isFav(cur);
-  if ($('#npFavBtn')) $('#npFavBtn').classList.toggle('on', liked);
-  if ($('#flFavBtn')) $('#flFavBtn').classList.toggle('on', liked);
-  if ($('#carFavBtn')) $('#carFavBtn').classList.toggle('on', liked);
+  for (const button of $$('#npFavBtn,#flFavBtn,#carFavBtn')) {
+    button.classList.toggle('on', liked);
+    button.setAttribute('aria-pressed',String(!!liked));
+  }
 }
 
 function toggleFavorite(t) {
@@ -1489,7 +1548,13 @@ function toggleFavorite(t) {
 // Discovery keeps just three sections. Search uses the same song and playlist tabs.
 function selectDiscoverSection(section, force = false) {
   $('#discoverPull').hidden=true;
+  const from=discoverOrder.indexOf(discoverSection), to=discoverOrder.indexOf(section);
+  if (to<0) return;
   discoverSection = section;
+  $('#discoverSecTabs').style.setProperty('--section-index',String(to));
+  if (from!==to && activeTab==='discover' && !$('#discoverHomeArea').hidden) {
+    enterPage($('#discoverHomeArea'),Math.sign(to-from));
+  }
   const playlists = section === 'plaza';
   setSearchScope(playlists ? 'playlists' : 'songs');
   $$('#viewDiscover [data-dsec]').forEach(btn => {
@@ -1523,14 +1588,14 @@ $$('#viewDiscover [data-dsec]').forEach(btn => {
 // the playlist detail sheet keep their own gestures, including system back.
 function bindDiscoverGestures() {
   const view=$('#viewDiscover'), home=$('#discoverHomeArea'), hint=$('#discoverPull');
-  const sections=['rec','songs','plaza'];
+  const tabs=$('#discoverSecTabs');
   const threshold=78;
-  let drag, refreshing, frame=0, motion, suppressClickUntil=0;
+  let drag, refreshing, frame=0, suppressClickUntil=0;
   const available=()=>activeTab==='discover' && !home.hidden && !searchOrigin &&
     !playlistQuery && !$('#searchInput').value && $('#searchResultsArea').hidden &&
     !document.activeElement?.matches('input,textarea,[contenteditable=true]') &&
     !$('#plDetailSheet').classList.contains('open');
-  const neighbor=dx=>sections[sections.indexOf(discoverSection)+(dx<0 ? 1 : -1)];
+  const neighbor=dx=>discoverOrder[discoverOrder.indexOf(discoverSection)+(dx<0 ? 1 : -1)];
   function draw() {
     frame=0;
     const {axis,dx,dy}=drag;
@@ -1540,7 +1605,15 @@ function bindDiscoverGestures() {
       hint.hidden=false;
     }
     if (quietMotion.matches) return;
-    const x=axis==='page' ? Math.tanh(dx/140)*(neighbor(dx)?62:12) : 0;
+    // Track the finger at the beginning, then resist overtravel. No layout
+    // reads between frames. The indicator shares the tabs' responsive pitch.
+    const page=axis==='page' && neighbor(dx);
+    const x=axis==='page' ? (page ? Math.tanh(dx/114)*104 : Math.tanh(dx/106)*14) : 0;
+    if (axis==='page') {
+      tabs.classList.add('following-drag');
+      const step=page ? -Math.sign(dx)*Math.min(.96,Math.abs(dx)/(innerWidth*.55)) : 0;
+      tabs.style.setProperty('--section-drag',String(step));
+    }
     const y=axis==='pull' ? Math.tanh(Math.max(0,dy)/105)*68 : 0;
     home.style.transform='translate3d('+x+'px,'+y+'px,0)';
   }
@@ -1548,6 +1621,8 @@ function bindDiscoverGestures() {
     if (frame) cancelAnimationFrame(frame);
     frame=0;
     drag=null;
+    tabs.classList.remove('following-drag');
+    tabs.style.removeProperty('--section-drag');
     if (!refreshing) hint.hidden=true;
     home.style.removeProperty('transform');
   }
@@ -1571,7 +1646,6 @@ function bindDiscoverGestures() {
         e.target.closest('.h-pills,.hist-strip,form,a,input,button:not(#discoveryPicks button,.pl-plaza-card,.t-ibtn)')) return;
     const {clientX:x,clientY:y}=e.touches[0];
     if (x<20 || x>innerWidth-20) return;
-    motion?.cancel();
     drag={x,y,stamp:e.timeStamp,top:view.scrollTop<=1,section:discoverSection};
   },{passive:true});
   home.addEventListener('touchmove',e=>{
@@ -1583,6 +1657,7 @@ function bindDiscoverGestures() {
       if (Math.abs(dx)>Math.abs(dy)*1.3) drag.axis='page';
       else if (e.cancelable && dy>Math.abs(dx)*1.3 && drag.top && view.scrollTop<=1 && !refreshing) drag.axis='pull';
       else return reset();
+      cancelEntrance(home);
     }
     suppressClickUntil=performance.now()+500;
     if (e.cancelable) e.preventDefault();
@@ -1600,12 +1675,7 @@ function bindDiscoverGestures() {
     const next=axis==='page' && Math.abs(dx)>Math.abs(dy)*1.3 &&
       Math.abs(dx)>=(e.timeStamp-stamp<180 ? 36 : Math.min(innerWidth*.19,78)) && neighbor(dx);
     if (next) selectDiscoverSection(next);
-    if (home.animate && !quietMotion.matches && (next || start)) {
-      motion=home.animate([
-        {transform:next ? 'translate3d('+(-Math.sign(dx)*38)+'px,0,0)' : start, opacity:next ? .78 : 1},
-        {transform:'none',opacity:1}
-      ],{duration:180,easing:'cubic-bezier(.2,.78,.26,1)'});
-    }
+    else if (start) enterPage(home,0,start,185);
   },{passive:true});
   home.addEventListener('touchcancel',reset,{passive:true});
   home.addEventListener('click',e=>{
@@ -1661,6 +1731,7 @@ function loadChart(key, force = false) {
     renderedChart = null;
     $('#discoveryPicks').hidden = true;
     $('#discoverPlayAllBtn').disabled = true;
+    stopTrackList(ul);
     loadingRows(ul,'正在加载歌曲');
   }
   loading();
@@ -1695,6 +1766,7 @@ function loadChart(key, force = false) {
 
 function renderChartTracks(list) {
   const ul = $('#chartList');
+  stopTrackList(ul);
   renderedChart = list;
   const picks = $('#discoveryPicks');
   // Give the first three songs their own covers. Keep the real order and
@@ -1720,13 +1792,8 @@ function renderChartTracks(list) {
     ul.innerHTML = `<li class="empty-box">暂无曲目，请刷新重试</li>`;
     return;
   }
-  const rows = document.createDocumentFragment();
-  const downloaded=new Set(store.downloads.map(trackKey));
-  for (let idx=lead;idx<Math.min(list.length,100);idx++) {
-    const t=list[idx];
-    rows.appendChild(createRow(t, { downloaded, rank: activeChart === 'taste' ? 0 : (Number(t.rank) || idx + 1), onPlay: () => play(idx) }));
-  }
-  ul.appendChild(rows);
+  // Mount the first screen immediately and extend the list near its end.
+  showTrackList(ul,list.slice(lead,100),i=>play(i+lead),activeChart!=='taste');
 }
 
 $$('#chartTabs [data-chart]').forEach(b => { b.onclick = () => { lastSongChart = b.dataset.chart; showChart(); }; });
@@ -2000,7 +2067,6 @@ $('#searchInput').addEventListener('input', () => {
 $('#searchClearBtn').onclick = () => { clearSearch(); $('#searchInput').focus(); };
 function leaveSearch() {
   const target = searchOrigin;
-  searchOrigin = '';
   $('#searchInput').blur();
   if (target) {
     clearSearch(false);
@@ -2293,10 +2359,17 @@ $('#analyticsCloseBtn').onclick = () => { $('#analyticsModal').hidden = true; };
 $('#analyticsBg').onclick = () => { $('#analyticsModal').hidden = true; };
 
 function switchLibTab(tab) {
+  const order = $$('#libTabs [data-lib]').map(b=>b.dataset.lib);
+  const previous = activeLibTab;
+  if (previous==='playlists' && !openedCustomPlId && tab!==previous) playlistScroll=$('#viewLibrary').scrollTop;
   activeLibTab = tab || 'playlists';
   openedCustomPlId = '';
   $$('#libTabs [data-lib]').forEach(b => b.classList.toggle('active', b.dataset.lib === activeLibTab));
   renderLibrary();
+  if (activeLibTab==='playlists') $('#viewLibrary').scrollTop=playlistScroll;
+  else if (previous!==activeLibTab) $('#viewLibrary').scrollTop=0;
+  const panel = activeLibTab==='playlists' ? '#libPlaylistsView' : activeLibTab==='journal' ? '#commentLibrary' : '#libTracksView';
+  if (previous!==activeLibTab) enterPage($(panel),Math.sign(order.indexOf(activeLibTab)-order.indexOf(previous)));
 }
 $$('#libTabs [data-lib]').forEach(b => { b.onclick = () => switchLibTab(b.dataset.lib); });
 
@@ -2345,7 +2418,7 @@ function renderLibrary() {
             <strong>${esc(p.name)}</strong>
             <small>${kindLbl} · ${(p.tracks || []).length} 首</small>
           </div>
-          <button type="button" class="spr-del" data-del-pl="${esc(p.id)}">删除</button>
+          <button type="button" class="spr-del" aria-label="删除歌单「${esc(p.name)}」" data-del-pl="${esc(p.id)}">删除</button>
         </div>`;
     });
 
@@ -2360,19 +2433,33 @@ function renderLibrary() {
       </div>`;
 
     box.innerHTML = html;
+    box.querySelectorAll('.soda-pl-row').forEach(row=>{
+      const link=row.querySelector('.spr-info');
+      link.tabIndex=0;
+      link.setAttribute('role','button');
+      link.onkeydown=e=>{
+        if (e.key==='Enter'||e.key===' ') { e.preventDefault(); row.click(); }
+      };
+    });
     box.querySelectorAll('[data-open-pl]').forEach(row => {
       row.onclick = (e) => {
         if (e.target.closest('[data-del-pl]')) return;
         const pid = row.dataset.openPl;
         if (pid === 'favorites') switchLibTab('favorites');
-        else { openedCustomPlId = pid; renderLibrary(); }
+        else {
+          playlistScroll=$('#viewLibrary').scrollTop;
+          openedCustomPlId=pid;
+          renderLibrary();
+          $('#viewLibrary').scrollTop=0;
+          enterPage($('#libTracksView'),1);
+        }
       };
     });
     box.querySelectorAll('[data-del-pl]').forEach(btn => {
       btn.onclick = (e) => {
         e.stopPropagation();
         const pl = store.playlists.find(x => x.id === btn.dataset.delPl);
-        if (!pl) return;
+        if (!pl || !confirm('删除歌单「'+pl.name+'」？已下载的歌曲会保留。')) return;
         store.playlists = store.playlists.filter(x => x.id !== pl.id);
         saveStore(); updateMineHeroStats(); renderLibrary();
         toast(`已删除歌单「${pl.name}」`);
@@ -2427,10 +2514,17 @@ function renderLibrary() {
   $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); switchTab('player'); };
 }
 
-$('#libBackToPlsBtn').onclick = () => { openedCustomPlId = ''; renderLibrary(); };
+function returnToPlaylists() {
+  openedCustomPlId='';
+  renderLibrary();
+  $('#viewLibrary').scrollTop=playlistScroll;
+  enterPage($('#libPlaylistsView'),-1);
+}
+$('#libBackToPlsBtn').onclick = returnToPlaylists;
 if ($('#libClearHistBtn')) {
   $('#libClearHistBtn').onclick = () => {
-    store.history = []; saveStore(); renderLibrary(); toast('已清空播放历史');
+    if (!store.history.length || !confirm('清空最近播放记录？')) return;
+    store.history = []; saveStore(); updateMineHeroStats(); renderLibrary(); toast('已清空播放历史');
   };
 }
 
@@ -4257,6 +4351,7 @@ function bindListenSwipe(view,index) {
       if (drag.axis==='y' && index!==0) return reset();
       if (e.isTrusted) view.setPointerCapture?.(e.pointerId);
       skipClick=true;
+      cancelEntrance(body);
       pageMotion?.cancel();
     }
     drag.dx=dx; drag.dy=dy;
@@ -4266,6 +4361,15 @@ function bindListenSwipe(view,index) {
   view.addEventListener('pointerup',e=>{
     if (!drag || drag.id!==e.pointerId) return;
     const {x,y,axis,stamp}=drag;
+    // A fast flick or reversal can end before the pending frame runs.
+    // Settle from the final pointer position, even on a busy WebView.
+    if (axis==='x' && !queuePanel && !quietMotion.matches && activeTab==='player' && index===listenPage) {
+      if (frame) cancelAnimationFrame(frame);
+      drag.dx=e.clientX-x;
+      drag.to=listenNeighbor(index,drag.dx);
+      follow();
+    }
+    const recoil=body.style.transform;
     reset();
     if (!axis || activeTab!=='player' || (!queuePanel && index!==listenPage)) return clearSlide();
     const dx=e.clientX-x, dy=e.clientY-y, ax=Math.abs(dx), ay=Math.abs(dy);
@@ -4273,13 +4377,15 @@ function bindListenSwipe(view,index) {
     if (axis==='x') {
       const target=listenNeighbor(index,dx);
       const commit=ax>=threshold && ax>ay*1.25;
-      if (queuePanel) { if (commit && dx<0) closeQueueSheet(); }
-      else if (slide) settleSlide(commit && slide.to===target);
-      else if (commit && listenViews[target]) showListenPage(target);
+      if (queuePanel && commit && dx<0) return closeQueueSheet();
+      if (!queuePanel && slide) return settleSlide(commit && slide.to===target);
+      if (!queuePanel && commit && listenViews[target]) return showListenPage(target);
     } else if (index===0 && ay>=50 && ay>ax*1.3 && queue.length) {
       if (dy<0) animateSwipeTransition('next',()=>playNext(false));
       else animateSwipeTransition('prev',()=>playPrev(true));
+      return;
     }
+    if (recoil && !queuePanel) enterPage(body,0,recoil,160);
   });
   view.addEventListener('click',e=>{
     if (skipClick && e.detail) { e.preventDefault();e.stopPropagation(); }
@@ -4315,10 +4421,7 @@ $('#npArtist').onclick = () => {
 };
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && (!settings.hidden || listenPage || $('#queueSheet').classList.contains('open'))) {
-    event.preventDefault();
-    window.__attuneHandleBack();
-  }
+  if (event.key === 'Escape' && !event.defaultPrevented && unwindPage()) event.preventDefault();
 });
 
 // Only the artwork spins. Keep highlights fixed in screen space, and let
@@ -4358,7 +4461,7 @@ $('#playerMoreBg').onclick = () => { $('#playerMoreModal').hidden = true; };
 $('#npShuffleBtn').onclick = () => {
   shuffleOn = !shuffleOn;
   resetUpcoming();
-  $('#npShuffleBtn').textContent = shuffleOn ? '随机播放：开' : '随机播放：关';
+  $('#npShuffleBtn span').textContent = shuffleOn ? '随机播放：开' : '随机播放：关';
   if ($('#carShuffleBtn')) $('#carShuffleBtn').classList.toggle('on', shuffleOn);
   toast(shuffleOn ? '已开启随机播放' : '已关闭随机播放');
 };
@@ -4367,7 +4470,7 @@ $('#npRepeatBtn').onclick = () => {
   repeatMode = order[(order.indexOf(repeatMode) + 1) % order.length];
   resetUpcoming();
   const txt = { all: '列表循环', one: '单曲循环', off: '顺序播放' }[repeatMode];
-  $('#npRepeatBtn').textContent = `循环：${txt}`;
+  $('#npRepeatBtn span').textContent = `循环：${txt}`;
   toast(`循环模式：${txt}`);
 };
 $('#pmoreSleepBtn').onclick = () => {
@@ -4375,15 +4478,15 @@ $('#pmoreSleepBtn').onclick = () => {
   sleepMinutes = steps[(steps.indexOf(sleepMinutes) + 1) % steps.length];
   clearTimeout(sleepTimerId);
   if (sleepMinutes > 0) {
-    $('#pmoreSleepBtn').textContent = `睡眠定时：${sleepMinutes} 分钟`;
+    $('#pmoreSleepBtn span').textContent = `睡眠定时：${sleepMinutes} 分钟`;
     sleepTimerId = setTimeout(() => {
       pauseListening();
       sleepMinutes = 0;
-      $('#pmoreSleepBtn').textContent = '睡眠定时：关闭';
+      $('#pmoreSleepBtn span').textContent = '睡眠定时：关闭';
     }, sleepMinutes * 60000);
     toast(`已开启 ${sleepMinutes} 分钟睡眠定时`);
   } else {
-    $('#pmoreSleepBtn').textContent = '睡眠定时：关闭';
+    $('#pmoreSleepBtn span').textContent = '睡眠定时：关闭';
     toast('已关闭睡眠定时');
   }
 };
@@ -5992,7 +6095,10 @@ $('#handoffPushBtn').onclick = async () => {
 $$('#syncModeTabs [data-smode]').forEach(btn => {
   btn.onclick = () => {
     const m = btn.dataset.smode;
-    $$('#syncModeTabs [data-smode]').forEach(x => x.classList.toggle('active', x === btn));
+    $$('#syncModeTabs [data-smode]').forEach(x => {
+      x.classList.toggle('active', x === btn);
+      x.setAttribute('aria-pressed', String(x === btn));
+    });
     $('#syncDavForm').hidden = m !== 'webdav';
     $('#syncForm').hidden = m !== 'gist';
   };
