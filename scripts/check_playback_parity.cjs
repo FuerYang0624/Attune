@@ -81,6 +81,17 @@ async function officialQQ() {
   const found=await E.resolvePlayable({_syncTitle:true,id:'qq:stale',qqMid:'stale',source:'qq',
     song_name:title,singers:singer},{quality:'high'});
   check(found.recording?.qqMid===song(0).mid && links[0]===song(0).mid && probes.length===1,'fresh QQ result to audio');
+  window.Capacitor.Plugins.CapacitorHttp.request=async req=>{
+    const u=new URL(req.url);
+    if (u.pathname!=='/v2/music/tencent' || u.searchParams.get('page')!=='2') return {status:503,data:{}};
+    const data=['5分17秒','3分5秒','2:24','',210].map((interval,i)=>({
+      song:'备用测试'+i,singer,mid:'Test'+i,time:'2011-03-24',interval,
+    }));
+    return {status:200,data:{data}};
+  };
+  const backup=await E.unifiedSearch('备用测试','qq',null,2);
+  check(backup.length===5 && [317,185,144,0,210].every((s,i)=>backup.find(t=>t.qqMid==='Test'+i)?.duration_sec===s),
+    'QQ alternate interval and publication date must not be confused');
 }
 
 async function offers() {

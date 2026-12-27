@@ -757,7 +757,7 @@ def _is_junk_rec_variant(song_name: str, singers: str = '', dur_str: str = '') -
     return False
 
 
-def qq_catalogue(keyword, limit, page=1):
+def qq_catalogue(keyword, limit, page=1, *, alternate=None):
     payload = {
         'req_1': {
             'module': 'music.search.SearchCgiService',
@@ -792,6 +792,15 @@ def qq_catalogue(keyword, limit, page=1):
             break
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         pass
+    # Retain IDs, durations and page offsets when an alternate full
+    # catalogue is available. Suggestions are the last, page-one fallback.
+    if alternate is not None:
+        try:
+            rows = alternate()
+            if rows:
+                return rows
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            pass
     # Some networks receive HTTP 200 with a nonzero application code. The
     # public suggestions endpoint carries real song IDs but has only one page.
     if page != 1:

@@ -109,6 +109,18 @@ def check(root):
         assert discovery.qq_catalogue('Demo', 10, 2) == [complete] and get.call_count == 1
         post.return_value.status_code = 429
         assert discovery.qq_catalogue('Demo', 10, 2) == [] and post.call_count == 7
+    with (patch.object(requests, 'post', side_effect=requests.Timeout()),
+          patch.object(requests, 'get') as get, patch.object(server, '_probe_audio_info') as probe):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {'data': [
+            {'song': 'Sample' + str(i), 'singer': 'Tester', 'mid': 'Test' + str(i),
+             'time': '2011-03-24', 'interval': interval}
+            for i, interval in enumerate(['5分17秒', '3分5秒', '2:24', '', 210])
+        ]}
+        backup = server._direct_qq_turbo_records('Sample', limit=18, catalog_page=2)
+        assert get.call_count == 1 and get.call_args.kwargs['params']['page'] == 2 and not probe.called
+        assert {r['identifier']: r['duration_sec'] for r in backup} == {
+            'Test0': 317, 'Test1': 185, 'Test2': 144, 'Test3': 0, 'Test4': 210}
     print('PASS no eager audio resolution, single-source search, public hints, consistent page IDs and artist job sharing')
 
     # Apple returns the first n items regardless of offset. No preview URL

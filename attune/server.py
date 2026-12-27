@@ -1592,6 +1592,22 @@ def _direct_qq_vkeys_url(mid, quality='high', song_id='', strict_tier=False):
     return best
 
 
+def _qq_seconds(row):
+    """The alternate catalogue uses interval for runtime and time for publication date."""
+    for field in ('interval', 'duration', 'time'):
+        value = str(row.get(field) or '').strip()
+        match = re.fullmatch(r'(?:(\d{1,3})\s*分\s*)?(\d{1,2})\s*秒', value)
+        if match:
+            if int(match[2]) >= 60:
+                continue
+            return int(match[1] or 0) * 60 + int(match[2])
+        if re.fullmatch(r'(?:\d{1,5}|\d{1,3}(?::[0-5]\d){1,2})', value):
+            seconds = _parse_dur_sec(value)
+            if 0 < seconds <= 86400:
+                return seconds
+    return 0
+
+
 def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', target_artist='', target_dur=0, *, catalog_page=0):
     """Use the official catalogue for search. Resolve playback separately."""
     out = []
@@ -1601,13 +1617,13 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
             r2 = requests.get(
                 'https://api.vkeys.cn/v2/music/tencent',
                 params={'word': keyword, 'page': catalog_page or 1, 'num': limit if catalog_page else max(8, limit * 2)},
-                headers={'User-Agent': hdrs['User-Agent']},
-                timeout=2.6,
+                headers={'User-Agent': hdrs['User-Agent']}, allow_redirects=False,
+                timeout=(0.9, 1.5) if catalog_page else 2.6,
             )
             res_list = []
             if r2.status_code == 200:
                 for v in ((r2.json() or {}).get('data') or []):
-                    if isinstance(v, dict) and v.get('mid'):
+                    if isinstance(v, dict) and v.get('mid') and v.get('song'):
                         res_list.append({
                             'songmid': v.get('mid'),
                             'songid': v.get('id'),
@@ -1616,12 +1632,12 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
                             'albumname': v.get('album') or '',
                             'albummid': '',
                             'cover': v.get('cover') or '',
-                            'interval': _parse_dur_sec(v.get('time') or 0),
+                            'interval': _qq_seconds(v),
                         })
             return res_list
 
         if catalog_page:
-            items = qq_catalogue(keyword, limit, catalog_page)
+            items = qq_catalogue(keyword, limit, catalog_page, alternate=_search_qq_vkeys)
         else:
             items = []
             jobs = [_RESOLVE_POOL.submit(qq_catalogue, keyword, max(10, limit * 2 + 4)),
@@ -1651,7 +1667,7 @@ def _direct_qq_turbo_records(keyword, limit=4, quality='high', target_song='', t
             alb = it.get('album') if isinstance(it.get('album'), dict) else {}
             salb = _clean_album_name(it.get('albumname') or alb.get('name') or alb.get('title') or '')
             alb_mid = str(it.get('albummid') or alb.get('mid') or '')
-            dur = int(it.get('interval') or 0)
+            dur = _qq_seconds(it)
             if 0 < dur < 38 and (target_dur == 0 or target_dur >= 60):
                 continue
             pre_sc = _studio_version_score(sname, sart, salb, dur, t_song, t_art, target_dur, 'QQMusicClient', quality_tier=quality)

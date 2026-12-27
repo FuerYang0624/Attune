@@ -416,6 +416,20 @@
     return rows;
   }
 
+  // The alternate QQ catalogue uses time for the publication date and
+  // interval for duration. Accept older mm:ss records, never date strings.
+  function qqSeconds(row) {
+    for (const raw of [row.interval,row.duration,row.time]) {
+      const value=String(raw || '').trim();
+      const m=value.match(/^(?:(\d{1,3})\s*分\s*)?(\d{1,2})\s*秒$/);
+      if (m && Number(m[2])<60) return Number(m[1] || 0)*60+Number(m[2]);
+      if (!/^(?:\d{1,5}|\d{1,3}(?::[0-5]\d){1,2})$/.test(value)) continue;
+      const n=trackSeconds({duration:value,duration_sec:value});
+      if (n>0 && n<=86400) return n;
+    }
+    return 0;
+  }
+
   async function searchQQDirect(keyword, limit = 16, page = 1, officialOnly = false, status, fullList=false) {
     const query = encodeURIComponent(keyword);
     const request = url => httpJson(url, {
@@ -465,12 +479,14 @@
     });
     // The suggestion endpoint has no pagination. Do not repeat page 1
     // indefinitely when scrolling through full search results.
-    const direct = () => page === 1 ? firstBatch(search,suggestions,status ? 750 : 1100) : search();
     const secondary = () => httpJson(
       `https://api.vkeys.cn/v2/music/tencent?word=${query}&page=${page}&num=${limit}`,
-      { ua: UA_DESKTOP, timeout: 3200 }
-    ).then(d => usableRows(requireRows(d?.data).filter(Boolean).map(v => ({mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:trackSeconds({duration:v.time,duration_sec:v.time})}))));
-    const list = fullList ? await search() : officialOnly ? await direct() : await firstBatch(direct,secondary,900);
+      { ua: UA_DESKTOP, timeout: 3200, publicLookup:true }
+    ).then(d => usableRows(requireRows(d?.data).filter(Boolean).map(v => ({
+      mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:qqSeconds(v),
+    }))));
+    const paged = () => officialOnly ? search() : firstBatch(search,secondary,650);
+    const list = fullList || page!==1 ? await paged() : await firstBatch(paged,suggestions,status ? 750 : 1300);
     if (status) status.fallback = list===fallback;
     return qqTracks(list);
   }
@@ -482,7 +498,7 @@
       if (!id || !song) return null;
       const artists = Array.isArray(s.singer) ? s.singer.map(a => a && a.name) : String(s.singer || '').split(/[/、,]/);
       const singers = artists.filter(Boolean).join(' / ') || '未知艺人';
-      const dur = Number(s.interval) || 0;
+      const dur = qqSeconds(s);
       const albMid = s.albummid || s.album?.mid || s.albumMid || '';
       const cover = s.cover || s.album?.picUrl || (albMid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albMid}.jpg` : '');
       return {
