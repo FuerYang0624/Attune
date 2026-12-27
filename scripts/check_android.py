@@ -130,10 +130,15 @@ def check_boot(apk):
     adb("install", "-r", str(apk))
     adb("shell", "appops", "set", APP_ID, "SYSTEM_ALERT_WINDOW", "allow")
     launch_from_home()
-    # The control acquires its accessible name after the player has booted.
+    # Artwork is now in the player menu. Each selection closes the sheet.
+    wait_for_control("收起播放器")
+    tap("更多选项")
     tap("切换为静态封面")
+    tap("更多选项")
     tap("切换为黑胶唱片")
+    tap("更多选项")
     wait_for_control("切换为静态封面")
+    tap("关闭更多操作")
     tap("发现")
     wait_for_control("每日精选")
     print("Installed APK, cold launch and navigation to Discover OK")
