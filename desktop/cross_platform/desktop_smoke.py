@@ -134,12 +134,18 @@ def _open_test_player(url, profile, finished):
     import webview
     window = webview.create_window("Attune playback check", url, width=1140, height=720)
 
+    permissions = None
+    if sys.platform == "win32":
+        from windows_media import register_player_media
+        permissions = register_player_media(window, url)
+
     def close():
         finished.wait(45)
         window.destroy()
 
     webview.start(close, gui="qt" if sys.platform == "linux" else "edgechromium",
                   private_mode=False, storage_path=str(profile))
+    return permissions
 
 
 def check_player(opener=_open_test_player):
@@ -235,13 +241,17 @@ def check_player(opener=_open_test_player):
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
-                opener(base + "/?desktop=1", root / "WebView", finished)
+                permissions = opener(base + "/?desktop=1", root / "WebView", finished)
             finally:
                 server.shutdown()
                 worker.join(timeout=3)
+        if permissions is not None:
+            report["permissions"] = permissions
         if not report.get("ok") or resolved != {"901", "902"} or streamed != resolved:
             raise RuntimeError(f"Decoder check failed: {report}, sources={resolved}, streams={streamed}")
         result = f"Attune WebView playback passed: {report['detail']}"
+        if permissions is not None:
+            result += f" {permissions}"
         if os.environ.get("ATTUNE_SMOKE_LOG"):
             Path(os.environ["ATTUNE_SMOKE_LOG"]).write_text(result, encoding="utf-8")
         print(result)

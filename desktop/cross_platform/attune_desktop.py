@@ -126,10 +126,9 @@ def _start_backend():
 
 def _configure_media():
     """Match the Mac player's async starts and queue transitions in this process."""
-    name = {"win32": "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "linux": "QTWEBENGINE_CHROMIUM_FLAGS"}.get(sys.platform)
-    if not name:
+    if sys.platform != "linux":
         return
+    name = "QTWEBENGINE_CHROMIUM_FLAGS"
     flags = os.environ.get(name, "")
     if "--autoplay-policy=" not in flags:
         os.environ[name] = (flags + " --autoplay-policy=no-user-gesture-required").strip()
@@ -155,9 +154,11 @@ def _open_window(url):
             configure_frame = None
             if sys.platform == "win32":
                 from windows_frame import register_frame
+                from windows_media import register_player_media
                 from windows_wallpaper import register_wallpaper
 
                 configure_frame = register_frame
+                register_player_media(window, url)
                 configure_frame(window, url)
                 register_wallpaper(window, url)
             register_lyrics(window, url)
