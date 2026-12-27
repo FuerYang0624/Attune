@@ -168,14 +168,19 @@ const {launchApp}=require('./check_lyrics.cjs');
           if (faults) throw Error('SSLHandshakeException');
           return ok({data:{lists:[{FileHash:'test',SongName:'Fixture',SingerName:'Artist'}]}});
         }
+        if (host==='api.deezer.com') return faults || path!=='/search/track' ? stalled : ok({data:[{id:1,title:'Test',artist:{name:'Test'}}]});
+        if (host==='itunes.apple.com') return ok({results:[{trackId:1,trackName:'Test',artistName:'Test'}]});
+        if (host.endsWith('.musicapp.migu.cn')) return ok({songResultData:{result:[{name:'Test',contentId:'1',copyrightId:'2'}]}});
         if (host==='www.kuwo.cn') return faults?stalled:ok({abslist:[{MUSICRID:'MUSIC_1',SONGNAME:'Song',ARTIST:'Example'}]});
         throw Error('Unexpected network');
       }}}};
       const start=Date.now(), result=await E.checkConnectivity();
-      check(Date.now()-start<4900 && result.length===8,'bounded connectivity tests');
+      check(Date.now()-start<4900 && result.length===11,'bounded connectivity tests');
       check(result[0].reason.includes('域名') && result[1].ok && result[2].reason.includes('证书') &&
         result[3].reason==='超时','domain, TLS, fallback and timeout remain distinguishable');
       check(result[1].fallback && result[1].ms<1000,'QQ suggestions take over a stalled search before its native timeout');
+      check(result[8].ok && result[8].label==='咪咕搜索' && result[9].ok && result[9].label==='Apple Music 目录' &&
+        result[10].reason==='超时','public directories and Migu report independently');
       check(result[4].reason.includes('域名') && result[5].ok && result[6].reason.includes('域名') &&
         result[7].reason.includes('限制'),'chart and comment failures remain independent of search');
       faults=false;
@@ -192,6 +197,10 @@ const {launchApp}=require('./check_lyrics.cjs');
           return params.get('limit')==='1';
         if (host==='c.y.qq.com' && path==='/base/fcgi-bin/fcg_global_comment_h5.fcg')
           return params.get('topid')==='97773' && params.get('pagesize')==='1';
+        if (host==='itunes.apple.com') return path==='/search' && params.get('term')==='test';
+        if (host==='api.deezer.com') return path==='/search/track' && params.get('q')==='test';
+        if (host==='c.musicapp.migu.cn' || host==='pd.musicapp.migu.cn')
+          return path.endsWith('/content/search_all.do') && params.get('text')==='春天';
         return ['music.163.com','c.y.qq.com','mobiles.kugou.com','songsearch.kugou.com','www.kuwo.cn'].includes(host) &&
           /search|smartbox/i.test(path) && [...params.values()].includes('test');
       };
@@ -204,7 +213,7 @@ const {launchApp}=require('./check_lyrics.cjs');
       const taste=await quick(E.buildPersonalizedTop100(),2400);
       check(taste?.length===40 && taste[0].source==='kugou','independent recommendation catalogue survives a slow primary');
       const plaza=await quick(E.browseMobilePlaza(),1700);
-      check(plaza?.length===16 && plaza[0].platform==='qq' && !log.some(s=>s.host.includes('deezer')),
+      check(plaza?.length===16 && plaza[0].platform==='qq' && log.some(s=>s.host==='api.deezer.com' && s.path!=='/search/track'),
         'domestic playlist results must not wait for an unavailable provider');
     });
     console.log('PASS retry, import, alternate recording, tier evidence, fixed metadata diagnostics, TLS/DNS/timeout, direct charts and discovery');

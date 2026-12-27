@@ -29,8 +29,19 @@ const allowed = new Map([
   ['mobiles.kugou.com/api/v3/search/song','keyword'],
   ['songsearch.kugou.com/song_search_v2','keyword'],
   ['www.kuwo.cn/search/searchMusicBykeyWord','all'],
-  ['music.163.com/api/v6/playlist/detail',q=>['3778678','5059642708'].includes(q.get('id'))],
-  ['music.163.com/api/v3/playlist/detail',q=>['3778678','5059642708'].includes(q.get('id'))],
+  ['c.musicapp.migu.cn/v1.0/content/search_all.do',q=>q.get('text')==='春天'],
+  ['pd.musicapp.migu.cn/MIGUM3.0/v1.0/content/search_all.do',q=>q.get('text')==='春天'],
+  ['itunes.apple.com/search','term'],
+  ['api.deezer.com/search/track','q'],
+  ['u.y.qq.com/cgi-bin/musicu.fcg',q=>{
+    const data=JSON.parse(q.get('data') || '{}');
+    return JSON.stringify(data)===JSON.stringify({detail:{module:'musicToplist.ToplistInfoServer',method:'GetDetail',
+      param:{topId:26,offset:0,num:100}}});
+  }],
+  ['app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querycontentbyId.do',q=>q.get('columnId')==='27553319'],
+  ['kbangserver.kuwo.cn/ksong.s',q=>q.get('id')==='16' && q.get('type')==='bang'],
+  ['music.163.com/api/v6/playlist/detail',q=>['3778678','5059642708','3779629'].includes(q.get('id'))],
+  ['music.163.com/api/v3/playlist/detail',q=>['3778678','5059642708','3779629'].includes(q.get('id'))],
   ['music.163.com/api/v3/song/detail',q=>/^\[\{"id":\d+\}(,\{"id":\d+\}){0,99}\]$/.test(q.get('c'))],
   ['mobiles.kugou.com/api/v3/rank/song',q=>q.get('rankid')==='8888'],
   ['music.163.com/api/v1/resource/comments/R_SO_4_186016',()=>true],
@@ -59,6 +70,8 @@ with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as raw:
         conn.sock = tls
         conn.request('GET',target,headers=headers)
         res = conn.getresponse()
+        if res.getheader('Content-Type','').lower().startswith(('audio/', 'video/')):
+            raise ValueError('expected public metadata only')
         print(res.status,flush=True)
         sys.stdout.buffer.write(res.read(4000000))
 `;
@@ -68,7 +81,7 @@ async function request({url, method, headers, readTimeout}) {
   const rule = allowed.get(host+pathname);
   if (protocol!=='https:' || username || password || method!=='GET' ||
       !rule || !(typeof rule==='string' ? searchParams.get(rule)==='test' : rule(searchParams)) ||
-      Object.keys(headers).some(key=>!/^(user-agent|referer)$/i.test(key))) {
+      Object.keys(headers).some(key=>!/^(user-agent|referer|accept)$/i.test(key))) {
     console.warn('Blocked request outside fixed public probes');
     process.exitCode=1;
     throw Error('Out-of-scope request');

@@ -19,8 +19,14 @@ def _offline(event, args):
 
 def _check_assets(wait_for_health):
     from attune import APP_NAME, __version__
-    from attune.server import app, ICON_CATALOG
+    from attune.server import app, ICON_CATALOG, MANAGER, DATA_DIR
     from werkzeug.serving import make_server
+
+    for source in ("QQ", "Netease", "Kuwo", "Kugou", "Migu", "Soda"):
+        client = MANAGER.client(source + "MusicClient")
+        directory = Path(client.work_dir)
+        if not (directory.is_dir() and directory.resolve().is_relative_to(Path(DATA_DIR).resolve())):
+            raise RuntimeError(f"{source} needs a writable user directory")
 
     # Exercise real socket I/O and the launcher's health probe too. A random
     # loopback port avoids any installed instance and the normal LAN beacon.
@@ -122,3 +128,120 @@ def check_package(wait_for_health=None):
     if log:
         Path(log).write_text(result, encoding="utf-8")
     print(result)
+
+
+def _open_test_player(url, profile, finished):
+    import webview
+    window = webview.create_window("Attune playback check", url, width=1140, height=720)
+
+    def close():
+        finished.wait(45)
+        window.destroy()
+
+    webview.start(close, gui="qt" if sys.platform == "linux" else "edgechromium",
+                  private_mode=False, storage_path=str(profile))
+
+
+def check_player(opener=_open_test_player):
+    """Exercise the packaged app in its real WebView, using silent local audio only."""
+    import io
+    import wave
+    from flask import request, Response, jsonify
+    from werkzeug.serving import make_server
+
+    sys.addaudithook(_offline)
+    with tempfile.TemporaryDirectory(prefix="attune-media-", ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        os.environ.update(ATTUNE_DATA_DIR=str(root / "profile"), ATTUNE_DOWNLOAD_DIR=str(root / "downloads"),
+                          MUSICDL_ACCESS_KEY="", NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+        from attune import server as backend
+        app = backend.app
+        finished = threading.Event()
+        report, resolved, streamed = {}, set(), set()
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as media:
+            media.setparams((2, 2, 44100, 0, "NONE", ""))
+            media.writeframes(bytes(44100 * 4 * 4))
+        content = buffer.getvalue()
+        # Only this test process serves the fixture. No test endpoint exists
+        # on the installed server, and all test state uses an isolated profile.
+        @app.before_request
+        def fixtures():
+            path = request.path
+            if path == "/":
+                html = (Path(backend.STATIC_DIR) / "index.html").read_text(encoding="utf-8")
+                test = """<script>
+                addEventListener('load', () => {
+                  let sent=false, started=false, first=0;
+                  const done = (ok,detail) => {
+                    if (sent) return;
+                    sent=true;
+                    fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},
+                      body:JSON.stringify({ok,detail})});
+                  };
+                  const fail=()=>done(false,[document.getElementById('audio')?.error?.code,document.getElementById('toast')?.textContent,first]);
+                  setTimeout(fail,26000);
+                  try {
+                    playQuality='lossless';
+                    const tracks=['901','902'].map(identifier=>({identifier, source_id:'NeteaseMusicClient',
+                      track_id:'NeteaseMusicClient:'+identifier,singers:'Fixture',song_name:'Test '+identifier,
+                      duration_sec:4,needs_resolve:true}));
+                    startQueueFromList(tracks,0,'fixture');
+                    const timer=setInterval(()=>{
+                      if (sent) {clearInterval(timer);return;}
+                      const el=document.getElementById('audio');
+                      if (el.paused || el.readyState<2 || el.currentTime<.2 || !el.currentSrc.includes('/api/stream/')) return;
+                      if (!started && queueIndex===0) {
+                        started=true;first=el.currentTime;
+                        playAtIndex(1);
+                      } else if (queueIndex===1 && started && currentTrack()?.identifier==='902' &&
+                          el.currentSrc.endsWith('/'+currentTrack().token)) {
+                        done(true,[first,el.currentTime,el.canPlayType('audio/mpeg'),el.canPlayType('audio/flac')]);
+                      }
+                    },60);
+                  } catch(e){done(false,String(e));}
+                });
+                </script>"""
+                return Response(html.replace("</body>", test + "</body>"), mimetype="text/html",
+                                headers={"Content-Security-Policy": "default-src 'self' data: blob: 'unsafe-inline'"})
+            if path == "/result":
+                report.update(request.get_json())
+                finished.set()
+                return Response(status=204)
+            if path in ("/test/901", "/test/902"):
+                if request.headers.get("Range") != "bytes=0-4095":
+                    streamed.add(path.rsplit("/", 1)[1])
+                return Response(content, mimetype="audio/wav").make_conditional(
+                    request, accept_ranges=True, complete_length=len(content))
+            if path.startswith("/api/") and path != "/api/resolve" and not path.startswith("/api/stream/"):
+                return jsonify({})
+            return None
+
+        with make_server("127.0.0.1", 0, app, threaded=True) as server:
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def local_source(ident, quality):
+                if ident not in ("901", "902"):
+                    raise ValueError("Unexpected recording")
+                url = base + "/test/" + ident
+                ok, length = backend._probe_audio_info(url)
+                if not ok or length != len(content):
+                    raise RuntimeError("Could not verify local WAV header")
+                resolved.add(ident)
+                return dict(url=url, ext="wav", lossless=True, file_size="689 KB", size_bytes=length,
+                            quality_tier="lossless", headers={})
+
+            backend._direct_netease_id_url = local_source
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                opener(base + "/?desktop=1", root / "WebView", finished)
+            finally:
+                server.shutdown()
+                worker.join(timeout=3)
+        if not report.get("ok") or resolved != {"901", "902"} or streamed != resolved:
+            raise RuntimeError(f"Decoder check failed: {report}, sources={resolved}, streams={streamed}")
+        result = f"Attune WebView playback passed: {report['detail']}"
+        if os.environ.get("ATTUNE_SMOKE_LOG"):
+            Path(os.environ["ATTUNE_SMOKE_LOG"]).write_text(result, encoding="utf-8")
+        print(result)

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.0
+   Attune · 知音 Mobile Controller v4.3.1
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.0';
+let APP_VERSION = '4.3.1';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -160,8 +160,8 @@ let songRequest = 0;
 let showPreviews = false;
 let searchOrigin = '';
 
-let mobPlayQual = localStorage.getItem('attune_mob_play_qual') || 'high';
-if (!['standard', 'high', 'lossless', 'hires'].includes(mobPlayQual)) mobPlayQual = 'high';
+let mobPlayQual = localStorage.getItem('attune_mob_play_qual') || 'hires';
+if (!['standard', 'high', 'lossless', 'hires'].includes(mobPlayQual)) mobPlayQual = 'hires';
 let mobPlazaPlatform = 'all';
 let mobPlazaCat = '全部精选';
 let activeChart = 'taste';
@@ -181,7 +181,7 @@ const discoveryCache = (() => {
       items.set(item.name,item);
   }
   const fields = ('id song_name singers album duration duration_sec cover_url source sourceLabel rank is_preview ' +
-    'neteaseId qqMid qqSongId kugouHash kugou320Hash kugouSqHash rid miguContentId miguCopyrightId').split(' ');
+    'neteaseId qqMid qqSongId kugouHash kugou320Hash kugouSqHash kugouAlbumId catalog_only rid miguContentId miguCopyrightId').split(' ');
   return {
     read(name) {
       const hit = items.get(name);
@@ -283,7 +283,10 @@ const nativeCover = (() => {
     const referer = /^p\d+\.music\.126\.net$/.test(u.hostname) ? 'https://music.163.com/' :
       /^(y\.gtimg\.cn|y\.qq\.com|[py]\.qpic\.cn|qpic\.y\.qq\.com)$/.test(u.hostname) ? 'https://y.qq.com/' :
       /^img\d*\.kuwo\.cn$/.test(u.hostname) ? 'https://www.kuwo.cn/' :
-      /^img(?:\d*|e|essl)\.kugou\.com$/.test(u.hostname) ? 'https://www.kugou.com/' : '';
+      /^img(?:\d*|e|essl)\.kugou\.com$/.test(u.hostname) ? 'https://www.kugou.com/' :
+      /^is\d+(-ssl)?\.mzstatic\.com$/.test(u.hostname) ? 'https://music.apple.com/' :
+      /^(cdn|e-cdn)-images(?:-\d+)?\.dzcdn\.net$/.test(u.hostname) ? 'https://www.deezer.com/' :
+      /^(?:cdnmusic|cdnimg|freetyst|d)\.migu\.cn$/.test(u.hostname) ? 'https://music.migu.cn/' : '';
     if (!referer) return '';
     const res=await http.request({url,method:'GET',headers:{Referer:referer,Accept:'image/*'},
       responseType:'arraybuffer',connectTimeout:2200,readTimeout:3000,disableRedirects:true});
@@ -380,9 +383,71 @@ function mobCoverImage(url, lazy = false) {
 // removed by a later navigation and never block list painting on the request.
 const missingCovers=new Map(), coverTracks=new WeakMap();
 let fetchingCovers=false;
+// Stable sleeve colors are painted underneath the image, including
+// while offline. An artwork miss no longer produces a wall of app icons.
+function sleeveStyle(text) {
+  let n=0;
+  for (const char of String(text || '')) n=(n*31+char.codePointAt(0))>>>0;
+  return '--sleeve:'+([170,191,217,245,325,12,34][n%7])+';--tilt:'+(n%160+10)+'deg';
+}
+const albumArtwork=new Map(), waitingArtwork=new Set(), coverQueries=new Map();
+const visibleArt=typeof IntersectionObserver==='function' ? new IntersectionObserver(entries=>{
+  for (const {target,isIntersecting} of entries) {
+    if (isIntersecting) waitingArtwork.add(target);
+    else waitingArtwork.delete(target);
+  }
+  scanVisibleArt();
+},{rootMargin:'90px'}) : null;
+function coverKey(t) {
+  if (t?.localUri || t?._syncTitle) return '';
+  if (t?.source==='kugou' && t.kugouAlbumId) return 'kg:'+t.kugouAlbumId;
+  if (t?.source==='kuwo' && t.rid) return 'kw:'+t.rid;
+  return '';
+}
+function scanVisibleArt() {
+  if (navigator.onLine===false || document.hidden) return;
+  for (const img of waitingArtwork) {
+    if (coverQueries.size>=2) break;
+    waitingArtwork.delete(img);
+    const track=coverTracks.get(img), id=coverKey(track);
+    if (!img.isConnected || !id || track.cover_url) continue;
+    visibleArt?.unobserve(img);
+    let task=coverQueries.get(id);
+    if (!task) {
+      if (albumArtwork.has(id)) task=Promise.resolve(albumArtwork.get(id));
+      else {
+        task=E.catalogueCover(track).then(url=>{
+          if (!/^https?:\/\//i.test(url)) return '';
+          if (albumArtwork.size>=400) albumArtwork.delete(albumArtwork.keys().next().value);
+          albumArtwork.set(id,url);
+          return url;
+        }).catch(()=>'').finally(()=>{
+          coverQueries.delete(id);
+          setTimeout(scanVisibleArt,70);
+        });
+        coverQueries.set(id,task);
+      }
+    }
+    task.then(url=>{
+      if (url && img.isConnected && coverTracks.get(img)===track && !img.dataset.cover) {
+        track.cover_url=url;
+        setMobArtwork(img,url);
+        coverTracks.delete(img);
+      }
+    });
+  }
+}
 function requestMissingCover(img,track) {
   const id=String(track?.neteaseId || '');
-  if (!img || track.cover_url || !/^\d{1,15}$/.test(id)) return;
+  if (!img || track.cover_url) return;
+  if (!/^\d{1,15}$/.test(id)) {
+    if (visibleArt && coverKey(track)) {
+      coverTracks.set(img,track);
+      visibleArt.observe(img);
+      if (waitingArtwork.has(img)) scanVisibleArt();
+    }
+    return;
+  }
   coverTracks.set(img,track);
   if (!missingCovers.has(id)) missingCovers.set(id,new Set());
   missingCovers.get(id).add(img);
@@ -1233,7 +1298,8 @@ function cleanMobSourceBadge(t) {
   if (/酷我|kuwo/i.test(raw)) return '酷我';
   if (/汽水|soda|douyin/i.test(raw)) return '汽水';
   if (/咪咕|migu/i.test(raw)) return '咪咕';
-  if (/deezer/i.test(raw)) return '全球';
+  if (/apple/i.test(raw)) return 'Apple Music · 目录';
+  if (/deezer/i.test(raw)) return 'Deezer · 目录';
   return '';
 }
 
@@ -1455,6 +1521,35 @@ function stopTrackList(ul) {
   trackObservers.get(ul)?.disconnect();
   trackObservers.delete(ul);
 }
+// This is a local filter. Keep indices in the full queue so selecting a
+// match never replaces a long playlist with just the search results.
+function searchableTracks(ul, input, tracks, play, key) {
+  const row=input.closest('.track-find'), count=row.querySelector('output');
+  row.hidden=false;
+  if (input.dataset.list!==key) input.value='';
+  input.dataset.list=key;
+  const normalize=s=>s.normalize('NFKC').toLowerCase();
+  let index;
+  function paint() {
+    const terms=normalize(input.value.trim()).split(/\s+/).filter(Boolean);
+    count.textContent='';
+    if (!terms.length) return showTrackList(ul,tracks,play);
+    index ||= tracks.map(t=>normalize([t.song_name,t.singers,t.album].join(' ')));
+    const hits=[];
+    for (let i=0;i<index.length;i++) if (terms.every(q=>index[i].includes(q))) hits.push(i);
+    count.textContent=hits.length+' / '+tracks.length;
+    if (!hits.length) {
+      stopTrackList(ul);
+      ul.innerHTML='<li class="empty-box">列表中没有匹配的歌曲</li>';
+      return;
+    }
+    showTrackList(ul,hits.map(i=>tracks[i]),i=>play(hits[i]));
+  }
+  input.oninput=paint;
+  input.onkeydown=event=>{ if (!event.isComposing && event.key==='Enter') input.blur(); };
+  paint();
+}
+
 function showTrackList(ul,tracks,play,ranked=false) {
   stopTrackList(ul);
   const downloaded = new Set(store.downloads.map(trackKey));
@@ -1497,12 +1592,12 @@ function createRow(t, opts = {}) {
   li.className = 't-row' + (curTrack() && trackKey(curTrack()) === trackKey(t) ? ' playing' : '');
   li.dataset.tk = trackKey(t);
   const done = opts.downloaded?.has(li.dataset.tk) ?? isDownloaded(t);
-  const covHtml = t.cover_url || t.neteaseId ? mobCoverImage(t.cover_url,true) : ICON_NOTE;
+  const covHtml = mobCoverImage(t.cover_url,true);
   const srcBadge = cleanMobSourceBadge(t);
   const subParts = [t.singers, t.album && t.album !== '单曲' ? t.album : '', t.duration && t.duration !== '—' ? t.duration : ''].filter(Boolean);
   li.innerHTML = `
     ${opts.rank ? `<span class="track-rank${opts.rank <= 3 ? ' podium' : ''}" aria-label="第 ${opts.rank} 名">${String(opts.rank).padStart(2, '0')}</span>` : ''}
-    <div class="t-cov">${covHtml}</div>
+    <div class="t-cov sleeve" style="${sleeveStyle(t.song_name)}">${covHtml}</div>
     <div class="t-main">
       <div class="t-name">${esc(t.song_name)}</div>
       <div class="t-sub">
@@ -1692,12 +1787,13 @@ bindDiscoverGestures();
 
 // Loading a car deck or a playback mode must not switch the visible song chart.
 const pendingCharts = new Map();
-let renderedChart;
+let renderedChart, recommendationRound=0;
 function showChart() {
   const songs = discoverSection === 'songs';
   activeChart = songs ? lastSongChart : 'taste';
   $('#chartTabs').hidden = !songs;
-  $('#discoverListTitle').textContent = songs ? '网易云榜单' : '每日精选';
+  const neteaseName = E.NETEASE_CHARTS[activeChart]?.name.replace(/^网易云| Top 100$/g, '') || '热歌';
+  $('#discoverListTitle').textContent = songs ? (E.PHONE_CHARTS[activeChart] || '网易云' + neteaseName) : '每日精选';
   $('#chartRefreshBtn').textContent = songs ? '刷新' : '换一批';
   syncFilter('#chartTabs', 'chart', activeChart);
   return loadChart(activeChart);
@@ -1715,7 +1811,10 @@ function loadChart(key, force = false) {
   if (!chartCache[name]?.length) {
     const snapshot = discoveryCache.read(name);
     if (snapshot) {
-      chartCache[name]=snapshot;
+      // Older snapshots were sometimes a run of songs from one artist.
+      chartCache[name]=name==='taste' && snapshot.length>2 &&
+        new Set(snapshot.slice(0,3).map(t=>t.singers)).size<3 ?
+        E.dailyMix([snapshot],favPlaylist().tracks,store.history) : snapshot;
       staleCharts.add(name);
     }
   }
@@ -1741,9 +1840,12 @@ function loadChart(key, force = false) {
   loading();
   const promise = Promise.resolve().then(async () => {
     const chart = E.NETEASE_CHARTS?.[name];
-    const tracks = name === 'taste' || !chart
-      ? await E.buildPersonalizedTop100(favPlaylist().tracks, store.history)
-      : (await E.fetchNetEasePlaylist(chart.id, 100, true)).tracks;
+    let tracks;
+    if (E.PHONE_CHARTS[name]) tracks=await E.fetchPhoneChart(name);
+    else if (name==='taste' || !chart) {
+      if (force) recommendationRound++;
+      tracks=await E.buildPersonalizedTop100(favPlaylist().tracks,store.history,recommendationRound);
+    } else tracks=(await E.fetchNetEasePlaylist(chart.id,100,true)).tracks;
     if (!tracks?.length) throw Error('empty chart');
     staleCharts.delete(name);
     status();
@@ -1783,7 +1885,7 @@ function renderChartTracks(list) {
     const t=list[i], btn=document.createElement('button');
     btn.type='button';
     btn.setAttribute('aria-label', '播放 ' + t.song_name + ' · ' + t.singers);
-    btn.innerHTML=`<span>${mobCoverImage(t.cover_url)}
+    btn.innerHTML=`<span class="sleeve" style="${sleeveStyle(t.song_name)}">${mobCoverImage(t.cover_url)}
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.8v12.4l10-6.2z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/></svg>
       </span><strong>${esc(t.song_name)}</strong><small>${esc(t.singers || '')}</small>`;
     btn.onclick=()=>play(i);
@@ -1872,8 +1974,8 @@ function renderPublicPlaylist(p, index) {
   const label = playlistLabels[p.platform] || p.tag || '公开歌单';
   return `
     <button type="button" class="pl-plaza-card" data-pubidx="${index}">
-      <span class="pl-cov-wrap">
-        ${mobCoverImage(p.cover || './radios/chinese_classic.jpg',true)}
+      <span class="pl-cov-wrap sleeve" style="${sleeveStyle(p.title)}">
+        ${mobCoverImage(p.cover,true)}
         <span class="pl-plat-tag">${esc(label)}</span>
       </span>
       <span class="pl-plaza-body"><strong>${esc(p.title)}</strong><small>${esc(p.sub || '')}</small></span>
@@ -1902,29 +2004,49 @@ async function loadMobilePublicPlaza(append = false, refresh = false) {
   moreBtn.hidden = !append;
   moreBtn.disabled = true;
   moreBtn.textContent = '加载中…';
-  try {
-    const input = await E.browseMobilePlaza(mobPlazaPlatform, mobPlazaCat, page, playlistQuery);
-    if (request !== playlistRequest) return;
-    const identity = item => item.platform + ':' + item.id;
-    const seen = new Set(append ? mobPlazaItems.map(identity) : []);
-    const fresh = (input || []).filter(item => {
-      if (!item?.id || seen.has(identity(item))) return false;
-      seen.add(identity(item));
-      return true;
-    });
-    if (previous && !fresh.length) throw Error('empty response');
-    if (!append) mobPlazaItems = [];
-    mobPlazaPage = page;
+  const identity = item => item.platform + ':' + item.id;
+  const seen = new Set(append ? mobPlazaItems.map(identity) : []);
+  let inserted=0, batch=[], fill;
+  // Append only. A slower catalogue must never move an already displayed
+  // button underneath a finger, or change which playlist the button opens.
+  function paint(rows, limit=Infinity) {
+    if (request!==playlistRequest) return;
+    const fresh=[];
+    for (const row of rows || []) {
+      if (!row?.id || seen.has(identity(row))) continue;
+      seen.add(identity(row));
+      fresh.push(row);
+      if (fresh.length>=limit) break;
+    }
+    if (!fresh.length) return;
+    if (!append && !inserted) {
+      grid.replaceChildren();
+      mobPlazaItems=[];
+    }
+    const first=mobPlazaItems.length;
     mobPlazaItems.push(...fresh);
+    inserted+=fresh.length;
+    grid.insertAdjacentHTML('beforeend', fresh.map((row,i)=>renderPublicPlaylist(row,first+i)).join(''));
+  }
+  function preview(rows) {
+    if (request!==playlistRequest || previous?.length) return;
+    batch=rows;
+    paint(rows,3);
+    // Let the other services supply the next rows first, but always fill
+    // the screen if a provider hangs. Do not wait for it to finish.
+    fill ||= setTimeout(()=>paint(batch,9),550);
+  }
+  try {
+    const input = await E.browseMobilePlaza(mobPlazaPlatform, mobPlazaCat, page, playlistQuery, preview);
+    if (request !== playlistRequest) return;
+    paint(input);
+    if (previous && !inserted) throw Error('empty response');
+    mobPlazaPage = page;
     if (front) discoveryCache.save('plaza',mobPlazaItems);
-    if (!append) grid.replaceChildren();
     if (!mobPlazaItems.length) {
       grid.innerHTML = '<div class="empty-box">暂无相关公开歌单，试试其他关键词、平台或分类。</div>';
-    } else {
-      const first = mobPlazaItems.length - fresh.length;
-      grid.insertAdjacentHTML('beforeend', fresh.map((item, i) => renderPublicPlaylist(item, first + i)).join(''));
     }
-    moreBtn.hidden = !fresh.length;
+    moreBtn.hidden = !inserted;
     moreBtn.textContent = '加载更多歌单';
   } catch {
     if (request !== playlistRequest) return;
@@ -1935,6 +2057,7 @@ async function loadMobilePublicPlaza(append = false, refresh = false) {
     moreBtn.dataset.retry = 'true';
     moreBtn.textContent = '重新加载';
   } finally {
+    clearTimeout(fill);
     if (request === playlistRequest) moreBtn.disabled = false;
   }
 }
@@ -1949,29 +2072,46 @@ $('#mobPublicPlazaGrid').onclick = event => {
 };
 
 const publicPlaylistCache = new Map();
-async function publicTracks(meta) {
+async function publicPlaylist(meta,onFirst,refresh=false) {
   const key = [meta.platform, meta.id].join(':');
-  if (publicPlaylistCache.has(key)) return publicPlaylistCache.get(key);
+  const old=publicPlaylistCache.get(key);
+  if (old && (!old.completed || (!refresh && Date.now()-old.completed<600000))) return old.task;
   const id = meta.rawId || String(meta.id).split(':').pop();
   const providers = {
-    qq: () => E.fetchQQPlaylist(id),
-    netease: () => E.fetchNetEasePlaylist(id, 500),
-    migu: () => E.fetchMiguPlaylist(id),
-    deezer: () => E.fetchDeezerPlaylist(id),
-    kugou: () => E.importAnyPlaylist('https://www.kugou.com/yy/special/single/' + encodeURIComponent(id) + '.html'),
-    kuwo: () => E.importAnyPlaylist('https://www.kuwo.cn/playlist_detail/' + encodeURIComponent(id)),
+    qq: () => E.fetchQQPlaylist(id,onFirst),
+    netease: () => E.fetchNetEasePlaylist(id,undefined,false,onFirst),
+    migu: () => E.fetchMiguPlaylist(id,onFirst),
+    deezer: () => E.fetchDeezerPlaylist(id,onFirst),
+    kugou: () => E.fetchKugouPlaylist(id,onFirst),
+    kuwo: () => E.fetchKuwoPlaylist(id,onFirst),
   };
-  const result = await providers[meta.platform]();
-  const tracks = result.tracks || [];
-  if (tracks.length) {
-    if (publicPlaylistCache.size >= 12) publicPlaylistCache.delete(publicPlaylistCache.keys().next().value);
-    publicPlaylistCache.set(key, tracks);
+  if (!Object.prototype.hasOwnProperty.call(providers,meta.platform)) throw Error('未知歌单平台');
+  if (!old && publicPlaylistCache.size>=12) publicPlaylistCache.delete(publicPlaylistCache.keys().next().value);
+  const entry={task:providers[meta.platform]().then(result=>({...result,tracks:result.tracks || []}))};
+  publicPlaylistCache.set(key,entry);
+  let data;
+  try {
+    data=await entry.task;
+    return data;
+  } finally {
+    entry.completed=Date.now();
+    if ((!data?.tracks.length || data.partial) && publicPlaylistCache.get(key)===entry) {
+      if (old?.completed) publicPlaylistCache.set(key,old);
+      else publicPlaylistCache.delete(key);
+    }
   }
-  return tracks;
+}
+async function publicTracks(meta) {
+  return (await publicPlaylist(meta)).tracks;
 }
 async function openPublicPlaylist(meta) {
   if (!meta) return;
   const request = ++detailRequest;
+  const find=$('#plTrackFind'), refresh=$('#plDetailRefreshBtn');
+  find.value='';
+  $('#plTrackFindRow').hidden=true;
+  refresh.disabled=true;
+  refresh.removeAttribute('aria-busy');
   activePlazaData = null;
   $('#plDetailTitle').textContent = meta.title;
   $('#plDetailSaveBtn').disabled = $('#plDetailPlayAllBtn').disabled = true;
@@ -1980,39 +2120,83 @@ async function openPublicPlaylist(meta) {
   $('#plDetailSub').textContent = playlistLabels[meta.platform] || '公开歌单';
   stopTrackList($('#plDetailList'));
   loadingRows($('#plDetailList'),'正在加载歌单');
+  $('#plDetailSheet').removeAttribute('inert');
   $('#plDetailSheet').classList.add('open');
   $('#plDetailSheet').setAttribute('aria-hidden', 'false');
-  try {
-    const tracks = await publicTracks(meta);
-    if (request !== detailRequest) return;
-    activePlazaData = { name: meta.title, tracks };
+  const state={name:meta.title,tracks:[]};
+  const ul=$('#plDetailList');
+  function display(tracks,first=false,partial=false,total=0) {
+    if (request!==detailRequest || !tracks.length) return;
+    const top=state.tracks.length ? ul.scrollTop : 0;
+    state.tracks=tracks;
+    activePlazaData=state;
     if (!meta.cover || cover.hasAttribute('data-app-icon')) setMobArtwork(cover,tracks.find(t=>t.cover_url)?.cover_url);
-    $('#plDetailSaveBtn').disabled = $('#plDetailPlayAllBtn').disabled = !tracks.length;
-    $('#plDetailSub').textContent = `${playlistLabels[meta.platform] || '公开歌单'} · ${tracks.length} 首`;
-    const ul = $('#plDetailList');
-    ul.innerHTML = '';
-    if (!tracks.length) return retryRows(ul,'暂未获取到歌单曲目',()=>openPublicPlaylist(meta));
-    showTrackList(ul, tracks, idx=>{startQueue(tracks,idx,true);closePlDetailSheet();switchTab('player');});
-  } catch {
-    if (request === detailRequest) retryRows($('#plDetailList'),'暂时无法打开歌单',()=>openPublicPlaylist(meta));
+    $('#plDetailSaveBtn').disabled=first;
+    $('#plDetailSaveBtn span').textContent=partial ? '收藏当前列表' : '收藏歌单';
+    $('#plDetailPlayAllBtn').disabled=false;
+    const label=playlistLabels[meta.platform] || '公开歌单';
+    const amount=partial && total>tracks.length ? tracks.length+' / '+total : tracks.length;
+    $('#plDetailSub').textContent=label+' · '+amount+' 首'+(first ? ' · 正在补全' : partial ? ' · 部分可用' : '');
+    refresh.disabled=first;
+    searchableTracks(ul,find,tracks,i=>playPublicList(state,i),String(request));
+    if (top>0) ul.scrollTop=top;
   }
+  try {
+    const {tracks,partial,total}=await publicPlaylist(meta,rows=>display(rows,true));
+    // Someone who taps the first row immediately should get the rest of
+    // this playlist too, without interrupting audio, a new queue or edits.
+    if (state.started && state.started===queue && queue.length===state.tracks.length &&
+        queue.length<tracks.length && queue.every((t,i)=>t.id===tracks[i].id && trackKey(t)===trackKey(tracks[i]))) {
+      queue.push(...tracks.slice(queue.length).map(t=>({...E.mobileRecording(t)})));
+      persistQueueSnapshot();
+      scheduleNextAudio();
+      if ($('#queueSheet').classList.contains('open')) renderQueueList();
+    }
+    if (request!==detailRequest) return;
+    if (!tracks.length) return retryRows(ul,'暂未获取到歌单曲目',()=>openPublicPlaylist(meta));
+    display(tracks,false,partial,total);
+    refresh.onclick=async()=>{
+      if (request!==detailRequest || refresh.disabled) return;
+      refresh.disabled=true;
+      refresh.setAttribute('aria-busy','true');
+      try {
+        const data=await publicPlaylist(meta,null,true);
+        if (request!==detailRequest) return;
+        if (!data.tracks.length || (data.partial && data.tracks.length<state.tracks.length)) throw Error('incomplete');
+        display(data.tracks,false,data.partial,data.total);
+      } catch {
+        if (request===detailRequest) toast('刷新失败，已保留当前列表');
+      } finally {
+        if (request===detailRequest) {
+          refresh.disabled=false;
+          refresh.removeAttribute('aria-busy');
+        }
+      }
+    };
+  } catch {
+    if (request===detailRequest) retryRows(ul,'暂时无法打开歌单',()=>openPublicPlaylist(meta));
+  }
+}
+function playPublicList(state,index) {
+  if (!state?.tracks.length) return;
+  startQueue(state.tracks,index,true);
+  state.started=queue;
+  closePlDetailSheet();
+  switchTab('player');
 }
 
 function closePlDetailSheet() {
   stopTrackList($('#plDetailList'));
   ++detailRequest;
+  $('#plTrackFind').oninput=$('#plDetailRefreshBtn').onclick=null;
+  $('#plTrackFind').blur();
+  $('#plDetailSheet').setAttribute('inert','');
   $('#plDetailSheet').classList.remove('open');
   $('#plDetailSheet').setAttribute('aria-hidden', 'true');
 }
 $('#plDetailCloseBtn').onclick = closePlDetailSheet;
 $('#plDetailBackdrop').onclick = closePlDetailSheet;
-$('#plDetailPlayAllBtn').onclick = () => {
-  if (activePlazaData && activePlazaData.tracks.length) {
-    startQueue(activePlazaData.tracks, 0, true);
-    closePlDetailSheet();
-    switchTab('player');
-  }
-};
+$('#plDetailPlayAllBtn').onclick = () => playPublicList(activePlazaData,0);
 $('#plDetailSaveBtn').onclick = () => {
   if (!activePlazaData || !activePlazaData.tracks.length) return;
   const id = 'pl_imp_' + Date.now();
@@ -2383,6 +2567,8 @@ function renderLibrary() {
   const trView = $('#libTracksView');
   const ul = $('#libTrackList');
   stopTrackList(ul);
+  $('#libTrackFindRow').hidden=true;
+  $('#libTrackFind').oninput=null;
   const jBox = $('#commentLibrary');
   const clearBtn = $('#libClearHistBtn');
   if (clearBtn) clearBtn.hidden = true;
@@ -2514,7 +2700,9 @@ function renderLibrary() {
     $('#libPlayAllBtn').onclick = () => toast('列表暂无歌曲');
     return;
   }
-  showTrackList(ul,tracks,idx=>{startQueue(tracks,idx,true);switchTab('player');});
+  const play=idx=>{startQueue(tracks,idx,true);switchTab('player');};
+  if (tracks.length>8) searchableTracks(ul,$('#libTrackFind'),tracks,play,activeLibTab+':'+openedCustomPlId);
+  else showTrackList(ul,tracks,play);
   $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); switchTab('player'); };
 }
 
@@ -3205,8 +3393,8 @@ async function checkDiskWindow() {
   }
 }
 function preparedRecording(track) {
-  return nextAddresses.find(slot=>freshAddress(slot) && sameQueueRecording(slot.track,track))
-    ?.stream?.recording || track;
+  const slot=nextAddresses.find(slot=>freshAddress(slot) && sameQueueRecording(slot.track,track));
+  return slot?.stream?.recording || slot?.ticket?.alternate || track;
 }
 async function requestPrefix(slot, url) {
   const ticket = Date.now().toString(36) + '-' + (++prefixSequence);
@@ -3295,7 +3483,7 @@ function validatePrepared(slot) {
     if (nextAddresses.includes(slot) && canWarmAudio()) {
       warmPrefix(slot);
       // A queue row can be an import. Bind both caches to the resolved ID.
-      if (stream.recording && (mobileLyricKey(track)!==mobileLyricKey(stream.recording) ||
+      if (stream.recording && (track._syncTitle || mobileLyricKey(track)!==mobileLyricKey(stream.recording) ||
           mobileCommentKey(track)!==mobileCommentKey(stream.recording))) warmMobileQueue();
     }
     return slot.stream;
@@ -3699,6 +3887,8 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
   const reqId = ++playReq;
   const t = queue[idx];
   pendingRecording=autoPlay && !failedStream ? preparedRecording(t) : null;
+  const freshLookup=autoPlay && t._syncTitle && !t.localUri;
+  if (freshLookup && !pendingRecording) pendingRecording=failureChain.manual || t;
   delete t._resolvedSource;
   reportPlayback(failureChain.network>1 ? '连接不稳，正在重试' : '',position);
   $('#npDurTime').textContent = E.fmtSec(t.duration_sec || 0);
@@ -3714,7 +3904,12 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
   syncRowHighlight();
   if ($('#queueSheet').classList.contains('open')) renderQueueList();
   // Preserve the visible lyric and its scroll position during address retries.
-  if (!chain || !lrcLines.length || lyricRecording!==lyricRecordingKey(pendingRecording || t))
+  if (freshLookup && pendingRecording?._syncTitle) {
+    if (!chain || !lrcLines.length) {
+      clearMobileLyrics();
+      lyricRecording='';
+    }
+  } else if (!chain || !lrcLines.length || lyricRecording!==lyricRecordingKey(pendingRecording || t))
     loadLyrics(pendingRecording || t, reqId);
 
   if (!autoPlay) {
@@ -3728,6 +3923,12 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
   }
   const job = beginMediaOperation();
   const active = () => reqId === playReq && !job.signal.aborted;
+  const selectRecording=recording=>{
+    if (!freshLookup || !active() || !recording || recording._syncTitle) return;
+    pendingRecording=recording;
+    if (lyricRecording!==lyricRecordingKey(recording)) loadLyrics(recording,reqId);
+    if (!$('#fullCommentsOverlay').hidden) refreshCommentPage();
+  };
   let stream = null, ticket = null;
   try {
     // A recording previously downloaded to this device remains playable
@@ -3751,7 +3952,8 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
       try { stream=await ticket.join(); }
       catch (error) {
         // A lookup started before pairing has not tried the desktop yet.
-        if (!active() || ticket.desktopTried || !desktopCandidate(t)) throw error;
+        if (!active() || ticket.desktopTried || !desktopCandidate(t) ||
+            t._syncTitle && deskLink.current!==desktopRow(deskLink,t)) throw error;
         stream=await fromDesktop(desktopCandidate(t),t,mobPlayQual,job.signal).catch(()=>null);
         if (!stream) throw error;
       }
@@ -3765,6 +3967,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     if (!stream) {
       const options={
         quality:mobPlayQual,signal:job.signal,ticket,skipDesktop:!!failedStream?.skipDesktop,
+        onRecording:selectRecording,
         excludeIds:failedStream?.ids || [],
         excludeUrls:failedStream?.urls || [],
       };
@@ -3772,6 +3975,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     }
     if (!active()) return;
     try {
+      selectRecording(stream.recording);
       await openPlaybackStream(stream, position, job, !local);
       if (local && stream !== local && !stream.verifiedLossless) throw new Error('播放流已降级');
     } catch (err) {
@@ -3929,6 +4133,7 @@ async function checkPlaybackRoute(event) {
   if (route) lastRoute=route;
   if (!changed && !online) return;
   const changedTo=++networkRevision;
+  E.resetPhoneSearch();
   deskLink=null;
   releaseStandby();
   retriedWarmTracks=new WeakSet();
@@ -4994,7 +5199,10 @@ function warmMobileQueue() {
       const planned=upcomingTracks();
       return next.every((track,i)=>planned[i]===track);
     };
-    const lyrics=next.map(preparedRecording);
+    // Metadata for an imported row is scheduled again by validatePrepared
+    // once we have the fresh phone result (before the next track plays).
+    const upcoming=next.map(preparedRecording).filter(t=>!t._syncTitle || t.localUri);
+    const lyrics=upcoming.slice();
     function advanceLyrics() {
       if (!ready() || !valid()) return;
       while (lyrics.length && mobileLyrics.get(mobileLyricKey(lyrics[0]))) lyrics.shift();
@@ -5008,7 +5216,7 @@ function warmMobileQueue() {
     if (next.length) advanceLyrics();
     // Only speculative comments are delayed. Opening the panel immediately
     // starts or joins its request, even when a lyric service has stalled.
-    const pending=[t,...next.map(preparedRecording)];
+    const pending=t._syncTitle && !t.localUri ? upcoming : [t,...upcoming];
     function advance() {
       if (!ready()) return;
       while (pending.length && mobileComments.get(mobileCommentKey(pending[0]))) pending.shift();
@@ -5472,6 +5680,12 @@ let displayedComments;
 async function loadComments(track, force = false) {
   if (!track || track!==curTrack()) return;
   const recording = currentStream?.recording || selectedSource || pendingRecording || track;
+  if (!currentStream && pendingRecording?._syncTitle && !recording.localUri) {
+    ++commentRequest;
+    mobCmtData=displayedComments=null;
+    renderMobComments(track);
+    return;
+  }
   const key = mobileCommentKey(recording), request = ++commentRequest;
   const current = () => request===commentRequest && track===curTrack() &&
     key===mobileCommentKey(currentStream?.recording || selectedSource || pendingRecording || track);
@@ -6007,8 +6221,19 @@ async function resolveWithDesktop(track,options,primary) {
   const link=desktopCandidate(track);
   if (!link || options.skipDesktop) return primary();
   const active=link.current===desktopRow(link,track);
+  // A paired computer may have disappeared while the listener is leaving
+  // home. Never race a relay against a playable native search result.
+  if (track._syncTitle) {
+    try { return await primary(); }
+    catch (error) {
+      if (!active || options.signal.aborted || link!==desktopCandidate(track)) throw error;
+      const relay=await fromDesktop(link,track,options.quality,options.signal).catch(()=>null);
+      if (relay) return relay;
+      throw error;
+    }
+  }
   let timer,begin;
-  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active && !track._syncTitle ? 0 : 550);});
+  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active ? 0 : 550);});
   let originalError;
   const phone=primary().catch(err=>{originalError=err;begin();return null;});
   const desktop=headStart.then(()=>{
@@ -6019,10 +6244,9 @@ async function resolveWithDesktop(track,options,primary) {
   const deadline=new Promise(resolve=>{limit=setTimeout(()=>resolve(null),active?4200:3200);});
   const valid=s=>{if (!s) throw Error('暂无完整来源');return s;};
   try {
-    // Synced rows always give the phone a head start, even on handoff.
     // For other rows a live computer can still supply its exact recording.
     const local=Promise.race([desktop,deadline]);
-    if (active && !track._syncTitle) {
+    if (active) {
       const fast=await Promise.race([local,new Promise(done=>setTimeout(done,170))]);
       if (fast) return fast;
     }
@@ -6430,7 +6654,7 @@ $('#testNetwork').onclick = async () => {
       result.append(row);
     }
     const note = document.createElement('small');
-    note.textContent = rows.some(r=>r.ok) ? '耗时包含备用接口重试。具体歌曲能否播放仍取决于授权和音频服务器。' :
+    note.textContent = rows.some(r=>r.ok) ? '目录只提供歌曲资料。个别平台连不上时，其他平台仍可使用。实际播放取决于授权和音频服务器。' :
       '请检查系统是否允许知音使用无线局域网或移动数据，再切换网络复测。';
     result.append(note);
   } catch {

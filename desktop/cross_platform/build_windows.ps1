@@ -83,6 +83,17 @@ try {
         throw "Packaged application failed ($($Proc.ExitCode)): $Report"
     }
     Write-Host "$Report. Built $Exe and $Zip"
+    $env:ATTUNE_SMOKE_LOG = Join-Path $Sandbox "webview.log"
+    $Player = Start-Process -FilePath $Packaged -ArgumentList "--smoke-player" -WorkingDirectory $Sandbox -PassThru
+    if (-not $Player.WaitForExit(115000)) {
+        $Player.Kill($true)
+        throw "Packaged WebView playback timed out"
+    }
+    $Playback = Get-Content -LiteralPath $env:ATTUNE_SMOKE_LOG -Raw
+    if ($Player.ExitCode -ne 0 -or $Playback -notlike "Attune WebView playback passed*") {
+        throw "WebView2 playback failed ($($Player.ExitCode)): $Playback"
+    }
+    Write-Host $Playback
 } finally {
     $env:ATTUNE_SMOKE_LOG = $PreviousLog
     Remove-Item -LiteralPath $Sandbox -Recurse -Force -ErrorAction SilentlyContinue

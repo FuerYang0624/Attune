@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Attune · 知音 Mobile Design System v4.3.0
+   Attune · 知音 Mobile Design System v4.3.1
    - 3-Entry Architecture: 发现 · [Immersive Vertical Player / Play Ring] · 我的
    - Opaque phone themes + Full-Screen Lyrics & Comments
    - Responsive Auto-Adaptation across Phone & Tablet Split Layouts
@@ -519,7 +519,10 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 .filter-line .h-pill, #chartTabs .h-pill, #searchSourceTabs .h-pill {
   min-height: 34px; border: 0; line-height: 1.2; font-size: 13px; padding: 6px 13px;
 }
-#mobPlazaPlatTabs .h-pill { background: none; padding-inline: 10px; color: var(--text); font-weight: 550; }
+#discoverListTitle {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#discoverListTitle + div {flex-shrink:0}
+#mobPlazaPlatTabs {gap:1px;justify-content:space-between;scroll-snap-type:x proximity}
+#mobPlazaPlatTabs .h-pill { background: none; padding-inline:clamp(5px,1.55vw,12px); white-space:nowrap; scroll-snap-align:center; color: var(--text); font-weight: 550; }
 #mobPlazaPlatTabs .active { background: var(--accent); color: var(--on-accent); font-weight: 650; }
 #mobPlazaCatChips.expanded { flex-wrap: wrap; overflow: visible; }
 .expand-categories { width: 34px; height: 34px; background: var(--surface); }
@@ -1174,7 +1177,16 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   display: flex; align-items: center; justify-content: space-between;
   padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px;
 }
-.pl-detail-panel { width: min(100%, 650px); margin-inline: auto; }
+/* Keep the field under the finger as rows are filtered or arrive. */
+.pl-detail-panel {width:min(100%,650px);margin-inline:auto;height:76vh;height:76dvh;max-height:none}
+.pl-detail-panel .track-list { min-height:0;overscroll-behavior:contain }
+@media(max-height:520px){
+  .pl-detail-panel {height:calc(100% - var(--safe-t, 0px));padding-top:8px;padding-bottom:calc(var(--safe-b) + 6px)}
+  .pl-detail-panel .queue-head {margin:0 0 4px}
+  #plDetailSheet #plDetailCover {width:40px;height:40px}
+  #plDetailSheet #plDetailTitle {-webkit-line-clamp:1}
+  #plDetailSheet .pl-detail-actions {margin-bottom:4px}
+}
 .pl-detail-panel .queue-head { gap: 12px; border: 0; padding-bottom: 4px; }
 #plDetailCover { width: 59px; height: 59px; object-fit: cover; border-radius: 12px; flex-shrink: 0; }
 .pl-detail-info { min-width: 0; flex: 1; }
@@ -1183,6 +1195,18 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   font-size: 16px; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere;
 }
 #plDetailSub { display: block; margin-top: 4px; }
+.track-find {display:flex;align-items:center;gap:6px;flex:none;margin:0 0 10px}
+.track-find label {display:flex;align-items:center;gap:8px;padding:0 12px;height:39px;min-width:0;flex:1;
+  background:var(--surface-2);border-radius:12px;color:var(--muted)}
+.track-find label:focus-within {box-shadow:inset 0 0 0 1.5px var(--accent)}
+.track-find .sf {width:17px;height:17px;flex:none}
+.track-find input {background:none;color:var(--text);border:0;outline:0;min-width:0;flex:1;font-size:16px;width:100%;height:100%;padding:0}
+.track-find input::placeholder {font-size:14px;color:var(--muted)}
+.track-find output {font-size:12px;font-variant-numeric:tabular-nums}
+#plDetailRefreshBtn {color:var(--accent);display:grid;place-items:center;height:40px;width:40px}
+#plDetailRefreshBtn:disabled {opacity:.45}
+#plDetailRefreshBtn[aria-busy=true] .sf {animation:spRot 1.25s linear infinite}
+@media (prefers-reduced-motion:reduce){#plDetailRefreshBtn[aria-busy=true] .sf{animation:none}}
 .pl-detail-actions { display: flex; gap: 10px; margin-bottom: 10px; }
 .pl-detail-actions button {
   flex: 1; display: flex; justify-content: center; align-items: center;
@@ -1862,39 +1886,41 @@ body[data-active-tab=player] #tabbar .stb-side {font-size:12px;color:var(--muted
 #connectionResult small { display:block; margin-bottom:0; }
 
 /* Keep system-bar colours and custom palettes intact. Only the phone's
-   default white and black use the copper and champagne control colours. */
+   default white and black use the sapphire and ice control colours. */
 html[data-theme=light][data-phone-color=mono] body {
-  --text:#271f1d;--muted:#695f5b;--accent:#91472d;--love:#bd3440;
-  --panel:#fffaf6;--surface:#f9f5f2;--surface-strong:#fff;
-  --surface-2:#f6f2ef;--accent-soft:#fbe9e0;--line:#f0e9e5;--line-2:#ddd0c9;
+  --play-start:#c2edff;--play-end:#142b87;
+  --text:#131e34;--muted:#596881;--accent:#2856c4;--love:#c53252;
+  --panel:#f8faff;--surface:#f3f6fc;--surface-strong:#fff;
+  --surface-2:#eef2fa;--accent-soft:#e6eeff;--line:#e7ecf5;--line-2:#c6d2e9;
 }
 html[data-theme=dark][data-phone-color=mono] body {
-  --text:#faf6f2;--muted:#b9b1ab;--accent:#f2c49b;--on-accent:#26170e;
-  --panel:#191818;--surface:#1c1a19;--surface-strong:#22201e;
-  --surface-2:#252220;--accent-soft:#37281f;--line:#2c2927;--line-2:#534e4b;
+  --play-start:#edfbff;--play-end:#6c94ff;
+  --text:#f1f5ff;--muted:#abbad3;--accent:#9ebfff;--on-accent:#081a42;
+  --panel:#111824;--surface:#141b28;--surface-strong:#1b2536;
+  --surface-2:#1b2434;--accent-soft:#152746;--line:#202b3b;--line-2:#3e5066;
 }
 html[data-theme=light] {
   --play-start:#ffe8cb;--play-end:#55230a;
-  --album-shadow:0 14px 23px -12px #4c211b44,0 3px 7px #33180618;
+  --album-shadow:0 14px 23px -12px #17254d40,0 3px 7px #19294219;
 }
 html[data-theme=dark] {
   --play-start:#fff9ea;--play-end:#c0804d;
   --album-shadow:0 14px 24px -8px #000c,0 0 0 1px #ffffff1c;
 }
-html[data-theme=light] .phone-swatches [data-color-choice=mono] i {background:#91472d}
-html[data-theme=dark] .phone-swatches [data-color-choice=mono] i {background:#f2c49b}
+html[data-theme=light] .phone-swatches [data-color-choice=mono] i {background:#2856c4}
+html[data-theme=dark] .phone-swatches [data-color-choice=mono] i {background:#9ebfff}
 
 /* A single static reflection around the record, never a blurred page layer. */
 html[data-theme=light][data-phone-color=mono] body #viewPlayer {
-  background:radial-gradient(ellipse 84% 44% at 90% 34%,#ffe8cf,transparent 86%),
-    radial-gradient(ellipse 74% 43% at 2% 38%,#f9dedc,transparent 85%),var(--bg);
+  background:radial-gradient(ellipse 84% 44% at 90% 34%,#daecff,transparent 86%),
+    radial-gradient(ellipse 74% 43% at 2% 38%,#e6e2ff,transparent 85%),var(--bg);
 }
 html[data-theme=dark] #viewPlayer {
   background:radial-gradient(ellipse 80% 46% at 50% 35%,var(--accent-soft),transparent 94%),var(--bg);
 }
 html[data-theme=dark][data-phone-color=mono] #viewPlayer {
-  background:radial-gradient(ellipse 83% 45% at 90% 31%,#543623,transparent 87%),
-    radial-gradient(ellipse 68% 46% at 5% 37%,#392f32,transparent 85%),var(--bg);
+  background:radial-gradient(ellipse 83% 45% at 90% 31%,#102953,transparent 87%),
+    radial-gradient(ellipse 68% 46% at 5% 37%,#242042,transparent 85%),var(--bg);
 }
 html[data-theme] body #recordDeck #npArtBox {box-shadow:var(--album-shadow)}
 html[data-theme] #recordDeck[data-art=cover] #npArtBox::before {
@@ -1906,7 +1932,7 @@ html[data-theme] #recordDeck[data-art=cover] #npArtBox::before {
 #tabbar .stb-side.active,#npCurTime,.mine-tool-btn .sf,
 .listen-pages [aria-current=page],#discoverSecTabs button.active {color:var(--accent)}
 #discoverSecTabs::after,:is(.listen-pages [aria-current=page],.mine-tabs .active)::after {
-  background:linear-gradient(100deg,var(--accent),color-mix(in srgb,var(--accent) 65%,#dc9a5c));
+  background:linear-gradient(100deg,var(--accent),color-mix(in srgb,var(--accent) 65%,var(--play-start)));
 }
 html[data-theme] body[data-active-tab=player] #tabbar .stb-play-ring {
   background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 75%,var(--play-start)),var(--accent) 58%,color-mix(in srgb,var(--accent) 79%,var(--play-end)));
@@ -1981,4 +2007,25 @@ html[data-theme=dark] body:not([data-active-tab=player]) #tabbar {border-top:1px
   }
   :is(.sp-top-ico,.fo-icon-btn,.np-cmt-send,.fl-mini-play,.mine-tool-btn,.t-ibtn,.top-circle-btn,.mine-sync-chip):active,
   #settingsIndex button:active .sf {transform:scale(.93)}
+}
+
+/* Album sleeves remain legible while artwork is loading, blocked or absent. */
+#discoveryPicks .sleeve, .t-cov.sleeve, #mobPublicPlazaGrid .pl-cov-wrap.sleeve {
+  background:
+    radial-gradient(circle at 43% 49%,#fdf3da 0 2%,transparent 2.6% 10%,#ffffff48 10.5% 11%,transparent 11.6%),
+    radial-gradient(circle at 43% 49%,hsl(var(--sleeve) 44% 45%) 0 14%,transparent 14.5% 34%,#ffffff58 34.2% 34.7%,transparent 35%),
+    repeating-radial-gradient(circle at 43% 49%,transparent 0 3%,#ffffff28 3.4% 3.65%,transparent 4%),
+    conic-gradient(from var(--tilt) at 43% 49%,#102637c9,#ffffff85,#25324635,#11223780,#eafaffad,#102637c9),
+    linear-gradient(var(--tilt),hsl(calc(var(--sleeve) + 18) 30% 33%),hsl(var(--sleeve) 58% 78%));
+}
+.sleeve > img[data-app-icon] {opacity:0}
+.sleeve > img {transition:opacity .22s ease}
+#mobPublicPlazaGrid .pl-plat-tag {
+  font-size:10px; font-weight:570;letter-spacing:.01em;left:6px;bottom:6px;
+  border-radius:6px; padding:3px 6px;background:#101823ac;box-shadow:inset 0 0 0 1px #ffffff29;
+}
+#mobPublicPlazaGrid .pl-plaza-card strong {letter-spacing:.01em;line-height:1.38}
+#viewDiscover .t-sub .t-tag {color:var(--accent);background:var(--accent-soft);border:0;border-radius:4px}
+@media (prefers-reduced-motion:reduce) {
+  .sleeve > img, .pl-cov-wrap > img {transition:none}
 }

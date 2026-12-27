@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.3.0**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 4.3.1**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -17,7 +17,7 @@ This guide covers **Attune 4.3.0**. See the [project home](../README_EN.md) for 
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
 
-Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Swipe between those tabs, or pull down at the top to refresh. Switch between songs (歌曲) and playlists (歌单) while searching. The player sits between lyrics and comments. The screen stays on while you read lyrics. Tap Discover in the bottom bar to explore. Settings are in My Library.
+Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Swipe between those tabs, or pull down at the top to refresh. Switch between songs (歌曲) and playlists (歌单) while searching. On the player, swipe left for lyrics and right for comments. The screen stays on while you read lyrics. Tap Discover in the bottom bar to explore. Settings are in My Library.
 
 In Discover or My Library, tap the song title at the bottom to return to the player. The player has Previous, Play/Pause and Next controls. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. Tap the subtitles icon and grant overlay permission to display lyrics above other apps. The car layout is available under My Library → Settings → Playback and downloads (我的 → 设置 → 播放与下载).
 
@@ -127,7 +127,7 @@ Each entry shows the song title, original text, author, time you liked it and or
 ### Search and handoff
 
 - The discovery view refreshes genre selections and listener comments every half hour while visible. Browsing leaves your queue intact.
-- Switch between songs (歌曲) and playlists (歌单) without retyping your query. Scroll near the end to load the next page. Use the plus button to import multiple public playlist links and retry individual failures. Merged song results favor NetEase Cloud Music and QQ Music. On desktop, click the quality label on the left or the provider icon on the right. Playlist results open in 歌单馆, where you can filter by platform or category, select featured playlists, or import a public link.
+- Switch between songs (歌曲) and playlists (歌单) without retyping your query. Scroll near the end to load the next page. Use the plus button to import multiple public playlist links and retry individual failures. Desktop searches all registered services by default. The player compares available versions of the same recording. Apple Music provides listings and charts. Playback identifies the service that supplies the audio. On desktop, click the quality label on the left or the provider icon on the right. Playlist results open in 歌单馆, where you can filter by platform or category, select featured playlists, or import a public link.
 - Choose balanced, familiar or exploratory recommendations under 为你推荐. Use 随身听 to fit whole tracks into 15, 30 or 45 minutes.
 - Open 热榜 Top 100. The combined chart (综合) uses weighted ranks. 同榜平台 counts distinct services where a track appears. A wide window also shows album details and per-service ranks. Choose a service to see its own ranking alongside 综合排名, the overall position. A dash indicates an unavailable rank. Filter for unheard tracks (只看未听) or songs on multiple charts (多榜共识), or try 25-second previews (高潮速听 25s). Availability and quality depend on the provider and your access rights.
 - Write a listening note in the comments panel. **摘词** inserts the current line. **我的评论** keeps your notes and playback timestamps separate from public comments.
@@ -145,7 +145,7 @@ Try 重试 on the player. On Android, 我的 → 设置 → 网络与自检 uses
 
 1. Click the quality label on the left of the desktop player bar, or tap the label on the phone player. Compare the active file with your online preference (优先). Changing the preference leaves local files intact. 音源探测 describes a preliminary check. 播放流 describes the delivered stream and takes precedence if they differ. 当前低于所选档位 means this stream falls below your selected tier.
 2. Check the format, bit depth and sample rate. A verified lossless stream qualifies for Hi-Res at **24 bits and 48 kHz** or higher. 待确认 indicates missing evidence. 约 marks an estimate. Desktop details also identify provider claims (来源标注) and transcoding (转码). When a quality switch returns the same URL or FLAC audio identifier, or no version matches, the player explains why it kept the original stream. To try another source, click the service name on the right of the desktop player bar.
-3. Compare the same recording at matched loudness. On desktop, select 恢复原速 · 关闭音效与频谱联动 to return to normal speed and disable EQ, clarity processing and the live spectrum. If prompted, change tracks or sources to return to system playback. The Mac app shows the output connection and sample rate separately. Use 打开音频 MIDI 设置 to check the device settings. Bluetooth may compress audio again, so try wired headphones or a compatible USB device for comparison.
+3. Compare the same recording at matched loudness. On desktop, select 恢复原速 · 关闭音效与频谱联动 to return to normal speed and disable EQ and the live spectrum. Scenes follow the music by default unless you turn off 实时频谱联动. If prompted, change tracks or sources to return to system playback. The Mac app shows the output connection and sample rate separately. Use 打开音频 MIDI 设置 to check the device settings. Bluetooth may compress audio again, so try wired headphones or a compatible USB device for comparison.
 
 4. Select 只在当前版本内切换 to keep the same service and track ID. 本曲切换记录 shows the requested tiers, formats and outcomes until the next track or manual source change. It cannot guarantee the same master. Matching URLs or header prefixes are inconclusive. FLAC identifiers use the audio checksum declared in STREAMINFO.
 5. For verified lossless audio, the Mac app can offer 匹配音源 on compatible built-in, USB and HDMI outputs. Use normal speed and leave the app mixer first. Confirming changes the system output rate for other apps as well. It stays in effect after quitting. Restore it manually in Audio MIDI Setup. Matching rates alone cannot guarantee bit-perfect output.

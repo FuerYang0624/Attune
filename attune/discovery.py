@@ -278,10 +278,10 @@ def _fetch_apple_chart(limit: int = 50):
         out.append({
             'rank': idx,
             'platform_id': 'apple',
-            'platform_label': 'Apple',
+            'platform_label': 'Apple Music',
             'soaring': False,
-            'source_id': 'QQMusicClient',  # resolve via QQ / NetEase official studio engine
-            'identifier': '',
+            'source_id': 'AppleMusicClient', 'catalog_only': True,
+            'identifier': str(t.get('id') or ''),
             'song_name': name,
             'singers': (t.get('artistName') or '').strip() or '未知艺人',
             'album': t.get('collectionName') or '',

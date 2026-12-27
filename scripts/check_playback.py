@@ -267,6 +267,25 @@ def check():
         assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'hires'
         primary.return_value = direct('test', 'high', None)
         assert app.smart_resolve_track(record, quality='lossless', force_quality=True)[1]['quality_tier'] == 'hires'
+        # Migu must take part even when QQ and NetEase both work.
+        alternates.return_value = [dict(studio, download_url=direct_low['url'])]
+        migu = mocked.enter_context(patch.object(app, '_direct_migu_resolve_for_quality',
+            return_value=dict(direct('test', 'hires', None), identifier='mg1')))
+        best = app.smart_resolve_track(record, quality='hires', force_quality=True)[1]
+        assert best['source_id'] == 'MiguMusicClient' and best['quality_tier'] == 'hires'
+        migu.return_value = dict(migu.return_value, song_name='Test (Live)')
+        assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'high'
+        migu.return_value = None
+        # An extended catalogue can also supply the highest measured tier.
+        # Trust only registry tokens. Never use a URL from a merged browser row.
+        extra = app.REGISTRY.add_persisted(dict(studio, source_id='ExampleMusicClient'))[0]
+        wrong = app.REGISTRY.add_persisted(dict(studio, song_name='Other', download_url=via+'-wrong'))[0]
+        with patch.object(app, '_probe_audio_info', return_value=(True,31_000_000)) as verify:
+            row = dict(record, _merged_sources=[{'token':wrong},{'token':extra},{'download_url':'https://invalid.invalid'}])
+            result = client.post('/api/resolve', json=dict(locked_req,track=row,exact_source=False)).get_json()
+            assert result['source_id']=='ExampleMusicClient' and result['quality_tier']=='hires'
+            assert [c.args[0] for c in verify.call_args_list]==[via]
+        alternates.return_value = [studio]
         aq.remember_probe(via, flac(24,96000,30))
         assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'high'
     with wave.open(os.path.join(app.DOWNLOAD_DIR, 'silent.wav'), 'wb') as test:

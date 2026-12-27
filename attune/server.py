@@ -176,7 +176,7 @@ SOURCE_METADATA = {
     'SodaMusicClient':        {'label': '汽水音乐',   'short': '汽水',     'cat': 'cn_main', 'featured': True,  'default': True},
     'KugouMusicClient':       {'label': '酷狗音乐',   'short': '酷狗',     'cat': 'cn_main', 'featured': True,  'default': True},
     'KuwoMusicClient':        {'label': '酷我音乐',   'short': '酷我',     'cat': 'cn_main', 'featured': True,  'default': True},
-    'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': False},
+    'MiguMusicClient':        {'label': '咪咕音乐',   'short': '咪咕',     'cat': 'cn_main', 'featured': True,  'default': True},
     'QianqianMusicClient':    {'label': '千千静听',   'short': '千千',     'cat': 'cn_main', 'featured': True,  'default': False},
     'BodianMusicClient':      {'label': '波点音乐',   'short': '波点',     'cat': 'cn_main', 'featured': True,  'default': False},
     'BilibiliMusicClient':    {'label': '哔哩哔哩',   'short': 'B站',      'cat': 'cn_main', 'featured': False, 'default': False},
@@ -213,7 +213,7 @@ SOURCE_METADATA = {
     # 海外 / 开源曲库
     'YouTubeMusicClient':     {'label': 'YouTube Music', 'short': 'YouTube',    'cat': 'global', 'featured': False, 'default': False},
     'SpotifyMusicClient':     {'label': 'Spotify',       'short': 'Spotify',    'cat': 'global', 'featured': False, 'default': False},
-    'AppleMusicClient':       {'label': 'Apple Music',   'short': 'Apple',      'cat': 'global', 'featured': False, 'default': False},
+    'AppleMusicClient':       {'label': 'Apple Music · 目录', 'short': 'Apple Music', 'cat': 'global', 'featured': True, 'default': True},
     'QobuzMusicClient':       {'label': 'Qobuz',         'short': 'Qobuz',      'cat': 'global', 'featured': False, 'default': False},
     'TIDALMusicClient':       {'label': 'TIDAL',         'short': 'TIDAL',      'cat': 'global', 'featured': False, 'default': False},
     'DeezerMusicClient':      {'label': 'Deezer',        'short': 'Deezer',     'cat': 'global', 'featured': False, 'default': False},
@@ -280,7 +280,7 @@ def _build_source_catalog():
             'short': meta['short'] if meta else clean_name,
             'cat': meta['cat'] if meta else 'global',
             'featured': bool(meta.get('featured', False)) if meta else False,
-            'default': bool(meta.get('default', False)) if meta else False,
+            'default': True,  # Search all registered catalogues unless the user narrows the search.
             'supports_playlist': has_playlist,
         }
         catalog[sid] = info
@@ -430,6 +430,10 @@ class ClientManager:
             c = self._clients.get(source)
             if c is None:
                 cfg = {
+                    # The executable may start in Program Files, a read-only
+                    # Linux tree, or a mounted disk image. musicdl creates its
+                    # work directory even for a metadata-only client.
+                    'work_dir': os.path.abspath(os.path.join(DATA_DIR, 'catalogue')),
                     'search_size_per_source': search_size or DEFAULT_SEARCH_SIZE,
                     'disable_print': True,
                 }
@@ -1180,21 +1184,12 @@ _MIGU_HDRS = {
 
 
 # Outer jobs must not occupy worker slots used by their own child jobs.
-_LOOKUP_POOL = ThreadPoolExecutor(max_workers=10, thread_name_prefix='attune-lookup')
+_VARIANT_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix='attune-variant')
+_LOOKUP_POOL = ThreadPoolExecutor(max_workers=18, thread_name_prefix='attune-lookup')
 _DIRECT_POOL = ThreadPoolExecutor(max_workers=5, thread_name_prefix='attune-id')
 _PROBE_POOL = ThreadPoolExecutor(max_workers=10, thread_name_prefix='attune-probe')
 _RESOLVE_POOL = ThreadPoolExecutor(max_workers=28, thread_name_prefix='attune-res')
 _ALT_POOL = ThreadPoolExecutor(max_workers=20, thread_name_prefix='attune-alt')
-
-_PLATFORM_WEIGHTS = {
-    'QQMusicClient':      36,
-    'NeteaseMusicClient': 40,
-    'KugouMusicClient':   26,
-    'SodaMusicClient':    30,
-    'KuwoMusicClient':    14,
-    'BodianMusicClient':  12,
-    'MiguMusicClient':    -12,
-}
 
 _LIVE_VERSION_RE = re.compile(
     r'(live|现场|演唱会|音乐节|声生不息|天赐的声音|我是歌手|歌手\s*20\d\d|跨年|晚会|综艺|合唱版|unplugged|巡回|巡演)',
@@ -1383,8 +1378,7 @@ def _studio_version_score(
     quality_tier='high',
     size_bytes=0,
 ):
-    '''Rank candidate tracks so Official Studio Releases on QQ/NetEase/Kugou/Kuwo/Qishui ALWAYS beat Live/DJ/Cover & Migu,
-    and HARD-REJECT wrong songs, homonym strangers, and cover impostors.'''
+    """Score recording identity independently of platform. Quality is ranked after matching."""
     raw_ct = _unescape_meta(str(cand_title or ''))
     raw_ca = _unescape_meta(str(cand_artist or ''))
     raw_alb = _unescape_meta(str(cand_album or ''))
@@ -1458,9 +1452,7 @@ def _studio_version_score(
         elif diff > 28:
             sc -= 55
 
-    # Prefer NetEase, QQ, Soda and Kugou among equivalent editions.
-    sc += _PLATFORM_WEIGHTS.get(src_id, 4)
-    if src_id and src_id == orig_source and src_id != 'MiguMusicClient':
+    if src_id and src_id == orig_source:
         sc += 10
 
     # Quality tier preference
@@ -2179,23 +2171,58 @@ def _direct_soda_turbo_records(keyword, limit=2):
     return out
 
 
+# Public identifier pairs from search only. Playlist snapshots and sync
+# payloads cannot inject entries. Do not retain media URLs or credentials.
+_MIGU_SEARCH_IDS = MetaTrackCache(max_items=1000)
+
+
+def _migu_search_identity(item):
+    cid = str(item.get('copyrightId') or '').strip()
+    content = str(item.get('contentId') or '').strip()
+    if not cid or not content or not item.get('name'):
+        return None
+    formats = (item.get('rateFormats') or []) + (item.get('newRateFormats') or [])
+    return {
+        'track_id': cid, 'copyrightId': cid, 'contentId': content, 'name': item['name'],
+        'singers': [{'name': a['name']} for a in item.get('singers') or [] if isinstance(a, dict) and a.get('name')],
+        'albums': [{'name': a['name']} for a in item.get('albums') or [] if isinstance(a, dict) and a.get('name')],
+        'rateFormats': [{k: fmt[k] for k in ('formatType', 'resourceType') if k in fmt}
+                        for fmt in formats if isinstance(fmt, dict)],
+    }
+
+
+def _migu_candidates(query, exact_id):
+    # A second search using title + artist may not contain the item tapped
+    # on a later page. Keep the selected ID and recheck credits downstream.
+    cached = _MIGU_SEARCH_IDS.get(exact_id) if exact_id else None
+    return [cached] if cached else _migu_catalog_rows(query, 1, 20 if exact_id else 8)
+
+
+def _migu_catalog_rows(keyword, page, size):
+    for host in ('https://c.musicapp.migu.cn', 'https://pd.musicapp.migu.cn/MIGUM3.0'):
+        try:
+            r = requests.get(host + '/v1.0/content/search_all.do', params={
+                'text': keyword, 'pageNo': page, 'pageSize': size, 'isCopyright': 1,
+                'sort': 1, 'searchSwitch': '{"song":1}',
+            }, headers=_MIGU_HDRS, timeout=(1.2, 1.9))
+            items = (r.json().get('songResultData') or {}).get('result') if r.status_code == 200 else None
+            if items:
+                return items
+        except (requests.RequestException, AttributeError, ValueError):
+            continue
+    return []
+
+
 def _direct_migu_search_records(keyword, limit=10, *, catalog_page=0):
-    '''Fast (~1.0s) direct Migu search + official H5 listen-url resolver (full studio MP3/FLAC, zero VIP voice traps!).'''
     out = []
     try:
-        r = requests.get(
-            'https://c.musicapp.migu.cn/v1.0/content/search_all.do',
-            params={'text': keyword, 'pageNo': catalog_page or 1, 'pageSize': limit if catalog_page else max(8, limit + 4), 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
-            headers=_MIGU_HDRS,
-            timeout=(1.5, 2.6) if catalog_page else 5,
-        )
-        if r.status_code != 200:
-            return out
-        raw_items = ((r.json().get('songResultData') or {}).get('result') or [])[: limit + 4]
+        size = limit if catalog_page else max(8, limit + 4)
+        raw_items = _migu_catalog_rows(keyword, catalog_page or 1, size)[:size]
         if not raw_items:
             return out
 
         if catalog_page:
+            _MIGU_SEARCH_IDS.put_many(row for item in raw_items if (row := _migu_search_identity(item)))
             for item in raw_items[:limit]:
                 cid = item.get('copyrightId')
                 if not cid or not item.get('name'):
@@ -2213,8 +2240,7 @@ def _direct_migu_search_records(keyword, limit=10, *, catalog_page=0):
             if not cid or not content_id or not sname:
                 return None
             fmts = (it.get('rateFormats') or []) + (it.get('newRateFormats') or [])
-            # Prefer HQ (320k MP3) or PQ (128k MP3) for instant smooth streaming, SQ (FLAC) if present
-            want_order = [('SQ', 'E', 'flac'), ('HQ', '2', 'mp3'), ('PQ', '2', 'mp3')]
+            want_order = [('ZQ', 'E', 'flac'), ('SQ', 'E', 'flac'), ('HQ', '2', 'mp3'), ('PQ', '2', 'mp3')]
             chosen = []
             avail_map = {str(f.get('formatType') or ''): str(f.get('resourceType') or '2') for f in fmts if isinstance(f, dict)}
             for ft, def_rt, ext in want_order:
@@ -2297,26 +2323,19 @@ def _direct_migu_resolve_for_quality(song_name, singers, quality='high', *, exac
     }
     want_order = want_map.get(quality, want_map['high'])
     try:
-        r = requests.get(
-            'https://c.musicapp.migu.cn/v1.0/content/search_all.do',
-            params={'text': q, 'pageNo': 1, 'pageSize': 4, 'isCopyright': 1, 'sort': 1, 'searchSwitch': '{"song":1}'},
-            headers=_MIGU_HDRS, timeout=5,
-        )
-        items = ((r.json().get('songResultData') or {}).get('result') or []) if r.status_code == 200 else []
-        want_art = _norm_lyric_token(re.split(r'[/,&、，]', _strip_source_watermark(singers or ''))[0])
-        want_tit = _norm_lyric_token(_strip_source_watermark(song_name or ''))
-        for it in items[:4]:
-            if exact_id and str(it.get('copyrightId') or '').strip() != exact_id:
-                continue
-            cand_tit = _norm_lyric_token(it.get('name') or '')
-            cand_art = _norm_lyric_token(' '.join(str(s.get('name') or '') for s in (it.get('singers') or []) if isinstance(s, dict)))
-            # Reject obvious mismatched covers (e.g., uploader "小海" covering "安和桥-宋冬野")!
-            if want_art and cand_art and want_art not in cand_art and cand_art not in want_art:
-                continue
-            if want_tit and cand_tit and want_tit not in cand_tit and cand_tit not in want_tit:
-                continue
+        items = _migu_candidates(q, exact_id)
+        want_tit = _norm_lyric_token(_strip_source_watermark(song_name))
+        for it in items:
             cid = str(it.get('copyrightId') or '').strip()
             content_id = str(it.get('contentId') or '').strip()
+            if exact_id and exact_id not in (cid, content_id):
+                continue
+            title = str(it.get('name') or '').strip()
+            artist = ' / '.join(str(a['name']) for a in it.get('singers') or [] if a.get('name'))
+            if _norm_lyric_token(title) != want_tit or _lyric_versions(title) != _lyric_versions(song_name):
+                continue
+            if singers and singers not in ('未知艺人', '本地音乐') and (not artist or not _artists_compatible(artist, singers)):
+                continue
             if not cid or not content_id:
                 continue
             fmts = (it.get('rateFormats') or []) + (it.get('newRateFormats') or [])
@@ -2344,6 +2363,7 @@ def _direct_migu_resolve_for_quality(song_name, singers, quality='high', *, exac
                         codec, lossless, tier = aq.stream_fields(u, ext)
                         return {'url': u, 'ext': codec, 'headers': {'User-Agent': _MIGU_HDRS['User-Agent']},
                                 'identifier': cid, 'quality_tier': tier, 'lossless': lossless,
+                                'song_name': title, 'singers': artist, 'album': (it.get('albums') or [{}])[0].get('name'),
                                 'size_bytes': size, 'file_size': _fmt_bytes(size)}
                 except Exception:
                     continue
@@ -2659,24 +2679,34 @@ def _direct_netease_search_records(keyword, limit=8):
     return out
 
 
+# Separate queues keep a slow plug-in from occupying all catalogue slots across searches.
+_SEARCH_PRIMARY = ThreadPoolExecutor(max_workers=12, thread_name_prefix='attune-lookup-fast')
+_SEARCH_EXTENDED = ThreadPoolExecutor(max_workers=14, thread_name_prefix='attune-lookup-extra')
+_SEARCH_REQUESTS = ThreadPoolExecutor(max_workers=24, thread_name_prefix='attune-lookup-http')
+
+
 def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
     out = queue.Queue()
     seen_identifiers = set()
     seen_lock = threading.Lock()
     active = {'n': 0}
+    closed = threading.Event()
 
     def emit(event, data):
         out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
 
     def run_source(source):
         try:
+            if closed.is_set() or time.monotonic() >= deadline:
+                return
             # Show catalogue results immediately. The same resolver as later
             # pages runs only on selection, at the user's actual quality.
             provider = _CATALOG_PROVIDERS.get(source)
             if provider:
                 recs = provider(keyword, limit=search_size, catalog_page=1)
-                if recs:
-                    META_CACHE.put_many(recs)
+                if recs or source == 'AppleMusicClient':
+                    if recs:
+                        META_CACHE.put_many(recs)
                     for rec in recs:
                         emit('result', rec)
                     emit('source_done', {'source': source, 'count': len(recs), 'timed_out': False})
@@ -2693,27 +2723,21 @@ def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
                 emit('source_done', {'source': source, 'count': 0, 'timed_out': False})
                 return
             buckets = [[] for _ in search_urls]
-            threads = []
-            for i, url in enumerate(search_urls):
-                t = threading.Thread(
-                    target=_safe_search,
-                    args=(client, keyword, url, buckets[i], progress),
-                    daemon=True,
-                )
-                t.start()
-                threads.append(t)
-
+            jobs = [_SEARCH_REQUESTS.submit(_safe_search, client, keyword, url, buckets[i], progress)
+                    for i, url in enumerate(search_urls)]
             cursors = [0] * len(buckets)
             count = 0
             while True:
                 drained = _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
                 count += drained
-                alive = any(t.is_alive() for t in threads)
-                if not alive or time.monotonic() > deadline:
+                alive = any(not job.done() for job in jobs)
+                if closed.is_set() or not alive or time.monotonic() > deadline:
                     break
                 time.sleep(0.12)
             count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
-            timed_out = any(t.is_alive() for t in threads)
+            timed_out = any(not job.done() for job in jobs)
+            for job in jobs:
+                job.cancel()
             emit('source_done', {'source': source, 'count': count, 'timed_out': timed_out})
         except Exception as err:
             emit('source_error', {'source': source, 'label': SUPPORTED_SOURCES.get(source, {}).get('label', source), 'message': str(err)})
@@ -2730,21 +2754,27 @@ def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
 
     deadline = time.monotonic() + PER_SOURCE_TIMEOUT
     active['n'] = len(valid)
-    for source in valid:
-        emit('source_start', {'source': source, 'label': SUPPORTED_SOURCES[source]['label']})
-        threading.Thread(target=run_source, args=(source,), daemon=True).start()
-
+    jobs = []
     total = 0
-    while True:
-        try:
-            msg = out.get(timeout=max(0, deadline - time.monotonic()))
-        except queue.Empty:
-            break
-        if msg is None:
-            break
-        if msg.startswith('event: result'):
-            total += 1
-        yield msg
+    try:
+        for source in valid:
+            emit('source_start', {'source': source, 'label': SUPPORTED_SOURCES[source]['label']})
+            pool = _SEARCH_PRIMARY if source in _CATALOG_PROVIDERS or source == 'SodaMusicClient' else _SEARCH_EXTENDED
+            jobs.append(pool.submit(run_source, source))
+        while True:
+            try:
+                msg = out.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                break
+            if msg is None:
+                break
+            if msg.startswith('event: result'):
+                total += 1
+            yield msg
+    finally:
+        closed.set()
+        for job in jobs:
+            job.cancel()
 
     # Respect the user's source selection, even when all selected sources
     # are offline. Do not retry the same four catalogues serially.
@@ -2778,7 +2808,7 @@ def _score_candidate(song_info, target_title, target_artist, target_ident, orig_
         lossless=(ext in ('flac', 'wav', 'ape')),
         quality_tier=quality_tier, size_bytes=size_bytes,
     )
-    if src == orig_source and target_ident and cand_ident == target_ident and src != 'MiguMusicClient':
+    if src == orig_source and target_ident and cand_ident == target_ident:
         sc += 65
     return sc
 
@@ -2801,7 +2831,7 @@ def _lock_for_tid(tid):
         return _RESOLVE_LOCKS.setdefault(tid, threading.Lock())
 
 
-def smart_resolve_track(record, quality='high', force_quality=False, exact_source=False):
+def smart_resolve_track(record, quality='high', force_quality=False, exact_source=False, *, catalogue_tokens=()):
     """Resolve a stable track identity with a private, per-quality cache key."""
     q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
     tid = re.sub(r'(?:@@(?:standard|high|lossless|hires))+$', '', record.get('track_id') or '')
@@ -2904,7 +2934,7 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
         if ident and orig_source in ('QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'KugouMusicClient', 'SodaMusicClient', 'MiguMusicClient'):
             direct_job = _DIRECT_POOL.submit(exact_match)
             try:
-                found = direct_job.result(timeout=8.5 if exact_source else (1.6 if want_ll else 0.95))
+                found = direct_job.result(timeout=8.5 if exact_source else 0.18)
                 if found:
                     best = found[0]
                     if exact_source or best[1]['quality_tier'] == q_tier:
@@ -2958,11 +2988,46 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
             recs = _direct_soda_turbo_records(keyword, limit=2)
             return [(sc, r) for r in recs if (sc := _score_rec(r)) >= 75]
 
+        def query_migu():
+            info = _direct_migu_resolve_for_quality(song_name, singers, quality=q_tier)
+            if not info or not info.get('url'):
+                return []
+            rec = _catalog_entry('MiguMusicClient', info['identifier'], info.get('song_name') or song_name,
+                                 info.get('singers') or singers, info.get('album'), target_dur, record.get('cover_url'),
+                                 download_url=info['url'], headers=info.get('headers') or {}, cookies={})
+            rec.update(ext=info['ext'], lossless=info['lossless'], file_size=info['file_size'],
+                       file_size_bytes=info['size_bytes'], quality_tier=info['quality_tier'], needs_resolve=False)
+            score = _score_rec(rec)
+            return [(score, rec)] if score >= 75 else []
+
+        def check_catalogue_record(rec):
+            # Only recheck server-side entries, never URLs or headers sent by a web view.
+            url = rec.get('download_url')
+            if not url or rec.get('is_preview') or rec.get('catalog_only'):
+                return []
+            if _norm_lyric_token(rec.get('song_name')) != _norm_lyric_token(song_name):
+                return []
+            score = _score_rec(rec)
+            if score < 75:
+                return []
+            ok, size = _probe_audio_info(url, headers=rec.get('headers'), timeout=2.5)
+            return [(score, dict(rec, file_size_bytes=size or rec.get('file_size_bytes')))] if ok else []
+
         def rank(item):
             return aq.preference(item[1], q_tier), item[0]
 
         # Stagger the exact-ID attempt, then allow other sources to finish in parallel.
-        pending = {_LOOKUP_POOL.submit(job) for job in (query_netease, query_qq, query_soda, query_kugou, query_kuwo)}
+        pending = {_LOOKUP_POOL.submit(job) for job in (query_netease, query_qq, query_soda, query_kugou, query_kuwo, query_migu)}
+        # Additional plug-ins can deliver the best full recording, even if
+        # the direct catalogues have no matching IDs. Dedup just the URL.
+        checked = set()
+        for token in catalogue_tokens:
+            variant = REGISTRY.to_persisted(token)
+            url = variant and variant.get('download_url')
+            if not url or url in checked:
+                continue
+            checked.add(url)
+            pending.add(_VARIANT_POOL.submit(check_catalogue_record, variant))
         if direct_job:
             pending.add(direct_job)
         deadline = time.monotonic() + (4.6 if want_ll else 3.7)
@@ -2976,46 +3041,14 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
                             best = score, candidate
                 except Exception:
                     continue
-            if best and best[0] >= 175 and best[1]['quality_tier'] == q_tier:
-                if best[0] == 1000 or best[1].get('source_id') == 'NeteaseMusicClient':
+            if best:
+                if best[0] == 1000 and best[1]['quality_tier'] == q_tier:
                     break
-                # A short preference window prevents a slow provider from blocking playback.
-                deadline = min(deadline, time.monotonic() + 0.18)
+                # Compare late high-resolution results without waiting for a failed provider.
+                grace = 0.18 if best[1]['quality_tier'] == q_tier else (0.95 if want_ll else 0.45)
+                deadline = min(deadline, time.monotonic() + grace)
         for future in pending:
             future.cancel()
-
-        # Stage 2: Backup Migu ONLY if Stage 0 & Stage 1 found nothing!
-        if best is None:
-            try:
-                mq = _DIRECT_POOL.submit(_direct_migu_resolve_for_quality, song_name, singers, quality=q_tier).result(timeout=2)
-                if mq and mq.get('url'):
-                    mrec = {
-                        'track_id': f"MiguMusicClient:{mq['identifier']}",
-                        'identifier': mq['identifier'],
-                        'song_name': song_name,
-                        'singers': singers or '未知艺人',
-                        'album': record.get('album') or '',
-                        'duration_sec': target_dur,
-                        'duration': record.get('duration') or '—',
-                        'source': '咪咕',
-                        'source_id': 'MiguMusicClient',
-                        'source_label': '咪咕音乐',
-                        'ext': mq.get('ext') or 'mp3',
-                        'lossless': mq['lossless'],
-                        'file_size': mq['file_size'],
-                        'file_size_bytes': mq['size_bytes'],
-                        'quality_tier': mq['quality_tier'],
-                        'cover_url': record.get('cover_url') or '',
-                        'download_url': mq['url'],
-                        'headers': mq.get('headers') or {},
-                        'cookies': {},
-                        'lyric': '',
-                    }
-                    msc = _score_rec(mrec)
-                    if msc >= 55 and full_length(aq.for_record(mrec)):
-                        best = (msc, mrec)
-            except Exception:
-                pass
 
         if best is not None:
             _, chosen_obj = best
@@ -4321,8 +4354,7 @@ def api_roam():
 
 @app.route('/api/alternatives', methods=['POST'])
 def api_alternatives():
-    '''Find multi-platform, multi-quality playable versions (QQ / NetEase / Kugou / Kuwo / Qishui, Migu backup),
-    strictly prioritizing Official Studio Releases and probing real 4-tier availability (128k / 320k / FLAC / Hi-Res).'''
+    """Offer matching editions from all supported resolvers, ordered by measured quality."""
     data = request.get_json(force=True, silent=True) or {}
     song_name = _unescape_meta((data.get('song_name') or '').strip())
     singers = _unescape_meta((data.get('singers') or '').strip())
@@ -4468,6 +4500,7 @@ def api_alternatives():
         _ALT_POOL.submit(_run_kg),
         _ALT_POOL.submit(_expand_kw_tiers),
         _ALT_POOL.submit(_run_soda),
+        _ALT_POOL.submit(_direct_migu_search_records, keyword, limit=2),
     ]
     raw_items = []
     try:
@@ -4487,13 +4520,6 @@ def api_alternatives():
     for f in futs:
         if not f.done():
             f.cancel()
-
-    # Only query Migu as a last-resort supplement if mainstream platforms returned < 2 options!
-    if len(raw_items) < 2:
-        try:
-            raw_items.extend(_direct_migu_search_records(keyword, limit=2) or [])
-        except Exception:
-            pass
 
     items = []
     seen = set()
@@ -4536,9 +4562,8 @@ def api_alternatives():
 
     items.sort(key=lambda x: (
         0 if x.get('version_tag') == '正式原版' else 1,
-        -_PLATFORM_WEIGHTS.get(x.get('source_id'), 0),
+        -tier_rank.get(x.get('quality_tier'), 0),
         -x.get('_score', 0),
-        -tier_rank.get(x.get('quality_tier') or 'high', 2),
     ))
     avail_tiers = []
     for t_key in ('standard', 'high', 'lossless', 'hires'):
@@ -6405,6 +6430,29 @@ def api_plaza_browse():
 # ---------------------------------------------------------------------------
 # search & external playlist parse (FAST metadata first, fallback musicdl)
 # ---------------------------------------------------------------------------
+def _direct_apple_catalog(keyword, limit=18, *, catalog_page=1):
+    """Public catalogue only. Never treat a preview or an Apple ID as a stream."""
+    # The public API can ignore offset and repeat page one. Slice a bounded
+    # cumulative window, then let the normal track-id dedup handle changes.
+    offset = (max(1, catalog_page) - 1) * limit
+    if offset >= 200:
+        return []
+    try:
+        r = requests.get('https://itunes.apple.com/search', params={
+            'term': keyword, 'entity': 'song', 'media': 'music', 'country': 'us',
+            'limit': min(200, offset + limit),
+        }, headers={'User-Agent': 'Attune (music catalogue)', 'Accept': 'application/json'},
+           allow_redirects=False, timeout=(1.4, 2.6))
+        if r.status_code != 200:
+            return []
+        return [_catalog_entry('AppleMusicClient', str(row['trackId']), row['trackName'],
+                               row.get('artistName'), row.get('collectionName'), round((row.get('trackTimeMillis') or 0) / 1000),
+                               (row.get('artworkUrl100') or '').replace('100x100bb', '300x300bb'), catalog_only=True)
+                for row in r.json().get('results', [])[offset:offset + limit] if row.get('trackId') and row.get('trackName')]
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return []
+
+
 # All supported search pages can use metadata without probing audio URLs.
 _CATALOG_PROVIDERS = {
     'NeteaseMusicClient': _direct_netease_turbo_records,
@@ -6412,6 +6460,7 @@ _CATALOG_PROVIDERS = {
     'KugouMusicClient': _direct_kugou_turbo_records,
     'KuwoMusicClient': _direct_kuwo_search_records,
     'MiguMusicClient': _direct_migu_search_records,
+    'AppleMusicClient': _direct_apple_catalog,
 }
 _CATALOG_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='attune-catalog')
 
@@ -6436,7 +6485,10 @@ def api_search_page():
         return jsonify(error='搜索词或页码无效'), 400
     sources = set((request.args.get('sources') or '').split(','))
     limit = 18
-    jobs = [_CATALOG_POOL.submit(fn, keyword, limit=limit, catalog_page=page)
+    # Both Migu hosts advance by 20 even with a smaller pageSize. Return
+    # the entire upstream page to avoid dropping two tracks at each boundary.
+    jobs = [_CATALOG_POOL.submit(fn, keyword, limit=20 if src == 'MiguMusicClient' else limit,
+                                 catalog_page=page)
             for src, fn in _CATALOG_PROVIDERS.items() if src in sources]
     if not jobs:
         return jsonify(tracks=[], has_more=False)
@@ -6779,7 +6831,11 @@ def api_resolve():
         META_CACHE.put_many([record])
     if not record:
         return jsonify({'error': '未找到该曲目记录'}), 404
-    tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality, exact_source=exact_source)
+    variants = previous.get('_merged_sources')
+    tokens = [t.get('token') for t in variants if isinstance(t, dict)] if isinstance(variants, list) else []
+    tokens = [t for t in [previous.get('token'), *tokens] if isinstance(t, str) and re.fullmatch(r'[a-f0-9]{16}', t)]
+    extras = {'catalogue_tokens': tuple(dict.fromkeys(tokens))[:len(SOURCE_ORDER)]} if tokens and not exact_source else {}
+    tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality, exact_source=exact_source, **extras)
     if not tok or not payload:
         return jsonify({'error': '当前曲目暂无法解析播放链接，请换源或重试'}), 503
     entry = REGISTRY.get(tok) or {}

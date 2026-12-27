@@ -24,7 +24,20 @@
       data = Uint8Array.from(binary, c => c.charCodeAt(0));
     }
     try { return new TextDecoder('utf-8', {fatal:true}).decode(data); }
-    catch { return new TextDecoder('gb18030', {fatal:true}).decode(data); }
+    catch {
+      // Some responses end a long introduction halfway through a multibyte
+      // character. Judge encodings by the visible fields, not by that unused
+      // introduction. A bad card must not hide every other result.
+      const utf=new TextDecoder('utf-8').decode(data);
+      const readable=text=>{
+        try {
+          return JSON.parse(text).data.list.filter(row=>row?.dissname &&
+            !/\uFFFD/.test(row.dissname)).length;
+        } catch { return -1; }
+      };
+      const gb=new TextDecoder('gb18030').decode(data);
+      return readable(gb)>readable(utf) ? gb : utf;
+    }
   }
   async function httpRequest(url, opts = {}) {
     if (opts.signal?.aborted) throw new DOMException('已取消','AbortError');
@@ -147,6 +160,10 @@
         'https://music.163.com/').then(d=>d?.comments || [])],
       ['QQ 音乐评论',()=>query('https://c.y.qq.com/base/fcgi-bin/fcg_global_comment_h5.fcg?biztype=1&topid=97773&cmd=8&pagenum=0&pagesize=1&format=json',
         'https://y.qq.com/').then(d=>d?.comment?.commentlist || [])],
+      // The literal word "test" returns a successful empty Migu envelope.
+      ['咪咕搜索',()=>searchMiguDirect('春天',1)],
+      ['Apple Music 目录',()=>publicDirectory('test','apple',1)],
+      ['Deezer 目录',()=>publicDirectory('test','deezer',1)],
     ];
     return Promise.all(checks.map(async ([label,lookup,details]) => {
       const start = Date.now();
@@ -285,7 +302,6 @@
   // an explicit performance/version credit before treating one as an edit.
   const LIVE_ALBUM = /\blive\b|现场|演唱会|音乐节|unplugged|巡回|巡演/i;
   const ALT_ALBUM = /\bdj\b|remix|混音|串烧|加速|降调|伴奏|纯音乐|翻唱|\bcover\b|改编版|女声版|男声版|钢琴版|吉他版|消音|铃声|彩铃|试听|片段/i;
-  const PLAT_WEIGHT = { netease_direct: 32, netease_chart: 32, qq: 30, soda_import: 28, kugou: 25, kuwo: 14, migu: 2 };
 
   const ARTIST_ALIAS_GROUPS = [
     ['周杰伦', 'jaychou', 'jay'], ['林俊杰', 'jjlin', 'jj'], ['陈奕迅', 'easonchan', 'eason'],
@@ -379,7 +395,9 @@
       else if (diff <= 14) sc += 10;
       else if (diff > 32) sc -= 45;
     }
-    sc += (PLAT_WEIGHT[cand.source] ?? 6);
+    // Rank editions, not brands. Catalogue badges never attest to stream quality.
+    if (cand.catalog_only) sc -= 8;
+    if (cand.is_preview) sc -= 30;
     return sc;
   }
 
@@ -424,17 +442,21 @@
     ).then(d => usableRows(requireRows(d?.data).filter(Boolean).map(v => ({mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:trackSeconds({duration:v.time,duration_sec:v.time})}))));
     const list = officialOnly ? await direct() : await firstBatch(direct,secondary,900);
     if (status) status.fallback = list===fallback;
+    return qqTracks(list);
+  }
+  function qqTracks(list,playlist=false) {
     return list.map(s => {
       const mid = String(s.songmid || s.mid || '').trim();
-      const song = cleanHtml(s.songname || s.name || s.title);
-      if (!mid || !song) return null;
+      const song = cleanHtml(playlist ? s.title || s.name || s.songname : s.songname || s.name || s.title);
+      const id=mid || (playlist && (s.songid || s.id));
+      if (!id || !song) return null;
       const artists = Array.isArray(s.singer) ? s.singer.map(a => a && a.name) : String(s.singer || '').split(/[/、,]/);
       const singers = artists.filter(Boolean).join(' / ') || '未知艺人';
       const dur = Number(s.interval) || 0;
       const albMid = s.albummid || s.album?.mid || s.albumMid || '';
       const cover = s.cover || s.album?.picUrl || (albMid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albMid}.jpg` : '');
       return {
-        id: `qq:${mid}`,
+        id: 'qq:'+id,
         source: 'qq',
         sourceLabel: 'QQ音乐',
         qqMid: mid,
@@ -684,12 +706,18 @@
     } catch { return null; }
   }
 
-  async function searchMiguDirect(keyword, limit = 16, page = 1) {
+  // Both catalogue hosts advance by 20 even with a smaller pageSize.
+  const MIGU_PAGE_SIZE = 20;
+  async function searchMiguDirect(keyword, limit = MIGU_PAGE_SIZE, page = 1) {
     const sw = encodeURIComponent(JSON.stringify({ song: 1 }));
     const url = `https://c.musicapp.migu.cn/v1.0/content/search_all.do?text=${encodeURIComponent(keyword)}&pageNo=${page}&pageSize=${limit}&isCopyright=1&sort=1&searchSwitch=${sw}`;
-    const data = await miguFetchJson(url, false);
-    const items = requireRows(data?.songResultData?.result);
-    return items.map(it => {
+    const rows = data => data?.code==='000000' && !data.songResultData ? [] : requireRows(data?.songResultData?.result);
+    const read = async endpoint => rows(await httpJson(endpoint, {publicLookup:true, ua:UA_MOBILE, timeout:3000}));
+    const native = global.Capacitor?.Plugins?.AttuneNative || global.Capacitor?.Plugins?.LyraNative;
+    const items = await firstBatch(
+      async () => native?.fetchMiguJson ? rows(await miguFetchJson(url,false)) : read(url),
+      () => read(url.replace('c.musicapp.migu.cn/', 'pd.musicapp.migu.cn/MIGUM3.0/')), 430);
+    return items.slice(0,limit).map(it => {
       const cid = String(it.contentId || '').trim();
       const copyId = String(it.copyrightId || '').trim();
       if (!cid || !copyId) return null;
@@ -701,7 +729,7 @@
         if (imgs[i] && imgs[i].img) { cover = String(imgs[i].img).replace(/^http:/, 'https:'); break; }
       }
       const song = cleanHtml(it.name);
-      const fmts = (it.newRateFormats || []).map(f => String(f && f.formatType || '').toUpperCase());
+      const fmts = [...(it.newRateFormats || []), ...(it.rateFormats || [])].map(f => String(f && f.formatType || '').toUpperCase());
       const hasFlac = fmts.includes('SQ') || fmts.includes('ZQ');
       return {
         id: `migu:${cid}`,
@@ -982,7 +1010,7 @@
       () => get('https://songsearch.kugou.com/song_search_v2?' + params + '&platform=WebFilter')
         .then(d => requireRows(d?.data?.lists).map(v => ({
           hash:v.FileHash,sqhash:v.SQFileHash,'320hash':v.HQFileHash,songname:v.SongName || v.OriSongName,
-          singername:v.SingerName,album_name:v.AlbumName,duration:v.Duration,imgurl:v.Image || v.AlbumImage,
+          singername:v.SingerName,album_name:v.AlbumName,album_id:v.AlbumID,duration:v.Duration,imgurl:v.Image || v.AlbumImage,
         })))
     );
     return kugouTracks(list);
@@ -990,17 +1018,21 @@
   function kugouTracks(list) {
     return list.map(it => {
       const hash = String(it.hash || '').trim();
-      const song = cleanHtml(it.songname || it.songname_original);
+      // Rank and playlist endpoints often expose only “artist - title”.
+      const file=cleanHtml(it.filename).split(/\s+-\s+/);
+      const credit=file.length>1 ? file.shift() : '';
+      const song = cleanHtml(it.songname || it.songname_original || file.join(' - '));
       if (!hash || !song) return null;
       const sqHash = String(it.sqhash || '').trim();
       const hqHash = String(it['320hash'] || '').trim();
       const dur = Number(it.duration) || 0;
-      const singers = cleanHtml(String(it.singername || it.authors?.map(a=>a.author_name).filter(Boolean).join(' / ') || '未知艺人').replace(/、/g, ' / '));
+      const singers = cleanHtml(String(it.singername || credit || it.authors?.map(a=>a.author_name).filter(Boolean).join(' / ') || '未知艺人').replace(/、/g, ' / '));
       return {
         id: `kugou:${hash}`,
         source: 'kugou',
         sourceLabel: '酷狗',
         kugouHash: hash,
+        kugouAlbumId: String(it.album_id || ''),
         kugou320Hash: hqHash,
         kugouSqHash: sqHash,
         song_name: song,
@@ -1014,6 +1046,24 @@
         is_preview: (dur > 0 && dur < 52) || /(彩铃|铃声|片段|高潮版)/.test(song),
       };
     }).filter(Boolean);
+  }
+
+  async function catalogueCover(t) {
+    // Only public rows from the original service. Never send a local title,
+    // imported playlist name or cross-device context to an image endpoint.
+    if (!t || t.localUri || t._syncTitle) return '';
+    if (t.source==='kugou' && /^[1-9]\d{0,17}$/.test(t.kugouAlbumId)) {
+      const url='https://mobiles.kugou.com/api/v3/album/info?plat=2&version=9108&albumid='+t.kugouAlbumId;
+      const {data}=await httpJson(url,{timeout:2500,publicLookup:true,ua:UA_MOBILE});
+      if (String(data?.albumid)===t.kugouAlbumId)
+        return String(data.imgurl || '').replace('{size}','300').replace(/^http:/,'https:');
+    }
+    if (t.source==='kuwo' && /^\d{1,18}$/.test(t.rid) && t.song_name) {
+      const query=[t.song_name, String(t.singers || '').split(' / ')[0]].join(' ').trim();
+      const matches=await searchKuwo(query,10);
+      return matches.find(row=>row.rid===t.rid && row.cover_url)?.cover_url || '';
+    }
+    return '';
   }
 
   async function resolveKugouStream(trackOrHash, quality = 'high', signal, ticket) {
@@ -1171,42 +1221,137 @@
     cantonese: { id: '24381616', name: '粤语经典', desc: '港乐与粤语金曲' },
   };
 
-  async function buildPersonalizedTop100(favorites = [], history = []) {
-    const artistWeight = {};
-    const primaryOf = (s) => String(s || '').split(/[\/,&、，]/)[0].trim();
-    for (const t of (favorites || [])) {
-      const a = primaryOf(t.singers);
-      if (a && a !== '未知艺人') artistWeight[a] = (artistWeight[a] || 0) + 4;
+  // Same domestic chart IDs as the desktop discovery service. Named lists
+  // keep the originating provider and ordering even when another is down.
+  const PHONE_CHARTS={
+    qqHot:'QQ音乐热歌', kugouHot:'酷狗热歌', kuwoHot:'酷我热歌', miguHot:'咪咕热歌', appleHot:'Apple Music 热歌',
+  };
+  const loadingCharts=new Map();
+  function fetchPhoneChart(key) {
+    if (loadingCharts.has(key)) return loadingCharts.get(key);
+    const read=(url,opts={})=>httpJson(url,{timeout:4000,publicLookup:true,...opts});
+    const run=async()=>{
+      if (key==='kugouHot') {
+        const d=await read('https://mobiles.kugou.com/api/v3/rank/song?rankid=8888&page=1&pagesize=100&plat=2&version=9108');
+        return kugouTracks(requireRows(d?.data?.info));
+      }
+      if (key==='kuwoHot') {
+        const d=await read('https://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=0&rn=100&type=bang&data=content&id=16&show_copyright_off=0&pcmp4=1&isbang=1');
+        return kuwoTracks(requireRows(d?.musiclist));
+      }
+      if (key==='appleHot') {
+        const d=await read('https://rss.marketingtools.apple.com/api/v2/cn/music/most-played/50/songs.json');
+        return appleTracks(requireRows(d?.feed?.results));
+      }
+      if (key==='miguHot') {
+        const d=await read('https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querycontentbyId.do?columnId=27553319&needAll=0');
+        return miguTracks(requireRows(d?.columnInfo?.contents).map(c=>c?.objectInfo));
+      }
+      if (key==='qqHot') {
+        const body=JSON.stringify({detail:{module:'musicToplist.ToplistInfoServer',method:'GetDetail',
+          param:{topId:26,offset:0,num:100}}});
+        const d=await read('https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data='+encodeURIComponent(body),
+          {headers:{Referer:'https://y.qq.com/'}});
+        return qqTracks(requireRows(d?.detail?.data?.songInfoList));
+      }
+      throw Error('未知榜单');
+    };
+    const promise=run().then(list=>list.slice(0,100).map((t,i)=>({...t,rank:i+1})))
+      .finally(()=>loadingCharts.delete(key));
+    loadingCharts.set(key,promise);
+    return promise;
+  }
+
+  const dailyArtist=t=>String(t.singers || '').split(CREDIT_SPLIT)[0].trim();
+  function dailyArtistId(t) {
+    const key=normClean(dailyArtist(t));
+    return _ALIAS_LOOKUP.has(key) ? '#'+_ALIAS_LOOKUP.get(key) : key;
+  }
+  const dailyId=t=>dailyArtistId(t)+'/'+normClean(t.song_name);
+  // Stable within the same day; an explicit reshuffle changes the seed.
+  function dailyNoise(id) {
+    let h=2166136261;
+    for (let i=0;i<id.length;i++) h=Math.imul(h^id.charCodeAt(i),16777619);
+    h=Math.imul(h^(h>>>16),0x45d9f3b);
+    return ((h^(h>>>16))>>>0)/4294967296;
+  }
+  function dailyMix(groups, favorites=[], history=[], offset=0) {
+    const seed=new Date().toDateString()+'/'+offset+'/';
+    const recent=new Set(history.slice(0,35).map(dailyId));
+    const known=new Set(favorites.map(dailyId));
+    const seen=new Set(), lanes=[], selected=[], counts=new Map();
+    // Keep the input feeds separate so an artist search cannot swamp the
+    // charts. Prefer unfamiliar tracks; don't silently pad with previews.
+    for (const list of groups) {
+      const lane=[];
+      for (const [index,t] of list.entries()) {
+        if (!t?.song_name || t.is_preview || PREVIEW.test(t.song_name)) continue;
+        const id=dailyId(t);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const score=(recent.has(id) ? 3 : known.has(id) ? 1 : 0)+
+          index/Math.max(list.length,12)*.65+dailyNoise(seed+id);
+        lane.push({t,artist:dailyArtistId(t),score});
+      }
+      if (lane.length) lanes.push(lane.sort((a,b)=>a.score-b.score));
     }
-    for (const t of (history || []).slice(0, 50)) {
-      const a = primaryOf(t.singers);
-      if (a && a !== '未知艺人') artistWeight[a] = (artistWeight[a] || 0) + 2;
+    let cursor=0;
+    const last=[];
+    while (lanes.length && selected.length<100) {
+      // Relax the spacing only when the remaining catalogue is too small.
+      // A single reachable provider should still work offline or on failure.
+      let chosen;
+      for (const spacing of [8,3,1,0]) {
+        for (let j=0;j<lanes.length;j++) {
+          const n=(cursor+j)%lanes.length, lane=lanes[n];
+          const index=lane.findIndex(({artist})=>{
+            if (spacing>=3 && selected.length<24 && counts.get(artist)>=2) return false;
+            return !spacing || !last.slice(-spacing).includes(artist);
+          });
+          if (index<0) continue;
+          chosen=lane.splice(index,1)[0];
+          if (!lane.length) lanes.splice(n,1);
+          cursor=lane.length ? n+1 : n;
+          break;
+        }
+        if (chosen) break;
+      }
+      if (!chosen) break;
+      const {t,artist}=chosen;
+      selected.push({...t,rank:selected.length+1});
+      counts.set(artist,(counts.get(artist)||0)+1);
+      last.push(artist);
     }
-    const topArtists = Object.entries(artistWeight).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
-    // The personalized page can use another local catalogue if the first
-    // provider is unavailable. Named charts always keep their original IDs.
-    const top = firstBatch(
-      () => fetchNetEasePlaylist('3778678',80).then(result => result.tracks),
-      () => httpJson('https://mobiles.kugou.com/api/v3/rank/song?rankid=8888&page=1&pagesize=80&plat=2&version=9108',
-        {timeout:3300,publicLookup:true}).then(d=>kugouTracks(requireRows(d?.data?.info))),
-      900
-    );
-    const [hot,old,...batches] = await collectBatches([
-      top,fetchNetEasePlaylist('5059642708',40).then(result=>result.tracks),
-      ...topArtists.map(a => searchNetEaseDirect(a,10)),
-    ], 35, 520, 4900);
-    const seen = new Set();
-    const merged = [];
-    for (const t of [...batches.flat(),...hot,...old]) {
-      const k = `${t.song_name}::${primaryOf(t.singers)}`;
-      if (!t.song_name || seen.has(k)) continue;
-      seen.add(k);
-      const a = primaryOf(t.singers);
-      const w = artistWeight[a] || 0;
-      merged.push({ ...t, _w: w + (merged.length < 30 ? 1.5 : 0) });
+    return selected;
+  }
+
+  async function buildPersonalizedTop100(favorites = [], history = [], offset = 0) {
+    const artists=new Map();
+    for (const [tracks,weight] of [[favorites,2],[history.slice(0,50),1]]) {
+      for (const t of tracks) {
+        const id=dailyArtistId(t), name=dailyArtist(t);
+        if (!id || /^(?:未知艺人|未知歌手|本地音乐|群星|unknown|various artists)$/i.test(name)) continue;
+        artists.set(id,{name,weight:Math.min(12,(artists.get(id)?.weight||0)+weight)});
+      }
     }
-    merged.sort((a, b) => (b._w || 0) - (a._w || 0));
-    return merged.slice(0, 100).map((t, i) => ({ ...t, rank: i + 1, _w: undefined }));
+    const preferred=[...artists.values()].sort((a,b)=>b.weight-a.weight).slice(0,3);
+    const groups=await collectBatches([
+      fetchNetEasePlaylist('3778678',80).then(res=>res.tracks),
+      fetchPhoneChart('qqHot'),fetchPhoneChart('kugouHot'),
+      fetchNetEasePlaylist('5059642708',40).then(res=>res.tracks),
+      fetchNetEasePlaylist('3779629',40).then(res=>res.tracks),
+      ...preferred.map(({name})=>searchNetEaseDirect(name,10)),
+    ],35,480,3700);
+    const taste=groups.splice(5).flat();
+    if (!groups.some(list=>list.length)) {
+      groups.push(...await collectBatches([fetchPhoneChart('kuwoHot'),fetchPhoneChart('miguHot')],8,250,1900));
+    }
+    // If only one artist search answered, show the listener's other saved
+    // songs as well. Never replace a good offline snapshot on total failure.
+    const live=[taste,...groups];
+    if (!live.some(list=>list.length)) return [];
+    if (new Set(live.flat().map(dailyArtistId)).size<8) live.push(favorites,history.slice(0,50));
+    return dailyMix(live,favorites,history,offset);
   }
 
   // Public playlist metadata only. The category labels and provider IDs follow
@@ -1225,7 +1370,7 @@
     '汽水热歌': ['网络歌曲', 3216, 'viral hits'], '影视原声': ['影视原声', 133, 'soundtracks'],
   };
 
-  async function browseMobilePlaza(platform = 'all', category = '全部精选', page = 1, query = '') {
+  async function browseMobilePlaza(platform = 'all', category = '全部精选', page = 1, query = '', onBatch = null) {
     const knownCategory = Object.prototype.hasOwnProperty.call(PLAYLIST_CATEGORIES, category);
     const [neteaseCat, qqCat, globalCat] = PLAYLIST_CATEGORIES[knownCategory ? category : '全部精选'];
     const keyword = String(query || (!knownCategory ? category : '')).trim();
@@ -1233,12 +1378,13 @@
     const term = [keyword, categoryText].filter(Boolean).join(' ');
     const encoded = encodeURIComponent(term);
     const pg = Math.max(1, Math.floor(Number(page) || 1)), limit = 16, offset = (pg - 1) * limit;
-    const get = (url, referer) => httpJson(url, { headers: referer ? { Referer: referer } : {}, timeout: 7500 });
+    const get = (url, referer) => httpJson(url, { headers: referer ? { Referer: referer } : {}, timeout: 4800, publicLookup:true });
     const plain = text => cleanHtml(text).replace(/<[^>]*>/g, '').trim();
+    const readable = text => /\uFFFD/.test(text) ? '' : plain(text);
     const card = (source, id, title, cover, count, creator) => ({
       id: source + ':' + String(id), rawId: String(id), platform: source,
-      title: plain(title), cover: String(cover || '').replace(/^\/\//, 'https://').replace(/^http:/, 'https:'),
-      sub: [Number(count) > 0 ? Number(count) + ' 首' : '', plain(creator)].filter(Boolean).join(' · '),
+      title: readable(title), cover: String(cover || '').replace(/^\/\//, 'https://').replace(/^http:/, 'https:'),
+      sub: [Number(count) > 0 ? Number(count) + ' 首' : '', readable(creator)].filter(Boolean).join(' · '),
     });
 
     async function netease() {
@@ -1256,8 +1402,7 @@
         const d = await httpJson(base + path + '&inCharset=utf8&outCharset=utf-8', {
           qqPlaza:true, headers:{Referer:'https://y.qq.com/'}, timeout:3800,
         });
-        return requireRows(d?.data?.list).filter(p => p?.dissid && plain(p.dissname) &&
-          !/\uFFFD/.test([p.dissname,p.creator?.name].join('')));
+        return requireRows(d?.data?.list).filter(p => p?.dissid && readable(p.dissname));
       };
       const tags = () => read('splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&format=json&platform=yqq.json'
         + '&categoryId=' + qqCat + '&sortId=5&sin=' + offset + '&ein=' + (offset + limit - 1));
@@ -1266,14 +1411,16 @@
         + '&query=' + (encoded || encodeURIComponent('华语精选')));
       const rows = keyword ? await search() : await firstBatch(tags,search,400);
       return rows.map(p => card('qq', p.dissid, p.dissname,
-        p.imgurl || p.logo || p.picurl, p.song_count, p.creator?.name));
+        p.imgurl || p.logo || p.picurl, p.song_count || p.songnum, p.creator?.name));
     }
     async function kugou() {
-      const url = term
-        ? 'https://mobiles.kugou.com/api/v3/search/special?format=json&keyword=' + encoded + '&page=' + pg + '&pagesize=' + limit
-        : 'https://m.kugou.com/plist/index&json=true&page=' + pg;
-      const d = await get(url);
-      const rows = term ? d?.data?.info : d?.plist?.list?.info;
+      const search = async () => {
+        const d=await get('https://mobiles.kugou.com/api/v3/search/special?format=json&keyword=' +
+          (encoded || encodeURIComponent('华语精选')) + '&page=' + pg + '&pagesize=' + limit);
+        return d?.data?.info || [];
+      };
+      const featured = async () => (await get('https://m.kugou.com/plist/index&json=true&page=' + pg))?.plist?.list?.info || [];
+      const rows = term ? await search() : await firstBatch(featured,search,700);
       return (rows || []).filter(p => p?.specialid).map(p => card('kugou', p.specialid, p.specialname,
         String(p.imgurl || '').replace('{size}', '400'), p.songcount, p.nickname || p.username));
     }
@@ -1300,71 +1447,159 @@
         p.picture_medium || p.picture_big, p.nb_tracks, p.user?.name));
     }
     const providers = { netease, qq, kugou, kuwo, migu, global };
-    const load = async provider => (await provider()).filter(row => row.title);
+    const load = async provider => (await provider()).filter(row => row.title).slice(0,limit);
     if (platform !== 'all') {
       if (!Object.prototype.hasOwnProperty.call(providers, platform)) return [];
       return load(providers[platform]);
     }
 
-    // Interleave the two primary catalogues. Each secondary catalogue stays
-    // individually selectable and also fills sparse searches.
-    const batches = await collectBatches([load(netease),load(qq)],1,450,2700);
-    if (batches[0].length + batches[1].length < limit) {
-      // Keep the global catalogue opt-in. Neither its availability nor a
-      // third-party request containing the user's query should gate this page.
-      batches.push(...await collectBatches([load(kugou),load(kuwo),load(migu)],1,350,
-        batches[0].length || batches[1].length ? 800 : 2900));
-    }
-    const out = [];
-    for (let i = 0; i < Math.max(...batches.map(batch => batch.length)); i++) {
-      for (const batch of batches) if (batch[i]) out.push(batch[i]);
-    }
-    return out;
+    // A full first page from one provider says nothing about the others.
+    // A late overseas catalogue may append cards but never holds up domestic results.
+    const selected=Object.values(providers);
+    const batches=selected.map(()=>[]);
+    const interleave=rows=>{
+      const out=[];
+      for (let i=0;i<limit;i++) for (const list of rows) if (list[i]) out.push(list[i]);
+      return out;
+    };
+    let responses=0;
+    const tasks=selected.map(async (provider,i)=>{
+      const rows=await load(provider);
+      responses++;
+      batches[i]=rows;
+      if (onBatch && rows.length) onBatch(interleave(batches));
+      return rows;
+    });
+    if (!onBatch) return interleave(await collectBatches(tasks,1,1000,5100));
+    await Promise.allSettled(tasks);
+    if (!responses) throw Error('暂时无法连接歌单平台');
+    return interleave(batches);
   }
 
-  async function fetchMiguPlaylist(plId) {
-    const d = await httpJson(
-      `https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=1&pageSize=80&playlistId=${encodeURIComponent(plId)}`,
-      { timeout: 10000 }
-    );
-    const sl = (d && d.data && d.data.songList) || [];
-    const tracks = sl.map((t, idx) => {
-      const name = cleanHtml(t.songName);
-      if (!name) return null;
-      const singers = cleanHtml(t.singer || ((t.singerList || []).map(x => x.name).filter(Boolean).join(' / ')) || '未知艺人');
-      const imgs = t.albumImgs || [];
-      const cover = (imgs[0] && imgs[0].img) ? String(imgs[0].img).replace(/^http:/, 'https:') : '';
-      return {
-        id: `migu:${t.copyrightId || t.songId || idx}`,
-        source: 'migu_import', sourceLabel: '咪咕',
-        miguContentId: String(t.contentId || ''),
-        miguCopyrightId: String(t.copyrightId || ''),
-        rank: idx + 1, song_name: name, singers,
-        album: cleanAlbum(t.album), duration_sec: 0, duration: '—',
-        cover_url: cover, lossless: true, is_preview: false,
-      };
-    }).filter(Boolean);
-    return { name: `咪咕歌单 ${plId}`, cover: tracks[0] ? tracks[0].cover_url : '', tracks };
+  // Index and detail endpoints use different metadata shapes. Keep a bounded
+  // page window, preserve server order and stop on a repeated last page.
+  const playlistLimit=2000;
+  async function playlistPages(load, pageSize, onFirst) {
+    const tracks=[],seen=new Set(), max=playlistLimit;
+    let partial=false;
+    let name='',cover='';
+    function add(batch) {
+      name ||= batch.name;
+      cover ||= batch.cover;
+      const start=tracks.length;
+      for (const t of batch.tracks) {
+        if (seen.has(t.id) || tracks.length>=max) continue;
+        seen.add(t.id);
+        tracks.push({...t,rank:tracks.length+1});
+      }
+      return start<tracks.length;
+    }
+    const first=await load(1);
+    add(first);
+    const count=Number(first.total)||0;
+    if (tracks.length && (count>first.size || !count && first.size===pageSize)) onFirst?.(tracks.slice());
+    if (count>first.size && first.size) {
+      const pages=Math.min(68,Math.ceil(Math.min(max,count)/(first.step || pageSize)));
+      for (let n=2;n<=pages;n+=4) {
+        const group=await Promise.all(Array.from({length:Math.min(4,pages-n+1)},
+          (_,i)=>load(n+i).catch(()=>load(n+i)).catch(()=>null)));
+        let added=false;
+        for (const batch of group) {
+          if (!batch) partial=true;
+          else if (add(batch)) added=true;
+        }
+        if (!added) break;
+      }
+    } else if (!count && first.size===pageSize) {
+      for (let n=2;n<=Math.ceil(max/pageSize);n++) {
+        const batch=await load(n).catch(()=>null);
+        if (!batch || !add(batch) || batch.size<pageSize) break;
+      }
+    }
+    return {name,cover:cover || tracks[0]?.cover_url || '',tracks,partial:partial || count>tracks.length,total:count};
   }
 
-  async function fetchDeezerPlaylist(plId) {
-    const d = await httpJson(`https://api.deezer.com/playlist/${encodeURIComponent(plId)}/tracks?limit=80`, { timeout: 10000 });
-    const list = (d && d.data) || [];
-    const tracks = list.map((t, idx) => {
-      const name = cleanHtml(t.title_short || t.title);
-      if (!name) return null;
-      const artist = cleanHtml((t.artist && t.artist.name) || 'Unknown Artist');
-      const dur = Number(t.duration) || 0;
-      const cover = String((t.album && (t.album.cover_medium || t.album.cover_big)) || '').replace(/^http:/, 'https:');
+  function miguTracks(list) {
+    return list.filter(t=>t?.songName).map(t=>{
+      const name=cleanHtml(t.songName);
+      const singers=cleanHtml(t.singer || (t.singerList || []).map(a=>a?.name || a?.singerName).filter(Boolean).join(' / ') || '未知艺人');
+      const duration=trackSeconds({duration:t.duration || t.length,duration_sec:t.duration || t.length});
+      const id=t.contentId || t.copyrightId || t.songId || name+'::'+singers;
+      return {id:'migu:'+id, source:t.contentId ? 'migu' : 'migu_import',sourceLabel:'咪咕',
+        miguContentId:String(t.contentId || ''),miguCopyrightId:String(t.copyrightId || ''),
+        song_name:name,singers,album:cleanAlbum(t.album),duration_sec:duration,duration:fmtSec(duration),
+        cover_url:String(t.albumImgs?.[0]?.img || t.img2 || t.img1 || t.img3 || '').replace(/^http:/,'https:'),
+        is_preview:PREVIEW.test(name)};
+    });
+  }
+
+  async function fetchMiguPlaylist(id,onFirst) {
+    // The API caps responses at 50 but offsets by the *requested* size.
+    // With 80 it silently skipped entries 51–80, 131–160, and so on.
+    return playlistPages(async page=>{
+      const url='https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo='+page+'&pageSize=50&playlistId='+encodeURIComponent(id);
+      const {data}=await httpJson(url,{timeout:5200,publicLookup:true});
+      const list=requireRows(data?.songList);
+      return {name:cleanHtml(data.title || data.playlistName || '咪咕歌单 '+id),size:list.length,
+        total:data.totalCount || data.total || data.musicNum,tracks:miguTracks(list)};
+    },50,onFirst);
+  }
+
+  async function fetchKugouPlaylist(id,onFirst) {
+    return playlistPages(async page=>{
+      const url='https://mobiles.kugou.com/api/v3/special/song?specialid='+encodeURIComponent(id)+
+        '&page='+page+'&pagesize=50&plat=2&version=9108';
+      const {data}=await httpJson(url,{timeout:5200,publicLookup:true});
+      const list=requireRows(data?.info);
+      return {name:cleanHtml(data.specialname || '酷狗歌单 '+id),size:list.length,total:data.total,tracks:kugouTracks(list)};
+    },50,onFirst);
+  }
+
+  function deezerTracks(list) {
+    return list.filter(t=>t?.id && t.title).map(t=>{
+      const dur=Number(t.duration)||0;
       return {
-        id: `deezer:${t.id || idx}`,
-        source: 'deezer_import', sourceLabel: '海外 · Deezer',
-        rank: idx + 1, song_name: name, singers: artist,
-        album: cleanAlbum(t.album && t.album.title), duration_sec: dur, duration: fmtSec(dur),
-        cover_url: cover, lossless: true, is_preview: false,
+        id:'deezer:'+t.id,source:'deezer_import',sourceLabel:'Deezer · 目录',catalog_only:true,
+        song_name:cleanHtml(t.title),singers:cleanHtml(t.artist?.name || '未知艺人'),
+        album:cleanAlbum(t.album?.title),duration_sec:dur,duration:fmtSec(dur),
+        cover_url:String(t.album?.cover_medium || t.album?.cover_big || '').replace(/^http:/,'https:'),
       };
-    }).filter(Boolean);
-    return { name: `Deezer 歌单 ${plId}`, cover: tracks[0] ? tracks[0].cover_url : '', tracks };
+    });
+  }
+
+  async function fetchDeezerPlaylist(plId,onFirst) {
+    return playlistPages(async page=>{
+      const url='https://api.deezer.com/playlist/'+encodeURIComponent(plId)+'/tracks?limit=80&index='+(page-1)*80;
+      const d=await httpJson(url,{timeout:5200,publicLookup:true});
+      const list=requireRows(d?.data);
+      return {name:'Deezer 歌单 '+plId,tracks:deezerTracks(list),total:d.total,size:list.length};
+    },80,onFirst);
+  }
+
+  // Only metadata is used. Never return preview URLs, player tokens or an
+  // inferred lossless flag from a directory listing.
+  function appleTracks(list) {
+    return list.filter(t=>(t?.trackId || t?.id) && (t.trackName || t.name)).map(t=>{
+      const dur=Math.round((Number(t.trackTimeMillis)||0)/1000);
+      return {
+        id:'apple:'+(t.trackId || t.id),source:'apple_catalog',sourceLabel:'Apple Music · 目录',catalog_only:true,
+        song_name:cleanHtml(t.trackName || t.name),singers:cleanHtml(t.artistName || '未知艺人'),
+        album:cleanAlbum(t.collectionName),duration_sec:dur,duration:dur ? fmtSec(dur) : '—',
+        cover_url:String(t.artworkUrl100 || '').replace('100x100bb','300x300bb'),
+      };
+    });
+  }
+
+  async function publicDirectory(keyword,source,page) {
+    const term=encodeURIComponent(keyword), offset=(page-1)*16;
+    const apple=source==='apple';
+    // iPhone browser identifiers trigger a musics:// redirect. Request the
+    // public JSON catalogue, keeping redirects and credentials disabled.
+    if (apple && offset>=200) return [];
+    const url=apple ? 'https://itunes.apple.com/search?country=us&entity=song&media=music&limit='+Math.min(200,offset+16)+'&term='+term
+      : 'https://api.deezer.com/search/track?limit=16&index='+offset+'&q='+term;
+    const data=await httpJson(url,{timeout:3200,publicLookup:true,ua:'Attune (music catalogue)',headers:{Accept:'application/json'}});
+    return apple ? appleTracks(requireRows(data?.results).slice(offset,offset+16)) : deezerTracks(requireRows(data?.data));
   }
 
   const SCENE_RADIOS = [
@@ -1409,7 +1644,7 @@
   }
 
   // ---------------- All-Platform Full 300–500+ Song Playlist Import (NetEase / QQ / Kuwo / Kugou / Qishui / Text) ----------------
-  async function fetchNetEasePlaylist(playlistId, limit = 500, originalRanks = false) {
+  async function fetchNetEasePlaylist(playlistId, limit = playlistLimit, originalRanks = false, onFirst) {
     const load = async version => {
       const d = await httpJson(`https://music.163.com/api/${version}/playlist/detail?id=${encodeURIComponent(playlistId)}&n=${limit}`, {
         headers: { Referer: 'https://music.163.com/' }, publicLookup:true, timeout:limit <= 100 ? 4800 : 10000,
@@ -1426,9 +1661,17 @@
     const positions = new Map(allIds.map((id, i) => [id, i + 1]));
     const missing = allIds.filter(id => !byId.has(id));
     if (missing.length) {
+      if (onFirst) {
+        const prefix=[];
+        for (const id of allIds) {
+          if (!byId.has(id)) break;
+          prefix.push(byId.get(id));
+        }
+        if (prefix.length) onFirst(playlistCloudTracks(prefix,positions,originalRanks));
+      }
       const chunks = [];
       for (let i = 0; i < missing.length; i += 100) chunks.push(missing.slice(i, i + 100));
-      const batches = await Promise.all(chunks.map(async (ch) => {
+      const loadChunk = async ch => {
         try {
           const cParam = encodeURIComponent(JSON.stringify(ch.map(id => ({ id: Number(id) }))));
           const r2 = await httpJson(`https://music.163.com/api/v3/song/detail?c=${cParam}`, {
@@ -1437,11 +1680,10 @@
           });
           return (r2 && r2.songs) || [];
         } catch { return []; }
-      }));
-      for (const b of batches) {
-        for (const s of b) {
-          if (s && s.id) byId.set(String(s.id), s);
-        }
+      };
+      for (let i=0;i<chunks.length;i+=4) {
+        const batches=await Promise.all(chunks.slice(i,i+4).map(loadChunk));
+        for (const song of batches.flat()) if (song?.id) byId.set(String(song.id),song);
       }
     }
     const ordered = [];
@@ -1454,7 +1696,12 @@
       const id = String(tr && tr.id || '');
       if (id && !(originalRanks && positions.size) && !seen.has(id)) { seen.add(id); ordered.push(tr); }
     }
-    const tracks = ordered.slice(0, limit).map((tr, idx) => {
+    const tracks=playlistCloudTracks(ordered.slice(0,limit),positions,originalRanks);
+    return {name:cleanHtml(pl.name),cover:String(pl.coverImgUrl || '').replace(/^http:/,'https:'),tracks,
+      total:Number(pl.trackCount) || allIds.length,partial:tracks.length<(Number(pl.trackCount) || allIds.length)};
+  }
+  function playlistCloudTracks(list,positions,originalRanks) {
+    return list.map((tr, idx) => {
       const singers = (tr.ar || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
       const durSec = Math.round((Number(tr.dt) || 0) / 1000);
       return {
@@ -1473,7 +1720,6 @@
         is_preview: false,
       };
     });
-    return { name: cleanHtml(pl.name), cover: String(pl.coverImgUrl || '').replace(/^http:/, 'https:'), tracks };
   }
 
   function qqListId(url) {
@@ -1485,7 +1731,7 @@
     try { return id(decodeURIComponent(url)); } catch { return ''; }
   }
 
-  async function fetchQQPlaylist(disstid) {
+  async function fetchQQPlaylist(disstid,onFirst) {
     // Official QQ musicu.fcg uniform_get_Dissinfo with FULL 30-step dynamic pagination (imports 300–500+ tracks completely!)
     const fetchPage = async (begin, num = 60, withMeta = false) => {
       const endpoint = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
@@ -1513,83 +1759,56 @@
       return (await firstBatch(()=>read(false),()=>read(true),900))[0] || {};
     };
 
-    try {
-      const d0 = await fetchPage(0, 60, true);
-      const di = d0.dirinfo || {};
-      const sl0 = d0.songlist || [];
-      if (sl0.length) {
-        const total = Number(d0.total_song_num || di.songnum || sl0.length);
-        const step = Math.max(1, sl0.length);
-        const allRaw = [...sl0];
-        if (total > sl0.length) {
-          const cap = Math.min(total, 500);
-          const offsets = [];
-          for (let off = step; off < cap; off += step) offsets.push(off);
-          // Fetch in parallel batches of 5 to keep mobile network fast & reliable
-          for (let i = 0; i < offsets.length; i += 5) {
-            const slice = offsets.slice(i, i + 5);
-            const pages = await Promise.all(slice.map(off => fetchPage(off, step, false).then(x => x.songlist || []).catch(() => [])));
-            for (const p of pages) allRaw.push(...p);
-          }
-        }
-        const seen = new Set();
-        const tracks = [];
-        for (const s of allRaw) {
-          const name = cleanHtml(s.title || s.name);
-          if (!name) continue;
-          const mid = String(s.mid || '');
-          const sid = String(s.id || '');
-          const k = mid || sid || `${name}::${tracks.length}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const singers = (s.singer || []).map(a => a.name).filter(Boolean).join(' / ') || '未知艺人';
-          const durSec = Number(s.interval) || 0;
-          const alb = s.album || {};
-          const albMid = alb.mid || s.albummid || s.albumMid || '';
-          tracks.push({
-            id: `qq:${mid || sid || tracks.length}`,
-            source: 'qq', sourceLabel: 'QQ音乐',
-            qqMid: mid, qqSongId: sid,
-            rank: tracks.length + 1,
-            song_name: name,
-            singers: cleanHtml(singers),
-            album: cleanAlbum(alb.name || alb.title),
-            duration_sec: durSec, duration: fmtSec(durSec),
-            cover_url: albMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albMid}.jpg` : alb.picUrl || s.cover || '',
-            lossless: true, is_preview: false,
-          });
-        }
-        return { name: cleanHtml(di.title || `QQ歌单 ${disstid}`), cover: di.picurl || '', tracks };
-      }
-    } catch {}
-    throw new Error('未读取到 QQ 音乐歌单，请确认该歌单为公开状态');
+    let step=30;
+    return playlistPages(async page=>{
+      const d=await fetchPage((page-1)*step,step,page===1);
+      const rows=d.songlist || [];
+      if (page===1 && !rows.length) throw Error('未读取到 QQ 音乐歌单，请确认该歌单为公开状态');
+      if (page===1) step=rows.length;
+      const info=d.dirinfo || {};
+      return {name:cleanHtml(info.title || 'QQ歌单 '+disstid),cover:info.picurl || '',step,
+        size:rows.length,total:d.total_song_num || info.songnum,tracks:qqTracks(rows,true)};
+    },30,onFirst);
   }
 
-  async function fetchKuwoPlaylist(pid) {
-    const url = `http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=${encodeURIComponent(pid)}&pn=0&rn=150&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1`;
-    const d = await httpJson(url, { ua: UA_DESKTOP, timeout: 10000 });
-    const list = (d && d.musiclist) || [];
-    if (!list.length) throw new Error('未读取到酷我歌单');
-    const tracks = list.map((it, idx) => {
-      const rid = String(it.id || '').replace(/^MUSIC_/, '');
-      const durSec = Number(it.duration) || 0;
-      return {
-        id: `kuwo:${rid || idx}`,
-        source: rid ? 'kuwo' : 'kuwo_import',
-        sourceLabel: '酷我',
-        rid,
-        rank: idx + 1,
-        song_name: cleanHtml(it.name),
-        singers: cleanHtml(String(it.artist || '未知艺人').replace(/&/g, ' / ')),
-        album: cleanAlbum(it.album),
-        duration_sec: durSec,
-        duration: fmtSec(durSec),
-        cover_url: it.pic || it.albumPic || it.pic120 || '',
-        lossless: true,
-        is_preview: false,
-      };
-    }).filter(t => t.song_name);
-    return { name: cleanHtml(d.title || `酷我歌单 ${pid}`), cover: d.pic || '', tracks };
+  function kuwoTracks(list) {
+    return list.filter(it=>it?.name).map(it=>{
+      const rid=String(it.rid || it.musicrid || it.id || '').replace(/^MUSIC_/,'');
+      const dur=Number(it.duration)||0;
+      const name=cleanHtml(it.name);
+      const singers=cleanHtml(String(it.artist || '未知艺人').replace(/&/g,' / '));
+      const pic=it.pic || it.albumPic || it.albumpic || it.pic120 || '';
+      return {id:'kuwo:'+(rid || name+'::'+singers),source:rid ? 'kuwo' : 'kuwo_import',
+        sourceLabel:'酷我',rid,song_name:name,singers,album:cleanAlbum(it.album),
+        duration_sec:dur,duration:fmtSec(dur),is_preview:PREVIEW.test(name),
+        cover_url:pic && !/^https?:/.test(pic) ? 'https://img4.kuwo.cn/star/albumcover/'+pic.replace(/^\/+/,'') :
+          pic.replace(/^http:/,'https:')};
+    });
+  }
+
+  async function fetchKuwoPlaylist(pid,onFirst) {
+    const id=encodeURIComponent(pid);
+    let legacyList=false;
+    const load=async (page,legacy)=>{
+      const url=legacy ? 'https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid='+id+'&pn='+(page-1)+
+        '&rn=100&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1' :
+        'https://m.kuwo.cn/newh5app/wapi/api/www/playlist/playListInfo?pid='+id+'&pn='+page+'&rn=100';
+      const res=await httpJson(url,{timeout:4600,publicLookup:true,headers:{Referer:'https://www.kuwo.cn/'}});
+      const d=legacy ? res : res?.data;
+      const list=legacy ? d?.musiclist : d?.musicList;
+      if (!Array.isArray(list) || !list.length) return [];
+      return [{legacy,name:cleanHtml(d.name || d.title || '酷我歌单 '+pid),cover:d.pic || '',total:d.total || d.musicnum,
+        size:list.length,tracks:kuwoTracks(list)}];
+    };
+    return playlistPages(async page=>{
+      // Do not splice pages from two catalogues. The old endpoint can
+      // return another page order (or page 1) even for the same playlist.
+      const [data]=page===1 ? await firstBatch(()=>load(1,false),()=>load(1,true),1450) :
+        await load(page,legacyList);
+      if (!data) throw Error('未读取到酷我歌单');
+      if (page===1) legacyList=data.legacy;
+      return data;
+    },100,onFirst);
   }
 
   async function fetchWebPagePlaylist(targetUrl, platformHint = '外部歌单') {
@@ -1783,13 +2002,20 @@
     // 1. Direct NetEase URL or pure numeric ID (full 500 tracks!)
     if (/music\.163\.com/i.test(url)) {
       const m = url.match(/id=(\d+)/) || url.match(/playlist\/(\d+)/);
-      if (m) return fetchNetEasePlaylist(m[1], 500);
+      if (m) return fetchNetEasePlaylist(m[1]);
     }
     // 2. Direct QQ Music URL
     if (/qq\.com/i.test(url)) {
       const id = qqListId(url);
       if (id) return fetchQQPlaylist(id);
       return fetchWebPagePlaylist(url, 'QQ音乐');
+    }
+    if (/kugou\.com/i.test(url)) {
+      const id=url.match(/(?:\/single\/|[?&](?:specialid|id)=)(\d+)/i)?.[1];
+      if (id) {
+        const result=await fetchKugouPlaylist(id).catch(()=>null);
+        if (result?.tracks.length) return result;
+      }
     }
     // 3. Direct Kuwo URL
     if (/kuwo\.cn/i.test(url)) {
@@ -2645,20 +2871,24 @@
     return { gistId: targetId, merged };
   }
 
-  // ---------------- 5-Platform Official Studio-First Search & Resolver ----------------
+  // Playback catalogues (metadata-only directories are added to manual searches below).
   async function unifiedSearch(keyword, mode = 'all', onResults = null, page = 1) {
     const tasks = [];
     if (mode === 'all' || mode === 'netease') tasks.push(searchNetEaseDirect(keyword, 16, page));
     if (mode === 'all' || mode === 'qq') tasks.push(searchQQDirect(keyword, 16, page));
     if (mode === 'all' || mode === 'kugou') tasks.push(searchKugouDirect(keyword, 12, page));
     if (mode === 'all' || mode === 'kuwo') tasks.push(searchKuwo(keyword, 14, page));
-    if (mode === 'migu') tasks.push(searchMiguDirect(keyword, 16, page));
+    const optionalMigu=mode==='all' ? tasks.length : -1;
+    if (mode === 'migu' || mode === 'all') tasks.push(searchMiguDirect(keyword, MIGU_PAGE_SIZE, page));
 
     const batches = [], reasons = new Set();
     await Promise.all(tasks.map(async (task, index) => {
       let hits;
       try { hits = await withBudget(task, 5000, null); }
       catch (error) {
+        // Some WebViews lack the optional Migu bridge. An absent plugin
+        // cannot change a conclusive response from the other providers.
+        if (index===optionalMigu && networkReason(error)==='接口异常') return;
         reasons.add(error?.message==='HTTP 404' ? '目录接口不存在' : networkReason(error));
         return;
       }
@@ -2699,6 +2929,7 @@
           if (!ex.miguContentId && item.miguContentId) {
             ex.miguContentId = item.miguContentId;
             ex.miguCopyrightId = item.miguCopyrightId;
+            ex.miguFormats = item.miguFormats;
           }
           if (!ex.cover_url && item.cover_url) ex.cover_url = item.cover_url;
           if (!ex.duration_sec && item.duration_sec) { ex.duration_sec = item.duration_sec; ex.duration = item.duration; }
@@ -2718,11 +2949,123 @@
     return merged;
   }
 
+  // Share only public first-page *metadata*. Playback URLs, cookies, errors
+  // and device-specific queue fields never enter this cache. A new manual
+  // search refreshes completed results. A network change drops the window.
+  const phoneQueries = new Map();
+  function searchPhone(keyword, mode='all', onResults=null, page=1, signal=null, reuse=false) {
+    const q=String(keyword || '').trim();
+    if (mode!=='all' || page!==1 || !q) return unifiedSearch(q,mode,onResults,page);
+    let entry=phoneQueries.get(q);
+    if (!entry || entry.ready && (!reuse || Date.now()>=entry.expires)) {
+      entry={listeners:new Set(),rows:[],ready:false};
+      phoneQueries.set(q,entry);
+      if (phoneQueries.size>48) phoneQueries.delete(phoneQueries.keys().next().value);
+      entry.done=unifiedSearch(q,'all',rows=>{
+        entry.rows=rows;
+        // A detached view must never reject the playback subscriber.
+        for (const fn of entry.listeners) {
+          try { fn(rows); } catch { entry.listeners.delete(fn); }
+        }
+      }).then(rows=>{
+        entry.rows=rows;
+        entry.ready=true;
+        entry.expires=Date.now()+90000;
+        return rows;
+      }).finally(()=>{
+        if ((!entry.ready || !entry.rows.length) && phoneQueries.get(q)===entry) phoneQueries.delete(q);
+        entry.listeners.clear();
+      });
+    }
+    if (!onResults || signal?.aborted) return entry.done;
+    if (entry.rows.length) onResults(entry.rows);
+    if (entry.ready) return entry.done;
+    entry.listeners.add(onResults);
+    const stop=()=>entry.listeners.delete(onResults);
+    signal?.addEventListener('abort',stop,{once:true});
+    return entry.done.finally(()=>signal?.removeEventListener('abort',stop));
+  }
+
+  // Share the exact same primary results with sync and prefetch. Only send
+  // manually submitted terms to additional directory-only services.
+  async function searchLibraryAndDirectories(keyword, mode='all', onResults=null, page=1) {
+    if (mode==='apple' || mode==='deezer') return publicDirectory(keyword,mode,page);
+    if (mode!=='all' || !String(keyword || '').trim()) return searchPhone(keyword,mode,onResults,page);
+    let primary=[], failure;
+    const extra=[[],[]];
+    const combined=()=>extra.some(rows=>rows.length)
+      ? mergeSearch(keyword,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),...extra]) : primary;
+    const update=rows=>{ primary=rows; onResults?.(combined()); };
+    const main=searchPhone(keyword,mode,update,page).then(rows=>{primary=rows;},err=>{failure=err;});
+    const directories=extra.map(async (_,i)=>{
+      const rows=await withBudget(publicDirectory(keyword,i ? 'deezer':'apple',page).catch(()=>[]),3200,[]);
+      if (rows.length) { extra[i]=rows; onResults?.(combined()); }
+    });
+    await Promise.all([main,...directories]);
+    if (failure && !extra.some(rows=>rows.length)) throw failure;
+    return combined();
+  }
+
+  // Desktop rows describe a library entry, not a playable phone recording.
+  // Preserve the user's spelling for the query, including traditional Chinese.
+  // Strip display credits and only strip a filename's artist if it matches.
+  function phoneTitle(row) {
+    const raw=cleanHtml(row.song_name).replace(/<\/?(?:em|b|strong|span|font|i)\b[^>]*>/gi,'').trim();
+    const parts=raw.split(/\s+[-–—]\s+/);
+    const credited=part=>metaKey(metaText(part))===metaKey(metaText(row.singers));
+    if (parts.length>1 && credited(parts[0])) parts.shift();
+    else if (parts.length>1 && credited(parts.at(-1))) parts.pop();
+    return parts.join(' - ').replace(OST_CREDIT,'').replace(TITLE_CREDIT,'').trim() || raw;
+  }
+  function phoneLookup(row, signal, onBatch) {
+    const q=phoneTitle(row);
+    const simple=catalogueTitle(q).replace(/\s*[(（【\[][^)）】\]]+[)）】\]]\s*$/,'').trim();
+    const search=term=>searchPhone(term,'all',onBatch,1,signal,true);
+    return search(q).then(rows=>{
+      if (signal?.aborted || !simple || simple===q || rows.some(t=>syncTitleHit(row,t))) return rows;
+      return search(simple);
+    });
+  }
+
+  // Pick the actual merged row displayed in phone search, keeping all its
+  // fresh provider IDs. Old duration, service, edition tags and player URL
+  // do not take part in opening it. A credit is only a short tie-breaker.
+  function firstPhoneHit(row, signal) {
+    return new Promise((resolve,reject)=>{
+      let best, score=-Infinity, timer, finished=false;
+      const finish=(err=null)=>{
+        if (finished) return;
+        finished=true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort',abort);
+        if (err) reject(err);
+        else if (best) resolve(best);
+        else reject(Object.assign(Error('暂未找到可用音源'),{code:'NO_MATCH'}));
+      };
+      const abort=()=>finish(new DOMException('已取消','AbortError'));
+      if (signal?.aborted) return abort();
+      signal?.addEventListener('abort',abort,{once:true});
+      const credited=contributors(row.singers).length>0;
+      function receive(hits) {
+        if (finished) return;
+        for (const hit of hits) {
+          if (!syncTitleHit(row,hit) || !mainChannels.some(k=>streamIdentity(hit,k))) continue;
+          const value=syncTitleScore(row,hit);
+          if (value>score) { score=value; best=hit; }
+        }
+        if (!best) return;
+        if (!credited || score>=100) finish();
+        else timer ||= setTimeout(()=>finish(),155);
+      }
+      phoneLookup(row,signal,receive).then(rows=>{receive(rows);finish();},err=>finish(best ? null : err));
+    });
+  }
+
   function catalogueQueries(track) {
     const title = catalogueTitle(track.song_name);
     // A transferred row is a search hint, not a provider selection. Start
     // from exactly the keyword a listener would type in the phone's search.
-    if (track._syncTitle) return {q:title,cleanSong:title};
+    if (track._syncTitle) return {q:phoneTitle(track),cleanSong:phoneTitle(track)};
     const cleanSong = title.replace(/[(【\[][^)】\]]*[)】\]]/g,'').trim() || title;
     const primaryArtist = metaText(track.singers).split(CREDIT_SPLIT)[0].trim();
     const q = primaryArtist && primaryArtist!=='未知艺人' ? `${cleanSong} ${primaryArtist}` : cleanSong;
@@ -2735,7 +3078,9 @@
     let found, matched = false, answered = false, failure = '';
     const failed = () => answered ? '' : failure;
     const usable = new Promise(resolve => { found = resolve; });
-    const search = (query,index) => unifiedSearch(query,'all',results => {
+    const run = track._syncTitle ? (_,fn)=>phoneLookup(track,signal,fn) :
+      (query,fn)=>unifiedSearch(query,'all',fn);
+    const search = (query,index) => run(query,results => {
       if (signal?.aborted) return;
       batches[index] = results;
       matched ||= results.some(h => (h._alts || [h]).some(item => {
@@ -2776,10 +3121,10 @@
   async function findTrackAlternatives(track, signal) {
     if (!track?.song_name) return [];
     track=mobileRecording(track);
-    const {q, lookup, first} = alternateLookup(track, signal);
+    const {lookup, first} = alternateLookup(track, signal);
     const early = await first;
     const hits = early ? await withBudget(lookup,600,early) : await lookup;
-    return rankAlternatives(track, signal, hits, q);
+    return rankAlternatives(track, signal, hits);
   }
 
   // Both manual and automatic changes draw from the same candidate set.
@@ -2818,13 +3163,9 @@
     return [...scored.values()].sort((a,b)=>b._sc-a._sc);
   }
 
-  async function rankAlternatives(track, signal, hits, q) {
+  function rankAlternatives(track, signal, hits) {
     if (signal?.aborted) return [];
     const scored = rankedCandidates(track,hits);
-    if (!scored.length && q) {
-      const mgHits = await withBudget(searchMiguDirect(q, 3).catch(() => []), 3200, []);
-      scored.push(...rankedCandidates(track,mgHits));
-    }
     scored.sort((a, b) => b._sc - a._sc);
     return scored.slice(0, SOURCE_CHOICES).map(({ _sc, ...rest }) => rest);
   }
@@ -2930,20 +3271,22 @@
   // libraries, reuse local audio, or validate a LAN stream.
   function syncTitleHit(row, hit) {
     if (!hit || hit.is_preview || hit.localUri) return false;
-    const name = metaKey(catalogueTitle(row.song_name));
-    if (!name || name!==metaKey(catalogueTitle(hit.song_name))) return false;
-    const title=metaText(row.song_name), info=metaText(hit.song_name)+' '+metaText(hit.album);
-    return !PREVIEW.test(info) && ![15,30,45,60].includes(trackSeconds(hit)) &&
-      !/翻唱|模仿|致敬|\bcover\b/i.test(hit.singers) &&
-      versionTagOf({song_name:title})===versionTagOf(hit) &&
-      !EDITIONS.some(re=>re.test(title)!==re.test(info));
+    const name = catalogueTitle(phoneTitle(row)), title=catalogueTitle(hit.song_name);
+    if (!name || !title || PREVIEW.test(title) || [15,30,45,60].includes(trackSeconds(hit))) return false;
+    if (metaKey(name)===metaKey(title)) return true;
+    // Platform suffixes like "(2025 Remastered)" and bilingual subtitles
+    // vary. Never treat a substring match or another track number as a hit.
+    const stem=t=>t.replace(/\s*(?:\([^)]*\)|【[^】]*】|\[[^\]]*\])\s*$/,'').trim();
+    const base=metaKey(stem(name));
+    if (!base || base!==metaKey(stem(title))) return false;
+    const wrongEdition=t=>LIVE_RE.test(t) || ALT_VER_RE.test(t) || /\b(?:instrumental|karaoke|demo|acoustic)\b/i.test(t);
+    return !wrongEdition(name) && !wrongEdition(title) &&
+      ![name,title].some(t=>/\b(?:part|vol|pt|chapter|track)\.?\s*(?:\d+|[ivx]+)\b|第[一二三四五六七八九十\d]+[部章节]/i.test(t));
   }
-  function syncTitleScore(row, hit) {
-    let score=0;
-    if (contributors(row.singers).length && artistMatch(row,hit)) score+=100;
-    const a=trackSeconds(row), b=trackSeconds(hit);
-    if (a && b && Math.abs(a-b)<=12) score+=10;
-    if (b>60) score+=5;
+  function syncTitleScore(row,hit) {
+    let score=contributors(row.singers).length && artistMatch(row,hit) ? 100 : 0;
+    if (metaKey(catalogueTitle(phoneTitle(row)))===metaKey(catalogueTitle(hit.song_name))) score+=20;
+    if (trackSeconds(hit)>60) score+=5;
     return score;
   }
   function syncTitleCandidates(row,hits) {
@@ -3013,7 +3356,7 @@
   // use public search metadata, and recheck its identity on handoff.
   async function prepareAlternateAddress(track, quality, signal, previous) {
     if (signal.aborted) return null;
-    if (track._syncTitle && !track.localUri && !track.is_preview && track.song_name) {
+    if (track._syncTitle && !track.localUri && track.song_name) {
       const hits=await findTrackAlternatives(track,signal);
       if (signal.aborted) return null;
       const candidate=hits.find(t=>streamIdentity(t,t.source)!==previous?.id);
@@ -3085,7 +3428,7 @@
   }
   function truncatedAudio(track, actual, recording) {
     if (track?.is_preview || !Number.isFinite(actual) || actual <= 0) return false;
-    const useFresh=track?._syncTitle && recording && syncTitleHit(track,recording);
+    const useFresh=track?._syncTitle && recording && !recording.localUri;
     const expected = useFresh || restoresFullRecording(track,recording) ? trackSeconds(recording) : trackSeconds(track) || trackSeconds(recording);
     if (!expected) return [30,60].some(cut=>Math.abs(actual-cut) < .25);
     return expected - actual > 12 && (actual <= 61 || actual < expected * .8);
@@ -3137,16 +3480,25 @@
   }
 
   async function resolvePlayable(track, opts = {}) {
+    const started=Date.now();
+    const imported=track._syncTitle && !opts.exactSource && !track.localUri
+      ? {_syncTitle:true,song_name:track.song_name,singers:track.singers} : null;
+    if (imported) {
+      const ready=opts.ticket?.alternate;
+      track=ready && syncTitleHit(imported,ready) && opts.ticket.quality===(opts.quality || 'high') ?
+        ready : await firstPhoneHit(imported,opts.signal);
+      // Start lyrics while the phone probes this recording, never against
+      // transferred service identifiers or the duration of a desktop preview.
+      if (!opts.signal?.aborted) opts.onRecording?.(track);
+    }
     track=mobileRecording(track);
-    const byTitle = !!(track._syncTitle && !opts.exactSource && !track.localUri);
-    const accepts = t=>byTitle ? syncTitleHit(track,t) : sameCatalogueRecording(track,t);
-    const expected = byTitle ? 0 : trackSeconds(track);
+    const accepts = t=>imported ? syncTitleHit(imported,t) : sameCatalogueRecording(track,t);
+    const expected = trackSeconds(track);
     if (expected && !track.duration_sec) track = {...track,duration_sec:expected};
     const quality = opts.quality || 'high';
     const wantsLossless = quality === 'hires' || quality === 'lossless';
     const job = new AbortController();
     const abort = () => job.abort();
-    const started = Date.now();
     const reserved = new Set(opts.excludeIds || []);
     const rejectedUrls = new Set(opts.excludeUrls || []);
     const exact = Boolean(opts.exactSource);
@@ -3156,7 +3508,7 @@
     const available = new Promise(resolve=>{ notifyFallback = resolve; });
     const ticket = opts.ticket;
     const alternate = !exact && ticket?.alternate && accepts(ticket.alternate) ? ticket.alternate : null;
-    const prepared = ticket && (!byTitle || alternate) && !opts.download && ticket.quality===quality && ticket.id &&
+    const prepared = ticket && !opts.download && ticket.quality===quality && ticket.id &&
       streamIdentity(alternate || track,ticket.key)===ticket.id && (!exact || ticket.key===channelKey(track.source));
     const failures = new Set();
     const budget = opts.download ? 20000 : exact || opts.matchTier ? 13500 : 9500;
@@ -3188,8 +3540,8 @@
       candidates.push(...deferred);
       candidates.length=Math.min(6,candidates.length);
       for (const {key,t} of candidates) reserved.add(streamIdentity(t,key));
-      // Stagger a second candidate only when a preferred provider stalls.
-      // Never fan out an unbounded number of media requests on mobile data.
+      // Stagger one probe per known service. A pair of stalled sockets must
+      // never hold the only high-resolution candidate until the next timeout.
       let next = 0;
       const group = new AbortController();
       const stop = () => group.abort();
@@ -3207,9 +3559,9 @@
           const link = joined ? {...ticket} : {};
           link.failed = reason => failures.add(reason);
           link.rejectedUrls = rejectedUrls;
-          const matchSeconds = byTitle || restoresFullRecording(track,t) ? trackSeconds(t) : expected;
+          const matchSeconds = imported || restoresFullRecording(track,t) ? trackSeconds(t) : expected;
           link.acceptHeader = probe => {
-            if (clippedHeader(probe,byTitle ? t : track,t)) {
+            if (clippedHeader(probe,imported ? t : track,t)) {
               clipped = true;
               return false;
             }
@@ -3261,15 +3613,14 @@
         return null;
       };
       const run = new Promise(resolve => {
-        let workers = 1;
+        let workers = Math.min(candidates.length, Math.max(2, firstBySource.size));
         const finish = value => { if (value || --workers === 0) resolve(value); };
         const runNext = () => attempt().then(finish, () => finish(null));
-        runNext();
-        if (candidates.length > 1) {
-          workers++;
-          const timer = setTimeout(runNext, 75);
+        for (let i=1;i<workers;i++) {
+          const timer = setTimeout(runNext, i * (wantsLossless ? 40 : 70));
           group.signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
         }
+        runNext();
         group.signal.addEventListener('abort', () => resolve(null), {once:true});
       });
       const result = await withBudget(run, Math.min(remaining(), exact || opts.download ? budget : 8500), null);
@@ -3280,19 +3631,17 @@
 
     try {
       const main = mainChannels;
-      const primary = prepared ? ticket.key : byTitle ? null : channelKey(track.source);
+      const primary = prepared ? ticket.key : channelKey(track.source);
       const keys = exact ? [channelKey(track.source)] : main.includes(primary)
         ? [primary,...main.filter(key=>key!==primary)] : main;
-      const short = !byTitle && shortCatalogueRow(track);
-      // Do not reserve the transferred ID. The phone search may return the
-      // same ID with corrected metadata. Only a fresh ticket may skip it.
-      const known = byTitle ? [] : exact ? [track] : [track, ...knownAlternatives(track)]
+      const short = shortCatalogueRow(track);
+      const known = exact ? [track] : [track, ...knownAlternatives(track)]
         .filter(t=>!short || restoresFullRecording(track,t));
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
       // Consume matches as each catalogue answers. A slow first match must
       // not hold later matches until the socket or the entire search expires.
-      // Reserve known ids up front, including the staggered second worker.
+      // Reserve known ids up front, including staggered workers.
       const alternatives = () => new Promise(resolve => {
         if (!track.song_name || job.signal.aborted || !remaining()) return resolve(null);
         const pending = [], queued = new Set(), active = new Set();
@@ -3302,48 +3651,32 @@
         // only worker before its title-only results arrive. Never hold a
         // legitimate short track indefinitely if one catalogue stalls.
         let waitForFull = short;
-        // Let better credited results from a second catalogue join the
-        // first batch before trying namesakes. A stale artist never vetoes
-        // the only full title match.
-        let creditedInFlight=0;
-        let rankPending=byTitle && !!contributors(track.singers).length;
-        const rankTimer=rankPending ? setTimeout(()=>{rankPending=false; pump();},240) : null;
         const release = () => { waitForFull = false; pump(); };
         const grace = short ? setTimeout(release,650) : null;
         const finish = result => {
           if (closed) return;
           closed = true;
           clearTimeout(grace);
-          clearTimeout(rankTimer);
           resolve(result);
         };
         job.signal.addEventListener('abort', () => finish(null), {once:true});
         function pump() {
-          while (!closed && pending.length && active.size < 3 && remaining()) {
+          while (!closed && pending.length && active.size < mainChannels.length && remaining()) {
             // A stalled platform may return multiple IDs for a single song.
             // Leave a slot free so the next platform can start immediately.
             const index = pending.findIndex(r=>!active.has(channelKey(r.source)) &&
-              (!byTitle || r._sc>=100 || (!rankPending && !creditedInFlight)) &&
               (!waitForFull || restoresFullRecording(track,r)));
             if (index<0) break;
             const [item] = pending.splice(index,1);
             const key = channelKey(item.source);
             active.add(key);
-            const credited=byTitle && item._sc>=100;
-            if (credited) creditedInFlight++;
             // One unresponsive ID should not consume the entire window
             // for the remaining matches on that provider.
             const backlog=pending.filter(t=>channelKey(t.source)===key).length;
             const slice=Math.min(6300,Math.max(1900,Math.floor(remaining()/Math.min(4,backlog+1))));
-            tryTracks([item],[key],slice).then(async stream => {
-              // Imported lists often have no IDs. Kuwo can answer before
-              // the selected platform even returns its catalogue. Give
-              // those other in-flight matches a brief chance to win.
-              if (stream && key==='kuwo' && !exact && !opts.download && primary!=='kuwo' && !closed)
-                await new Promise(done=>setTimeout(done, Math.min(160,remaining())));
+            tryTracks([item],[key],slice).then(stream => {
               if (stream) finish(stream);
             }).catch(()=>{}).finally(() => {
-              if (credited) creditedInFlight--;
               active.delete(key);
               pump();
             });
@@ -3355,7 +3688,7 @@
         }
         function enqueue(rows) {
           if (closed || job.signal.aborted) return;
-          const newRows=rankedCandidates(track,rows,true);
+          const newRows=rankedCandidates(imported || track,rows,true);
           for (const r of newRows) {
             // Retain later IDs even while the first one is pending. A small
             // queue used to lose playable choices visible in the source menu.
@@ -3375,20 +3708,15 @@
             queued.add(id);
             pending.push(r);
           }
-          if (byTitle) pending.sort((a,b)=>b._sc-a._sc);
+          if (imported) pending.sort((a,b)=>b._sc-a._sc);
           pump();
         }
         if (short && track._alts?.length) enqueue([]);
-        const {q,lookup,failed}=alternateLookup(track,job.signal,enqueue);
-        lookup.then(async rows=>{
+        const {lookup,failed}=alternateLookup(imported || track,job.signal,enqueue);
+        lookup.then(rows=>{
           catalogueFailure=failed();
           enqueue(rows);
-          // A blocked primary can itself be the only search hit. Count
-          // *new* usable ids, not rows, before deciding to stop looking.
-          if (!closed && !queued.size && remaining()>250 && !job.signal.aborted) {
-            enqueue(await withBudget(searchMiguDirect(q,3).catch(()=>[]),Math.min(2600,remaining()),[]));
-          }
-        }).catch(()=>{}).finally(()=>{complete=true; rankPending=false; pump();});
+        }).catch(()=>{}).finally(()=>{complete=true; pump();});
       });
       let selected = null;
       if (exact || opts.download) {
@@ -3480,7 +3808,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.0') {
+  async function checkAppUpdate(currentVersion = '4.3.1') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -3613,14 +3941,16 @@
     SCENE_RADIOS,
     PLAYLIST_CATEGORIES,
     fetchHourlyQuote,
-    buildPersonalizedTop100,
+    buildPersonalizedTop100, dailyMix, PHONE_CHARTS, fetchPhoneChart,
     browseMobilePlaza,
     kuwoEncryptQuery,
-    unifiedSearch,
+    unifiedSearch:searchLibraryAndDirectories,
+    resetPhoneSearch:()=>phoneQueries.clear(),
     searchQQDirect,
     resolveQQStream,
     resolveNetEaseStream,
     searchKugouDirect,
+    catalogueCover,
     resolveKugouStream,
     findTrackAlternatives,
     searchMiguDirect,
@@ -3634,7 +3964,7 @@
     truncatedAudio,
     describeStream,
     fetchNetEasePlaylist,
-    fetchQQPlaylist,
+    fetchQQPlaylist, fetchKugouPlaylist, fetchKuwoPlaylist,
     fetchMiguPlaylist,
     fetchDeezerPlaylist,
     fetchQishuiPlaylist,

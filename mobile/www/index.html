@@ -11,10 +11,10 @@
   <script src="./phone-theme.js"></script>
   <link rel="icon" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=40301">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=40300">
-<link rel="stylesheet" href="./liked-comments.css?v=40300">
+  <link rel="stylesheet" href="./review-like.css?v=40301">
+<link rel="stylesheet" href="./liked-comments.css?v=40301">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
@@ -95,7 +95,12 @@
           </div>
 
           <div class="h-pills" id="chartTabs" hidden>
-            <button type="button" class="h-pill" data-chart="hot">热榜 Top 100</button>
+            <button type="button" class="h-pill" data-chart="hot">网易云热歌</button>
+            <button type="button" class="h-pill" data-chart="qqHot">QQ音乐热歌</button>
+            <button type="button" class="h-pill" data-chart="kugouHot">酷狗热歌</button>
+            <button type="button" class="h-pill" data-chart="kuwoHot">酷我热歌</button>
+            <button type="button" class="h-pill" data-chart="miguHot">咪咕热歌</button>
+            <button type="button" class="h-pill" data-chart="appleHot">Apple Music 热歌</button>
             <button type="button" class="h-pill" data-chart="new">华语新歌</button>
             <button type="button" class="h-pill" data-chart="classic">经典老歌</button>
             <button type="button" class="h-pill" data-chart="soar">飙升热歌</button>
@@ -118,7 +123,6 @@
             <strong id="mobPlazaQueryText"></strong>
           </div>
           <div class="filter-line">
-            <span>平台</span>
             <div class="h-pills" id="mobPlazaPlatTabs" role="group" aria-label="歌单平台">
               <button type="button" class="h-pill active" data-mpplat="all">全部</button>
               <button type="button" class="h-pill" data-mpplat="netease">网易云</button>
@@ -152,13 +156,15 @@
 
         <div id="searchSongsPane">
           <div class="h-pills" id="searchSourceTabs">
-            <button type="button" class="h-pill active" data-src="all">综合</button>
+            <button type="button" class="h-pill active" data-src="all">全网</button>
             <button type="button" class="h-pill" data-src="netease">网易云</button>
             <button type="button" class="h-pill" data-src="qq">QQ音乐</button>
             <button type="button" class="h-pill" data-src="soda">汽水导入</button>
             <button type="button" class="h-pill" data-src="kugou">酷狗</button>
             <button type="button" class="h-pill" data-src="kuwo">酷我</button>
             <button type="button" class="h-pill" data-src="migu">咪咕</button>
+            <button type="button" class="h-pill" data-src="apple">Apple Music</button>
+            <button type="button" class="h-pill" data-src="deezer">Deezer</button>
           </div>
           <div class="search-meta-row">
             <span id="searchCountTag" class="muted-sm"></span>
@@ -356,6 +362,13 @@
             <button type="button" class="pill-action-btn" id="libPlayAllBtn">播放全部</button>
           </div>
         </div>
+        <div class="track-find" id="libTrackFindRow" hidden>
+          <label>
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+            <input id="libTrackFind" type="search" placeholder="在列表中找歌或歌手" aria-label="在列表中搜索歌曲、歌手或专辑" autocomplete="off" enterkeyhint="search">
+            <output for="libTrackFind" aria-live="polite"></output>
+          </label>
+        </div>
         <ul class="track-list" id="libTrackList"></ul>
         <div id="commentLibrary" hidden></div>
       </div>
@@ -528,7 +541,7 @@
         </button>
         <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="inlay" d="M12 11v5.3m0-8.7v.2" stroke-width="2.1"/></svg>
-          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.0</small>
+          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.1</small>
         </button>
       </nav>
       <section class="phone-palette" data-settings-page="appearance" aria-labelledby="phoneThemeHeading" hidden>
@@ -701,7 +714,7 @@
       <div data-settings-page="about" hidden>
         <div class="about-heading">
           <img data-app-icon src="./icon.png" alt="" width="68" height="68">
-          <strong>Attune · 知音</strong><small data-ver-text>v4.3.0</small>
+          <strong>Attune · 知音</strong><small data-ver-text>v4.3.1</small>
         </div>
         <div class="set-row update-row">
           <div>
@@ -917,7 +930,7 @@
   </div>
 
   <!-- PLAYLIST DETAIL DRAWER -->
-  <div class="queue-sheet" id="plDetailSheet" aria-hidden="true">
+  <div class="queue-sheet" id="plDetailSheet" aria-hidden="true" inert>
     <div class="queue-backdrop" id="plDetailBackdrop"></div>
     <div class="queue-panel pl-detail-panel">
       <div class="queue-head">
@@ -937,8 +950,18 @@
         </button>
         <button type="button" class="btn-ghost btn-sm" id="plDetailSaveBtn" disabled>
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          收藏歌单
+          <span>收藏歌单</span>
         </button>
+      </div>
+      <div class="track-find" id="plTrackFindRow" hidden>
+          <label>
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+            <input id="plTrackFind" type="search" placeholder="在列表中找歌或歌手" aria-label="在列表中搜索歌曲、歌手或专辑" autocomplete="off" enterkeyhint="search">
+            <output for="plTrackFind" aria-live="polite"></output>
+          </label>
+          <button type="button" id="plDetailRefreshBtn" aria-label="重新读取歌单">
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg>
+          </button>
       </div>
       <ul class="track-list" id="plDetailList"></ul>
     </div>
@@ -1041,7 +1064,7 @@
         <button type="button" class="pick-pl-item" data-pick-pq="standard"><span><strong>标准音质</strong> · 128kbps</span><small class="muted-sm">省流</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="high"><span><strong>极高音质</strong> · 320kbps</span><small class="muted-sm">推荐</small></button>
         <button type="button" class="pick-pl-item" data-pick-pq="lossless"><span><strong>无损音质</strong></span><small class="muted-sm">无损编码</small></button>
-        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>Hi-Res</strong></span><small class="muted-sm">无损 ≥ 24 bit / 48 kHz</small></button>
+        <button type="button" class="pick-pl-item" data-pick-pq="hires"><span><strong>最高可用</strong></span><small class="muted-sm">优先 Hi-Res，按实际音源播放</small></button>
       </div>
   <div id="qualityCompare" hidden></div>
       <div class="gm-actions">
@@ -1071,7 +1094,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.0</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.1</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1170,17 +1193,17 @@
 
   <audio id="audioDirect" preload="auto" playsinline></audio>
   <div class="toast" id="toast"></div>
-  <script src="./engine.js"></script>
+  <script src="./engine.js?v=40301"></script>
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=40300"></script>
-  <script src="./source-icons.js?v=40300"></script>
-  <script src="./like-store.js?v=40300"></script>
-<script src="./liked-comments.js?v=40300"></script>
-<script src="./review-like.js?v=40300"></script>
+  <script src="./launch.js?v=40301"></script>
+  <script src="./source-icons.js?v=40301"></script>
+  <script src="./like-store.js?v=40301"></script>
+<script src="./liked-comments.js?v=40301"></script>
+<script src="./review-like.js?v=40301"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
-  <script src="./app.js"></script>
+  <script src="./app.js?v=40301"></script>
 </body>
 </html>

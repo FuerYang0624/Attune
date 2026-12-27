@@ -72,7 +72,7 @@ async function check() {
       return {migrated, empty, masked, independent, disabled, scenes:fx.MODES.length - 1, weather:fx.WEATHER.length - 1};
     });
     assert.deepEqual(errors, []);
-    assert.deepEqual(report, {migrated:['off','winter_snow'], empty:[], masked:true, independent:true, disabled:true, scenes:29, weather:6});
+    assert.deepEqual(report, {migrated:['off','winter_snow'], empty:[], masked:true, independent:true, disabled:true, scenes:30, weather:6});
     const animated = ['veil_koi', 'pearl_jelly', 'crimson_cranes', 'river_fireworks', 'prism_rose',
         'moon_lanterns','azure_wings','aurora_peaks','jade_sails','dune_bells','starlight_rail'];
     const stage = await page.evaluate(ids => {

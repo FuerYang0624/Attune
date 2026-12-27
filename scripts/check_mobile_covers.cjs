@@ -73,6 +73,25 @@ const path=require('node:path');
       cover.style.cssText='position:fixed;left:10px;top:10px;width:50px;height:50px';
       setMobArtwork(cover,'https://p1.music.126.net/stall.jpg');
       await wait(()=>loaded(cover),'visible stalled image recovers without waiting for onerror');
+      const lookup=[];
+      Capacitor.Plugins.CapacitorHttp.request=async req=>{
+        const u=new URL(req.url);
+        lookup.push(u.host);
+        if (u.host==='mobiles.kugou.com') return {status:200,data:{data:{
+          albumid:57,imgurl:'http://imge.kugou.com/{size}/57.jpg'
+        }}};
+        if (u.host==='www.kuwo.cn') return {status:200,data:{abslist:[4,8].map(id=>({
+          MUSICRID:'MUSIC_'+id,SONGNAME:'Demo',ARTIST:'Lab',web_albumpic_short:'120/'+id+'.jpg'
+        }))}};
+        throw Error('Unexpected image endpoint');
+      };
+      const kg={source:'kugou',kugouAlbumId:'57'};
+      const kw={source:'kuwo',rid:'8',song_name:'Demo',singers:'Lab'};
+      check((await E.catalogueCover(kg))==='https://imge.kugou.com/300/57.jpg','album-sized cover');
+      check(!(await E.catalogueCover({...kg,kugouAlbumId:'62'})),'reject mismatched album');
+      check((await E.catalogueCover(kw)).endsWith('/500/8.jpg'),'match track ID, not first result');
+      check(!(await E.catalogueCover({...kw,_syncTitle:true})) && !(await E.catalogueCover({...kw,localUri:'file:x'}))
+        && lookup.length===3,'no artwork query on private titles');
     },fixture);
     console.log('PASS mobile artwork, native fallback, batching, caching, reconnect and stale response isolation');
   } finally {await browser.close();}

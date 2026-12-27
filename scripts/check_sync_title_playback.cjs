@@ -29,8 +29,12 @@ async function exercise({mode,title,original,resume,base,cloud,artist,desktop}) 
   if (mode==='rank') hits.push(hit(44,title,'另一位艺人'));
   // The catalogue advertises a full-length result but the audio is a preview.
   if (mode==='lan') hits.push(hit(900));
-  if (mode!=='guard') hits.push(hit(45));
-  const queries=[],probes=[];
+  if (mode!=='guard') {
+    const best=hit(45,mode==='notes' ? title+' (2025 Remastered)' : title);
+    if (mode==='album') best.album={name:'试音专辑 · 现场纪念版'};
+    hits.push(best);
+  }
+  const queries=[],probes=[],relays=[];
   let put, pulled=false;
   const lan=data=>({ok:true,text:JSON.stringify(data)});
   Object.assign(window.Capacitor.Plugins.AttuneNative,{
@@ -43,6 +47,7 @@ async function exercise({mode,title,original,resume,base,cloud,artist,desktop}) 
           track:desktop,position_sec:resume,updated_at:Date.now()/1000,playing:true,
         }});
       }
+      if (url.endsWith('/api/resolve')) relays.push(url);
       // The PC shared its metadata but is no longer able to relay audio.
       return lan({ok:false});
     },
@@ -72,11 +77,13 @@ async function exercise({mode,title,original,resume,base,cloud,artist,desktop}) 
       queries.push(term);
       // A same-name hit on another provider arrives before the matching artist.
       if (mode==='rank') await new Promise(done=>setTimeout(done,40));
+      if (mode==='overlap') await new Promise(done=>setTimeout(done,600));
       return {status:200,data:{result:{songs:term===title ? hits : []}}};
     }
     return {status:404,data:{}};
   }};
-  E.fetchNetEaseLyrics=async()=>({lrc:''});
+  const lookups=[];
+  E.fetchNetEaseLyrics=async r=>{lookups.push(r);return {lrc:'[00:01.00]测试文本'};};
   E.fetchAllComments=async()=>({ok:true,hot:[],latest:[]});
   mobPlayQual='high';
   let src='',seconds=0,paused=true;
@@ -133,11 +140,22 @@ async function exercise({mode,title,original,resume,base,cloud,artist,desktop}) 
       check(result.prepared && result.recording.neteaseId==='45','prepared result rejected '+explain());
       return;
     }
-    startQueue([row]);
+    if (['album','notes','overlap'].includes(mode)) {
+      const search=E.unifiedSearch(title);
+      if (mode==='overlap') startQueue([row]);
+      const found=(await search).find(t=>t.neteaseId==='45');
+      check(found && (await E.resolvePlayable(found,{quality:'high'})).recording.neteaseId==='45',
+        'manual reference failed '+explain());
+    }
+    if (mode!=='overlap') startQueue([row]);
   }
   for (let i=0;i<350 && mediaOperation;i++) await flush();
   check(!paused && currentStream?.recording?.neteaseId==='45' && src.endsWith('/45.mp3'),
     'synced recording did not play like manual search '+explain());
+  check(lookups.length && lookups.every(t=>!t._syncTitle && !t.track_id && ['45','900'].includes(t.neteaseId)),
+    'metadata queried before fresh phone match '+JSON.stringify(lookups.map(t=>[t.track_id,t.neteaseId,t._syncTitle])));
+  if (mode==='overlap') check(queries.length===1 && !relays.length,
+    'concurrent taps must share one catalogue request and avoid LAN audio '+explain()+' relay='+relays.length);
   check(queries[0]===title,'first lookup should contain only the title '+explain());
   check(!probes.some(id=>['41','42','43'].includes(id)),'wrong edition, preview or unrelated title '+explain());
   check(curTrack().song_name===original && $('#npTitle').textContent===original,
@@ -160,9 +178,11 @@ async function exercise({mode,title,original,resume,base,cloud,artist,desktop}) 
     const page=await launchApp(browser,'mobile/www');
     await page.addInitScript(()=>{window.Capacitor={Plugins:{AttuneNative:{}}};});
     const errors=[];
-    for (const mode of ['manual','lan','cloud','handoff','rank','warm','guard','legacy']) {
+    for (const mode of ['manual','lan','cloud','handoff','rank','warm','guard','legacy','album','notes','overlap']) {
       const data=fixtures(mode);
       await page.evaluate(({mode,desktop})=>{
+        // Flush the previous trial before pagehide can restore its playlist.
+        flushListeningSave();
         localStorage.clear();
         if (mode==='legacy') {
           const store={playlists:[{id:'desk',tracks:[desktop]}]};

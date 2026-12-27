@@ -152,6 +152,45 @@ async function gestureRetry() {
   check(store.history[0].id==='C' && store.artistStats.Unit===2 && lyricRecording==='qq:recording-C',
     'active selection retains its own gesture retry');
 }
+async function selectedScene() {
+  const until = async (test,label) => {
+    for (let i=0;i<80;i++) {
+      if (test()) return;
+      await new Promise(requestAnimationFrame);
+    }
+    check(false,label);
+  };
+  const fx=window.AttuneFX;
+  mediaTrack={track_id:'display',song_name:'Lab',singers:'Test'};
+  document.documentElement.removeAttribute('data-surface');
+  document.body.classList.add('immersive-active');
+  fx.setScope('player');
+  buildFxGallery(true);
+  localStorage.removeItem('attune_live_spectrum');
+  $('[data-imm-fx=sound_orbit]').click();
+  prepareAudioOutput();
+  check(fx.getMode()==='sound_orbit' && spectrumTap && !filtering && $('#liveSpectrum').checked,
+    'selecting a scene activates the analysis side tap only');
+  const element=audio;
+  let pulse=false,frames=0,paused=false;
+  Object.defineProperty(element,'paused',{get:()=>paused});
+  const stage=$('#vinylStage');
+  spectrumTap.getByteFrequencyData=bins=>{
+    frames++;
+    bins.fill(0);
+    if (pulse) bins.fill(240,0,4);
+  };
+  await until(()=>frames>=5,'read frequency data while playing');
+  const scale=()=>Number((/scale\(([\d.]+)\)/.exec(stage.style.transform)||[])[1]||1);
+  const quiet=scale();
+  pulse=true;
+  await until(()=>scale()>quiet+.005,'vinyl follows the low-frequency onset');
+  paused=true;
+  await until(()=>!stage.style.transform,'pause clears the pulse');
+  $('#liveSpectrum').click();
+  $('[data-imm-fx=warp_gate]').click();
+  check(!liveSpectrum && !spectrumTap && audio===element,'switches keep explicit opt-out and the original element');
+}
 async function desktop() {
   const t={song_name:'Fixture',singers:'Lab',token:'one',track_id:'one',quality_tier:'hires',lossless:true,ext:'flac',sample_rate:96000,bit_depth:24};
   playQueue=[t,{...t,track_id:'two'}];queueIndex=0;
@@ -228,7 +267,7 @@ async function desktop() {
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
-    for(const [dir,test] of [['mobile/www',webProbe],['mobile/www',mobile],['mobile/www',gestureRetry],['attune/web',desktop]]) {
+    for(const [dir,test] of [['mobile/www',webProbe],['mobile/www',mobile],['mobile/www',gestureRetry],['attune/web',desktop],['attune/web',selectedScene]]) {
       const page=await launchApp(browser,dir);
       await page.evaluate(test);await page.close();
       console.log('PASS',dir,test.name,'verified quality and playback recovery');

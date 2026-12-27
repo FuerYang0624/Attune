@@ -384,11 +384,10 @@ const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 const MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 const SOURCE_PRESETS = {
-  cn_fast:     ['NeteaseMusicClient', 'QQMusicClient', 'SodaMusicClient', 'KugouMusicClient'],
+  cn_fast:     ['NeteaseMusicClient', 'QQMusicClient', 'SodaMusicClient', 'KugouMusicClient', 'MiguMusicClient', 'KuwoMusicClient'],
   cn_lossless: ['QQMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'MiguMusicClient', 'GDStudioMusicClient', 'TuneHubMusicClient'],
-  global:      ['YouTubeMusicClient', 'QobuzMusicClient', 'JamendoMusicClient', 'SoundCloudMusicClient'],
+  global:      ['AppleMusicClient', 'DeezerMusicClient', 'YouTubeMusicClient', 'QobuzMusicClient', 'JamendoMusicClient', 'SoundCloudMusicClient'],
   audio:       ['XimalayaMusicClient', 'QingtingMusicClient', 'LizhiMusicClient', 'LRTSMusicClient'],
-  reset:       ['NeteaseMusicClient', 'QQMusicClient', 'SodaMusicClient', 'KugouMusicClient', 'KuwoMusicClient'],
 };
 
 const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -434,8 +433,8 @@ let plazaCategory = '全部';
 let plazaFeatured = false;
 let searchScope = 'song';
 let plazaKeyword = '';
-let playQuality = localStorage.getItem('attune_play_quality') || 'high';
-if (!['standard', 'high', 'lossless', 'hires'].includes(playQuality)) playQuality = 'high';
+let playQuality = localStorage.getItem('attune_play_quality') || 'hires';
+if (!['standard', 'high', 'lossless', 'hires'].includes(playQuality)) playQuality = 'hires';
 let uiPolarity = localStorage.getItem('attune_ui_polarity') || 'auto';
 if (!['auto', 'light', 'dark'].includes(uiPolarity)) uiPolarity = 'auto';
 let builtinWallpapers = [];
@@ -668,14 +667,7 @@ async function init() {
     categories = boot.categories || [];
     sourceMap = new Map(allSources.map(s => [s.id, s]));
 
-    try {
-      const saved = JSON.parse(localStorage.getItem('soundtrack_sources_v2') || 'null');
-      const initial = Array.isArray(saved) && saved.length ? saved : SOURCE_PRESETS.reset;
-      initial.filter(id => sourceMap.has(id)).forEach(id => selectedSources.add(id));
-    } catch {}
-    if (!selectedSources.size) allSources.filter(s => s.default).forEach(s => selectedSources.add(s.id));
-    if (!selectedSources.size && allSources.length) selectedSources.add(allSources[0].id);
-
+    restoreSelectedSources();
     renderQuickChips();
     populateImportSources();
 
@@ -1010,8 +1002,20 @@ function updateGreeting() {
   $('#greetTitle').textContent = g;
 }
 
+function restoreSelectedSources() {
+  selectedSources = new Set();
+  try {
+    // v2 saved the old five-provider preset even on untouched installs.
+    // Missing v3 means "all", including newly registered providers.
+    const saved = JSON.parse(localStorage.getItem('attune_sources_v3') || 'null');
+    if (Array.isArray(saved)) saved.filter(id => sourceMap.has(id)).forEach(id => selectedSources.add(id));
+  } catch {}
+  if (!selectedSources.size) selectedSources = new Set(sourceMap.keys());
+}
+
 function saveSelectedSources() {
-  localStorage.setItem('soundtrack_sources_v2', JSON.stringify([...selectedSources]));
+  if (selectedSources.size === sourceMap.size) localStorage.removeItem('attune_sources_v3');
+  else localStorage.setItem('attune_sources_v3', JSON.stringify([...selectedSources]));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1125,6 +1129,11 @@ function syncFxUI() {
   const fx = window.AttuneFX;
   if (!fx) return;
   const fm = fx.getMode(), fw = fx.getWeather();
+  // Choosing or restoring a visible scene enables motion by default. Both
+  // the spectrum switch and the original-audio button keep their opt-out.
+  const savedSpectrum = localStorage.getItem('attune_live_spectrum');
+  liveSpectrum = savedSpectrum === null ? fm !== 'off' : savedSpectrum === '1';
+  $('#liveSpectrum').checked = liveSpectrum;
   if (audioCtx || (liveSpectrum && fm !== 'off' && !audio.paused)) prepareAudioOutput();
   const enabled = fm !== 'off' || fw !== 'off';
   const item = fx.MODES.find(m => m.id === fm);
@@ -3543,7 +3552,9 @@ function renderQuickChips() {
   const lbl = $('#allSourcesLabel');
   if (!lbl) return;
   const chosenNames = [...selectedSources].map(id => sourceMap.get(id)?.short).filter(Boolean);
-  if (chosenNames.length > 0 && chosenNames.length <= 2) {
+  if (selectedSources.size === allSources.length) {
+    lbl.textContent = '全网搜索';
+  } else if (chosenNames.length > 0 && chosenNames.length <= 2) {
     lbl.textContent = `音源：${chosenNames.join(' · ')}`;
   } else {
     lbl.textContent = `音源 (${selectedSources.size}/${allSources.length})`;
@@ -3552,7 +3563,7 @@ function renderQuickChips() {
 
 function openSourcesModal() {
   $('#sourcesModal').hidden = false;
-  $('#sourcesModalSub').textContent = `已接入 musicdl 全部 ${allSources.length} 个音乐源（含 24 个歌单平台），建议同时勾选 2–5 个以保证响应速度`;
+  $('#sourcesModalSub').textContent = `已接入 ${allSources.length} 个来源。默认搜索全部，点选可缩小范围。Apple Music 提供目录，播放时匹配其他可用来源。`;
   renderSourceCatTabs();
   renderSourceGrid();
   $('#sourceFilterInput').value = '';
@@ -3616,7 +3627,7 @@ $('#sourcesModal').addEventListener('click', (e) => { if (e.target.id === 'sourc
 $('#sourceFilterInput').addEventListener('input', renderSourceGrid);
 $$('[data-preset]').forEach(btn => {
   btn.onclick = () => {
-    const list = (SOURCE_PRESETS[btn.dataset.preset] || []).filter(id => sourceMap.has(id));
+    const list = btn.dataset.preset === 'reset' ? [...sourceMap.keys()] : (SOURCE_PRESETS[btn.dataset.preset] || []).filter(id => sourceMap.has(id));
     if (!list.length) return;
     selectedSources = new Set(list);
     saveSelectedSources();
@@ -3705,17 +3716,18 @@ function mergeKeyFor(t) {
   const norm = (x) => String(x || '').toLowerCase()
     .replace(/[\(\[（【].*?[\)\]）】]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, '');
-  const title = norm(t.song_name);
+  const edition = String(t.song_name || '').match(/\b(?:live|remix|dj|instrumental|cover|acoustic|unplugged)\b|现场|演唱会|伴奏|翻唱|纯音乐|钢琴版|加速版|片段/ig);
+  const title = norm(t.song_name) + (edition ? '#' + norm(edition.join(' ')) : '');
   const artist = norm(String(t.singers || '').split(/[\/,&、]/)[0]);
   return `${title}::${artist}`;
 }
 
-// Keep all sources selectable, but prefer full versions in the primary catalogues.
+// A directory hit has no audio of its own. A declared extension is not proof of quality.
 function compareSearchSources(a, b) {
-  const rank = { NeteaseMusicClient: 0, QQMusicClient: 1, SodaMusicClient: 2, KugouMusicClient: 3 };
+  const rank = {hires:4, lossless:3, high:2, standard:1, unknown:0};
   return Number(Boolean(a.is_preview)) - Number(Boolean(b.is_preview))
-    || (rank[a.source_id] ?? 4) - (rank[b.source_id] ?? 4)
-    || Number(Boolean(b.lossless)) - Number(Boolean(a.lossless))
+    || Number(Boolean(a.catalog_only)) - Number(Boolean(b.catalog_only))
+    || rank[inferAltTier(b)] - rank[inferAltTier(a)]
     || Number(Boolean(b.cover_url)) - Number(Boolean(a.cover_url));
 }
 
@@ -3830,7 +3842,7 @@ function stopSongPager() {
 
 function offerSongPages(query, sources, index) {
   const btn = $('#searchMoreBtn');
-  const supported = sources.filter(src => /^(Netease|QQ|Kugou|Kuwo|Migu)MusicClient$/.test(src));
+  const supported = sources.filter(src => /^(Netease|QQ|Kugou|Kuwo|Migu|Apple)MusicClient$/.test(src));
   if (!supported.length) return;
   songPager = {query, sources:supported.join(','), index, page:0};
   btn.disabled = btn.hidden = false;
@@ -3868,6 +3880,10 @@ $('#searchMoreBtn').onclick = async () => {
           if (!variants.some(v=>v.track_id === track.track_id)) {
             variants.push(track);
             variants.sort(compareSearchSources);
+            const preferred = {...variants[0], _merged_sources:variants, _resultPage:existing._resultPage};
+            const index = searchResults.indexOf(existing);
+            if (index >= 0) searchResults[index] = preferred;
+            pager.index.set(key, preferred);
             mergedDuplicateCount++;
           }
           continue;
@@ -4011,7 +4027,7 @@ function runSearch(fromNav = false) {
     if (existing) {
       mergedDuplicateCount++;
       const variants = existing._merged_sources;
-      const idx = variants.findIndex(v => v.source_id === t.source_id && v.ext === t.ext);
+      const idx = variants.findIndex(v => v.source_id === t.source_id && v.track_id === t.track_id && v.ext === t.ext);
       if (idx < 0) variants.push(t);
       else if (compareSearchSources(t, variants[idx]) < 0) variants[idx] = t;
       variants.sort(compareSearchSources);
@@ -7309,7 +7325,7 @@ async function openAlternativesModal(targetTrack = null) {
       wrap.innerHTML = '<div class="loading-row">暂未找到其他可用版本</div>';
       return;
     }
-    $('#altModalSub').textContent = `优先显示网易云、QQ、汽水和酷狗的正式版本，共 ${combinedAlts.length} 个可播版本`;
+    $('#altModalSub').textContent = `优先显示同一录音的高音质版本，共 ${combinedAlts.length} 个可播版本`;
     combinedAlts.forEach(alt => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -7906,14 +7922,15 @@ function wantsEq() {
 }
 
 function wantsSpectrum() {
-  return liveSpectrum && !AttuneSurface.flat && (window.AttuneFX?.getMode() || 'off') !== 'off';
+  return liveSpectrum && window.AttuneFX?.canShow() && window.AttuneFX.getMode() !== 'off' &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function syncSpectrumTap() {
   if (wantsSpectrum() && !spectrumTap) {
     spectrumTap = audioCtx.createAnalyser();
     spectrumTap.fftSize = 512;
-    spectrumTap.smoothingTimeConstant = 0.56;
+    spectrumTap.smoothingTimeConstant = 0.34;
     srcNode.connect(spectrumTap);
   } else if (!wantsSpectrum() && spectrumTap) {
     srcNode.disconnect(spectrumTap);
@@ -8318,6 +8335,7 @@ if ($('#playQualPop')) $('#playQualPop').addEventListener('click', (e) => e.stop
 $('#qualityCompare details').addEventListener('toggle', () => {
   if (!$('#playQualPop').hidden) placeQualityPanel();
 });
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',()=>syncFxUI());
 $('#liveSpectrum').onchange = event => {
   liveSpectrum = event.target.checked;
   localStorage.setItem('attune_live_spectrum', liveSpectrum ? '1' : '0');
@@ -8409,7 +8427,7 @@ async function playAtIndex(idx,position = 0) {
     if (myReq !== playRequestId || track !== currentTrack()) return;
     if (lyricRecording !== recordingKey(track)) loadLyrics(track);
     if (changed) { updateNowPlayingUI(track); renderQueue(); }
-    if (!track.is_local && !track._manualSource && inferAltTier(track) !== playQuality &&
+    if (playQuality !== 'hires' && !track.is_local && !track._manualSource && inferAltTier(track) !== playQuality &&
         !(playQuality === 'lossless' && inferAltTier(track) === 'hires')) {
       toast('未匹配到' + PLAY_QUAL_LABELS[playQuality] + ' · 当前音源 ' + streamDescription(track));
     }
@@ -9600,7 +9618,7 @@ async function loadDownloadSourcePicker(track, reqId) {
   dlLoadedAlts = [];
   dlAvailableTiers = [];
   dlSelectedAltIdx = -1;
-  listEl.innerHTML = `<div class="dlq-loading"><span class="spin"></span> 正在并发探测 QQ / 网易云 / 酷狗 / 酷我 / 汽水正式原版…</div>`;
+  listEl.innerHTML = `<div class="dlq-loading"><span class="spin"></span> 正在比较各平台的可用音质…</div>`;
   if (cntEl) cntEl.textContent = '检索中…';
   syncDlPickerSelectionUI();
   try {

@@ -75,8 +75,8 @@ async function checkAutomatic(){
   }};
   const winner=await Promise.race([E.resolvePlayable(song),new Promise(done=>setTimeout(done,850))]);
   unblock({status:404,data:{}});
-  check(winner?.recording.neteaseId==='700' && probes.some(x=>x.includes('kuwo')),
-    'slow duplicate results cannot monopolize slots, direct fast alternative beats Kuwo');
+  check(winner?.recording.rid==='4' && probes.some(x=>x.includes('kuwo')),
+    'slow duplicate results cannot monopolize slots or delay the first verified 320 kbps match');
 
   // Only the fourth ID works. Deliver all five at once while the first is
   // unresolved, then check automatic recovery follows the manual list.

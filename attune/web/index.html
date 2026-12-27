@@ -11,22 +11,22 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_moon_ru.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_moon_ru.png">
-<link rel="stylesheet" href="/static/style.css?v=40300">
+<link rel="stylesheet" href="/static/style.css?v=40301">
 <link rel="stylesheet" href="/static/update.css">
-<link rel="stylesheet" href="/static/review-like.css?v=40300">
-<link rel="stylesheet" href="/static/liked-comments.css?v=40300">
-<link rel="stylesheet" href="/static/discovery.css?v=40300">
+<link rel="stylesheet" href="/static/review-like.css?v=40301">
+<link rel="stylesheet" href="/static/liked-comments.css?v=40301">
+<link rel="stylesheet" href="/static/discovery.css?v=40301">
 <link rel="stylesheet" href="/static/recommendations.css">
-<link rel="stylesheet" href="/static/gallery.css?v=40300">
-<link rel="stylesheet" href="/static/landing.css?v=40300">
+<link rel="stylesheet" href="/static/gallery.css?v=40301">
+<link rel="stylesheet" href="/static/landing.css?v=40301">
 <link rel="stylesheet" href="/static/search-flow.css">
-<link rel="stylesheet" href="/static/timeline.css?v=40300">
-<link rel="stylesheet" href="/static/transport.css?v=40300">
+<link rel="stylesheet" href="/static/timeline.css?v=40301">
+<link rel="stylesheet" href="/static/transport.css?v=40301">
 <link rel="stylesheet" href="/static/support.css">
-<link rel="stylesheet" href="/static/moments.css?v=40300">
-<link rel="stylesheet" href="/static/identity.css?v=40300">
+<link rel="stylesheet" href="/static/moments.css?v=40301">
+<link rel="stylesheet" href="/static/identity.css?v=40301">
 <link rel="stylesheet" href="/static/surfaces.css">
-<link rel="stylesheet" href="/static/preferences.css?v=40300">
+<link rel="stylesheet" href="/static/preferences.css?v=40301">
 <link rel="stylesheet" href="/static/quality-compare.css">
 <link rel="stylesheet" href="/static/windows-frame.css">
 </head>
@@ -1915,7 +1915,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v4.3.0</strong>
+            <strong>Attune · 知音 v4.3.1</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -2004,7 +2004,7 @@
     <div class="modal-head">
       <div>
         <h3>音乐源管理</h3>
-        <p class="modal-sub" id="sourcesModalSub">已接入全部 musicdl 注册音乐源，建议每次勾选 2–5 个以兼顾全面与响应速度</p>
+        <p class="modal-sub" id="sourcesModalSub">默认搜索全部来源，可按需筛选。</p>
       </div>
       <button class="icon-mini" id="sourcesModalClose">
         <svg class="sf" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -2017,7 +2017,7 @@
         <button type="button" class="btn-subtle" data-preset="cn_lossless">无损常用</button>
         <button type="button" class="btn-subtle" data-preset="global">海外精选</button>
         <button type="button" class="btn-subtle" data-preset="audio">有声电台</button>
-        <button type="button" class="btn-subtle" data-preset="reset">重置默认</button>
+        <button type="button" class="btn-subtle" data-preset="reset">全网搜索</button>
       </div>
     </div>
     <div class="source-cat-tabs" id="sourceCatTabs"></div>
@@ -2143,7 +2143,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>下载并安装</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v4.3.0)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v4.3.1)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · musicdl (PolyForm Noncommercial 1.0.0)</span>
@@ -2283,7 +2283,7 @@
   <button type="button" class="pqp-item" data-pq="standard"><div><strong>标准音质</strong><small>约 128 kbps · 省流优先</small></div><span class="pqp-tag">SQ-128</span></button>
   <button type="button" class="pqp-item active" data-pq="high"><div><strong>极高音质</strong><small>约 320 kbps · 均衡优先</small></div><span class="pqp-tag">HQ-320</span></button>
   <button type="button" class="pqp-item" data-pq="lossless"><div><strong>无损品质</strong><small>优先使用无损格式</small></div><span class="pqp-tag">FLAC</span></button>
-  <button type="button" class="pqp-item" data-pq="hires"><div><strong>高解析</strong><small>无损文件 ≥ 24 bit / 48 kHz</small></div><span class="pqp-tag">Hi-Res</span></button>
+  <button type="button" class="pqp-item" data-pq="hires"><div><strong>最高可用</strong><small>优先 Hi-Res，按实际音源播放</small></div><span class="pqp-tag">Hi-Res</span></button>
   <div id="qualityCompare" hidden></div>
   <label class="pqp-spectrum"><input type="checkbox" id="liveSpectrum">实时频谱联动<span>启用音频混音</span></label>
   <div class="pqp-info"><span id="qualityOutputNote">规格来自音源，耳机和系统输出可能不同。</span>
@@ -2367,19 +2367,19 @@
 <script src="/static/vendor/qrcode.js?v=204"></script>
 <script src="/static/quality-compare.js"></script>
 <script src="/static/updates.js"></script>
-<script src="/static/launch.js?v=40300"></script>
-<script src="/static/source-icons.js?v=40300"></script>
-<script src="/static/like-store.js?v=40300"></script>
-<script src="/static/liked-comments.js?v=40300"></script>
-<script src="/static/review-like.js?v=40300"></script>
-<script src="/static/timeline.js?v=40300"></script>
-<script src="/static/years.js?v=40300"></script>
-<script src="/static/space.js?v=40300"></script>
-<script src="/static/voyage.js?v=40300"></script>
-<script src="/static/weather.js?v=40300"></script>
-<script src="/static/fx.js?v=40300"></script>
-<script src="/static/photo_keywords.js?v=40300"></script>
-<script src="/static/gallery.js?v=40300"></script>
+<script src="/static/launch.js?v=40301"></script>
+<script src="/static/source-icons.js?v=40301"></script>
+<script src="/static/like-store.js?v=40301"></script>
+<script src="/static/liked-comments.js?v=40301"></script>
+<script src="/static/review-like.js?v=40301"></script>
+<script src="/static/timeline.js?v=40301"></script>
+<script src="/static/years.js?v=40301"></script>
+<script src="/static/space.js?v=40301"></script>
+<script src="/static/voyage.js?v=40301"></script>
+<script src="/static/weather.js?v=40301"></script>
+<script src="/static/fx.js?v=40301"></script>
+<script src="/static/photo_keywords.js?v=40301"></script>
+<script src="/static/gallery.js?v=40301"></script>
 <dialog id="playlistCreator" aria-labelledby="pcHeading">
   <form id="pcForm">
     <div class="pc-header">
@@ -2403,9 +2403,9 @@
   </form>
 </dialog>
 <script src="/static/search-flow.js"></script>
-<script src="/static/moments.js?v=40300"></script>
+<script src="/static/moments.js?v=40301"></script>
 <script src="/static/windows-frame.js"></script>
 <script src="/static/preferences-window.js"></script>
-<script src="/static/app.js?v=40300"></script>
+<script src="/static/app.js?v=40301"></script>
 </body>
 </html>

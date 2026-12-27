@@ -7,6 +7,7 @@
   }
   const FX_MODES = [
     { id: 'off',             name: '无场景',   desc: '保留壁纸和前景', stage: false, scifi: false },
+    { id: 'sound_orbit',     name: '弦光轨道',   desc: '低音推开层层声环，高频点亮交织的光丝', stage: false, scifi: true },
     { id: 'warp_gate',       name: '曲速星门',   desc: '穿过层层空间舱门，蓝色光轨随节拍加速', stage: false, scifi: true },
     ...global.AttuneVoyage.modes,
     ...global.AttuneSpace.modes,
@@ -97,7 +98,9 @@
   let t = 0;
   let mouseX = 0.5, mouseY = 0.5;
 
-  let freqData = null;
+  let freqData = null, previousBins = null;
+  let orbitBasis = new Float32Array(0);
+  let fluxFloor = .01, fluxDeviation = .01;
   let smoothBass = 0, smoothMid = 0, smoothHigh = 0;
   let rollingBassAvg = 0.18, rollingPeak = 0.45;
   let beatPulse = 0;       // Instant onset impulse [0..1.4]
@@ -230,6 +233,7 @@
       const binCount = an.frequencyBinCount;
       if (!freqData || freqData.length !== binCount) {
         freqData = new Uint8Array(binCount);
+        previousBins = new Uint8Array(binCount);
       }
       an.getByteFrequencyData(freqData);
 
@@ -256,16 +260,26 @@
       const nMid = Math.min(1.1, rawMid * normScale);
       const nHigh = Math.min(1.1, rawHigh * normScale * 1.22);
 
-      // Sub-bass onset detection against rolling energy average
-      const flux = nBass - rollingBassAvg;
-      rollingBassAvg += (nBass - rollingBassAvg) * ease(0.085);
+      // Measure positive spectral flux up to 8 kHz. Scale the onset gate
+      // by the recent mean and deviation so a sustained bass note does not
+      // retrigger, and the attack of a quieter snare can still register.
+      const upper = Math.min(binCount,Math.ceil(8000/hzPerBin));
+      let rise=0;
+      for (let i=1;i<upper;i++) rise+=Math.max(0,freqData[i]-previousBins[i]);
+      previousBins.set(freqData);
+      const flux=rise/(255*Math.max(1,upper-1));
+      const bassAttack=Math.max(0,nBass-rollingBassAvg);
+      rollingBassAvg+=(nBass-rollingBassAvg)*ease(.15);
+      const threshold=Math.max(.016,fluxFloor+1.6*fluxDeviation);
+      fluxDeviation+=(Math.abs(flux-fluxFloor)-fluxDeviation)*ease(.042);
+      fluxFloor+=(flux-fluxFloor)*ease(.051);
 
       smoothBass += (nBass - smoothBass) * ease(0.36);
       smoothMid += (nMid - smoothMid) * ease(0.28);
       smoothHigh += (nHigh - smoothHigh) * ease(0.32);
 
-      if (flux > 0.085 && nBass > 0.20 && beatCooldown === 0) {
-        const strength = Math.min(1.25, 0.52 + flux * 2.4);
+      if (beatCooldown===0 && (flux>threshold || bassAttack>.105 && nBass>0.20)) {
+        const strength=Math.min(1.25,.36+Math.max(0,flux-threshold)*4.2+bassAttack*1.8);
         beatPulse = Math.max(beatPulse, strength);
         beatVel += strength * 0.24;
         beatDir *= -1;
@@ -275,7 +289,12 @@
     } else {
       // Do not leave a frozen waveform or report a false beat while paused.
       freqData = null;
-      const idle = 0.06 + 0.03 * Math.sin(t * 1.1), decay = ease(0.06);
+      previousBins = null;
+      fluxFloor = fluxDeviation = .01;
+      rollingBassAvg = .18;
+      rollingPeak = .45;
+      beatCooldown = beatPulse = beatSpring = beatVel = 0;
+      const idle = 0, decay = ease(.18);
       smoothBass += (idle - smoothBass) * decay;
       smoothMid += (idle * 0.8 - smoothMid) * decay;
       smoothHigh += (idle * 0.5 - smoothHigh) * decay;
@@ -297,7 +316,7 @@
       const vs = document.getElementById('vinylStage');
       if (vs) {
         const sc = 1 + Math.max(0, beatSpring * 0.018 + smoothBass * 0.012);
-        const transform = playing ? `scale(${sc.toFixed(4)})` : '';
+        const transform = playing && an ? `scale(${sc.toFixed(4)})` : '';
         if (vs.style.transform !== transform) vs.style.transform = transform;
       }
     }
@@ -1024,6 +1043,90 @@
     }
   }
 
+  // Twisted filaments around the record. The axial twist is projected in
+  // perspective, so each strand passes behind and in front of its neighbors.
+  function drawSoundOrbit(gain, light) {
+    const record = isImmersiveStage() && vinyl;
+    const cx = record ? vinyl.x : w * (banner ? .76 : preview ? .5 : .63);
+    const cy = record ? vinyl.y : h * (preview ? .5 : .46);
+    const radius = record ? vinyl.radius : Math.min(w,h) * (preview ? .265 : .224);
+    const soft = intensity === 'soft', tau = 2*Math.PI;
+    const threads = preview ? 24 : soft ? 18 : 34;
+    const points = preview ? 180 : soft ? 160 : 270;
+    const hit = Math.max(0,beatSpring);
+    const kick = Math.min(1, beatPulse);
+    const width = .112 + .047*smoothMid + .036*kick;
+    const lift = .49 + .21*Math.cos(t*.26);
+    const spin = flight*.54 + swayAngle*.12;
+    const ring = (record ? 1.25 : 1.12) + smoothBass*.078 + hit*.089;
+    const ice = light ? '5,103,133' : '138,247,255';
+    const blue = light ? '44,67,162' : '102,142,255';
+    const white = light ? '46,85,119' : '235,252,255';
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(.14*Math.sin(.22*t)-.28);
+    if (!light) ctx.globalCompositeOperation='screen';
+    glow(0,0,radius*2.3,radius*1.9,blue,(.17+.07*smoothBass)*gain);
+    glow(radius*.72,-radius*.64,radius*1.26,radius*.95,ice,(.15+.08*kick)*gain);
+    const grad=ctx.createLinearGradient(-radius,-.45*radius,radius,.45*radius);
+    for (const [p,color] of [[0,blue],[.18,ice],[.34,white],[.55,blue],[.85,ice],[1,white]])
+      grad.addColorStop(p,'rgb('+color+')');
+    ctx.strokeStyle=grad;
+    ctx.lineJoin='round';
+    const count=points+1;
+    if (orbitBasis.length!==count*6) orbitBasis=new Float32Array(count*6);
+    // Compute the spectrum displacement once along the circle, independently
+    // of strand count. Fold at the seam to keep a continuous first derivative.
+    for (let i=0; i<count; i++) {
+      const a=i*tau/points, x=Math.cos(a), y=Math.sin(a);
+      const u=(1-x)*.5;
+      const band=freqData ? (freqData[Math.floor(u*u*(freqData.length-1)*.72)] || 0)/255 : 0;
+      const r=ring+Math.cos(3*a+spin)*(.052+.04*smoothMid)+Math.sin(5*a-2*spin)*.036+band*.074;
+      const twist=4*a+spin*1.9+Math.sin(3*a-spin)*(.43+.25*smoothMid);
+      const j=i*6;
+      orbitBasis[j]=x; orbitBasis[j+1]=y;
+      orbitBasis[j+2]=r; orbitBasis[j+3]=Math.sin(twist);
+      orbitBasis[j+4]=Math.cos(twist); orbitBasis[j+5]=Math.sin(a*2-spin)*.18;
+    }
+    for (let strand=0;strand<threads;strand++) {
+      const k=strand*tau/threads, a=Math.cos(k), b=Math.sin(k);
+      const bright=strand%8===0, lead=(strand*31+Math.floor(flight*points*.084))%points;
+      let px=0,py=0;
+      ctx.beginPath();
+      for (let i=0; i<count; i++) {
+        const j=i*6;
+        const c=orbitBasis[j+4]*a-orbitBasis[j+3]*b;
+        const z=orbitBasis[j+5]+width*(orbitBasis[j+3]*a+orbitBasis[j+4]*b);
+        const r=orbitBasis[j+2]+width*c;
+        const scale=radius*4/(4-z);
+        const x=scale*r*orbitBasis[j], y=scale*(r*orbitBasis[j+1]+z*lift);
+        if (!i) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        if (i===lead) { px=x; py=y; }
+      }
+      ctx.lineWidth=(bright ? 1.22 : .68)*(preview?1.4:1);
+      ctx.globalAlpha=Math.min(1,(bright ? .78 : .24+.09*a)*gain*(.94+.21*smoothHigh));
+      ctx.stroke();
+      if (bright) {
+        ctx.globalAlpha=1;
+        glow(px,py,14+kick*6,14+kick*6,ice,.78);
+        ctx.fillStyle='rgb('+white+')';
+        ctx.beginPath();
+        ctx.arc(px,py,1.6+smoothHigh*1.5,0,tau);
+        ctx.fill();
+      }
+    }
+    // A transient, expanding pressure wave is driven only by measured attacks.
+    if (kick>.012) {
+      ctx.strokeStyle='rgb('+ice+')';
+      ctx.lineWidth=1.4;
+      ctx.globalAlpha=Math.min(1,kick*gain*.8);
+      ctx.beginPath();
+      ctx.arc(0,0,radius*(ring+.17+.53*(1-Math.sqrt(kick))),0,tau);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawHaloHud(gain, c1, c2, light) {
     ctx.save();
     if (!light) ctx.globalCompositeOperation = 'screen';
@@ -1159,6 +1262,7 @@
       case 'gravity_lens':    drawGravityLens(gain, c1, light); break;
       case 'warp_gate':       drawWarpGate(gain, c1, light); break;
       case 'orbital_city':    drawOrbitalCity(gain, c1, light); break;
+      case 'sound_orbit':     drawSoundOrbit(gain, light); break;
       case 'halo_hud':        drawHaloHud(gain, c1, c2, light); break;
       case 'edge_aurora':     drawEdgeAurora(gain, c1, c2, light); break;
       case 'matrix_wave':     drawMatrixWave(gain, c1, c2, light); break;
@@ -1228,7 +1332,7 @@
         smoothHigh = 0.27 + 0.07 * Math.sin(t * 2.25);
         beatPulse = beatSpring = 0.13 + 0.11 * Math.sin(t * 2.82);
         const [c1, c2] = light ? ['55,99,208', '9,133,154'] : colors[id] || ['135,135,255', '106,234,222'];
-        if (id === 'piano_keys' || id === 'halo_hud') {
+        if (id === 'piano_keys' || id === 'halo_hud' || id === 'sound_orbit') {
           for (let i = 0; i < freqData.length; i++)
             freqData[i] = 62 + 96 * Math.cos(i * 0.158 + t) ** 2 + 54 * Math.sin(i * 0.72 + t * 1.41) ** 2;
         } else if (id === 'constellation') {

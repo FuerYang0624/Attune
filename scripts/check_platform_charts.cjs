@@ -89,7 +89,7 @@ async function mobile() {
   $('#dsecRec').hidden=false;
   $('#discoverHomeArea').hidden=false;
   await showChart();
-  check($('#discoverListTitle').textContent.includes('网易云'),'native provider label');
+  check($('#discoverListTitle').textContent === '网易云热歌','native provider label');
   check($('#chartList li:nth-child(2) .track-rank').textContent==='03','reported mobile rank');
   updateNowPlayingUI({track_id:'demo', song_name:'风过山海间', singers:'蓝色水域', _resolvedSource:'网易云音乐'});
   const mark=$('#npSourceEmblem svg.source-emblem');

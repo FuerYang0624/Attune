@@ -124,6 +124,17 @@ def _start_backend():
     return f"http://127.0.0.1:{port}/"
 
 
+def _configure_media():
+    """Match the Mac player's async starts and queue transitions in this process."""
+    name = {"win32": "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "linux": "QTWEBENGINE_CHROMIUM_FLAGS"}.get(sys.platform)
+    if not name:
+        return
+    flags = os.environ.get(name, "")
+    if "--autoplay-policy=" not in flags:
+        os.environ[name] = (flags + " --autoplay-policy=no-user-gesture-required").strip()
+
+
 def _open_window(url):
     try:
         import webview
@@ -179,6 +190,12 @@ def _open_window(url):
 
 def main():
     _configure_frozen_env()
+    _configure_media()
+    if "--smoke-player" in sys.argv:
+        from desktop_smoke import check_player
+
+        check_player()
+        return
     if "--smoke-test" in sys.argv:
         from desktop_smoke import check_package
 
@@ -212,7 +229,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        if "--smoke-test" in sys.argv:
+        if "--smoke-test" in sys.argv or "--smoke-player" in sys.argv:
             log = os.environ.get("ATTUNE_SMOKE_LOG")
             if log:
                 Path(log).write_text(traceback.format_exc(), encoding="utf-8")

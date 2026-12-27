@@ -47,6 +47,7 @@ def check(root):
             elapsed = time.monotonic() - started
             assert initial['charts']['refresh_pending'] and elapsed < 1.5
             assert len(calls) == 1 and initial['sources']
+            assert all(src['default'] for src in initial['sources'])
             gate.set()
             actual = client.get('/api/charts?platforms=1').get_json()
             assert actual['top100'][0]['song_name'] == 'Fixture' and len(calls) == 1
@@ -99,6 +100,51 @@ def check(root):
         assert discovery.qq_catalogue('Demo', 10)[0]['mid'] == 'hint'
         assert discovery.qq_catalogue('Demo', 10, 2) == [] and get.call_count == 1
     print('PASS no eager audio resolution, single-source search, public hints, consistent page IDs and artist job sharing')
+
+    # Apple returns the first n items regardless of offset. No preview URL
+    # or playback keys may be transferred from a directory to the player.
+    def directory(url, **options):
+        reply = requests.Response()
+        reply.status_code = 200
+        if url == 'https://itunes.apple.com/search':
+            assert options.get('allow_redirects') is False
+            rows = [{'trackId': str(i), 'trackName': 'Sample', 'artistName': 'Example',
+                     'previewUrl': 'must-be-discarded', 'trackTimeMillis': 145000}
+                    for i in range(options['params']['limit'])]
+            body = {'results': rows}
+        elif url.startswith('https://c.musicapp.migu.cn'):
+            raise requests.Timeout()
+        else:
+            assert url.startswith('https://pd.musicapp.migu.cn/MIGUM3.0/')
+            start = (options['params']['pageNo'] - 1) * 20
+            count = 20 if options['params']['text'] == 'Paging' else 1
+            body = {'songResultData': {'result': [{'copyrightId': 'mg'+str(i+1), 'contentId':str(i+10),
+                    'name': 'Sample', 'singers':[{'name':'Example'}],
+                    'rateFormats':[{'formatType':'SQ','url':'private-address'}]} for i in range(start,start+count)]}}
+        reply._content = json.dumps(body).encode()
+        return reply
+
+    with (patch.object(requests, 'get', side_effect=directory),
+          patch.object(server, '_probe_audio_info') as probe, patch.object(server.MANAGER, 'client') as external):
+        events = ''.join(server.search_stream('Sample', ['MiguMusicClient', 'AppleMusicClient'], 3))
+        assert events.count('event: result') == 4 and 'MiguMusicClient:mg1' in events
+        assert 'must-be-discarded' not in events and 'AppleMusicClient:2' in events
+        test_client = server.app.test_client()
+        migu_pages = [test_client.get('/api/search/page?q=Paging&sources=MiguMusicClient&page='+str(n))
+                      .get_json()['tracks'] for n in (1,2)]
+        assert [t['identifier'] for batch in migu_pages for t in batch] == ['mg'+str(i) for i in range(1,41)]
+        with patch.object(server, '_migu_catalog_rows', return_value=[]) as query:
+            selected, = server._migu_candidates('Sample Example', 'mg39')
+            assert selected['contentId'] == '48' and selected['rateFormats'] == [{'formatType':'SQ'}]
+            assert 'private-address' not in str(selected)
+            query.assert_not_called()
+            assert not server._migu_candidates('Sample Example', 'missing')
+            query.assert_called_once_with('Sample Example', 1, 20)
+        page = server._direct_apple_catalog('Sample', 3, catalog_page=2)
+        assert [t['identifier'] for t in page] == ['3','4','5']
+        assert all(t['catalog_only'] and t['needs_resolve'] and not t['lossless'] for t in page)
+        assert not probe.called and not external.called
+    print('PASS complete default catalogue, alternate Migu host and Apple metadata isolation')
 
     image = (Path(__file__).resolve().parents[1] / 'attune/web/assets/icons/attune_moon_ru.png').read_bytes()
     url = 'https://example.invalid/offline.png'

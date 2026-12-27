@@ -1,23 +1,23 @@
 {
-  "version": "4.3.0",
-  "tag": "v4.3.0",
+  "version": "4.3.1",
+  "tag": "v4.3.1",
   "released_at": "2026-12-27",
-  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v4.3.0",
-  "notes": "修复同步歌单和电脑接力时手搜能播、点歌却跳过的问题。手机先按歌名重新搜索，接力保留进度。更新时可查看下载量、速度和安装状态，修复部分 Mac 的签名误判。",
+  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v4.3.1",
+  "notes": "修复电脑接力和同步歌单反复搜索、Windows 与 Linux 安装后无法播放的问题。默认跨平台找歌，优先匹配可用的高音质版本。手机增加咪咕热歌、Apple Music 目录和多平台歌单，桌面新增跟随节拍的弦光轨道。",
   "apk_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Android.apk"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Linux-x86_64.tar.gz"
   ],
-  "windows_exe_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Windows-x64.exe"
+  "windows_exe_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Windows-x64.exe"
 }

@@ -84,7 +84,15 @@ async function checkSwipes(p) {
   assert.equal(await p.evaluate(()=>firstPlaza===$('#mobPublicPlazaGrid button') && $('#mobPlazaMoreBtn').dataset.retry==='true'),true,'refresh failure keeps previous cards');
   await p.evaluate(()=>{ E.browseMobilePlaza=browseBefore; });
   await left(await mid('#mobPlazaPlatTabs'));
-  assert.ok(await p.evaluate(()=>$('#mobPlazaPlatTabs').scrollLeft>0),'playlist strip');
+  assert.ok(await p.evaluate(()=>{
+    const strip=$('#mobPlazaPlatTabs');
+    return strip.scrollWidth > strip.clientWidth ? strip.scrollLeft > 0 :
+      [...strip.children].every(button=>button.getBoundingClientRect().right <= strip.getBoundingClientRect().right+1);
+  }),'platforms are fully visible or horizontally scrollable');
+  await p.evaluate(()=>$('#mobPlazaPlatTabs').style.maxWidth='215px');
+  await slide(202,await mid('#mobPlazaPlatTabs'),48);
+  assert.ok(await p.evaluate(()=>$('#mobPlazaPlatTabs').scrollLeft>0),'narrow playlist strip scrolls independently');
+  await p.evaluate(()=>$('#mobPlazaPlatTabs').style.removeProperty('max-width'));
   await p.emulateMedia({reducedMotion:'reduce'});
   await left(await mid('#mobPublicPlazaGrid button'));
   await section('plaza');
