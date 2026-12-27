@@ -1560,7 +1560,9 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
   const end = document.createElement('li');
   end.className = 'list-tail';
   end.setAttribute('aria-hidden','true');
-  const limit = window.IntersectionObserver ? (streaming ? 24 : tracks.length>60 ? 32 : tracks.length) : tracks.length;
+  // Keep short result pages intact, including the final row just outside
+  // the viewport. Only split long lists that benefit from lazy rendering.
+  const limit = window.IntersectionObserver && tracks.length>60 ? (streaming ? 24 : 32) : tracks.length;
   let index=0;
   // Reconcile only the visible prefix during a search. A later platform may
   // contribute a better ID to an unchanged row. Rebind actions to that row
