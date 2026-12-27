@@ -77,7 +77,11 @@ def _codesign(*args):
     result = subprocess.run(['/usr/bin/codesign', *map(str, args)], capture_output=True,
                             text=True, timeout=120)
     if result.returncode:
-        raise ValueError('签名或身份校验失败，已停止安装。' + result.stderr.strip()[-200:])
+        if '--sign' in args:
+            raise ValueError('无法使用本机签名，请检查登录钥匙串中的知音证书')
+        if 'test-requirement' in result.stderr:
+            raise ValueError('应用标识或签名与当前安装不匹配，已保留原版本')
+        raise ValueError('应用签名校验失败，请重新下载官方安装包')
     return result.stderr + result.stdout
 
 
@@ -100,10 +104,10 @@ def check_layout(app, version=None):
 
 def verify(app, pin=None):
     for binary, identifier in _parts(app):
-        options = ['--verify', '--deep', '--strict']
+        rule = f'=identifier "{identifier}"'
         if pin:
-            options += ['-R', f'=identifier "{identifier}" and certificate leaf = H"{pin}"']
-        _codesign(*options, binary)
+            rule += f' and certificate leaf = H"{pin}"'
+        _codesign('--verify', '--deep', '--strict', '-R', rule, binary)
 
 
 def sign(app, pin):
@@ -117,9 +121,12 @@ def sign(app, pin):
 
 
 def requirement(binary):
-    output = _codesign('--display', '-r-', binary)
-    if re.search(r'^# designated => cdhash ', output, re.M):
-        return None  # Legacy ad hoc, tied to this build.
+    output = _codesign('--display', '--verbose=2', '-r-', binary)
+    # Only an explicit ad hoc seal may change its build-specific cdhash.
+    if re.search(r'^Signature=adhoc$', output, re.M):
+        if not re.search(r'^# designated => cdhash ', output, re.M):
+            raise ValueError('无法确认临时签名的身份要求')
+        return None
     match = re.search(r'^designated => (.+)$', output, re.M)
     if not match:
         raise ValueError('无法确认原应用签名身份')
@@ -140,24 +147,44 @@ def check_continuity(old, new):
             _codesign('--verify', '--strict', '-R', '=' + following, source)
 
 
+def is_adhoc_app(app):
+    kinds = {requirement(binary) is None for binary, _ in _parts(app)}
+    if len(kinds) != 1:
+        raise ValueError('主程序和后台服务的签名类型不一致，已停止安装')
+    return kinds.pop()
+
+
 def prepare_update(stage, target, version):
-    """Only called for an official, digest-verified, read-only mounted release."""
+    """Only called after verifying the official DMG digest, before the atomic swap."""
     check_layout(stage, version)
     verify(stage)
-    pin = local_identity()
-    if pin:
-        # Only this Mac's existing opt-in installation may use its key.
-        check_layout(target)
-        verify(target, pin)
-        if requirement(stage) is None:
-            if any(link.is_symlink() and not link.resolve().is_relative_to(stage.resolve())
-                   for link in stage.rglob('*')):
-                raise ValueError('更新包包含外部链接')
-            sign(stage, pin)
-        else:
-            verify(stage, pin)
-    if target.exists():
-        check_continuity(target, stage)
+    staged_adhoc = is_adhoc_app(stage)
+    if not target.exists():
+        raise ValueError('找不到当前版本，请从应用程序目录重新打开知音')
+    check_layout(target)
+    verify(target)
+    installed_adhoc = is_adhoc_app(target)
+
+    # A manual DMG install may have replaced a local build. A saved selector
+    # alone is not permission to use its key. Never catch a failed pin check
+    # and retry with a weaker policy.
+    if installed_adhoc:
+        if not staged_adhoc:
+            raise ValueError('新版签名类型已变更，请在官方发布页确认安装方式')
+    else:
+        pin = local_identity()
+        if pin:
+            verify(target, pin)
+            if staged_adhoc:
+                if any(link.is_symlink() and not link.resolve().is_relative_to(stage.resolve())
+                       for link in stage.rglob('*')):
+                    raise ValueError('更新包包含外部链接')
+                sign(stage, pin)
+            else:
+                verify(stage, pin)
+        elif staged_adhoc:
+            raise ValueError('当前安装使用固定签名，请先恢复原本机签名配置')
+    check_continuity(target, stage)
 
 
 def replace_app(stage, target):

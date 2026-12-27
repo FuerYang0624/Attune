@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Attune · 知音 Mobile Design System v4.0.2
+   Attune · 知音 Mobile Design System v4.3.0
    - 3-Entry Architecture: 发现 · [Immersive Vertical Player / Play Ring] · 我的
    - Opaque phone themes + Full-Screen Lyrics & Comments
    - Responsive Auto-Adaptation across Phone & Tablet Split Layouts
@@ -32,19 +32,21 @@ button { background: none; border: none; padding: 0; cursor: pointer; }
 
 /* ---------------- Update Banner & Floating Download Pill ---------------- */
 .upd-banner {
-  position: fixed; top: calc(var(--safe-t) + 6px); left: 12px; right: 12px; z-index: 120;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 10px 13px; border-radius: 15px;
-  background: rgba(18, 22, 32, 0.92);
-  border: 1px solid rgba(150, 172, 243, 0.38); color: #fff;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  position:fixed;top:calc(var(--safe-t) + 6px);inset-inline:12px;z-index:120;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  max-width:480px;margin:auto;padding:12px 6px 12px 16px;border-radius:19px;
+  background:var(--panel);border:1px solid var(--line);color:var(--text);
+  box-shadow:0 8px 24px #14151a20;
 }
-.upd-txt { min-width: 0; }
-.upd-txt strong { display: block; font-size: 13px; }
-.upd-txt small { display: block; font-size: 11px; opacity: 0.76; margin-top: 1px; }
-.upd-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.upd-btn.go { padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; }
-.upd-btn.x { width: 26px; height: 26px; display: grid; place-items: center; opacity: 0.7; }
+body:has(#settingsOverlay:not([hidden]) [data-settings-page=about]:not([hidden])) .upd-banner[data-busy] {display:none}
+.upd-txt {min-width:0;flex:1;overflow-wrap:anywhere}
+.upd-txt strong {display:block;font-size:14px;font-weight:650;line-height:1.4}
+.upd-txt small,#mobUpdateProgText {display:block;color:var(--muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums}
+.upd-txt small {margin-top:2px}
+.upd-acts {display:flex;align-items:center;gap:2px;flex-shrink:0}
+.upd-btn.go {padding:0 11px;min-height:44px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:630}
+.upd-btn.x {width:44px;height:44px;display:grid;place-items:center;color:var(--muted)}
+.upd-btn.x .sf {width:17px;height:17px}
 
 .mob-dl-toast {
   position: fixed; right: 14px; bottom: calc(var(--nav-h) + var(--safe-b) + 14px); z-index: 95;
@@ -1042,9 +1044,16 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 .lan-host-item small { display: block; font-size: 11.5px; color: var(--muted); }
 .lan-host-item em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); }
 
-.upd-prog-wrap { margin-top: 8px; }
-.upd-prog-track { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-bottom: 4px; }
-.upd-prog-track i { display: block; height: 100%; width: 0%; background: var(--accent); transition: width 0.2s; }
+.upd-prog-wrap {padding:0 0 10px}
+.upd-prog-track {height:5px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-bottom:6px}
+.upd-txt .upd-prog-track {margin:8px 0 0;height:4px}
+.upd-prog-track i {display:block;height:100%;border-radius:inherit;background:var(--accent);transform-origin:left}
+.upd-prog-track:not([aria-valuenow]) i {width:36%}
+@media (prefers-reduced-motion:no-preference) {
+  .upd-prog-track[aria-valuenow] i {transition:transform .16s linear}
+  .upd-prog-track:not([aria-valuenow]) i {animation:mobile-update-pulse 1.2s ease-in-out infinite alternate}
+  @keyframes mobile-update-pulse {from{transform:translateX(0)}to{transform:translateX(177%)}}
+}
 
 /* ---------------- Camera QR Scanner Overlay ("扫一扫") ---------------- */
 .qr-scan-overlay {
@@ -1657,7 +1666,15 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
 .sp-top-right {justify-self:end}
 .sp-top-left {justify-self:start}
 #playerDesktopBtn .sf {width:21px;height:21px;stroke-width:1.65}
-#playerDesktopBtn[aria-busy=true] {color:var(--accent);opacity:.6}
+#playerDesktopBtn[aria-busy=true] {color:var(--accent);position:relative}
+#playerDesktopBtn[aria-busy=true]::after {
+  content:"";position:absolute;width:29px;height:29px;border-radius:50%;
+  border:1.5px solid currentColor;opacity:.65;border-inline-start-color:transparent;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #playerDesktopBtn[aria-busy=true]::after {animation:handoff-wait .9s linear infinite}
+  @keyframes handoff-wait {to {transform:rotate(1turn)}}
+}
 #playerCollapseBtn .sf {width:23px;height:23px;stroke-width:1.8}
 .sp-top-left,.sp-top-right {display:flex;align-items:center;gap:0;margin:0}
 .sp-topbar .sp-top-ico {

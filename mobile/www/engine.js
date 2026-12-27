@@ -2720,6 +2720,9 @@
 
   function catalogueQueries(track) {
     const title = catalogueTitle(track.song_name);
+    // A transferred row is a search hint, not a provider selection. Start
+    // from exactly the keyword a listener would type in the phone's search.
+    if (track._syncTitle) return {q:title,cleanSong:title};
     const cleanSong = title.replace(/[(【\[][^)】\]]*[)】\]]/g,'').trim() || title;
     const primaryArtist = metaText(track.singers).split(CREDIT_SPLIT)[0].trim();
     const q = primaryArtist && primaryArtist!=='未知艺人' ? `${cleanSong} ${primaryArtist}` : cleanSong;
@@ -2737,6 +2740,7 @@
       batches[index] = results;
       matched ||= results.some(h => (h._alts || [h]).some(item => {
         const id = streamIdentity(item,item.source);
+        if (track._syncTitle) return !!id && syncTitleHit(track,item);
         if (!id || id===streamIdentity(track,item.source)) return false;
         return shortCatalogueRow(track) ? restoresFullRecording(track,item) : sameRecording(track,item);
       }));
@@ -2786,6 +2790,7 @@
       ? track._alts.filter(t=>t && typeof t==='object').map(mobileRecording) : [];
   }
   function rankedCandidates(track, hits, automatic=false) {
+    if (track._syncTitle) return syncTitleCandidates(track,hits);
     const raw = [];
     for (const [source,sourceLabel] of nativeSources.values()) {
       const id = streamIdentity(track,source);
@@ -2842,7 +2847,7 @@
   const mainChannels = Object.keys(channels);
   function prepareAddress(track, quality, signal) {
     track=mobileRecording(track);
-    if (signal.aborted || track.is_preview || track.localUri) return null;
+    if (signal.aborted || track.is_preview || track.localUri || track._syncTitle) return null;
     const primary = channelKey(track.source);
     const key = streamIdentity(track,primary) ? primary : mainChannels.find(k=>streamIdentity(track,k));
     if (!key) return null;
@@ -2920,6 +2925,38 @@
       [...left,...firstGuests].some(id=>sharedArtist(right[0],id));
   }
 
+  // A desktop catalogue can have different credits, IDs and even the
+  // duration of a short edit. Never relax the identity checks used to merge
+  // libraries, reuse local audio, or validate a LAN stream.
+  function syncTitleHit(row, hit) {
+    if (!hit || hit.is_preview || hit.localUri) return false;
+    const name = metaKey(catalogueTitle(row.song_name));
+    if (!name || name!==metaKey(catalogueTitle(hit.song_name))) return false;
+    const title=metaText(row.song_name), info=metaText(hit.song_name)+' '+metaText(hit.album);
+    return !PREVIEW.test(info) && ![15,30,45,60].includes(trackSeconds(hit)) &&
+      !/翻唱|模仿|致敬|\bcover\b/i.test(hit.singers) &&
+      versionTagOf({song_name:title})===versionTagOf(hit) &&
+      !EDITIONS.some(re=>re.test(title)!==re.test(info));
+  }
+  function syncTitleScore(row, hit) {
+    let score=0;
+    if (contributors(row.singers).length && artistMatch(row,hit)) score+=100;
+    const a=trackSeconds(row), b=trackSeconds(hit);
+    if (a && b && Math.abs(a-b)<=12) score+=10;
+    if (b>60) score+=5;
+    return score;
+  }
+  function syncTitleCandidates(row,hits) {
+    const seen=new Set(), results=[];
+    for (const hit of hits.flatMap(h=>h._alts?.length ? h._alts : [h])) {
+      const id=streamIdentity(hit,hit.source);
+      if (!id || seen.has(id) || !syncTitleHit(row,hit)) continue;
+      seen.add(id);
+      results.push({...hit,versionTag:versionTagOf(hit),_sc:syncTitleScore(row,hit)});
+    }
+    return results.sort((a,b)=>b._sc-a._sc);
+  }
+
   function sameRecording(track, other) {
     if (!track || !other || other.is_preview) return false;
     const name = metaKey(catalogueTitle(track.song_name));
@@ -2975,7 +3012,17 @@
   // is missing or unusable, prepare ONE matching domestic alternative. Only
   // use public search metadata, and recheck its identity on handoff.
   async function prepareAlternateAddress(track, quality, signal, previous) {
-    if (signal.aborted || !track.song_name || !normClean(track.singers) ||
+    if (signal.aborted) return null;
+    if (track._syncTitle && !track.localUri && !track.is_preview && track.song_name) {
+      const hits=await findTrackAlternatives(track,signal);
+      if (signal.aborted) return null;
+      const candidate=hits.find(t=>streamIdentity(t,t.source)!==previous?.id);
+      if (!candidate) return null;
+      const ticket=prepareAddress(candidate,quality,signal);
+      if (ticket) ticket.alternate=candidate;
+      return ticket;
+    }
+    if (!track.song_name || !normClean(track.singers) ||
         track.singers==='未知艺人' || track.localUri || track.is_preview) return null;
     track = mobileRecording(track);
     const short = shortCatalogueRow(track);
@@ -3038,7 +3085,8 @@
   }
   function truncatedAudio(track, actual, recording) {
     if (track?.is_preview || !Number.isFinite(actual) || actual <= 0) return false;
-    const expected = restoresFullRecording(track,recording) ? trackSeconds(recording) : trackSeconds(track) || trackSeconds(recording);
+    const useFresh=track?._syncTitle && recording && syncTitleHit(track,recording);
+    const expected = useFresh || restoresFullRecording(track,recording) ? trackSeconds(recording) : trackSeconds(track) || trackSeconds(recording);
     if (!expected) return [30,60].some(cut=>Math.abs(actual-cut) < .25);
     return expected - actual > 12 && (actual <= 61 || actual < expected * .8);
   }
@@ -3090,7 +3138,9 @@
 
   async function resolvePlayable(track, opts = {}) {
     track=mobileRecording(track);
-    const expected = trackSeconds(track);
+    const byTitle = !!(track._syncTitle && !opts.exactSource && !track.localUri);
+    const accepts = t=>byTitle ? syncTitleHit(track,t) : sameCatalogueRecording(track,t);
+    const expected = byTitle ? 0 : trackSeconds(track);
     if (expected && !track.duration_sec) track = {...track,duration_sec:expected};
     const quality = opts.quality || 'high';
     const wantsLossless = quality === 'hires' || quality === 'lossless';
@@ -3105,8 +3155,8 @@
     let notifyFallback;
     const available = new Promise(resolve=>{ notifyFallback = resolve; });
     const ticket = opts.ticket;
-    const alternate = !exact && ticket?.alternate && sameCatalogueRecording(track,ticket.alternate) ? ticket.alternate : null;
-    const prepared = ticket && !opts.download && ticket.quality===quality && ticket.id &&
+    const alternate = !exact && ticket?.alternate && accepts(ticket.alternate) ? ticket.alternate : null;
+    const prepared = ticket && (!byTitle || alternate) && !opts.download && ticket.quality===quality && ticket.id &&
       streamIdentity(alternate || track,ticket.key)===ticket.id && (!exact || ticket.key===channelKey(track.source));
     const failures = new Set();
     const budget = opts.download ? 20000 : exact || opts.matchTier ? 13500 : 9500;
@@ -3121,7 +3171,7 @@
         for (const t of tracks) {
           const id = streamIdentity(t, key);
           if (!id || planned.has(id) || (t !== track && t.is_preview)) continue;
-          if (t !== track && !sameCatalogueRecording(track,t)) continue;
+          if (t !== track && !accepts(t)) continue;
           planned.add(id);
           candidates.push({key, t});
         }
@@ -3157,9 +3207,9 @@
           const link = joined ? {...ticket} : {};
           link.failed = reason => failures.add(reason);
           link.rejectedUrls = rejectedUrls;
-          const matchSeconds = restoresFullRecording(track,t) ? trackSeconds(t) : expected;
+          const matchSeconds = byTitle || restoresFullRecording(track,t) ? trackSeconds(t) : expected;
           link.acceptHeader = probe => {
-            if (clippedHeader(probe,track,t)) {
+            if (clippedHeader(probe,byTitle ? t : track,t)) {
               clipped = true;
               return false;
             }
@@ -3230,11 +3280,13 @@
 
     try {
       const main = mainChannels;
-      const primary = prepared ? ticket.key : channelKey(track.source);
+      const primary = prepared ? ticket.key : byTitle ? null : channelKey(track.source);
       const keys = exact ? [channelKey(track.source)] : main.includes(primary)
         ? [primary,...main.filter(key=>key!==primary)] : main;
-      const short = shortCatalogueRow(track);
-      const known = exact ? [track] : [track, ...knownAlternatives(track)]
+      const short = !byTitle && shortCatalogueRow(track);
+      // Do not reserve the transferred ID. The phone search may return the
+      // same ID with corrected metadata. Only a fresh ticket may skip it.
+      const known = byTitle ? [] : exact ? [track] : [track, ...knownAlternatives(track)]
         .filter(t=>!short || restoresFullRecording(track,t));
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
@@ -3250,12 +3302,19 @@
         // only worker before its title-only results arrive. Never hold a
         // legitimate short track indefinitely if one catalogue stalls.
         let waitForFull = short;
+        // Let better credited results from a second catalogue join the
+        // first batch before trying namesakes. A stale artist never vetoes
+        // the only full title match.
+        let creditedInFlight=0;
+        let rankPending=byTitle && !!contributors(track.singers).length;
+        const rankTimer=rankPending ? setTimeout(()=>{rankPending=false; pump();},240) : null;
         const release = () => { waitForFull = false; pump(); };
         const grace = short ? setTimeout(release,650) : null;
         const finish = result => {
           if (closed) return;
           closed = true;
           clearTimeout(grace);
+          clearTimeout(rankTimer);
           resolve(result);
         };
         job.signal.addEventListener('abort', () => finish(null), {once:true});
@@ -3264,11 +3323,14 @@
             // A stalled platform may return multiple IDs for a single song.
             // Leave a slot free so the next platform can start immediately.
             const index = pending.findIndex(r=>!active.has(channelKey(r.source)) &&
+              (!byTitle || r._sc>=100 || (!rankPending && !creditedInFlight)) &&
               (!waitForFull || restoresFullRecording(track,r)));
             if (index<0) break;
             const [item] = pending.splice(index,1);
             const key = channelKey(item.source);
             active.add(key);
+            const credited=byTitle && item._sc>=100;
+            if (credited) creditedInFlight++;
             // One unresponsive ID should not consume the entire window
             // for the remaining matches on that provider.
             const backlog=pending.filter(t=>channelKey(t.source)===key).length;
@@ -3280,7 +3342,11 @@
               if (stream && key==='kuwo' && !exact && !opts.download && primary!=='kuwo' && !closed)
                 await new Promise(done=>setTimeout(done, Math.min(160,remaining())));
               if (stream) finish(stream);
-            }).catch(()=>{}).finally(() => { active.delete(key); pump(); });
+            }).catch(()=>{}).finally(() => {
+              if (credited) creditedInFlight--;
+              active.delete(key);
+              pump();
+            });
           }
           if (!active.size && complete) {
             if (waitForFull && pending.length && remaining()) release();
@@ -3309,6 +3375,7 @@
             queued.add(id);
             pending.push(r);
           }
+          if (byTitle) pending.sort((a,b)=>b._sc-a._sc);
           pump();
         }
         if (short && track._alts?.length) enqueue([]);
@@ -3321,7 +3388,7 @@
           if (!closed && !queued.size && remaining()>250 && !job.signal.aborted) {
             enqueue(await withBudget(searchMiguDirect(q,3).catch(()=>[]),Math.min(2600,remaining()),[]));
           }
-        }).catch(()=>{}).finally(()=>{complete=true; pump();});
+        }).catch(()=>{}).finally(()=>{complete=true; rankPending=false; pump();});
       });
       let selected = null;
       if (exact || opts.download) {
@@ -3413,7 +3480,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.0.2') {
+  async function checkAppUpdate(currentVersion = '4.3.0') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -3539,7 +3606,7 @@
 
   const exportedEngine = {
     mobileRecording, portableTrack, preferIdentified,
-    sameRecording, sameCatalogueRecording, trackSeconds, lanJsonRequest,
+    sameRecording, sameCatalogueRecording, syncTitleHit, trackSeconds, lanJsonRequest,
     checkConnectivity,
     neteaseCoverBatch,
     NETEASE_CHARTS,

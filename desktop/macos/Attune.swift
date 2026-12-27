@@ -2672,6 +2672,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(basePath)"
         env["HOST"] = env["ATTUNE_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"
         env["PORT"] = String(activePort)
+        env["ATTUNE_MAC_UPDATE_HOST"] = String(ProcessInfo.processInfo.processIdentifier)
         env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
 
@@ -2681,7 +2682,28 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
         proc.terminationHandler = { [weak self] p in
             Task { @MainActor in
-                guard let s = self, !s.isQuitting else { return }
+                guard let s = self, !s.isQuitting, p === s.managedBackend else { return }
+                // The verified installer exits with 42 only after exchanging the two bundles.
+                if p.terminationReason == .exit && p.terminationStatus == 42 {
+                    let reopen = Process()
+                    reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+                    reopen.arguments = ["-c", """
+                        i=0; while [ "$i" -lt 60 ]; do
+                            i=$((i + 1))
+                            kill -0 "$1" 2>/dev/null || break
+                            sleep 0.1
+                        done
+                        exec /usr/bin/open -n "$2"
+                        """, "attune-update", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+                    do {
+                        try reopen.run()
+                        s.isQuitting = true
+                        NSApp.terminate(nil)
+                        return
+                    } catch {
+                        NSLog("Attune restart failed: %@", error.localizedDescription)
+                    }
+                }
                 s.backendCrashCount += 1
                 if s.backendCrashCount > 3 {
                     s.lastBackendError = "本地音源引擎连续退出（状态码 \(p.terminationStatus)）。"

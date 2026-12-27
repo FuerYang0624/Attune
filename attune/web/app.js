@@ -772,69 +772,153 @@ if ($('#prefAutoUpdateChk')) {
   };
 }
 
-async function startDesktopAutoUpdate() {
-  if (!lastUpdateInfo?.has_update || !lastUpdateInfo.can_auto_install || updatePollTimer ||
-      $('#updateAutoInstallBtn').disabled) return;
-  desktopUpdates.close();
-  const autoBtn = $('#updateAutoInstallBtn');
-  const aboutBtn = $('#aboutAutoUpdateBtn');
-  const coffeeAutoBtn = $('#coffeeAutoUpdateBtn');
-  [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = true; b.textContent = '更新中…'; } });
-  $('#updateBanner').hidden = false;
-  $('#updateBannerText').textContent = `正在启动自动更新至 Attune v${lastUpdateInfo.latest_version}…`;
-  try {
-    const res = await fetch('/api/update/install', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: lastUpdateInfo.latest_version, urls: lastUpdateInfo.download_urls || [] }),
-    }).then(r => r.json());
-    if (!res.ok) {
-      $('#updateBannerText').textContent = res.message || '自动更新不可用，请点击手动下载';
-      toast($('#updateBannerText').textContent);
-      [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
-      return;
-    }
-    if (updatePollTimer) clearInterval(updatePollTimer);
-    updatePollTimer = setInterval(async () => {
-      try {
-        const st = await fetch('/api/update/status').then(r => r.json());
-        const job = st.job || {};
-        const txt = job.message || `更新进度 ${job.progress || 0}%`;
-        if ($('#updateBannerText')) $('#updateBannerText').textContent = txt;
-        if ($('#updateStatusText')) $('#updateStatusText').textContent = txt;
-        if (job.state === 'restarting') {
-          clearInterval(updatePollTimer);
-          updatePollTimer = null;
-          toast(txt || `Attune v${job.version || lastUpdateInfo.latest_version} 安装完成，正在自动重启…`);
-        } else if (job.state === 'ready') {
-          clearInterval(updatePollTimer);
-          updatePollTimer = null;
-          toast(txt);
-          [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '重新下载'; } });
-        } else if (job.state === 'error') {
-          clearInterval(updatePollTimer);
-          updatePollTimer = null;
-          toast(txt);
-          [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '重试自动更新'; } });
-        }
-      } catch {
-        clearInterval(updatePollTimer);
-        updatePollTimer = null;
-        $('#updateBannerText').textContent = '更新进度暂不可用，可稍后重试';
-        [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b=>{ if (b) { b.disabled=false; b.textContent='重试更新'; } });
-      }
-    }, 750);
-  } catch {
-    $('#updateBannerText').textContent = '启动自动更新失败，请点击手动下载';
-    toast($('#updateBannerText').textContent);
-    [autoBtn, aboutBtn, coffeeAutoBtn].forEach(b => { if (b) { b.disabled = false; b.textContent = '一键自动更新'; } });
-  }
+const updatePanel = $('#updateBanner');
+const updateActions = [$('#aboutAutoUpdateBtn'), $('#coffeeAutoUpdateBtn')];
+const updateKey = 'attune_active_update';
+const validRelease = value=>typeof value==='string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(value);
+let updatingVersion = '';
+let updateMisses = 0;
+
+function foldUpdate(folded) {
+  updatePanel.classList.toggle('is-folded',folded);
+  $('#updateDetails').hidden=folded;
+  const fold=$('#updateFoldBtn');
+  fold.setAttribute('aria-expanded',String(!folded));
+  fold.title=folded ? '展开更新进度' : '收起更新进度';
+  fold.setAttribute('aria-label',fold.title);
+}
+$('#updateFoldBtn').onclick=()=>foldUpdate(!$('#updateDetails').hidden);
+$('#updateDismissBtn').onclick=()=>{ updatePanel.hidden=true; };
+
+function updateSize(bytes) {
+  if (bytes>=1024**3) return (bytes/1024**3).toFixed(2)+' GB';
+  if (bytes>=1024**2) return (bytes/1024**2).toFixed(1)+' MB';
+  if (bytes>=1024) return Math.round(bytes/1024)+' KB';
+  return bytes+' B';
+}
+function updateFailure(message) {
+  const reason=String(message||'');
+  if (/test-requirement|codesign|签名或身份校验失败/i.test(reason))
+    return '应用签名与当前安装不匹配，已停止安装并保留原版本。';
+  if (/Permission denied|Operation not permitted/i.test(reason))
+    return '没有写入权限，请检查应用的安装位置。';
+  if (/No space left/i.test(reason)) return '可用空间不足，请清理磁盘后重试。';
+  const detail=reason.replace(/^(?:更新过程出错|(?:Windows|Linux) 自动更新出错)[：:]\s*/,'');
+  if (/^[^\n]{1,130}$/.test(detail) && /[\u4e00-\u9fff]/.test(detail)
+      && !/\[Errno|Command \[|Traceback|https?:\/\//i.test(detail)) return detail;
+  return '暂时无法完成更新，请稍后重试或前往发布页。';
 }
 
+// Show the transfer fraction, not the backend's weighted progress for the
+// entire job. Unknown lengths and non-download stages stay indeterminate.
+function renderUpdate(job) {
+  const stage=job.phase || job.state;
+  const done=['error','ready','restarting'].includes(job.state);
+  const phase=done ? job.state : stage;
+  const failed=phase==='error', downloading=phase==='downloading';
+  const version=validRelease(job.version) ? job.version : updatingVersion;
+  const labels={
+    preparing:'准备更新', routing:'选择下载线路', downloading:'正在下载', verifying:'正在校验',
+    installing:'正在安装', restarting:'正在重启', ready:'已准备好', error:'更新未完成', reconnecting:'正在恢复连接',
+  };
+  const heading=(labels[phase] || '正在更新')+' · v'+version;
+  const received=Number(job.received_bytes)||0, total=Number(job.total_bytes)||0;
+  const speed=Number(job.speed_bps)||0;
+  const value=downloading && total>0 ? Math.min(100,Math.max(0,Math.floor(received/total*100))) : null;
+  let detail=job.message || '正在准备更新包…';
+  if (failed) detail=updateFailure(job.message);
+  if (downloading && (received>0 || total>0)) {
+    detail=updateSize(received)+(total>0 ? ' / '+updateSize(total) : '');
+    if (job.route_index>1) detail+=' · 线路 '+job.route_index;
+  }
+  updatePanel.dataset.phase=phase;
+  if ($('#updateBannerTitle').textContent!==heading) $('#updateBannerTitle').textContent=heading;
+  $('#updateBannerText').textContent=detail;
+  $('#updateSpeed').textContent=downloading && speed>0 ? updateSize(speed)+'/s' : '';
+  $('#updatePercent').textContent=value===null ? '' : value+'%';
+  const meter=$('#updateProgress');
+  meter.hidden=done;
+  meter.setAttribute('aria-label',downloading ? '安装包下载进度' : heading);
+  if (value===null) meter.removeAttribute('aria-valuenow');
+  else meter.setAttribute('aria-valuenow',String(value));
+  meter.firstElementChild.style.transform=value===null ? '' : 'scaleX('+value/100+')';
+  $('#updateStatusText').textContent=heading+'　'+(value===null ? '' : value+'% · ')+detail;
+  $('#updateFoldBtn').hidden=done;
+  $('#updateDismissBtn').hidden=!done;
+  $('#updateBanner .up-actions').hidden=!failed;
+  $('#updateAutoInstallBtn').hidden=!failed;
+  $('#updateAutoInstallBtn').disabled=!done;
+  const retryText=lastUpdateInfo?.can_auto_install ? '重试更新' : '重新检查';
+  $('#updateAutoInstallBtn').textContent=retryText;
+  if (done || updatePanel.hidden) foldUpdate(false);
+  updatePanel.hidden=false;
+  for (const button of updateActions) {
+    button.hidden=done && !failed;
+    button.disabled=!done;
+    button.textContent=failed ? retryText : '更新中…';
+  }
+  if (done) {
+    clearTimeout(updatePollTimer);
+    updatePollTimer=null;
+    updatingVersion='';
+    try { sessionStorage.removeItem(updateKey); } catch {}
+  }
+}
+async function updateRequest(url, options={}) {
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),7500);
+  try {
+    return await fetch(url,{cache:'no-store',signal:controller.signal,...options}).then(r=>r.json());
+  } finally { clearTimeout(timeout); }
+}
+
+// Schedule only after the previous request settles. Transient failures never
+// start another installer, and a lost POST response can still recover.
+async function pollDesktopUpdate() {
+  try {
+    const response=await updateRequest('/api/update/status');
+    const job=response.job;
+    if (!response.ok || !job?.state) throw Error();
+    if (job.state==='idle') {
+      return renderUpdate({state:'error',message:'没有正在进行的更新，请重新检查版本。'});
+    }
+    updateMisses=0;
+    renderUpdate(job);
+  } catch {
+    ++updateMisses;
+    if (updateMisses>=5) {
+      renderUpdate({state:'error',message:'无法获取当前进度。请确认应用仍在运行后重试。'});
+    } else if (updateMisses>=2) {
+      renderUpdate({state:'reconnecting',message:'进度暂时中断，正在重新连接…'});
+    }
+  }
+  if (updatingVersion) updatePollTimer=setTimeout(pollDesktopUpdate,updateMisses ? 1500 : 550);
+}
+async function startDesktopAutoUpdate() {
+  const info=lastUpdateInfo;
+  if (updatingVersion || !info?.has_update || !info.can_auto_install) return;
+  if (window.AttuneSettings?.open && $('#prefsResume').hidden) setPrefsPreview(true);
+  updatingVersion=info.latest_version;
+  updateMisses=0;
+  desktopUpdates.close();
+  renderUpdate({state:'preparing'});
+  try { sessionStorage.setItem(updateKey,updatingVersion); } catch {}
+  try {
+    const res=await updateRequest('/api/update/install',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({version:updatingVersion,urls:info.download_urls||[]}),
+    });
+    if (!res.ok) return renderUpdate({state:'error',message:res.message});
+    if (res.job?.state) renderUpdate(res.job);
+  } catch {
+    // The request can reach the installer even if the response is lost.
+  }
+  if (updatingVersion) updatePollTimer=setTimeout(pollDesktopUpdate,400);
+}
 const desktopUpdates = AttuneUpdates.create({
   scope:'desktop',
-  enabled:()=>localStorage.getItem('attune_auto_update_check')!=='0',
-  busy:()=>!!updatePollTimer || !!$('#updateAutoInstallBtn')?.disabled,
+  enabled:()=>localStorage.getItem('attune_auto_update_check')!=='0' && !document.documentElement.classList.contains('is-mini-player'),
+  busy:()=>!!updatingVersion,
   notify:toast,
   async probe() {
     const ctrl=new AbortController();
@@ -843,41 +927,66 @@ const desktopUpdates = AttuneUpdates.create({
     try {
       d=await fetch('/api/check-update',{cache:'no-store',signal:ctrl.signal}).then(r=>r.json());
     } finally { clearTimeout(timeout); }
-    if (!d?.ok || (d.has_update && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(d.latest_version))) return null;
-    lastUpdateInfo=d;
+    if (!d?.ok || updatingVersion || (d.has_update && !validRelease(d.latest_version))) return null;
     const version=d.latest_version, current=d.current_version;
     const supported=d.has_update && d.can_auto_install;
-    for (const button of [$('#updateAutoInstallBtn'),$('#aboutAutoUpdateBtn'),$('#coffeeAutoUpdateBtn')]) {
-      if (button) button.hidden=!supported;
+    const extract=d.auto_restart===false && d.platform!=='darwin';
+    const installLabel=!supported ? '查看发布页' : extract ? '下载并解压' : '下载并安装';
+    if (!d.has_update || lastUpdateInfo?.latest_version!==version) updatePanel.hidden=true;
+    lastUpdateInfo=d;
+    for (const button of updateActions) {
+      button.hidden=!supported;
+      button.disabled=false;
+      button.textContent=installLabel;
     }
     const status=$('#updateStatusText');
-    $('#updateBanner').hidden=true;
     if (!d.has_update) {
-      if (status) status.textContent='当前已是最新版本 v'+current;
+      status.textContent='当前已是最新版本 v'+current;
       return {current};
     }
-    if (status) status.textContent='发现新版本 v'+version+' · 当前 v'+current;
+    status.textContent='发现新版本 v'+version+' · 当前 v'+current;
     const link=$('#updateDownloadLink');
     link.href=d.download_url || AttuneUpdates.release(version);
-    link.textContent='手动下载';
+    link.textContent=d.download_url ? '手动下载' : '官方发布页';
     return {
-      version,current,notes:d.notes,
-      hint:!supported ? '查看官方发布页。网页版由运行知音的电脑更新。' :
-        d.platform==='linux' ? '新版会下载并解压到下载文件夹，完成后请从新目录启动。' :
-        '更新完成后应用会重启，请先保存正在编辑的内容。',
+      version,current,notes:d.notes,installLabel,
+      hint:!supported ? '请在运行知音的电脑上打开官方发布页，下载对应系统的安装包。' :
+        extract ? '下载并校验后会解压到下载文件夹，请从新目录启动。' :
+        d.platform==='linux' ? '校验通过后将安装到新目录，并尝试启动新版。' :
+        '校验通过后将自动安装并重启知音。请先保存正在编辑的内容。',
       install:supported ? startDesktopAutoUpdate :
         ()=>window.open(AttuneUpdates.release(version),'_blank','noopener,noreferrer'),
     };
   },
 });
-function checkForUpdates(manual=false) { return desktopUpdates.check(manual); }
+async function checkForUpdates(manual=false) {
+  if (!manual) return desktopUpdates.check();
+  if (window.AttuneSettings?.open) setPrefsPreview(true);
+  if (updatingVersion) return foldUpdate(false);
+  const buttons=[$('#checkUpdateBtn'),$('#coffeeCheckUpdateBtn')];
+  if (buttons[0].disabled) return;
+  const labels=buttons.map(button=>button.textContent);
+  buttons.forEach(button=>{button.disabled=true;button.textContent='检查中…';});
+  try { await desktopUpdates.check(true); }
+  finally { buttons.forEach((button,i)=>{button.disabled=false;button.textContent=labels[i];}); }
+}
+for (const button of [...updateActions,$('#updateAutoInstallBtn')]) {
+  button.onclick=()=>lastUpdateInfo?.can_auto_install ? startDesktopAutoUpdate() : checkForUpdates(true);
+}
+for (const button of [$('#checkUpdateBtn'),$('#coffeeCheckUpdateBtn')]) button.onclick=()=>checkForUpdates(true);
+
+// Reloading this webview can recover a running job, but never triggers a POST.
+try {
+  const saved=sessionStorage.getItem(updateKey);
+  if (validRelease(saved)) {
+    updatingVersion=saved;
+    $('#updateDownloadLink').href=AttuneUpdates.release(saved);
+    $('#updateDownloadLink').textContent='官方发布页';
+    renderUpdate({state:'reconnecting',message:'正在读取更新进度…'});
+    pollDesktopUpdate();
+  }
+} catch {}
 desktopUpdates.start();
-if ($('#updateAutoInstallBtn')) $('#updateAutoInstallBtn').onclick = startDesktopAutoUpdate;
-if ($('#coffeeAutoUpdateBtn')) $('#coffeeAutoUpdateBtn').onclick = startDesktopAutoUpdate;
-if ($('#aboutAutoUpdateBtn')) $('#aboutAutoUpdateBtn').onclick = startDesktopAutoUpdate;
-if ($('#checkUpdateBtn')) $('#checkUpdateBtn').onclick = () => checkForUpdates(true);
-if ($('#coffeeCheckUpdateBtn')) $('#coffeeCheckUpdateBtn').onclick = () => checkForUpdates(true);
-if ($('#updateDismissBtn')) $('#updateDismissBtn').onclick = () => { $('#updateBanner').hidden=true; };
 
 function localDateKey() {
   const date = new Date();
@@ -2294,7 +2403,7 @@ function openPlayerMoreMenu(anchorEl) {
     { icon: SVG.moon,      label: '睡眠定时关闭', hint: sleepHint, action: () => { $('#sleepModal').hidden = false; } },
     { sep: true },
     { icon: SVG.sliders,   label: '偏好设置与外观…', action: () => openPreferences('appearance') },
-    { icon: SVG.resetPos,  label: '检查并自动更新软件…', action: () => checkForUpdates(true) },
+    { icon: SVG.resetPos,  label: '检查更新…', action: () => checkForUpdates(true) },
   );
 
   menu.innerHTML = buildMenuHTML(items);

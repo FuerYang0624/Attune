@@ -73,13 +73,48 @@ class ReleaseDigestTests(unittest.TestCase):
 
     def test_reject_unrelated_installed_identity_before_signing(self):
         signing = self.signing
-        with patch.object(signing, 'check_layout'), \
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(signing, 'check_layout'), \
              patch.object(signing, 'local_identity', return_value='A' * 40), \
-             patch.object(signing, 'verify', side_effect=[None, ValueError('wrong signer')]), \
+             patch.object(signing, 'is_adhoc_app', side_effect=[True, False]), \
+             patch.object(signing, 'verify', side_effect=[None, None, ValueError('wrong signer')]) as verify, \
              patch.object(signing, 'sign') as sign:
-            with self.assertRaises(ValueError):
-                signing.prepare_update(Path('candidate.app'), Path('installed.app'), VERSION)
+            with self.assertRaisesRegex(ValueError, 'wrong signer'):
+                signing.prepare_update(Path('candidate.app'), Path(tmp), VERSION)
+            verify.assert_called_with(Path(tmp), 'A' * 40)
             sign.assert_not_called()
+
+    def test_manual_public_install_ignores_leftover_selector(self):
+        signing = self.signing
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(signing, 'check_layout'), patch.object(signing, 'verify') as verify, \
+             patch.object(signing, 'requirement', return_value=None), \
+             patch.object(signing, 'local_identity') as identity, patch.object(signing, 'sign') as sign:
+            signing.prepare_update(Path('new.app'), Path(tmp), VERSION)
+            verify.assert_any_call(Path('new.app'))
+            verify.assert_any_call(Path(tmp))
+            identity.assert_not_called()
+            sign.assert_not_called()
+
+    def test_never_downgrade_or_mix(self):
+        signing = self.signing
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(signing, 'check_layout'), patch.object(signing, 'verify'), \
+             patch.object(signing, 'local_identity', return_value=None), patch.object(signing, 'sign') as sign:
+            for kinds in ([None, 'signed'], [None, None, 'signed', None],
+                          [None, None, 'signed', 'signed'], ['signed', 'signed', None, None]):
+                with self.subTest(kinds=kinds), patch.object(signing, 'requirement', side_effect=kinds):
+                    with self.assertRaises(ValueError):
+                        signing.prepare_update(Path('new.app'), Path(tmp), VERSION)
+            sign.assert_not_called()
+
+    def test_adhoc_must_be_explicit(self):
+        signing = self.signing
+        with patch.object(signing, '_codesign', return_value='# designated => cdhash H"ABC"'):
+            with self.assertRaises(ValueError):
+                signing.requirement('test')
+        with patch.object(signing, '_codesign', return_value='Signature=adhoc\n# designated => cdhash H"ABC"'):
+            self.assertIsNone(signing.requirement('test'))
 
     def test_invalid_release(self):
         for change in (dict(tag_name='v87.0.2'), dict(tag_name=VERSION), dict(draft=True),

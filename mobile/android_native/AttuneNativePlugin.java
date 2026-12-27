@@ -60,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.json.JSONObject;
 
@@ -931,58 +932,91 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
         notifyListeners("apkDownloadProgress", ev);
     }
 
+    private final AtomicReference<PluginCall> pendingUpdate = new AtomicReference<>();
+
     @PluginMethod
     public void installApkUpdate(PluginCall call) {
-        final String version = call.getString("version", "");
-        final Context ctx = getContext().getApplicationContext();
+        if (!pendingUpdate.compareAndSet(null, call)) {
+            call.reject("已有更新正在进行");
+            return;
+        }
+        prepareApk(call, false);
+    }
+
+    private void finishUpdate(PluginCall call, boolean launched, boolean denied, String failure) {
+        if (!pendingUpdate.compareAndSet(call, null)) return;
+        JSObject result = new JSObject();
+        result.put("ok", launched);
+        result.put("launched", launched);
+        result.put("needInstallPermission", denied);
+        if (failure != null) result.put("error", failure);
+        call.resolve(result);
+    }
+
+    private boolean needsInstallPermission(Context ctx) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void prepareApk(PluginCall call, boolean fromSettings) {
+        String version = call.getString("version", "");
+        Context ctx = getContext().getApplicationContext();
         IO_POOL.execute(() -> {
-            final File finalApk;
+            if (pendingUpdate.get() != call) return;
             try {
-                finalApk = ApkUpdater.fetch(ctx, version, this::emitApkProgress);
+                File apk = fromSettings
+                    ? ApkUpdater.resumeVerified(ctx, version, this::emitApkProgress)
+                    : ApkUpdater.fetch(ctx, version, this::emitApkProgress);
+                Activity activity = getActivity();
+                if (activity == null) throw new IOException("请回到知音后重试");
+                activity.runOnUiThread(() -> openInstaller(call, activity, apk, fromSettings));
             } catch (Exception failure) {
-                JSObject ret = new JSObject();
-                ret.put("ok", false);
-                ret.put("error", failure instanceof IOException ? failure.getMessage() : "更新安装包校验失败");
-                call.resolve(ret);
-                return;
-            }
-
-            // On Android 8+, ensure "Install unknown apps" permission is granted for Attune
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
-                try {
-                    Intent permIntent = new Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + ctx.getPackageName())
-                    );
-                    permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    ctx.startActivity(permIntent);
-                } catch (Exception ignored) {}
-                JSObject ret = new JSObject();
-                ret.put("ok", false);
-                ret.put("needInstallPermission", true);
-                ret.put("savedPath", finalApk.getAbsolutePath());
-                call.resolve(ret);
-                return;
-            }
-
-            try {
-                Uri contentUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", finalApk);
-                Intent install = new Intent(Intent.ACTION_VIEW);
-                install.setDataAndType(contentUri, "application/vnd.android.package-archive");
-                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(install);
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("launched", true);
-                ret.put("savedPath", finalApk.getAbsolutePath());
-                call.resolve(ret);
-            } catch (Exception e) {
-                JSObject ret = new JSObject();
-                ret.put("ok", false);
-                ret.put("error", "唤起系统安装器失败：" + e.getMessage());
-                call.resolve(ret);
+                finishUpdate(call, false, false, failure instanceof IOException
+                    ? failure.getMessage() : "更新安装包校验失败");
             }
         });
+    }
+
+    private void openInstaller(PluginCall call, Activity activity, File apk, boolean fromSettings) {
+        if (pendingUpdate.get() != call) return;
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            finishUpdate(call, false, false, "请回到知音后重试");
+            return;
+        }
+        try {
+            if (needsInstallPermission(activity)) {
+                if (fromSettings) {
+                    finishUpdate(call, false, true, null);
+                    return;
+                }
+                emitApkProgress(100, 0, 0, 0, "permission");
+                Intent permission = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.getPackageName()));
+                startActivityForResult(call, permission, "apkPermissionReturned");
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apk);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            emitApkProgress(100, 0, 0, 0, "installer");
+            activity.startActivity(install);
+            finishUpdate(call, true, false, null);
+        } catch (Exception failure) {
+            finishUpdate(call, false, false, "无法打开系统安装界面，请检查安装权限或从官方发布页下载");
+        }
+    }
+
+    @ActivityCallback
+    private void apkPermissionReturned(PluginCall call, ActivityResult ignored) {
+        // Some Android versions report RESULT_CANCELED even after granting.
+        // Never re-open Settings in a loop or trust the activity result code.
+        if (call == null || pendingUpdate.get() != call) return;
+        try {
+            if (needsInstallPermission(getContext())) finishUpdate(call, false, true, null);
+            else prepareApk(call, true);
+        } catch (RuntimeException error) {
+            finishUpdate(call, false, false, "无法检查安装权限，请重试");
+        }
     }
 
     private static class LanIfInfo {
@@ -1048,12 +1082,12 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.0.2");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.3.0");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "4.0.2");
-            ret.put("versionCode", 40002);
+            ret.put("versionName", "4.3.0");
+            ret.put("versionCode", 40300);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1075,7 +1109,7 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.0.2");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.3.0");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -1287,6 +1321,7 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
 
     @Override
     protected void handleOnDestroy() {
+        pendingUpdate.set(null);
         if (AttuneBackgroundService.detach(this)) {
             getContext().stopService(new Intent(getContext(), AttuneBackgroundService.class));
         }

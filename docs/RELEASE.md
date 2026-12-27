@@ -1,16 +1,17 @@
-## 知音 4.0.2
+## 知音 4.3.0
 
-[Mac · Apple 芯片](https://github.com/FuerYang0624/Attune/releases/download/v4.0.2/Attune-macOS-arm64.dmg)　[Windows x64](https://github.com/FuerYang0624/Attune/releases/download/v4.0.2/Attune-Windows-x64.exe)　[Android](https://github.com/FuerYang0624/Attune/releases/download/v4.0.2/Attune-Android.apk)　[Linux x86_64](https://github.com/FuerYang0624/Attune/releases/download/v4.0.2/Attune-Linux-x86_64.tar.gz)
+[Mac · Apple 芯片](https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-macOS-arm64.dmg)　[Windows x64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Windows-x64.exe)　[Android](https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Android.apk)　[Linux x86_64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.0/Attune-Linux-x86_64.tar.gz)
 
-[下载慢？查看备用链接和 Mac 首次打开方法](https://github.com/FuerYang0624/Attune/blob/v4.0.2/README.md#安装与升级)
+[下载慢？查看备用链接和 Mac 首次打开方法](https://github.com/FuerYang0624/Attune/blob/v4.3.0/README.md#安装与升级)
 
-### 手机端更新
+### 同步过来的歌，手机也能像手搜一样找
 
-- 在播放页左滑看歌词，右滑看评论。点左上角的电脑图标可以接着电脑的进度听。退出接力后，迟到的请求不会再切走当前歌曲。
-- Android 开播后优先缓存当前整首，同时准备后五首。出门前可以在「我的 → 设置 → 网络与自检」查看整曲缓存进度。断网时，已完整缓存且仍有效的歌曲可以继续听。
-- 改善电脑同步歌单的匹配，兼容部分歌手别名和曲名写法。音源中断时优先尝试同版录音，切网时保留进度。
-- 发现页横滑切换分类，长榜单分批显示。从歌单返回时保留浏览位置。调整明暗主题、设置图标和播放菜单，系统返回键会先关闭当前浮层。
+- 从电脑同步的歌单、收藏和接力播放，手机会先按歌名重新查找。歌手写法和时长有差异时，仍会尝试同名的完整录音。旧歌单无需重新导入。
+- 接力保留电脑的播放位置。手机优先使用本机可用的音源，连接同一局域网时仍可向电脑请求播放。后续歌曲也用相同的搜索方式预加载。
 
-Android 旧正式版可直接升级。「知音测试」与正式版的数据相互独立。Mac 需要 Apple 芯片和 macOS 15 或更新版本。
+### 下载和安装
 
-[使用手册](https://github.com/FuerYang0624/Attune/blob/v4.0.2/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v4.0.2/mobile/MOBILE_GUIDE.md) · [使用声明](https://github.com/FuerYang0624/Attune/blob/v4.0.2/README.md#使用与权利声明)
+- 确认更新后可收起进度，继续使用知音。下载、校验和安装分开显示。桌面安装版会尝试自动重启，Android 需在系统安装器确认。
+- 修复 Mac 手动覆盖安装后，旧签名配置导致自动更新被拒绝的问题。若旧版已卡在签名校验，使用公开版的用户可从上方下载 DMG 手动安装一次。自行签名的用户请保留原证书并参照[本机签名说明](https://github.com/FuerYang0624/Attune/blob/v4.3.0/desktop/macos/SIGNING.md)。
+
+[使用手册](https://github.com/FuerYang0624/Attune/blob/v4.3.0/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v4.3.0/mobile/MOBILE_GUIDE.md) · [使用声明](https://github.com/FuerYang0624/Attune/blob/v4.3.0/README.md#使用与权利声明)

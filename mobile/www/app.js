@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.0.2
+   Attune · 知音 Mobile Controller v4.3.0
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.0.2';
+let APP_VERSION = '4.3.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -105,7 +105,11 @@ function deviceDownloadFor(track,allowEquivalent=false) {
 }
 function restoreMobileTrack(row) {
   if (row?.localUri && store.downloads.some(d=>d.localUri===row.localUri && trackKey(row)===trackKey(d))) return row;
-  return E.portableTrack(row);
+  const clean=E.portableTrack(row);
+  // Legacy sync snapshots predate the local marker. Their portable
+  // track_id / source_id survive even when the catalogue entry expired.
+  if (clean) clean._syncTitle=row._syncTitle ?? !!(row.track_id || row.source_id);
+  return clean;
 }
 for (const p of store.playlists) {
   if (Array.isArray(p.tracks)) p.tracks=p.tracks.map(restoreMobileTrack).filter(Boolean);
@@ -2840,7 +2844,8 @@ function loadMediaSource(url, position, job, element = audioDirect, stream = nul
         return;
       }
       if (element===audioDirect && stream?.recording && duration>0 && Number.isFinite(duration) &&
-          !E.sameRecording(curTrack(),stream.recording) && E.sameCatalogueRecording(curTrack(),stream.recording)) {
+          (curTrack()?._syncTitle || (!E.sameRecording(curTrack(),stream.recording) &&
+            E.sameCatalogueRecording(curTrack(),stream.recording)))) {
         // A short imported catalogue row has been corrected by a full
         // studio match. Keep playlist identity but use the decoder clock.
         curTrack().duration_sec=duration;
@@ -3119,7 +3124,7 @@ function sameQueueRecording(a,b) {
     (a.id || a.qqMid || a.neteaseId || a.kugouHash || a.rid || a.miguContentId || a.qqSongId ||
       (a.song_name && a.singers && a.album===b.album && !a._alts?.length && !b._alts?.length)) &&
     ['source','id','qqMid','qqSongId','neteaseId','kugouHash','kugou320Hash','kugouSqHash',
-     'rid','miguContentId','miguCopyrightId','duration_sec','duration','is_preview','localUri']
+     'rid','miguContentId','miguCopyrightId','duration_sec','duration','is_preview','localUri','_syncTitle']
       .every(k=>a[k]===b[k]));
 }
 // Tickets belong to a single native process. Keep only a small list of
@@ -3305,6 +3310,8 @@ function validatePrepared(slot) {
       setTimeout(()=>{ if (nextAddresses.includes(slot) && slot.failed) scheduleNextAudio(); },3600);
     }
     return null;
+  }).finally(()=>{
+    if (track._syncTitle && nextAddresses.includes(slot)) scheduleNextAudio();
   });
 }
 function discardNextAudio() {
@@ -3361,7 +3368,10 @@ function prepareNextAddress() {
   }
   // Slow providers must not consume all foreground HTTP connections.
   // Completing a lookup (or handing it to the resolver) wakes this pump.
-  if (nextAddresses.filter(slot=>!slot.settled).length >= ADDRESS_CONCURRENCY) return;
+  // An ID-less sync row goes directly into catalogue validation. It
+  // still consumes a worker until its stream is ready, even without a URL.
+  if (nextAddresses.filter(slot=>!slot.settled ||
+      (slot.track._syncTitle && slot.resolution && !slot.stream && !slot.failed)).length >= ADDRESS_CONCURRENCY) return;
   for (const track of planned) {
     if (track.localUri || track.is_preview || nextAddresses.some(slot=>sameQueueRecording(track,slot.track)) ||
         deviceDownloadFor(track)) continue;
@@ -5524,6 +5534,10 @@ function buildLocalSyncPayload() {
 function applyMergedSync(merged, label) {
   // Preserve additions made while waiting for the desktop or web service.
   merged = E.mergeSyncData(buildLocalSyncPayload(), merged);
+  // Keep sync metadata intact for round trips and deduplication. The
+  // playback hint is local only and portableTrack strips it on export.
+  for (const p of merged.playlists) for (const row of p.tracks) row._syncTitle=true;
+  for (const row of merged.history) row._syncTitle=true;
   const updated={...store,playlists:merged.playlists,history:merged.history};
   if (!saveJSON('attune_mob_store_v1',updated)) throw Error('本机存储不足，原有歌单已保留');
   store=updated;
@@ -5543,8 +5557,8 @@ function applyMergedSync(merged, label) {
     const match=candidates[catalogueMatch(track,candidates)];
     if (!match) return;
     const replacement=E.preferIdentified(track,match);
-    if (replacement!==track) {
-      queue[index]={...replacement};
+    if (replacement!==track || !track._syncTitle) {
+      queue[index]={...replacement,_syncTitle:true};
       repaired.add(track);
     }
   });
@@ -5994,7 +6008,7 @@ async function resolveWithDesktop(track,options,primary) {
   if (!link || options.skipDesktop) return primary();
   const active=link.current===desktopRow(link,track);
   let timer,begin;
-  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active?0:550);});
+  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active && !track._syncTitle ? 0 : 550);});
   let originalError;
   const phone=primary().catch(err=>{originalError=err;begin();return null;});
   const desktop=headStart.then(()=>{
@@ -6005,10 +6019,10 @@ async function resolveWithDesktop(track,options,primary) {
   const deadline=new Promise(resolve=>{limit=setTimeout(()=>resolve(null),active?4200:3200);});
   const valid=s=>{if (!s) throw Error('暂无完整来源');return s;};
   try {
-    // For an explicit pull prefer the computer's version when it is already
-    // available, but do not wait out a slow desktop when the phone is ready.
+    // Synced rows always give the phone a head start, even on handoff.
+    // For other rows a live computer can still supply its exact recording.
     const local=Promise.race([desktop,deadline]);
-    if (active) {
+    if (active && !track._syncTitle) {
       const fast=await Promise.race([local,new Promise(done=>setTimeout(done,170))]);
       if (fast) return fast;
     }
@@ -6049,15 +6063,24 @@ async function pullDesktopPlayback() {
     linkDesktop(res.baseUrl,[tr],tr);
     // Reconnect to the same playlist if we have it. A single-song queue
     // would strand the listener as soon as the handoff finishes.
-    const match=t=>E.sameCatalogueRecording(t,tr);
     const source=[queue,...store.playlists.map(p=>p.tracks || [])].filter(list=>list.length>1);
-    const list=source.find(a=>a.some(t=>t.track_id===tr.track_id && match(t))) ||
-      source.find(a=>a.some(match)) || [tr];
-    let index=list.findIndex(t=>t.track_id===tr.track_id && match(t));
-    if (index<0) index=Math.max(0,list.findIndex(match));
+    const byID=t=>tr.track_id && t.track_id===tr.track_id &&
+      (E.sameCatalogueRecording(t,tr) || E.syncTitleHit(tr,t));
+    const match=t=>E.sameCatalogueRecording(t,tr);
+    // A corrected credit or clock shouldn't strand a listener in a
+    // one-song queue. Avoid guessing between namesakes or other editions.
+    const uniqueTitle=list=>{
+      const hits=list.filter(t=>t._syncTitle && E.syncTitleHit(tr,t));
+      return hits.length===1 ? hits[0] : null;
+    };
+    const list=source.find(a=>a.some(byID)) || source.find(a=>a.some(match)) ||
+      source.find(uniqueTitle) || [tr];
+    let index=list.findIndex(byID);
+    if (index<0) index=list.findIndex(match);
+    if (index<0) index=Math.max(0,list.indexOf(uniqueTitle(list)));
     const rows=list.slice();
     const prior=rows[index];
-    rows[index]=E.sameRecording(tr,prior) ? E.preferIdentified(tr,prior) : tr;
+    rows[index]={...(E.sameRecording(tr,prior) ? E.preferIdentified(tr,prior) : tr),_syncTitle:true};
     if (!$('#syncSubOverlay').hidden) closeSyncSubPage();
     if (!settings.hidden) closeSettingsOverlay();
     switchTab('player');
@@ -6170,70 +6193,106 @@ function openExternal(url) {
   else window.open(url, '_blank');
 }
 
+// The notice and About page share a single native download. Hide the
+// percentage when a mirror does not send a reliable Content-Length.
+function renderApkProgress(event = {}) {
+  if (!apkUpdating) return;
+  const stage = event.stage || 'connecting';
+  const downloaded = Math.max(0, Number(event.downloadedMb) || 0);
+  const total = Math.max(0, Number(event.totalMb) || 0);
+  let percent = null;
+  let title, detail;
+  switch (stage) {
+    case 'downloading':
+      percent = total ? Math.min(99, Math.max(0, Number(event.percent) || 0)) : null;
+      title = '正在下载 v' + latestUpdateVer;
+      detail = total ? percent + '% · ' + downloaded.toFixed(1) + ' / ' + total.toFixed(1) + ' MB'
+        : '已下载 ' + downloaded.toFixed(1) + ' MB';
+      break;
+    case 'verifying':
+      title = '正在验证安装包';
+      detail = '核对版本和签名';
+      break;
+    case 'permission':
+      title = '需要安装权限';
+      detail = '允许知音安装应用，返回后会自动继续';
+      break;
+    case 'ready':
+    case 'installer':
+      title = '安装包已验证';
+      detail = stage==='installer' ? '请在系统界面确认安装' : '正在检查安装权限';
+      percent = 100;
+      break;
+    default:
+      title = '正在连接下载站';
+      detail = event.mirrorIndex ? '切换至线路 ' + (event.mirrorIndex + 1) : '准备下载 v' + latestUpdateVer;
+  }
+  for (const id of ['#mobUpdateTitle','#mobUpdateStatus']) {
+    if ($(id).textContent!==title) $(id).textContent=title;
+  }
+  $('#mobUpdateDesc').textContent=$('#mobUpdateProgText').textContent=detail;
+  for (const bar of $$('.upd-prog-track')) {
+    if (percent===null) {
+      bar.removeAttribute('aria-valuenow');
+      bar.firstElementChild.style.removeProperty('transform');
+    } else {
+      bar.setAttribute('aria-valuenow',String(percent));
+      bar.firstElementChild.style.transform='scaleX('+(percent/100)+')';
+    }
+  }
+}
 if (Native && typeof Native.addListener === 'function') {
-  Native.addListener('apkDownloadProgress', (ev) => {
-    if (!apkUpdating) return;
-    const pct = Number(ev && ev.percent) || 0;
-    const dlMb = ev && ev.downloadedMb ? `${ev.downloadedMb}` : '';
-    const totMb = ev && ev.totalMb ? `/${ev.totalMb} MB` : (dlMb ? ' MB' : '');
-    const stage = (ev && ev.stage) || 'downloading';
-    if ($('#mobUpdateProgWrap')) $('#mobUpdateProgWrap').hidden = false;
-    if ($('#mobUpdateProgFill')) $('#mobUpdateProgFill').style.width = `${Math.max(3, Math.min(100, pct))}%`;
-    const label = stage === 'connecting'
-      ? `正在连接下载节点 ${((ev && ev.mirrorIndex) || 0) + 1}…`
-      : (stage === 'ready' ? '下载完成，正在调起系统安装器…' : `正在下载新版本 ${pct}%${dlMb ? `（${dlMb}${totMb}）` : ''}`);
-    if ($('#mobUpdateProgText')) $('#mobUpdateProgText').textContent = label;
-    if ($('#mobUpdateDesc')) $('#mobUpdateDesc').textContent = label;
-    if ($('#mobUpdateStatus')) $('#mobUpdateStatus').textContent = label;
-    if ($('#mobUpdateGoBtn')) $('#mobUpdateGoBtn').textContent = pct >= 100 ? '安装中' : `${pct}%`;
-    if ($('#mobInstallUpdateBtn')) $('#mobInstallUpdateBtn').textContent = pct >= 100 ? '安装中' : `${pct}%`;
-  });
+  Native.addListener('apkDownloadProgress', renderApkProgress);
 }
 
 async function startAndroidInAppUpdate() {
   if (apkUpdating) return;
   const urls = latestUpdateUrls.length ? latestUpdateUrls : (latestUpdateUrl ? [latestUpdateUrl] : []);
   if (!urls.length) { toast('未获取到更新地址'); return; }
-  const isAndroidNative = /android/i.test(navigator.userAgent || '') && Native && typeof Native.installApkUpdate === 'function';
-  if (!isAndroidNative) { openExternal(urls[0]); return; }
+  if (!/android/i.test(navigator.userAgent) || typeof Native?.installApkUpdate!=='function') {
+    openExternal(urls[0]);
+    return;
+  }
   apkUpdating = true;
   const requestedVersion = latestUpdateVer;
-  let failure = '';
-  $('#mobUpdateGoBtn').onclick = startAndroidInAppUpdate;
-  $('#mobUpdateBanner').hidden=false;
-  $('#mobUpdateTitle').textContent='正在更新至 v'+latestUpdateVer;
-  $('#mobUpdateDesc').textContent='正在准备安装包…';
-  if ($('#mobUpdateGoBtn')) { $('#mobUpdateGoBtn').disabled = true; $('#mobUpdateGoBtn').textContent = '下载中…'; }
-  if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = true; $('#mobInstallUpdateBtn').textContent = '下载中…'; }
-  if ($('#mobUpdateProgWrap')) $('#mobUpdateProgWrap').hidden = false;
-  toast('开始应用内下载新版安装包…');
+  const banner=$('#mobUpdateBanner'), go=$('#mobUpdateGoBtn'), install=$('#mobInstallUpdateBtn');
+  const check=$('#mobCheckUpdateBtn'), status=$('#mobUpdateStatus');
+  banner.hidden=go.disabled=false;
+  banner.setAttribute('data-busy','');
+  go.hidden=install.hidden=true;
+  check.disabled=true;
+  $('#mobBannerTrack').hidden=$('#mobUpdateProgWrap').hidden=false;
+  renderApkProgress();
+  let failure='', denied=false;
   try {
-    const res = await Native.installApkUpdate({ urls, version: requestedVersion });
-    if (res && res.ok) {
-      $('#mobUpdateStatus').textContent='已调起系统安装器';
-      toast('已调起系统安装器');
-    } else if (res && res.needInstallPermission) {
-      const msg = '请开启「允许安装未知应用」后返回再点一次「立即安装」';
-      if ($('#mobUpdateStatus')) $('#mobUpdateStatus').textContent = msg;
-      toast(msg);
+    // This call remains pending through Settings. Android rechecks permission
+    // and the cached APK before returning control to the system installer.
+    const res = await Native.installApkUpdate({urls, version:requestedVersion});
+    if (res?.ok) {
+      status.textContent='请在系统界面确认安装';
+    } else if (res?.needInstallPermission) {
+      denied=true;
+      status.textContent='尚未允许安装。点「允许安装」可重新打开系统设置';
+      toast('未获安装权限，可在「更新与关于」继续');
     } else {
-      failure = String(res?.error || '安装包下载失败，请稍后重试').slice(0, 80);
+      failure=String(res?.error || '安装包下载失败，请稍后重试').slice(0,80);
     }
   } catch {
-    failure = '暂时无法更新，请稍后重试';
+    failure='暂时无法更新，请稍后重试';
   } finally {
-    apkUpdating = false;
-    $('#mobUpdateBanner').hidden=!failure;
-    $('#mobUpdateProgWrap').hidden=true;
-    if ($('#mobUpdateGoBtn')) { $('#mobUpdateGoBtn').disabled = false; $('#mobUpdateGoBtn').textContent = '立即更新'; }
-    if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = false; $('#mobInstallUpdateBtn').textContent = failure ? '重试' : '立即安装'; }
+    apkUpdating=false;
+    banner.removeAttribute('data-busy');
+    $('#mobBannerTrack').hidden=$('#mobUpdateProgWrap').hidden=true;
+    check.disabled=install.hidden=false;
+    install.textContent=failure ? '重试' : denied ? '允许安装' : '重新打开安装器';
+    banner.hidden=!failure;
     if (failure) {
       $('#mobUpdateTitle').textContent='未能更新至 v'+requestedVersion;
-      $('#mobUpdateDesc').textContent=failure;
-      $('#mobUpdateStatus').textContent=failure;
-      $('#mobUpdateGoBtn').textContent='官方发布页';
-      $('#mobUpdateGoBtn').onclick=()=>{
-        $('#mobUpdateBanner').hidden=true;
+      $('#mobUpdateDesc').textContent=status.textContent=failure;
+      go.hidden=false;
+      go.textContent='官方发布页';
+      go.onclick=()=>{
+        banner.hidden=true;
         openExternal(AttuneUpdates.release(requestedVersion));
       };
     }
@@ -6245,7 +6304,7 @@ const mobileUpdates=AttuneUpdates.create({
   async probe() {
     await syncVersionBadges();
     const info=await E.checkAppUpdate(APP_VERSION);
-    if (!info?.ok || (info.hasUpdate && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.latestVersion))) return null;
+    if (apkUpdating || !info?.ok || (info.hasUpdate && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.latestVersion))) return null;
     const current=APP_VERSION, version=info.latestVersion;
     if (!info.hasUpdate || version!==latestUpdateVer) $('#mobUpdateBanner').hidden=true;
     const status=$('#mobUpdateStatus'), button=$('#mobInstallUpdateBtn');
@@ -6265,17 +6324,19 @@ const mobileUpdates=AttuneUpdates.create({
     button.textContent=android ? '安装 v'+version : '查看新版';
     return {
       current,version,notes:info.notes,
-      hint:android ? '下载后将打开系统安装器，由你确认安装。' :
-        '前往官方发布页查看更新说明。iOS 需使用已签名的应用安装。',
+      installLabel:android ? '下载并安装' : '查看发布页',
+      hint:android ? '下载并验证后自动打开系统安装器。首次更新可能需要允许知音安装应用。' :
+        '可查看官方更新说明。iPhone 和 iPad 需要已签名的 iOS 安装包。',
       install:startAndroidInAppUpdate,
     };
   },
 });
 async function checkMobileUpdates(manual=false) {
+  if (apkUpdating) return;
   const btn=$('#mobCheckUpdateBtn');
   if (manual) { btn.disabled=true; btn.textContent='检查中…'; }
   try { await mobileUpdates.check(manual); }
-  finally { if (manual) { btn.disabled=false; btn.textContent='检查更新'; } }
+  finally { if (manual) { btn.disabled=apkUpdating; btn.textContent='检查更新'; } }
 }
 mobileUpdates.start();
 $('#mobCheckUpdateBtn').onclick = () => checkMobileUpdates(true);

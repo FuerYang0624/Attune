@@ -12,16 +12,16 @@
       if (dialog.close) dialog.close();
       else dialog.removeAttribute('open');
     }
-    function present({version,current,notes,hint,install}) {
+    function present({version,current,notes,hint,install,installLabel='立即更新'}) {
       if (!dialog) {
         dialog=document.createElement('dialog');
         dialog.id='releasePrompt';
         dialog.setAttribute('aria-labelledby','releaseHeading');
         dialog.setAttribute('aria-describedby','releaseHint');
         dialog.innerHTML=`
-          <header><span aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></span>
-          <div><h2 id="releaseHeading"></h2><small></small></div>
-          <button type="button" data-later aria-label="稍后再说" title="稍后再说">×</button></header>
+          <header><span class="up-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></span>
+          <div><small></small><h2 id="releaseHeading" tabindex="-1" autofocus></h2></div>
+          <button type="button" data-later aria-label="稍后再说" title="稍后再说"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
           <p data-notes></p><p id="releaseHint"></p>
           <footer><button type="button" data-skip>跳过此版本</button>
           <button type="button" data-install>立即更新</button></footer>`;
@@ -30,9 +30,16 @@
         dialog.addEventListener('keydown', e=>e.stopPropagation());
       }
       const find = selector=>dialog.querySelector(selector);
-      find('h2').textContent='发现新版本 v'+version;
-      find('small').textContent='Attune · 知音　当前 v'+current;
-      find('[data-notes]').textContent=String(notes||'').trim().slice(0,420);
+      find('h2').textContent='知音 v'+version+' 可用';
+      find('small').textContent='当前版本 v'+current;
+      // A release body may start with a Markdown table of installer links.
+      // Preserve plain notes, never inject remote markup into the webview.
+      find('[data-notes]').textContent=String(notes||'').slice(0,420).split(/\r?\n/)
+        .filter(line=>!/^\s*(?:#|\||<|\[.*?\]\()/.test(line) && !line.includes('https://'))
+        .join('\n').replace(/\n{3,}/g,'\n\n').trim();
+      find('[data-install]').textContent=installLabel;
+      dialog.scrollTop=0;
+      find('[data-notes]').scrollTop=0;
       find('#releaseHint').textContent=hint;
       find('[data-skip]').onclick=()=>{
         skipped=version;
@@ -40,7 +47,7 @@
         close();
         notify('已跳过 v'+version+'，仍会提醒后续版本');
       };
-      find('[data-install]').onclick=()=>{ close(); install(); };
+      find('[data-install]').onclick=()=>{ if (dialog.open && !busy()) { close(); install(); } };
       if (!dialog.open) {
         if (dialog.showModal) dialog.showModal();
         else dialog.setAttribute('open','');
@@ -64,7 +71,7 @@
         if (!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.version)) throw new Error('Invalid release');
         try { skipped=localStorage.getItem(key)||skipped; } catch {}
         if (!manual && (skipped===info.version || shown.has(info.version))) return;
-        if (document.hidden) { deferred=true; return; }
+        if (!manual && document.hidden) { deferred=true; return; }
         present(info);
       }).catch(()=>{
         lastCheck=0;

@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.0.2**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 4.3.0**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -59,7 +59,7 @@ Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的
 In the update prompt, × dismisses the reminder for now. 跳过此版本 skips just this release. A manual check can still bring it back. If a check fails, retry later or visit [Releases](https://github.com/FuerYang0624/Attune/releases/latest).
 
 - Save your work before confirming an automatic update on macOS or Windows. The app restarts to finish installation.
-- On Linux, the updater extracts a fresh copy under `~/Downloads`. Quit the old app and run `Attune` from the new folder.
+- On Linux, the updater extracts a fresh copy under `~/Downloads`. The packaged app tries to launch the new copy. If it stays on the old version, quit it and run `Attune` from the new folder.
 - On Android, confirm the APK in the system installer. If you use the browser to access a desktop library, update the computer running Attune.
 
 ## Appearance and effects

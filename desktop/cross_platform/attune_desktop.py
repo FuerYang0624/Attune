@@ -70,6 +70,9 @@ def _pick_port(host, start):
     for port in (*candidates, 0):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
+                if sys.platform == "linux":
+                    # Match Werkzeug so closed connections in TIME_WAIT don't move the WebView origin.
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((host, port))
                 return probe.getsockname()[1]
             except OSError:
@@ -96,6 +99,15 @@ def _wait_for_health(port, timeout_sec):
 
 def _start_backend():
     from attune.server import run_server
+
+    if sys.platform == "linux":
+        # The updater checks that this process survives startup before exiting.
+        # Wait for that exact parent to release PORT and the persistent WebView profile.
+        parent = os.environ.pop("ATTUNE_LINUX_UPDATE_PARENT", None)
+        if parent:
+            deadline = time.monotonic() + 10
+            while str(os.getppid()) == parent and time.monotonic() < deadline:
+                time.sleep(0.1)
 
     host = os.environ.get("HOST") or "0.0.0.0"
     try:

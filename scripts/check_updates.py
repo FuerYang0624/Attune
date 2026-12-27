@@ -27,7 +27,7 @@ def check():
     base = 'https://github.com/FuerYang0624/Attune/releases/'
     with patch.object(server.requests, 'get', return_value=response):
         for platform, package in [('darwin', 'macOS-arm64.dmg'), ('linux', 'Linux-x86_64.tar.gz'), ('win32', 'Windows-x64.zip')]:
-            with patch.object(server, 'sys', SimpleNamespace(platform=platform)):
+            with patch.object(server, 'sys', SimpleNamespace(platform=platform, frozen=True)):
                 data = client.get('/api/check-update').get_json()
                 assert data['can_auto_install'] and data['has_update']
                 assert data['release_url'] == f'{base}tag/v{version}'
@@ -42,6 +42,12 @@ def check():
                     assert client.post(path, json={'version': version}, environ_overrides=remote).status_code == 403
                     assert client.post(path, json={'version': server.__version__}).status_code == 400
                     worker.assert_not_called()
+        with patch.object(server, 'sys', SimpleNamespace(platform='darwin', frozen=False)):
+            data = client.get('/api/check-update').get_json()
+            assert data['has_update'] and not data['can_auto_install']
+            with patch.object(server.threading, 'Thread') as worker:
+                assert client.post('/api/update/install', json={'version': version}).status_code == 400
+                worker.assert_not_called()
         manifest.update(version='87.0.1-beta', tag_name='v87.0.1', prerelease=True)
         assert not client.get('/api/check-update').get_json()['has_update']
     # The branch may advance before the Actions build publishes all binaries.

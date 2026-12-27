@@ -122,9 +122,19 @@ class UpdateTest {
             File file=ApkUpdater.fetch(ctx,"4.0.0",progress);
             assert requests==3 && ready==1 && file.length()==1048576;
             assert file.equals(ApkUpdater.fetch(ctx,"4.0.0",progress)) && requests==3 && ready==2;
+            // Return from unknown-source permission settings. Check package,
+            // installed version, and signer anew without another HTTP request.
+            assert file.equals(ApkUpdater.resumeVerified(ctx,"4.0.0",progress)) && ready==3;
+            installed.versionCode=40000;
+            try {ApkUpdater.resumeVerified(ctx,"4.0.0",progress);throw new AssertionError();} catch(IOException expected){}
+            installed.versionCode=30615;
             ctx.pm.candidate=info(new Signature());
+            try {ApkUpdater.resumeVerified(ctx,"4.0.0",progress);throw new AssertionError();} catch(IOException expected){}
+            assert ready==3 && requests==3;
             try {ApkUpdater.fetch(ctx,"4.0.0",progress);throw new AssertionError();} catch(IOException expected){}
-            assert !file.exists() && ready==2 && requests==6;
+            assert !file.exists() && ready==3 && requests==6;
+            try {ApkUpdater.resumeVerified(ctx,"4.0.0",progress);throw new AssertionError();} catch(IOException expected){}
+            assert ready==3 && requests==6;
             assert ctx.getCacheDir().list((dir,name)->name.endsWith(".apk")).length==0;
         }
         System.out.println("PASS APK update routes, signer/version gates, cache and fallback for API 22/28/34");

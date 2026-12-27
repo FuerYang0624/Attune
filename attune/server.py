@@ -12,7 +12,6 @@ import uuid
 import json
 import queue
 import random
-import shlex
 import shutil
 import socket
 import hashlib
@@ -3400,9 +3399,11 @@ def api_check_update():
         'latest_version': latest,
         'has_update': has_update,
         'can_auto_install': request.remote_addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1')
-                            and (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')),
+                            and ((plat == 'darwin' and getattr(sys, 'frozen', False))
+                                 or plat.startswith(('win', 'linux'))),
         'platform': plat,
         'release_url': release_url,
+        'auto_restart': bool(getattr(sys, 'frozen', False)),
         # Manual downloads launch directly. Installed and older clients still expect a ZIP.
         'download_url': direct_gh[:-4] + '.exe' if plat.startswith('win') and best_t >= (3, 6, 0) else dl_url,
         'download_urls': [direct_gh] if plat.startswith('win') else cand_urls,
@@ -3410,22 +3411,33 @@ def api_check_update():
     })
 
 
-_UPDATE_LOCK = threading.Lock()
-_UPDATE_JOB = {
-    'state': 'idle',
-    'progress': 0,
-    'version': '',
-    'message': '',
-}
+_UPDATE_LOCK = threading.RLock()
+_UPDATE_BYTES = dict(received_bytes=0, total_bytes=0, speed_bps=0, route_index=0, route_count=0)
+_UPDATE_JOB = dict(state='idle', phase='idle', progress=0, version='', message='', **_UPDATE_BYTES)
+_BUSY_UPDATE = ('downloading', 'installing', 'restarting')
 
 
-def _set_update_job(state, progress=0, message='', version=None):
+def _set_update_job(state, progress=0, message='', version=None, *, phase=None, **metrics):
     with _UPDATE_LOCK:
-        _UPDATE_JOB['state'] = state
-        _UPDATE_JOB['progress'] = int(max(0, min(100, progress)))
-        _UPDATE_JOB['message'] = message
         if version is not None:
-            _UPDATE_JOB['version'] = version
+            _UPDATE_JOB.update(_UPDATE_BYTES, version=version)
+        if state != 'downloading':
+            _UPDATE_JOB['speed_bps'] = 0
+        _UPDATE_JOB.update(state=state, progress=int(max(0, min(100, progress))),
+                           phase=phase or state, message=message, **metrics)
+
+
+def _update_error(exc):
+    # Surface actionable failures, never subprocess arguments, local paths or signed URLs.
+    if isinstance(exc, requests.RequestException):
+        return '暂时无法核对官方发布，请检查网络后重试'
+    if isinstance(exc, PermissionError):
+        return '应用所在目录不可写，请移至可写目录或手动安装'
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return '磁盘空间不足，请清理空间后重试'
+    if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+        return str(exc).splitlines()[0][:110] if str(exc) else '安装包校验失败'
+    return '暂时无法完成更新，请重试或手动安装'
 
 
 def _detect_macos_app_target():
@@ -3452,14 +3464,14 @@ def _install_macos_release(urls, version):
 
     target = Path(_detect_macos_app_target())
     target.parent.mkdir(parents=True, exist_ok=True)
-    _set_update_job('downloading', 3, f'正在核对 Attune v{version} 的官方发布信息…', version)
+    _set_update_job('downloading', 3, '正在核对官方发布…', version, phase='preparing')
     digest = signing.release_digest(version)
     with tempfile.TemporaryDirectory(prefix='attune-dmg-') as download:
         dmg = Path(download) / signing.DMG
         ok, error = _download_update_archive(urls, dmg, version, mac_digest=digest)
         if not ok:
             raise ValueError(f'自动下载失败（{error}）')
-        _set_update_job('installing', 83, '正在比对 GitHub 安装包摘要…')
+        _set_update_job('installing', 83, '正在校验安装包…', phase='verifying')
         signing.verify_download(dmg, digest)
         mount = Path(download) / 'mounted'
         mount.mkdir()
@@ -3468,7 +3480,7 @@ def _install_macos_release(urls, version):
         try:
             source = mount / 'Attune.app'
             signing.check_layout(source, version)
-            _set_update_job('installing', 89, '正在检查新版程序和签名…')
+            _set_update_job('installing', 89, '正在验证应用和后台服务签名…', phase='verifying')
             with tempfile.TemporaryDirectory(dir=target.parent, prefix='.attune-update-') as folder:
                 stage = Path(folder) / 'Attune.app'
                 subprocess.run(['/usr/bin/ditto', source, stage], capture_output=True,
@@ -3477,30 +3489,30 @@ def _install_macos_release(urls, version):
                 _set_update_job('installing', 97, '正在安装已验证的新版…')
                 signing.replace_app(stage, target)
         finally:
-            subprocess.run(['/usr/bin/hdiutil', 'detach', mount, '-quiet', '-force'],
-                           capture_output=True, timeout=30)
+            # A late detach must not turn a completed atomic swap into a failed update.
+            try:
+                subprocess.run(['/usr/bin/hdiutil', 'detach', mount, '-quiet', '-force'],
+                               capture_output=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired):
+                app.logger.warning('Could not unmount update image')
     return str(target)
 
 
 def _run_macos_self_update(urls, version):
     try:
-        target_app = _install_macos_release(urls, version)
-        _set_update_job('restarting', 100, f'Attune v{version} 安装完成，正在自动重启…')
-        # Relaunch updated Attune.app after allowing the UI poll to observe "restarting"
-        relaunch_cmd = (
-            f'sleep 1.2; pkill -x Attune 2>/dev/null || true; '
-            f'pkill -x Lyra 2>/dev/null || true; '
-            f'pkill -x attune-backend 2>/dev/null || true; sleep 0.7; '
-            f'open -n {shlex.quote(target_app)}'
-        )
-        subprocess.Popen(
-            ['/bin/bash', '-c', relaunch_cmd],
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as e:
-        _set_update_job('error', 0, f'更新过程出错：{str(e)[:90]}')
+        if not getattr(sys, 'frozen', False):
+            raise ValueError('源码运行时请使用官方安装包更新 Mac 应用')
+        parent = os.environ.get('ATTUNE_MAC_UPDATE_HOST')
+        _install_macos_release(urls, version)
+        if parent != str(os.getppid()):
+            _set_update_job('ready', 100, '新版已安装，请重新打开知音')
+            return
+        # Only the host that started this backend handles its exit code.
+        # Never terminate other copies or similarly named processes.
+        _set_update_job('restarting', 100, f'已安装 v{version}，正在重新打开知音')
+        threading.Timer(1.5, lambda: os._exit(42)).start()
+    except Exception as exc:
+        _set_update_job('error', 0, _update_error(exc))
 
 
 def _update_stream(url, probe=False):
@@ -3587,22 +3599,30 @@ def _download_update_archive(urls, dest_path, version, *, mac_digest=None):
     except ValueError as exc:
         return False, str(exc)
     if digest:
-        _set_update_job('downloading', 4, '正在测试下载线路…')
+        _set_update_job('downloading', 4, '正在选择下载线路…', phase='routing')
         _prioritize_update_route(routes)
     partial = Path(str(dest_path) + '.part')
     last_err = '下载通道不可达'
     for idx, url in enumerate(routes, 1):
         try:
-            _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx}/{len(routes)}）…')
+            route = dict(route_index=idx, route_count=len(routes))
+            _set_update_job('downloading', 5, '正在连接下载站点…' if idx == 1 else '正在尝试下一条线路…',
+                            phase='routing', received_bytes=0, total_bytes=0, speed_bps=0, **route)
             with _update_stream(url) as response:
                 if response.status_code != 200:
                     last_err = f'HTTP {response.status_code}'
                     continue
-                total = int(response.headers.get('Content-Length') or 0)
+                length = response.headers.get('Content-Length')
+                if length is not None and not re.fullmatch(r'[0-9]{1,10}', str(length).strip()):
+                    raise ValueError('更新线路返回了无效内容')
+                total = int(length or 0)
                 if 'text/' in response.headers.get('Content-Type', '').lower() or not 0 <= total <= 2**31:
                     raise ValueError('更新线路返回了无效内容')
-                got = 0
+                got = last_bytes = 0
+                last_sample = time.monotonic()
+                speed = 0
                 checksum = hashlib.sha256()
+                _set_update_job('downloading', 5, '正在下载安装包…', total_bytes=total, **route)
                 with partial.open('wb') as output:
                     for chunk in response.iter_content(chunk_size=131072):
                         if not chunk:
@@ -3612,12 +3632,20 @@ def _download_update_archive(urls, dest_path, version, *, mac_digest=None):
                         output.write(chunk)
                         checksum.update(chunk)
                         got += len(chunk)
-                        if total > 0:
-                            pct = 5 + min(75, int((got / total) * 75))
-                            _set_update_job('downloading', pct,
-                                f'正在下载 v{version} · {got / 1048576:.1f} / {total / 1048576:.1f} MB')
+                        now = time.monotonic()
+                        elapsed = now - last_sample
+                        if elapsed >= .2 or got == total:
+                            if elapsed >= .2:
+                                rate = (got - last_bytes) / elapsed
+                                speed = int(.65 * speed + .35 * rate if speed else rate)
+                                last_sample, last_bytes = now, got
+                            pct = 5 + min(75, int(got * 75 / total)) if total else 5
+                            _set_update_job('downloading', pct, '正在下载安装包…',
+                                            received_bytes=got, total_bytes=total, speed_bps=speed)
                 if got < 80000 or (total and total != got):
                     raise ValueError('安装包大小异常')
+                _set_update_job('installing', 81, '正在核对安装包…', phase='verifying',
+                                received_bytes=got, total_bytes=got)
                 if digest and checksum.hexdigest() != digest:
                     raise ValueError('更新包与 GitHub 官方摘要不符')
                 os.replace(partial, dest_path)
@@ -3659,7 +3687,7 @@ def _run_windows_self_update(urls, version):
         os.makedirs(parent, exist_ok=True)
         stage = tempfile.mkdtemp(prefix='Attune-Update-', dir=parent)
         archive = os.path.join(stage, 'update.zip')
-        _set_update_job('downloading', 3, f'正在下载 Windows 版 v{version}…', version)
+        _set_update_job('downloading', 3, '正在核对官方发布…', version, phase='preparing')
         ok, err = _download_update_archive(urls, archive, version)
         if not ok:
             _set_update_job('error', 0, f'自动下载失败（{err}），可手动下载 EXE')
@@ -3669,7 +3697,7 @@ def _run_windows_self_update(urls, version):
         os.remove(archive)
         if not frozen:
             os.startfile(stage)
-            _set_update_job('restarting', 100, f'已打开 v{version} 的下载目录，请运行 Attune.exe')
+            _set_update_job('ready', 100, f'已打开 v{version} 的下载目录，请运行 Attune.exe')
             stage = None
             return
 
@@ -3690,7 +3718,13 @@ for ($i=0; $i -lt 100; $i++) {
 if (Test-Path -LiteralPath $next) {
     Start-Process explorer.exe -ArgumentList ('/select,"' + $next + '"')
 } else {
-    Start-Process -FilePath $dest
+    try {
+        Start-Process -FilePath $dest
+    } catch {
+        [IO.File]::Replace(($next + '.bak'), $dest, $next)
+        Start-Process -FilePath $dest
+        exit 1
+    }
     [IO.File]::Delete($next + '.bak')
     [IO.Directory]::Delete([IO.Path]::GetDirectoryName($next), $false)
 }
@@ -3705,7 +3739,7 @@ if (Test-Path -LiteralPath $next) {
         _set_update_job('restarting', 100, f'Attune v{version} 已准备就绪，正在重启…')
         threading.Timer(1.3, lambda: os._exit(0)).start()
     except Exception as e:
-        _set_update_job('error', 0, f'Windows 自动更新出错：{str(e)[:90]}')
+        _set_update_job('error', 0, _update_error(e))
     finally:
         if stage:
             shutil.rmtree(stage, ignore_errors=True)
@@ -3714,7 +3748,7 @@ if (Test-Path -LiteralPath $next) {
 def _run_linux_self_update(urls, version):
     import tempfile, tarfile
     try:
-        _set_update_job('downloading', 3, f'正在连接高速镜像下载 Linux 版 v{version}…', version)
+        _set_update_job('downloading', 3, '正在核对官方发布…', version, phase='preparing')
         downloads = os.path.expanduser('~/Downloads')
         os.makedirs(downloads, exist_ok=True)
         # Unpack privately on the destination filesystem and keep all prior downloads.
@@ -3743,13 +3777,32 @@ def _run_linux_self_update(urls, version):
                 dl_dest = f'{base} ({suffix})'
                 suffix += 1
             os.rename(src, dl_dest)
+        if getattr(sys, 'frozen', False):
+            # Start a new self-contained bundle without overwriting a user's
+            # downloads directory or inheriting the old PyInstaller libraries.
+            env = {**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1',
+                   'ATTUNE_LINUX_UPDATE_PARENT': str(os.getpid())}
+            if 'LD_LIBRARY_PATH_ORIG' in env:
+                env['LD_LIBRARY_PATH'] = env['LD_LIBRARY_PATH_ORIG']
+            else:
+                env.pop('LD_LIBRARY_PATH', None)
+            try:
+                child = subprocess.Popen([os.path.join(dl_dest, 'Attune')], cwd=dl_dest, env=env,
+                                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                child.wait(timeout=1.2)
+            except subprocess.TimeoutExpired:
+                _set_update_job('restarting', 100, f'已安装 v{version}，正在打开新版知音')
+                threading.Timer(1.5, lambda: os._exit(0)).start()
+                return
+            except OSError:
+                pass
         try:
             subprocess.Popen(['xdg-open', dl_dest], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
         _set_update_job('ready', 100, f'已解压至 ~/Downloads/{os.path.basename(dl_dest)}，请从新目录启动 Attune')
     except Exception as e:
-        _set_update_job('error', 0, f'Linux 自动更新出错：{str(e)[:90]}')
+        _set_update_job('error', 0, _update_error(e))
 
 
 @app.route('/api/update/install', methods=['POST'])
@@ -3757,11 +3810,10 @@ def api_install_update():
     if request.remote_addr not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
         return jsonify({'ok': False, 'message': '请在运行知音的电脑上更新'}), 403
     plat = sys.platform
+    if plat == 'darwin' and not getattr(sys, 'frozen', False):
+        return jsonify({'ok': False, 'message': '源码运行时请使用官方安装包更新 Mac 应用'}), 400
     if not (plat == 'darwin' or plat.startswith('win') or plat.startswith('linux')):
         return jsonify({'ok': False, 'message': '当前系统请使用浏览器下载安装包覆盖安装'})
-    with _UPDATE_LOCK:
-        if _UPDATE_JOB['state'] in ('downloading', 'installing', 'restarting'):
-            return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         return jsonify({'ok': False, 'message': '请先检查更新'}), 400
@@ -3778,10 +3830,17 @@ def api_install_update():
     safe_urls = [u for u in urls if u in allowed] if isinstance(urls, list) and urls else allowed
     if not safe_urls:
         return jsonify({'ok': False, 'message': '无效的更新包地址'})
-    _set_update_job('downloading', 1, f'准备自动更新至 v{version}…', version)
     worker = _run_macos_self_update if plat == 'darwin' else (_run_windows_self_update if plat.startswith('win') else _run_linux_self_update)
-    threading.Thread(target=worker, args=(safe_urls, version), daemon=True).start()
-    return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
+    # Two windows may submit at once. Reserve one worker before releasing the lock.
+    with _UPDATE_LOCK:
+        if _UPDATE_JOB['state'] not in _BUSY_UPDATE:
+            _set_update_job('downloading', 1, '正在准备更新…', version, phase='preparing')
+            try:
+                threading.Thread(target=worker, args=(safe_urls, version), daemon=True).start()
+            except RuntimeError:
+                _set_update_job('error', 0, '更新未能启动，请重试')
+                return jsonify({'ok': False, 'message': _UPDATE_JOB['message']}), 503
+        return jsonify({'ok': True, 'job': dict(_UPDATE_JOB)})
 
 
 @app.route('/api/update/status')

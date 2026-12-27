@@ -1,22 +1,77 @@
-#releasePrompt {
-  box-sizing:border-box; width:min(412px,calc(100vw - 28px)); max-height:calc(100% - 32px);
-  position:fixed; inset:0; margin:auto; padding:22px; z-index:99999; overflow:auto;
-  color:var(--text); background:var(--surface-strong,var(--bg)); border:1px solid var(--line);
-  backdrop-filter:blur(30px); -webkit-backdrop-filter:blur(30px);
-  box-shadow:0 16px 72px #0004; border-radius:22px; text-align:left;
+/* Shared release sheet and the non-modal desktop installation indicator. */
+#releasePrompt,#updateBanner {
+  --update-bg:var(--surface-strong,var(--panel-base,var(--menu-bg)));
+  --update-ink:var(--on-accent,var(--btn-ink));
+  color:var(--text);box-sizing:border-box;text-align:left;
+  background:linear-gradient(125deg,var(--accent-soft),transparent 56%),var(--update-bg);
+  border:1px solid var(--line-2);border-radius:22px;
+  box-shadow:0 20px 70px -22px #0005,0 4px 16px -6px #0002,inset 0 1px #ffffff17;
+  font-variant-numeric:tabular-nums;
 }
-#releasePrompt:not([open]){display:none}
-#releasePrompt::backdrop{background:rgba(9,14,28,.52)}
-#releasePrompt header,#releasePrompt footer{display:flex;align-items:center;gap:12px}
-#releasePrompt header span{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
-#releasePrompt h2{font-size:17px;font-weight:650;line-height:1.4;margin:0 0 2px}
-#releasePrompt small,#releasePrompt #releaseHint{font-size:12px;color:var(--muted)}
-#releasePrompt p{font-size:14px;line-height:1.7;margin:16px 0;white-space:pre-line;overflow-wrap:anywhere}
-#releasePrompt p:empty{display:none}
-#releasePrompt button{background:none;color:inherit;min-height:42px;border-radius:13px;font:inherit;cursor:pointer}
-#releasePrompt [data-later]{margin-left:auto;font-size:24px;min-width:32px;color:var(--muted)}
-#releasePrompt footer{margin-top:20px;font-size:14px}
-#releasePrompt footer button{flex:1;font-weight:600;background:var(--accent-soft)}
-#releasePrompt footer [data-install]{background:var(--accent);color:var(--on-accent,#fff)}
-#releasePrompt button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#releasePrompt button:hover{filter:brightness(1.09)}
+#releasePrompt:not([open]),#updateBanner[hidden],#updateBanner [hidden],html.is-mini-player #updateBanner {display:none!important}
+:is(#releasePrompt,#updateBanner) .up-badge {
+  width:44px;height:44px;flex:none;display:grid;place-items:center;
+  color:var(--accent);background:var(--accent-soft);border-radius:15px;
+}
+:is(#releasePrompt,#updateBanner) :is(button,a):focus-visible {
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+:is(#releasePrompt,#updateBanner) :is(button,a):hover {filter:brightness(1.09)}
+#releasePrompt {
+  width:min(424px,calc(100vw - 28px));max-height:calc(100% - 34px);
+  max-height:calc(100dvh - max(36px,env(safe-area-inset-top)) - max(24px,env(safe-area-inset-bottom)));
+  position:fixed;inset:0;margin:auto;padding:clamp(16px,4.8vw,23px);
+  overflow:auto;overscroll-behavior:contain;z-index:99999;
+}
+#releasePrompt::backdrop {background:rgba(8,12,24,.46);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+#releasePrompt header,#releasePrompt footer {display:flex;align-items:center;gap:12px}
+#releasePrompt h2 {outline:none;font-size:18px;font-weight:650;line-height:1.4;margin:2px 0 0;overflow-wrap:anywhere}
+#releasePrompt small,#releasePrompt #releaseHint {font-size:12px;color:var(--muted);line-height:1.55}
+#releasePrompt p {font-size:14px;line-height:1.72;margin:17px 0;white-space:pre-line;overflow-wrap:anywhere}
+#releasePrompt [data-notes] {max-height:35vh;overflow-y:auto;scrollbar-width:thin}
+#releasePrompt p:empty {display:none}
+#releasePrompt button {background:none;color:inherit;min-height:44px;border-radius:13px;font:inherit;cursor:pointer}
+#releasePrompt [data-later],#updateBanner .up-head button {
+  display:grid;place-items:center;color:var(--muted);min-width:44px;margin-left:auto;
+}
+#releasePrompt [data-later] {margin-right:-10px}
+#releasePrompt [data-later] svg,#updateBanner .up-head svg {width:18px;height:18px}
+#releasePrompt [data-later]:hover,#updateBanner .up-head button:hover {background:var(--accent-soft);color:var(--text)}
+#releasePrompt footer {margin-top:20px;font-size:14px;gap:10px}
+#releasePrompt footer button {flex:1;font-weight:600;background:var(--surface-2,var(--line))}
+#releasePrompt footer [data-install] {flex:1.35;background:var(--accent);color:var(--update-ink)}
+#updateBanner {
+  position:fixed;right:14px;top:14px;z-index:110;
+  padding:12px 16px 14px;width:min(354px,calc(100vw - 28px));border-radius:18px;
+  max-height:calc(100vh - 70px);overflow:auto;font-size:13px;line-height:1.55;
+  -webkit-app-region:no-drag;
+}
+body.windows-frame #updateBanner {top:48px}
+#updateBanner .up-head,#updateBanner .up-message,#updateBanner .up-actions {display:flex;align-items:center;gap:10px}
+#updateBanner .up-head strong {flex:1;min-width:0;font-weight:620;font-size:14px;overflow-wrap:anywhere}
+#updateBanner .up-head button {min-width:32px;min-height:32px;border-radius:11px;margin-right:-6px}
+#updateBanner .up-badge {width:32px;height:32px;border-radius:11px}
+#updateBanner[data-phase=error] .up-badge {color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+#updateBanner [data-symbol] {display:none}
+#updateBanner:is([data-phase=preparing],[data-phase=routing],[data-phase=downloading],[data-phase=reconnecting]) [data-symbol=get],
+#updateBanner:is([data-phase=verifying],[data-phase=installing]) [data-symbol=verify],
+#updateBanner:is([data-phase=restarting],[data-phase=ready]) [data-symbol=done],
+#updateBanner[data-phase=error] [data-symbol=warn] {display:block}
+#updateBanner.is-folded {width:fit-content;padding:5px 12px 5px 6px;border-radius:16px}
+#updateFoldBtn[aria-expanded=false] svg {transform:rotate(180deg)}
+#updatePercent {font-weight:650;font-size:14px;color:var(--accent)}
+#updateProgress {height:6px;overflow:hidden;border-radius:10px;background:var(--line-2);margin-top:12px}
+#updateProgress i {display:block;height:100%;transform-origin:left;border-radius:inherit;background:var(--accent)}
+#updateProgress:not([aria-valuenow]) i {width:35%;margin-left:32.5%}
+#updateBanner .up-message {justify-content:space-between;font-size:12px;color:var(--muted);margin-top:9px;overflow-wrap:anywhere}
+#updateSpeed {flex-shrink:0}
+#updateBanner .up-actions {margin-top:14px;justify-content:flex-end}
+#updateBanner .up-actions a {font-weight:560;text-decoration:none;color:var(--accent);padding:6px}
+#updateBanner .up-actions button {padding:7px 16px;font-size:13px;border-radius:11px}
+@media (prefers-reduced-motion:no-preference) {
+  #releasePrompt[open],#updateBanner:not([hidden]) {animation:release-open .18s cubic-bezier(.2,.76,.22,1)}
+  #updateProgress[aria-valuenow] i {transition:transform .42s linear}
+  #updateProgress:not([aria-valuenow]) i {animation:update-sweep 1.35s ease-in-out infinite alternate}
+  @keyframes release-open {from {opacity:0;transform:translateY(-5px) scale(.98)}}
+  @keyframes update-sweep {from {transform:translateX(-90%)} to {transform:translateX(90%)}}
+}

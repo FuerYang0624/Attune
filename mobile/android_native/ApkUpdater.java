@@ -83,6 +83,17 @@ final class ApkUpdater {
     // Serialize writes even if the WebView reloads while a download is in progress.
     @SuppressWarnings("deprecation")
     static synchronized File fetch(Context ctx, String version, Progress progress) throws Exception {
+        return prepare(ctx, version, progress, false);
+    }
+
+    // Settings may leave the app suspended. Re-read the installed version,
+    // archive and signers on return. No network on this continuation.
+    static synchronized File resumeVerified(Context ctx, String version, Progress progress) throws Exception {
+        return prepare(ctx, version, progress, true);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static File prepare(Context ctx, String version, Progress progress, boolean cachedOnly) throws Exception {
         String[] candidates = sources(version);
         PackageManager pm = ctx.getPackageManager();
         int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
@@ -95,7 +106,9 @@ final class ApkUpdater {
         // Private storage also prevents another app replacing the verified file on legacy Android.
         File apk = new File(ctx.getCacheDir(), "Attune-Update-" + version + ".apk");
         int idx = 0;
+        if (apk.isFile()) progress.emit(100, apk.length() / (double) MIB, apk.length() / (double) MIB, idx, "verifying");
         if (!valid(apk, pm, flags, installed, version)) {
+            if (cachedOnly) throw new IOException("安装包已失效，请重新更新");
             if (apk.exists() && !apk.delete()) throw new IOException("无法清理失效的安装包");
             File tmp = File.createTempFile("attune-update-", ".part.apk", ctx.getCacheDir());
             boolean rejected = false;
@@ -107,6 +120,7 @@ final class ApkUpdater {
                     } catch (IOException unavailable) {
                         continue;
                     }
+                    progress.emit(100, tmp.length() / (double) MIB, tmp.length() / (double) MIB, idx, "verifying");
                     if (!valid(tmp, pm, flags, installed, version)) {
                         rejected = true;
                         continue;
@@ -157,7 +171,8 @@ final class ApkUpdater {
                     }
                     out.write(buf, 0, 4);
                     long got = 4;
-                    int lastPct = 0, n;
+                    int lastPct = -2, n;
+                    long lastUpdate = 0;
                     while ((n = in.read(buf)) != -1) {
                         got += n;
                         if (got > MAX_SIZE || (length >= 0 && got > length)) throw new IOException("安装包过大");
@@ -166,9 +181,11 @@ final class ApkUpdater {
                             throw new IOException("下载线路过慢");
                         }
                         out.write(buf, 0, n);
-                        int pct = (int) (length > 0 ? Math.min(99, got * 100 / length) : Math.min(95, 5 + got / 131072));
-                        if (pct - lastPct >= 2) {
+                        int pct = length > 0 ? (int) Math.min(99, got * 100 / length) : 0;
+                        long now = System.nanoTime();
+                        if (pct - lastPct >= 2 || now - lastUpdate >= 250_000_000L) {
                             lastPct = pct;
+                            lastUpdate = now;
                             progress.emit(pct, got / (double) MIB, Math.max(0, length) / (double) MIB, idx, "downloading");
                         }
                     }
