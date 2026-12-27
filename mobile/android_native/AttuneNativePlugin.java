@@ -783,15 +783,16 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
 
     @PluginMethod
     public void audioPrefixStatus(PluginCall call) {
-        // Local snapshot only. A missing ticket must never fall through to
-        // probeAudioUrl(), which may create a real network connection.
+        // A missing ticket never starts a network request. Only an explicit
+        // resume after connectivity returns can restart an interrupted fill.
         if (!(getBridge().getWebViewClient() instanceof AttuneAudioClient)) {
             call.resolve();
             return;
         }
         AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-        AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""),
-                call.getString("url", ""));
+        String id = call.getString("ticket", ""), url = call.getString("url", "");
+        AudioPrefixCache.Prefix p = call.getBoolean("resume", false)
+                ? client.prefixes.resume(id, url) : client.prefixes.find(id, url);
         call.resolve(cacheStatus(p));
     }
 
@@ -799,7 +800,7 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
     public void discardAudioPrefix(PluginCall call) {
         if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            client.prefixes.discard(call.getString("ticket", ""));
+            client.prefixes.discard(call.getString("ticket", ""), call.getBoolean("keepComplete", false));
         }
         call.resolve();
     }

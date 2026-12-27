@@ -92,12 +92,13 @@ async function mobile() {
   check(qIdx===0 && paused && requests.length===3,'no repeated recovery loop');
   duration=30;
   await playAt(0,true);
-  check(src==='' && !currentStream && requests.length===5 && qIdx===0,'short clips rejected once then stop');
+  check(src==='' && !currentStream && requests.length===6 && qIdx===0 &&
+    requests.at(-1).excludeUrls.join()==='uri-4,uri-5','three distinct short clips rejected without replaying any URL');
   duration=180;
   const play=a.play;
   a.play=()=>new Promise(()=>{});
   await playAt(0,true);
-  check(!mediaOperation && !currentStream && qIdx===0 && requests.length===7,'hung play promise bounded');
+  check(!mediaOperation && !currentStream && qIdx===0 && requests.length===8 && reconnectSong && !advanceTimer,'hung play promise bounded without a skip');
   a.play=play;
   await playAt(0,true);
   time=duration;ended=true;

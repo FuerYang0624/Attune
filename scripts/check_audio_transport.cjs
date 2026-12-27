@@ -153,7 +153,10 @@ async function checkDirectDesktop(browser) {
       !$('#npPlayQualBtn').classList.contains('is-hires')));
     console.log('PASS actual route overrides stale 24-bit probe');
 
+    // Exhaust both same-recording sources with no other row to advance to.
+    await page.evaluate(()=>{queue.length=1; repeatMode='off';});
     await start('fail');
+    await page.waitForFunction(()=>!$('#playbackNotice').hidden,null,{timeout:3500});
     await page.evaluate(() => {
       check(!mediaOperation && !currentStream && audioDirect.paused && qIdx === 0, 'bounded same-track failure');
       check(testAudio.routes.at(-1).includes('alternate'), 'alternate attempted for same recording');

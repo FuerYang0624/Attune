@@ -27,6 +27,8 @@ public class AudioPrefixTest {
     static final CountDownLatch resume = new CountDownLatch(1);
     static final CountDownLatch slowStarted = new CountDownLatch(1), releaseSlow = new CountDownLatch(1);
     static final CountDownLatch allStarted = new CountDownLatch(3), releaseAll = new CountDownLatch(1);
+    static final CountDownLatch headerRead = new CountDownLatch(1), releaseHeader = new CountDownLatch(1);
+    static volatile boolean networkGap;
     static String base;
     static final File dir = new File(System.getProperty("java.io.tmpdir"), "attune-audio");
     static volatile boolean offline;
@@ -99,6 +101,115 @@ public class AudioPrefixTest {
         requests.clear();
     }
 
+    static void checkRecovery() throws Exception {
+        // A slow active socket must not block the next selected song's
+        // writer, and a complete codec header must start the decoder.
+        String initial = client.register(base+"slowHeader",false,null);
+        assert headerRead.await(2,TimeUnit.SECONDS);
+        verify(get(initial,"bytes=0-4095").data,0,4095);
+        assert requests.size()==1 : "cold decoder duplicated the writer: " + requests;
+        String next = client.register(base+"relay?handoff=1",false,null);
+        String ticket = client.ticket(next);
+        await(ticket,"relay?handoff=1",bytes.length);
+        releaseHeader.countDown();
+        idle(1);
+        AudioPrefixCache.Prefix relay = cache.find(ticket,base+"relay?handoff=1");
+        assert relay.complete() && relay.fresh();
+        assert relay.until-System.nanoTime() <= TimeUnit.SECONDS.toNanos(50);
+        int count = requests.size();
+        offline=true;
+        verify(get(next,"bytes=0-").data,0,bytes.length-1);
+        assert requests.size()==count;
+        offline=false;
+        client.register(base+"private",false,null);
+        idle(1);
+        cache.discard(ticket);
+
+        for (String path : List.of("expired","oldAge","duplicate","badAge","pragma","retryLater",
+                "multipleNoStore","multipleNoCache","multipleMaxAge")) {
+            count=requests.size();
+            cache.warm(path,base+path);
+            idle(0);
+            assert cache.find(path,base+path)==null && requests.size()==count+1 : path;
+        }
+
+        // Exhaust automatic reconnects. Status checks are local. One
+        // explicit route-restored signal should resume the same entity once.
+        networkGap=true;
+        String cold=client.register(base+"beforeHeader",false,null);
+        String coldId=client.ticket(cold);
+        for (int i=0;i<300 && requests.stream().filter(k->k.startsWith("beforeHeader:")).count()<3;i++) Thread.sleep(10);
+        assert requests.stream().filter(k->k.startsWith("beforeHeader:")).count()==3;
+        assert cache.awaitStart(coldId,base+"beforeHeader")==null;
+        count=requests.size();
+        networkGap=false;
+        for (int i=0;i<20;i++) cache.resume(coldId,base+"beforeHeader");
+        await(coldId,"beforeHeader",bytes.length);
+        assert requests.size()==count+2;
+        cache.discard(coldId,true);
+        client.register(base+"private",false,null);
+        idle(1);
+        cache.discard(coldId);
+        networkGap=true;
+        cache.warm("gap",base+"gap");
+        await("gap",limit);
+        idle(1);
+        var partial=cache.find("gap",base+"gap");
+        assert partial.finished && !partial.complete();
+        long expiry=partial.until;
+        count=requests.size();
+        for (int i=0; i<10; i++) assert cache.find("gap",base+"gap")==partial;
+        assert cache.resume("gap",base+"bad")==null;
+        assert requests.size()==count;
+        networkGap=false;
+        for (int i=0; i<20; i++) cache.resume("gap",base+"gap");
+        await("gap",bytes.length);
+        idle(1);
+        assert requests.size()==count+1 && partial.until<=expiry;
+        assert requests.get(count).equals("gap:bytes="+limit+"-"+(bytes.length-1));
+        verify(partial.open(0,partial.total-1),0,bytes.length-1);
+        cache.discard("gap");
+        cache.warm("privateTail",base+"privateTail");
+        await("privateTail",limit);
+        idle(1);
+        count=requests.size();
+        cache.resume("privateTail",base+"privateTail");
+        assert requests.size()==count && cache.find("privateTail",base+"privateTail").finished;
+        cache.discard("privateTail",true);
+        idle(0);
+
+        // Rebuilding a queue keeps only complete, opted-in entries, without
+        // sacrificing the active window. Expired or reclaimed files fail closed.
+        for (int n=0; n<6; n++) {
+            String id="retain"+n;
+            cache.warm(id,base+id);
+            await(id,bytes.length);
+            cache.discard(id,true);
+        }
+        idle(5);
+        assert cache.find("retain0",base+"retain0")==null;
+        var reclaimed=cache.find("retain1",base+"retain1");
+        assert reclaimed.file.delete();
+        assert cache.find("retain1",base+"retain1")==null;
+        for (int i=0;i<7;i++) cache.warm("window"+i,base+"window"+i);
+        for (int i=0;i<7;i++) await("window"+i,bytes.length);
+        idle(11);
+        count=requests.size();
+        offline=true;
+        String replay=client.register(base+"retain3",false,"retain3",true);
+        verify(get(replay,"bytes=0-").data,0,bytes.length-1);
+        assert requests.size()==count;
+        offline=false;
+        client.register(base+"private",false,null);
+        for (int i=0;i<7;i++) {
+            cache.discard("window"+i);
+            cache.discard("retain"+i);
+        }
+        idle(0);
+        requests.clear();
+        System.out.println("PASS 4 KiB cold decoder, stalled-current replacement, relay freshness, queue gap, capped validated resume and OS eviction");
+    }
+
     static void checkShutdown() throws Exception {
         List<Integer> ready = new CopyOnWriteArrayList<>();
         cache.warm("holdA",base+"holdA",p -> ready.add(p==null ? 0 : p.size));
@@ -166,6 +277,13 @@ public class AudioPrefixTest {
                 String[] pair = header.substring(6).split("-",-1);
                 int start = Integer.parseInt(pair[0]);
                 int end = pair[1].isEmpty()?bytes.length-1:Integer.parseInt(pair[1]);
+                if (networkGap && (path.equals("beforeHeader") || (path.equals("gap") && start>0))) {
+                    exchange.sendResponseHeaders(503,-1); return;
+                }
+                if (path.equals("retryLater")) {
+                    exchange.getResponseHeaders().set("Retry-After","120");
+                    exchange.sendResponseHeaders(503,-1); return;
+                }
                 if (path.equals("strict") && end-start>=262144) { exchange.sendResponseHeaders(416,-1); return; }
                 if (path.endsWith("capped")) end=Math.min(end,start+98301);
                 int count = end-start+1;
@@ -182,6 +300,27 @@ public class AudioPrefixTest {
                 }
                 if (path.equals("private") || path.startsWith("cold") || path.startsWith("weakCold") ||
                         (path.equals("privateTail") && start>0)) h.set("Cache-Control","private, no-store");
+                if (path.equals("relay")) {
+                    h.add("Cache-Control","private");
+                    h.add("Cache-Control","max-age=60");
+                    h.set("Age","10");
+                    if (start>0 && !"\"fixture\"".equals(exchange.getRequestHeaders().getFirst("If-Range"))) {
+                        exchange.sendResponseHeaders(412,-1); return;
+                    }
+                }
+                if (path.startsWith("multiple")) {
+                    h.add("Cache-Control", path.equals("multipleNoStore") ? "No-Store" :
+                            path.equals("multipleNoCache") ? "NO-CACHE" : "max-age=0");
+                    h.add("Cache-Control","private, max-age=600");
+                }
+                if (path.equals("expired")) h.set("Expires","0");
+                if (path.equals("badAge")) h.set("Cache-Control","private, max-age=100invalid");
+                if (path.equals("duplicate")) h.set("Cache-Control","private, max-age=100, max-age=0");
+                if (path.equals("pragma")) h.set("Pragma","public, no-cache");
+                if (path.equals("oldAge")) {
+                    h.set("Cache-Control","private, max-age=60");
+                    h.set("Age","100");
+                }
                 if (path.equals("short")) h.set("Cache-Control","max-age=1");
                 if (path.equals("stale")) h.set("Cache-Control","max-age=0");
                 if (path.equals("bad")) h.set("Content-Range","bytes 42-55/"+bytes.length);
@@ -207,6 +346,12 @@ public class AudioPrefixTest {
                 if (path.equals("weakColdCorruptdrop") && start>1234) {
                     out.write(29^bytes[start++]); count--;
                 }
+                if (path.equals("slowHeader") && start==0) {
+                    out.write(bytes,0,4096); out.flush();
+                    headerRead.countDown();
+                    try { releaseHeader.await(7,TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                    return;
+                }
                 if (path.equals("partial") && start==0) {
                     out.write(bytes,0,65536); out.flush();
                     try { resume.await(3,TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
@@ -224,6 +369,7 @@ public class AudioPrefixTest {
             dir.mkdirs();
             File orphan = new File(dir,"stream-abandoned.tmp");
             assert orphan.createNewFile();
+            checkRecovery();
             checkParallel();
             assert !orphan.exists() : "orphan from previous process survived";
             cache.warm("redirect",base+"redirect");
@@ -273,7 +419,7 @@ public class AudioPrefixTest {
             List<Integer> ready = new CopyOnWriteArrayList<>();
             cache.warm("partial",base+"partial",p -> ready.add(p.size));
             await("partial",65536);
-            assert ready.equals(List.of(32768)) : "notify exactly once on earliest valid bytes";
+            assert ready.equals(List.of(4096)) : "notify exactly once on earliest valid bytes";
             route=client.register(base+"partial",false,"partial");
             cache.discard("partial"); // JS relinquishes the ticket to the player.
             assert get(route,"bytes=0-1023").data.readAllBytes().length==1024;
@@ -285,7 +431,7 @@ public class AudioPrefixTest {
             assert requests.stream().filter(r->r.startsWith("partial:")).count()==3 : "reader duplicated writer";
             cache.warm("small",base+"small",p -> ready.add(p.size));
             await("small",89022);
-            assert ready.equals(List.of(32768,32768)) : "first chunk notification";
+            assert ready.equals(List.of(4096,4096)) : "first chunk notification";
             route=client.register(base+"small",false,"small");
             verify(get(route,null).data,0,89021);
             for (String key : List.of("capped","weakcapped","strict","whole")) {
@@ -340,7 +486,7 @@ public class AudioPrefixTest {
             assert dir.listFiles().length==0 : "cache files left after shutdown";
             System.out.println("PASS parallel queue, foreground priority, slow first connection, cancellation, expiry, cleanup, partial hit, redirects and cache policy");
         } finally {
-            resume.countDown(); releaseSlow.countDown(); releaseAll.countDown();
+            releaseHeader.countDown(); resume.countDown(); releaseSlow.countDown(); releaseAll.countDown();
             cache.close(); server.stop(0); handlers.shutdownNow();
         }
     }

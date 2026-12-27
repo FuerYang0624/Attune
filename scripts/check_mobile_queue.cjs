@@ -137,7 +137,7 @@ async function player() {
   ended=true;seconds=duration=90;
   a.dispatchEvent(new Event('ended'));
   await flush();
-  check(qIdx===at && !currentStream && !$('#playbackNotice').hidden && calls.length===5,'short end retries once without advancing');
+  check(qIdx===at && !currentStream && $('#playbackNotice').hidden && advanceTimer && calls.length===5,'short end retries first and schedules a quiet skip only once the replacement also fails');
   check(calls.at(-1)[1].excludeIds[0]===queue[at].id,'do not repeat clipped source');
   duration=200; shuffleOn=false;
   await playAt(2,true);

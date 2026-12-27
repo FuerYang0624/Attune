@@ -196,11 +196,24 @@ async function interrupted() {
   mode='network';
   await playAt(0);
   await until(()=>calls.length===2 && !advanceTimer,'network guard');
-  check(qIdx===1 && paused,'two consecutive network failures stop automatic advance');
+  check(qIdx===0 && paused && reconnectSong && calls.every(c=>c.id===rows[0].id),
+    'connection failure retries the same song instead of walking the queue');
+  pauseListening();
+  check(!reconnectSong,'pause cancels scheduled reconnect');
+  shuffleOn=true;
+  await playAt(0,true,38);
+  const draw=upcomingTracks().map(t=>t.id).join();
+  check($('#playbackNotice').hidden && !advanceTimer,'no transient error or skip during automatic retry');
+  mode='ok';
+  await until(()=>!paused && !mediaOperation,'network recovery without a route event');
+  check(qIdx===0 && seconds===38 && calls.length===4 && !reconnectSong,'keep the requested song and progress');
+  check(draw===upcomingTracks().map(t=>t.id).join(),'same-song retry preserves shuffle and warm order');
+  shuffleOn=false;
+  calls.length=0;
   online=false;
   await playAt(0);
   await wait(75);
-  check(calls.length===2 && !advanceTimer && qIdx===0,'offline keeps queue position');
+  check(!calls.length && !advanceTimer && qIdx===0,'offline keeps queue position');
   online=true;
   mode='one';
   await playAt(0);

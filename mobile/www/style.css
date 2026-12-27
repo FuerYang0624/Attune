@@ -209,25 +209,28 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   touch-action: none;
 }
 .sp-stage-card > * { flex-shrink: 0; min-width: 0; }
-/* Reserve one compact action line below the artwork only on failure. */
+/* If playback stops, the disabled scrubber lends its space to recovery.
+   The record, two lyric lines and controls stay exactly where they were. */
 #playbackNotice:not([hidden]) {
-  display:flex;align-items:center;justify-content:center;gap:6px;
-  width:100%;min-width:0;padding:4px 0 0;
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;
+  gap:4px;letter-spacing:normal;
 }
+#playbackNotice:not([hidden]) ~ :is(input,span) {visibility:hidden}
 #playbackNotice strong {
-  min-width:0;overflow-wrap:anywhere;font-size:12px;line-height:1.45;
-  font-weight:470;color:var(--muted);text-align:left;
+  margin-right:auto;min-width:0;font-size:12.5px;line-height:1.45;font-weight:480;
+  text-align:left;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;
+  -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
 }
 #playbackNotice button {
   flex:none;min-width:44px;min-height:44px;color:var(--accent);font-size:13px;
-  border-radius:10px;font-weight:610;touch-action:manipulation;
+  font-weight:610;touch-action:manipulation;border-radius:12px;
 }
 #playbackNotice button:active {background:var(--accent-soft)}
-#playbackNotice #playbackSource {color:var(--text);font-weight:500}
+#playbackNotice #playbackSource {color:var(--text);font-weight:530}
 #playbackTest { flex-shrink:0; min-height:44px; }
 .sp-cover-wrap {
   position:relative;flex:1;min-height:0;display:grid;place-items:center;
-  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
 }
 .sp-cover-box {
   height: 100%; max-width: 100%; max-height: min(480px, 100vw - 2 * var(--gutter));
@@ -803,19 +806,19 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 }
 .fl-lrc-scroll::-webkit-scrollbar { display: none; }
 .np-lrc-line {
-  padding: 13px 2px; text-align: left; overflow-wrap: anywhere;
-  font-size: var(--lrc-size, 20px); font-weight: 600; line-height: 1.42;
-  color: var(--muted); opacity: .74;
-  transition: transform 0.24s ease, color 0.24s ease;
+  padding-block:clamp(10px,1.55vh,16px);padding-inline:2px 5%;text-align:left;overflow-wrap:anywhere;text-wrap:balance;
+  font-size:var(--lrc-size,22px);font-weight:550;line-height:1.5;
+  color:var(--muted);transform-origin:left center;
+  transition:transform .22s ease-out,color .22s ease-out;
 }
 .np-lrc-line .sub {
-  display: block; font-size: 0.78em; font-weight: 500; margin-top: 3px; opacity: 0.82;
+  display: block; font-size: 0.78em; font-weight:450;margin-top:4px;
 }
 .np-lrc-line.active {
-  color: var(--text); opacity: 1; font-size: calc(var(--lrc-size, 22px) + 3px); font-weight: 700;
+  color:var(--text);transform:scale(1.04);
 }
 .np-lrc-line.active .ml-txt {
-  background: linear-gradient(90deg, var(--text) var(--k-pct, 100%), var(--accent) var(--k-pct, 100%));
+  background:linear-gradient(90deg, var(--accent) var(--k-pct,100%),var(--text) var(--k-pct,100%));
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
 
@@ -824,9 +827,8 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   padding-top: 14px; border-top: 1px solid var(--line); flex-shrink: 0;
 }
 .fl-desk-pill {
-  padding: 6px 13px; border-radius: 999px;
-  background: var(--surface-2); color: var(--text);
-  font-size: 12.5px; font-weight: 600;
+  min-height:38px;padding:6px 13px;border-radius:999px;white-space:nowrap;
+  background:var(--surface-2);color:var(--text);font-size:12.5px;font-weight:550;
 }
 
 .fl-bot-icons { display: flex; align-items: center; gap: 12px; }
@@ -878,13 +880,15 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 
 .np-cmt-composer { padding-top: 8px; flex-shrink: 0; }
 .np-cmt-inp-wrap {
-  display: flex; align-items: center; gap: 8px; height: 42px;
-  padding: 0 6px 0 14px; border-radius: 999px;
+  display: flex; align-items: center; gap: 8px; height:48px;
+  padding:0 5px 0 16px;border-radius:24px;
   background: var(--surface-2); border: 1px solid var(--line);
 }
-.np-cmt-inp-wrap input { flex: 1; background: none; border: none; outline: none; min-width: 0; color: var(--text); font-size: 13.5px; }
+.np-cmt-inp-wrap input { flex: 1; background: none; border: none; outline: none; min-width: 0; color:var(--text);font-size:16px; }
+.np-cmt-inp-wrap input::placeholder {color:var(--muted);opacity:1;font-size:14px}
+.np-cmt-inp-wrap:focus-within {border-color:var(--accent)}
 .np-cmt-send {
-  width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--on-accent);
+  width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--on-accent);
   display: grid; place-items: center; flex-shrink: 0;
 }
 
@@ -1351,7 +1355,8 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   .mine-tabs .soda-subtab { font-size: 14px; }
   .mine-avatar { width: 36px; height: 36px; }
   .mine-sync-chip { padding-inline: 8px; }
-  .fl-bot-icons { gap: 5px; }
+  .fl-bot-icons {gap:4px}
+  #flDeskLrcBtn {padding-inline:9px}
   .fl-top { gap: 6px; }
   .fo-inner { padding-inline: 12px; }
   .search-res-bar, .qr-top, .qr-bot-btns { gap: 4px; }
@@ -1695,7 +1700,7 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
   position:absolute;top:calc(var(--safe-t) + 10px);left:10px;height:44px;width:44px;
 }
 #npCmtReload {right:10px;left:auto}
-#npCmtReload {background:none;border:0;padding:0;width:54px;color:var(--muted);font-size:13px}
+#npCmtReload {width:44px;color:var(--text)}
 @media(max-width:374px) {
   .fo-inner .listen-pages {gap:0}
   .fo-inner .listen-pages button {min-width:40px}
@@ -1707,14 +1712,18 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
 #npCmtList {gap:0;overscroll-behavior:contain}
 #fullCommentsOverlay #npCmtList .m-cmt {padding:7px 2px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
 #npCmtList .m-cmt-top {margin-bottom:0}
-#npCmtList .m-cmt-av-txt {position:relative;flex:none}
+#npCmtList .m-cmt-av-txt {position:relative;flex:none;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:550}
+#npCmtList .m-cmt-av-txt,#npCmtList .m-cmt-av-txt img {width:30px;height:30px}
+#npCmtList .m-cmt-user {font-size:13.5px;font-weight:570}
+#npCmtList .m-cmt-body {font-size:15px;line-height:1.7}
+#npCmtList .m-cmt-plat {font-size:11px}
+#npCmtList .m-cmt-reply {margin-left:38px;background:none;border-radius:0;border-left:2px solid var(--line-2);line-height:1.55;font-size:13px;padding:1px 0 1px 10px}
 #npCmtList .m-cmt-av-txt img {position:absolute;inset:0}
-#npCmtList .m-cmt:not(.is-mine) .m-cmt-body {padding-left:33px}
-#npCmtList .m-cmt-reply {margin-left:33px}
+#npCmtList .m-cmt:not(.is-mine) .m-cmt-body {padding-left:38px}
 #npCmtList .m-cmt-like-btn {margin-inline-end:-6px}
 #npCmtPlats {padding:8px 0;scrollbar-width:none}
 #npCmtPlats button {min-height:36px;background:transparent;color:var(--muted);font-weight:500}
-#npCmtPlats button.active {background:var(--surface-2);color:var(--text);font-weight:650}
+#npCmtPlats button.active {background:var(--accent-soft);color:var(--accent);font-weight:630}
 #queueSheet .queue-panel {max-width:620px;margin:auto;backdrop-filter:none;background:var(--bg)}
 #queueList {overscroll-behavior:contain}
 #queueList [data-queue-slot] {flex:none;height:62px}
@@ -1788,7 +1797,7 @@ body[data-active-tab=player] #tabbar .stb-side {font-size:12px;color:var(--muted
 #discoveryPicks small {font-size:12px;color:var(--muted);margin-top:3px}
 #viewDiscover #discoverSecTabs {gap:clamp(18px,6vw,32px)}
 #discoverSecTabs button {font-size:18px}
-#viewDiscover #searchForm {margin-top:6px;height:44px;border-radius:14px}
+#viewDiscover #searchForm {margin-top:6px;height:44px;border-radius:22px;padding-inline-start:14px}
 #viewDiscover .discover-head {margin-bottom:6px}
 #chartList .t-tag:not(.ll) {display:none}
 #viewDiscover #chartList .t-cov {border-radius:9px}
@@ -1828,54 +1837,125 @@ body[data-active-tab=player] #tabbar .stb-side {font-size:12px;color:var(--muted
 #connectionResult strong { font-weight:500; font-variant-numeric:tabular-nums; }
 #connectionResult small { display:block; margin-bottom:0; }
 
-/* Porcelain daylight. Paint the sheen once behind the artwork. Sticky
-   headers and scrolling lists stay opaque on both Android and iOS. */
+/* Keep system-bar colours and custom palettes intact. Only the phone's
+   default white and black use the copper and champagne control colours. */
 html[data-theme=light][data-phone-color=mono] body {
-  --text:#271f1d; --muted:#70635f; --accent:#984b30; --love:#c63c43;
-  --panel:#fffaf6; --surface:#f9f5f2; --surface-strong:#fff;
-  --surface-2:#f6f2ef; --accent-soft:#fbe9e0;
-  --line:#f0e9e5; --line-2:#e5d9d3;
+  --text:#271f1d;--muted:#695f5b;--accent:#91472d;--love:#bd3440;
+  --panel:#fffaf6;--surface:#f9f5f2;--surface-strong:#fff;
+  --surface-2:#f6f2ef;--accent-soft:#fbe9e0;--line:#f0e9e5;--line-2:#ddd0c9;
 }
+html[data-theme=dark][data-phone-color=mono] body {
+  --text:#faf6f2;--muted:#b9b1ab;--accent:#f2c49b;--on-accent:#26170e;
+  --panel:#191818;--surface:#1c1a19;--surface-strong:#22201e;
+  --surface-2:#252220;--accent-soft:#37281f;--line:#2c2927;--line-2:#534e4b;
+}
+html[data-theme=light] {
+  --play-start:#ffe8cb;--play-end:#55230a;
+  --album-shadow:0 14px 23px -12px #4c211b44,0 3px 7px #33180618;
+}
+html[data-theme=dark] {
+  --play-start:#fff9ea;--play-end:#c0804d;
+  --album-shadow:0 14px 24px -8px #000c,0 0 0 1px #ffffff1c;
+}
+html[data-theme=light] .phone-swatches [data-color-choice=mono] i {background:#91472d}
+html[data-theme=dark] .phone-swatches [data-color-choice=mono] i {background:#f2c49b}
+
+/* A single static reflection around the record, never a blurred page layer. */
 html[data-theme=light][data-phone-color=mono] body #viewPlayer {
-  background:radial-gradient(ellipse 84% 44% at 90% 34%,#ffe8cf 0%,transparent 86%),
-    radial-gradient(ellipse 74% 43% at 2% 38%,#f9dedc 0%,transparent 85%),var(--bg);
+  background:radial-gradient(ellipse 84% 44% at 90% 34%,#ffe8cf,transparent 86%),
+    radial-gradient(ellipse 74% 43% at 2% 38%,#f9dedc,transparent 85%),var(--bg);
 }
-html[data-theme=light] body #recordDeck #npArtBox {
-  box-shadow:0 14px 23px -12px #4c211b44,0 3px 7px #33180618;
+html[data-theme=dark] #viewPlayer {
+  background:radial-gradient(ellipse 80% 46% at 50% 35%,var(--accent-soft),transparent 94%),var(--bg);
 }
-html[data-theme=light] .inlay {color:var(--accent)}
-html[data-theme=light] .inlay:not([stroke=none]) {stroke:currentColor}
-html[data-theme=light] :is(#tabbar .stb-side.active,#npCurTime,.mine-tool-btn .sf) {color:var(--accent)}
-html[data-theme=light] :is(.listen-pages [aria-current=page],#discoverSecTabs button.active,.mine-tabs .active)::after {
-  background:linear-gradient(100deg,var(--accent),color-mix(in srgb,var(--accent) 60%,#f6be7c));
+html[data-theme=dark][data-phone-color=mono] #viewPlayer {
+  background:radial-gradient(ellipse 83% 45% at 90% 31%,#543623,transparent 87%),
+    radial-gradient(ellipse 68% 46% at 5% 37%,#392f32,transparent 85%),var(--bg);
 }
-html[data-theme=light] body[data-active-tab=player] #tabbar .stb-play-ring {
-  background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 75%,#ffe3bd),var(--accent) 58%,color-mix(in srgb,var(--accent) 79%,#421600));
-  box-shadow:0 7px 14px -6px color-mix(in srgb,var(--accent) 56%,transparent),inset 0 1px #ffffff45;
+html[data-theme] body #recordDeck #npArtBox {box-shadow:var(--album-shadow)}
+html[data-theme] #recordDeck[data-art=cover] #npArtBox::before {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1px #ffffff32;
 }
-html[data-theme=light] #npSeek::-webkit-slider-runnable-track {
-  background:linear-gradient(to right,var(--accent) var(--progress),var(--line-2) var(--progress));
+.inlay {color:var(--accent)}
+.inlay:not([stroke=none]) {stroke:currentColor}
+#tabbar .stb-side.active,#npCurTime,.mine-tool-btn .sf,
+.listen-pages [aria-current=page],#discoverSecTabs button.active {color:var(--accent)}
+:is(.listen-pages [aria-current=page],#discoverSecTabs button.active,.mine-tabs .active)::after {
+  background:linear-gradient(100deg,var(--accent),color-mix(in srgb,var(--accent) 65%,#dc9a5c));
 }
-html[data-theme=light] #npSeek::-webkit-slider-thumb {background:var(--accent)}
-html[data-theme=light] #npSeek::-moz-range-progress,html[data-theme=light] #npSeek::-moz-range-thumb {background:var(--accent)}
-html[data-theme=light] #viewDiscover #searchForm {border-radius:22px;padding-inline-start:14px}
-html[data-theme=light] #viewDiscover .search-submit {color:var(--accent)}
-html[data-theme=light] #chartRefreshBtn {color:var(--accent);font-weight:560}
-html[data-theme=light] #discoveryPicks svg {background:#21141299;box-shadow:inset 0 0 0 1px #fff5}
-html[data-theme=light] #chartList .t-ibtn .sf {width:19px;height:19px;stroke-width:1.7}
-html[data-theme=light] #viewLibrary .mine-hero {
+html[data-theme] body[data-active-tab=player] #tabbar .stb-play-ring {
+  background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 75%,var(--play-start)),var(--accent) 58%,color-mix(in srgb,var(--accent) 79%,var(--play-end)));
+  box-shadow:0 7px 14px -7px color-mix(in srgb,var(--accent) 44%,transparent),inset 0 1px #ffffff45;
+}
+#npSeek::-webkit-slider-runnable-track {background:linear-gradient(to right,var(--accent) var(--progress),var(--line-2) var(--progress))}
+#npSeek::-webkit-slider-thumb {background:var(--accent)}
+#npSeek::-moz-range-progress,#npSeek::-moz-range-thumb {background:var(--accent)}
+#viewDiscover .search-submit,#chartRefreshBtn {color:var(--accent)}
+#chartRefreshBtn {font-weight:560}
+#discoveryPicks svg {background:#21141299;box-shadow:inset 0 0 0 1px #fff5}
+#chartList .t-ibtn .sf {width:19px;height:19px;stroke-width:1.7}
+#viewLibrary .mine-hero {
   background:linear-gradient(112deg,var(--accent-soft),var(--panel));
   border-color:var(--line);box-shadow:0 8px 17px -12px #50221838;
 }
-html[data-theme=light] #viewLibrary .mine-mosaic {
+#viewLibrary .mine-mosaic {
   opacity:.54;
   -webkit-mask-image:linear-gradient(235deg,#000,transparent 64%);
   mask-image:linear-gradient(235deg,#000,transparent 64%);
 }
-html[data-theme=light] .mine-hero .mine-profile-row {background:var(--panel);border-color:#ffffff80}
-html[data-theme=light] .mine-top-icons .top-circle-btn {border:none;box-shadow:0 2px 7px #5729180d}
-html[data-theme=light] #settingsIndex .sf {color:var(--text);stroke-width:1.75}
-html[data-theme=light] #settingsIndex h3 {color:var(--accent);font-weight:600}
-html[data-theme=light] #settingsIndex button::after {opacity:.6}
-html[data-theme=light] #settingsOverlay .tone-tabs [aria-pressed=true] {background:var(--bg);color:var(--accent)}
-html[data-theme=light] .phone-swatches [data-color-choice=mono] i {background:#984b30}
+.mine-hero .mine-profile-row {background:var(--panel)}
+.mine-top-icons .top-circle-btn {border:none;box-shadow:0 2px 7px #5729180d}
+html[data-theme=dark] body:not([data-active-tab=player]) #tabbar {border-top:1px solid var(--line);background:var(--bg)}
+#viewDiscover .t-row:active,#viewLibrary .soda-pl-row:active {background:var(--surface-2)}
+#settingsOverlay #settingsIndex .sf {width:24px;height:24px;color:var(--text);stroke-width:1.7}
+#settingsOverlay #settingsIndex h3 {color:var(--accent);font-weight:600}
+#settingsOverlay #settingsIndex button::after {opacity:.68}
+#settingsOverlay .tone-tabs [aria-pressed=true] {background:var(--bg);color:var(--accent)}
+#settingsOverlay #settingsIndex button:active {opacity:1;color:var(--accent)}
+#settingsOverlay :is(button,summary):focus-visible,
+:is(.full-overlay,.tab-view) :is(button,[role=button]):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+
+/* Keep the reading surface still while each line or reply takes focus. */
+.full-overlay .fo-inner {padding-inline:max(var(--gutter),var(--native-side,0px))}
+.full-overlay :is(.fl-top,.fc-top) {gap:10px;min-height:48px}
+.full-overlay .fl-song-chip {gap:10px}
+.full-overlay #flCoverImg {border-radius:10px;box-shadow:0 3px 7px -3px #0003}
+.full-overlay :is(.fl-song-txt,.fc-head-txt) strong {font-size:16px;font-weight:620}
+.full-overlay :is(.fl-song-txt,.fc-head-txt) small {font-size:12.5px}
+.full-overlay .fo-icon-btn {width:40px;height:40px}
+.full-overlay .fo-icon-btn .sf {width:21px;height:21px;stroke-width:1.75}
+.full-overlay .fo-icon-btn.fav.on .sf {stroke:var(--love);fill:var(--love)}
+.full-overlay .fo-icon-btn:active,.full-overlay .fl-tools-strip button:active {background:var(--accent-soft)}
+#flToolsBtn {margin-left:-5px}
+#npLrcScroll {padding-inline:0;margin-top:4px}
+#npLrcScroll .np-lrc-line:active {color:var(--accent)}
+#npCmtList .review-heart[aria-pressed=true] > svg {color:var(--love)}
+@media (max-width:359px) {
+  .full-overlay .fo-inner {padding-inline:max(12px,var(--native-side,0px))}
+  .full-overlay .fl-bot-icons {gap:2px}
+  .full-overlay .fl-bot-icons button {width:36px}
+}
+@media (max-height:480px) {
+  .full-overlay :is(.fl-top,.fc-top) {min-height:38px}
+  .full-overlay .np-cmt-inp-wrap {height:40px}
+  .full-overlay .np-cmt-send {width:32px;height:32px}
+}
+@media (prefers-contrast:more) {
+  html[data-theme] body {--muted:var(--text);--line:var(--line-2)}
+  html[data-theme] body #viewPlayer {background:var(--bg)}
+  #npLrcScroll {-webkit-mask:none;mask:none}
+  #npLrcScroll .np-lrc-line.active .ml-txt,#npLiveLrc .sp-l1 {background:none;-webkit-text-fill-color:currentColor;color:var(--accent)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes enter-section {from {opacity:.68;transform:translateY(5px)} to {opacity:1;transform:none}}
+  @keyframes enter-control {from {transform:scale(.82)} to {transform:none}}
+  .tab-view.active,#settingsOverlay .spg-body > :not([hidden]),#syncSubOverlay .spg-body,
+  #flToolsStrip:not([hidden]) {animation:enter-section .18s cubic-bezier(.2,.75,.3,1)}
+  :is(#stbDiscover,#stbMine).active .sf,#npPlayBtn > svg {animation:enter-control .17s ease-out}
+  :is(.sp-top-ico,.fo-icon-btn,.np-cmt-send,.fl-mini-play,.mine-tool-btn,.t-ibtn,.top-circle-btn,.mine-sync-chip,#settingsIndex .sf) {
+    transition:transform .14s ease-out,color .14s ease-out;
+  }
+  :is(.sp-top-ico,.fo-icon-btn,.np-cmt-send,.fl-mini-play,.mine-tool-btn,.t-ibtn,.top-circle-btn,.mine-sync-chip):active,
+  #settingsIndex button:active .sf {transform:scale(.93)}
+}

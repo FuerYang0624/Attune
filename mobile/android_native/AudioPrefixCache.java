@@ -1,5 +1,6 @@
 package io.github.fueryang0624.attune;
 
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -7,7 +8,9 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -29,14 +32,19 @@ final class AudioPrefixCache {
     private static final long FREE_RESERVE = 128L * 1024 * 1024;
     private static final long TTL_MS = TimeUnit.HOURS.toMillis(2);
     private static final int WINDOW = 7; // current + five upcoming + one rollback
+    // A queue rebuild may temporarily remove successfully validated entries.
+    // Keep a small, separate set without evicting a current/next download.
+    private static final int HISTORY = 5;
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern AGE = Pattern.compile("(?:^|,)\\s*max-age\\s*=\\s*\"?(\\d+)");
+    private static final Pattern AGE = Pattern.compile("max-age\\s*=\\s*(?:\"([0-9]{1,12})\"|([0-9]{1,12}))");
     private final File directory;
     private final LinkedHashMap<String, Slot> slots = new LinkedHashMap<>();
     private Slot playing;
     private final ScheduledThreadPoolExecutor worker = lane("FirstRange", 3);
     private final ScheduledThreadPoolExecutor fills = lane("Fill", 2);
-    private final ScheduledThreadPoolExecutor priority = lane("Playing", 1);
+    // A cancelled HttpURLConnection can remain blocked in read() on a
+    // disappearing route despite Thread.interrupt(). Let its successor start.
+    private final ScheduledThreadPoolExecutor priority = lane("Playing", 2);
 
     private static ScheduledThreadPoolExecutor lane(String name, int count) {
         ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(count, r -> {
@@ -73,8 +81,8 @@ final class AudioPrefixCache {
         final String id, source;
         Ready onReady;
         Future<?> task, expiry;
-        int generation;
-        boolean running;
+        int generation, retries;
+        boolean running, retired, keepComplete, interrupted;
         volatile boolean cancelled;
         volatile Prefix ready;
         Slot(String id, String url, Ready callback) { this.id = id; source = url; onReady = callback; }
@@ -109,10 +117,18 @@ final class AudioPrefixCache {
 
     private void put(Slot slot) {
         slots.put(slot.id, slot);
-        if (slots.size() <= WINDOW) return;
-        java.util.Iterator<Slot> order = slots.values().iterator();
-        Slot oldest = order.next();
-        remove(oldest == playing ? order.next() : oldest);
+        trim(false);
+    }
+
+    private void trim(boolean retired) {
+        int count = 0;
+        Slot oldest = null;
+        for (Slot s : slots.values()) {
+            if (s.retired != retired) continue;
+            count++;
+            if (oldest == null && s != playing) oldest = s;
+        }
+        if (oldest != null && count > (retired ? HISTORY : WINDOW)) remove(oldest);
     }
 
     // Transferring ownership to a decoder must not stop an in-flight writer.
@@ -123,44 +139,67 @@ final class AudioPrefixCache {
         if (next != null && !next.matches(source)) next = null;
         if (cacheOnly && (next == null || next.ready == null || !next.ready.complete()))
             throw new IOException("Track not fully buffered");
-        if (playing != null && playing != next && (playing.ready == null || !playing.ready.complete()))
-            remove(playing);
+        Slot previous = playing;
+        if (previous != null && previous != next && (previous.ready == null || !previous.ready.complete()))
+            remove(previous);
         if (next == null) next = new Slot(UUID.randomUUID().toString(), source, null);
         playing = next;
+        next.retired = false;
         slots.remove(next.id);
+        if (previous != null && previous != next && !previous.cancelled && previous.keepComplete)
+            discard(previous.id, true);
         put(next);
-        if (!next.running && (next.ready == null || !next.ready.complete())) {
+        if (!next.running && (next.ready == null ||
+                (!next.ready.complete() && (!next.ready.finished || next.interrupted)))) {
             if (next.task != null) next.task.cancel(false);
             if (next.expiry != null) next.expiry.cancel(false);
             if (next.ready != null) next.ready.finished = false;
+            next.interrupted = false;
             schedule(next);
         }
         return next.id;
     }
 
-    private void schedule(Slot slot) {
+    // Retry only short-lived transport failures. Do not keep trying an
+    // expired URL, a rejected range or an inconsistent representation.
+    private static boolean interrupted(Throwable problem) {
+        for (Throwable t = problem; t != null; t = t.getCause()) {
+            if (t instanceof java.net.SocketException || t instanceof java.net.SocketTimeoutException ||
+                    t instanceof java.net.UnknownHostException || t instanceof EOFException) return true;
+        }
+        return false;
+    }
+
+    private void schedule(Slot slot) { schedule(slot, 0); }
+
+    private void schedule(Slot slot, int delayMs) {
         ScheduledThreadPoolExecutor pool = slot == playing ? priority : slot.ready == null ? worker : fills;
         int generation = ++slot.generation;
-        slot.task = pool.submit(() -> {
+        slot.task = pool.schedule(() -> {
             synchronized (this) {
                 if (slot.cancelled || slot.generation != generation) return;
                 slot.running = true;
             }
-            boolean more = false;
+            boolean more = false, retry = false;
             try { more = fetch(slot); }
-            catch (IOException | RuntimeException ignored) {
-                // Keep a valid partial cache. Normal playback may still
-                // recover the tail through a fresh validated range request.
+            catch (IOException | RuntimeException failure) {
+                retry = interrupted(failure);
             } finally {
                 synchronized (this) {
                     slot.running = false;
                     if (!slot.cancelled) {
+                        slot.interrupted = retry;
                         if (more) schedule(slot);
-                        else finish(slot);
+                        else if (retry && slot.retries < 2 && (slot.ready == null || slot.ready.fresh())) {
+                            slot.interrupted = false;
+                            // Release the worker and retry from the last published
+                            // byte, with a matching validator or verified overlap.
+                            schedule(slot, ++slot.retries == 1 ? 180 : 750);
+                        } else finish(slot);
                     }
                 }
             }
-        });
+        }, delayMs, TimeUnit.MILLISECONDS);
     }
 
     private void finish(Slot slot) {
@@ -168,6 +207,10 @@ final class AudioPrefixCache {
         Prefix p = slot.ready;
         if (p != null) p.finish();
         notifyAll();
+        // A network switch before byte 4096 can leave the foreground
+        // decoder playing via a direct connection. Retain only the *active*
+        // interrupted request so a later route-restored signal can refill.
+        if (p == null && slot == playing && slot.interrupted && slot.retries < 4) return;
         if (p == null || !p.fresh()) { remove(slot); return; }
         slot.expiry = worker.schedule(() -> {
             synchronized (AudioPrefixCache.this) {
@@ -176,10 +219,20 @@ final class AudioPrefixCache {
         }, p.until - System.nanoTime(), TimeUnit.NANOSECONDS);
     }
 
-    synchronized void discard(String id) {
+    void discard(String id) { discard(id, false); }
+
+    synchronized void discard(String id, boolean keepComplete) {
         Slot slot = slots.get(id);
         // JS releases its warmup ticket as soon as playback takes over.
-        if (slot != null && slot != playing) remove(slot);
+        if (slot == null) return;
+        if (slot == playing) {
+            slot.keepComplete = keepComplete;
+            return;
+        }
+        if (keepComplete && slot.ready != null && slot.ready.fresh() && slot.ready.complete()) {
+            slot.retired = true;
+            trim(true);
+        } else remove(slot);
     }
 
     private void remove(Slot slot) {
@@ -204,7 +257,29 @@ final class AudioPrefixCache {
 
     synchronized Prefix find(String id, String url) {
         Slot slot = slots.get(id);
-        return slot != null && slot.matches(url) ? slot.ready : null;
+        if (slot == null || !slot.matches(url)) return null;
+        Prefix p = slot.ready;
+        if (p != null && p.size > p.file.length()) {
+            remove(slot); // OS storage pressure can reclaim files in cacheDir.
+            return null;
+        }
+        return p;
+    }
+
+    // Network recovery is explicit. Ordinary status reads and cache-only
+    // playback never touch the network or grant a fresh lifetime.
+    synchronized Prefix resume(String id, String url) {
+        Prefix p = find(id, url);
+        Slot slot = slots.get(id);
+        if (slot == null || !slot.matches(url) || !slot.interrupted || slot.running || slot.retries >= 4)
+            return p;
+        if (p == null ? slot != playing : !p.finished || p.complete()) return p;
+        if (slot.expiry != null) slot.expiry.cancel(false);
+        slot.interrupted = false;
+        slot.retries++;
+        if (p != null) p.finished = false;
+        schedule(slot);
+        return p;
     }
 
     // Wait only for the first validated chunk on a cold route, never for a
@@ -215,6 +290,7 @@ final class AudioPrefixCache {
             Slot slot = slots.get(id);
             if (slot == null || !slot.matches(url)) return null;
             if (slot.ready != null) return slot.ready;
+            if (slot.interrupted) return null;
             long left = stop - System.nanoTime();
             if (left <= 0) return null;
             try { TimeUnit.NANOSECONDS.timedWait(this, left); }
@@ -223,13 +299,46 @@ final class AudioPrefixCache {
     }
 
     private static long lifetime(HttpURLConnection c) {
-        String policy = String.valueOf(c.getHeaderField("Cache-Control")).toLowerCase(Locale.ROOT);
+        // getHeaderField returns only the last occurrence. A later max-age
+        // must never mask an earlier no-store, no-cache or conflicting TTL.
+        StringBuilder directives = new StringBuilder();
+        for (Map.Entry<String, List<String>> field : c.getHeaderFields().entrySet()) {
+            if (!"Cache-Control".equalsIgnoreCase(field.getKey())) continue;
+            for (String value : field.getValue()) directives.append(value).append(',');
+        }
+        String policy = directives.toString().toLowerCase(Locale.ROOT);
         if (policy.contains("no-store") || policy.contains("no-cache") ||
-                "no-cache".equalsIgnoreCase(c.getHeaderField("Pragma"))) return 0;
-        Matcher age = AGE.matcher(policy);
-        if (age.find()) return 1000 * Math.min(TTL_MS / 1000, Long.parseLong(age.group(1)) - c.getHeaderFieldInt("Age",0));
-        long expires = c.getExpiration();
-        return expires > 0 ? Math.min(TTL_MS, expires - System.currentTimeMillis()) : TTL_MS;
+                String.valueOf(c.getHeaderField("Pragma")).toLowerCase(Locale.ROOT).contains("no-cache")) return 0;
+        String rawAge = c.getHeaderField("Age");
+        if (rawAge != null && !rawAge.trim().matches("[0-9]{1,12}")) return 0;
+        long now = System.currentTimeMillis(), date = c.getDate();
+        long age = rawAge == null ? 0 : Long.parseLong(rawAge.trim()) * 1000;
+        if (date > 0) age = Math.max(age, (now - date) / 1000 * 1000);
+        long ttl = TTL_MS;
+        boolean maxAge = false;
+        for (String directive : policy.split(",")) {
+            String text = directive.trim();
+            if (!text.startsWith("max-age")) continue;
+            Matcher match = AGE.matcher(text);
+            if (maxAge || !match.matches()) return 0;
+            maxAge = true;
+            long seconds = Long.parseLong(match.group(1) == null ? match.group(2) : match.group(1));
+            ttl = Math.min(ttl, seconds * 1000 - age);
+        }
+        if (c.getHeaderField("Expires") != null) {
+            long expires = c.getExpiration();
+            if (expires <= now) return 0;
+            ttl = Math.min(ttl, expires - now);
+            ttl = Math.min(ttl, expires - (date > 0 ? date : now) - age);
+        }
+        return ttl;
+    }
+
+    private static void checkTransport(HttpURLConnection c) throws IOException {
+        int code = c.getResponseCode();
+        if ((code == 408 || code == 502 || code == 503 || code == 504) &&
+                c.getHeaderField("Retry-After") == null)
+            throw new java.net.SocketException("Temporary upstream failure");
     }
 
     private static long checkRange(HttpURLConnection c, long start, long end) throws IOException {
@@ -291,6 +400,7 @@ final class AudioPrefixCache {
                 c.disconnect();
                 c = AttuneAudioClient.connect(slot.source, "bytes=0-" + (SMALL_RANGE-1), true, null, true);
             }
+            checkTransport(c);
             InitialRange range = initialRange(c);
             long ttl = lifetime(c);
             if (ttl <= 0 || range == null || slot.cancelled ||
@@ -321,7 +431,10 @@ final class AudioPrefixCache {
             while (!slot.cancelled && written < target && p.fresh()) {
                 if (written % (4 * 1024 * 1024) == 0 && directory.getUsableSpace() < FREE_RESERVE)
                     throw new IOException("Insufficient cache space");
-                int size = (int)Math.min(buffer.length, target - written);
+                // The decoder probe only needs 4 KiB. Waiting for 32 KiB on
+                // a slow first connection triggers a second GET in WebView.
+                int block = written == 0 ? p.bytes.length : buffer.length - written % buffer.length;
+                int size = (int)Math.min(block, target - written);
                 for (int filled = 0; filled < size;) {
                     int n = input.read(buffer, filled, size - filled);
                     if (n <= 0 || slot.cancelled || !p.fresh()) return;
@@ -498,6 +611,7 @@ final class AudioPrefixCache {
                 long requested = prefix.smallRange ? Math.min(end, start+SMALL_RANGE-1) : end;
                 connection = AttuneAudioClient.connect(prefix.url, "bytes=" + start + "-" + requested,
                         false, prefix.validator, true);
+                if (writing) checkTransport(connection);
                 Matcher range = RANGE.matcher(String.valueOf(connection.getHeaderField("Content-Range")));
                 if (!range.matches()) throw new IOException("Missing media range");
                 segmentEnd = Long.parseLong(range.group(2));
@@ -516,7 +630,7 @@ final class AudioPrefixCache {
                     byte[] received = new byte[overlap.length];
                     for (int i = 0; i < overlap.length;) {
                         int n = in.read(received, i, overlap.length-i);
-                        if (n <= 0) throw new IOException("Short media overlap");
+                        if (n <= 0) throw new EOFException("Short media overlap");
                         for (int j=i; j<i+n; j++) if (overlap[j] != received[j])
                             throw new IOException("Media overlap changed");
                         i += n;
@@ -540,7 +654,7 @@ final class AudioPrefixCache {
                 InputStream current = stream();
                 try {
                     n = current.read(b, off, (int)Math.min(len, segmentEnd-next+1));
-                    if (n <= 0) throw new IOException("Short media range");
+                    if (n <= 0) throw new EOFException("Short media range");
                     break;
                 } catch (IOException interrupted) {
                     // Wi-Fi to cellular can invalidate an already-open TCP

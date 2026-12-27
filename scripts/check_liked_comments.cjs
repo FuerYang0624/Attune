@@ -261,6 +261,19 @@ async function exercise(browser,mobile) {
   await reload(true);
   await page.evaluate(()=>q.checkState(false,0));
   await page.evaluate(checkAmbiguousIDs);
+  // A reload can abort pending IndexedDB writes under parallel CI load.
+  // Require the tombstone to have been committed before testing rehydration.
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('attune_liked_comments');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const read=db.transaction('liked').objectStore('liked').get(JSON.stringify(['netease','ne:old-owner']));
+      read.onerror=()=>reject(read.error);
+      read.onsuccess=()=>read.result?.removed ? resolve() : reject(Error('legacy deletion was not stored'));
+      db.close();
+    };
+  }));
   await page.reload();
   await page.evaluate(async()=>{
     await AttuneLikes.ready;

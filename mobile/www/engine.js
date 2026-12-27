@@ -247,6 +247,7 @@
     '誰谁','讓让','變变','點点','藍蓝','紅红','綠绿','黃黄','長长','飛飞','遠远','還还','過过',
     '發发','髮发','倫伦','傑杰','陳陈','鄧邓','張张','劉刘','許许','楊杨','趙赵','鄭郑','孫孙',
     '華华','語语','粵粤','國国','專专','輯辑','純纯','節节','奏奏','聲声','響响','會会','對对',
+    '隊队','現现','電电','視视','劇剧','題题','畫画','戲戏','錄录','調调','師师','學学','詩诗','陸陆','龍龙','澤泽','爾尔',
     '錯错','離离','別别','歸归','來来','見见','記记','憶忆','忘忘','難难','過过','歡欢','顏颜',
   ];
   const T2S_MAP = {};
@@ -278,13 +279,17 @@
   }
 
   // ---------------- Studio-Original-First Ranking (5 Mainstream Platforms Dominate!) ----------------
-  const LIVE_RE = /(live|现场|演唱会|音乐节|声生不息|天赐的声音|我是歌手|歌手20|跨年|晚会|综艺|合唱版|unplugged|巡回|巡演)/i;
-  const ALT_VER_RE = /(dj|remix|串烧|加速|降调|0\.8x|1\.2x|0\.9x|1\.1x|慢摇|弹唱|吉他版|钢琴版|纯音乐|伴奏|消音|翻唱|cover|原唱|致敬|模仿|试听|改编|饭制|铃声|彩铃|片段|高潮版|电音|舞曲|女声版|男声版|烟嗓|童声|八音盒|唢呐|古筝|二胡)/i;
+  const LIVE_RE = /(\blive\b|现场|演唱会|音乐节|声生不息|天赐的声音|我是歌手|歌手20|跨年|晚会|综艺|合唱版|unplugged|巡回|巡演)/i;
+  const ALT_VER_RE = /(\bdj\b|remix|串烧|加速|降调|0\.8x|1\.2x|0\.9x|1\.1x|慢摇|弹唱|吉他版|钢琴版|纯音乐|伴奏|消音|翻唱|\bcover\b|原唱|致敬|模仿|试听|改编|饭制|铃声|彩铃|片段|高潮版|电音|舞曲|女声版|男声版|烟嗓|童声|八音盒|唢呐|古筝|二胡)/i;
+  // Album names often describe a chart, programme or compilation. Require
+  // an explicit performance/version credit before treating one as an edit.
+  const LIVE_ALBUM = /\blive\b|现场|演唱会|音乐节|unplugged|巡回|巡演/i;
+  const ALT_ALBUM = /\bdj\b|remix|混音|串烧|加速|降调|伴奏|纯音乐|翻唱|\bcover\b|改编版|女声版|男声版|钢琴版|吉他版|消音|铃声|彩铃|试听|片段/i;
   const PLAT_WEIGHT = { netease_direct: 32, netease_chart: 32, qq: 30, soda_import: 28, kugou: 25, kuwo: 14, migu: 2 };
 
   const ARTIST_ALIAS_GROUPS = [
     ['周杰伦', 'jaychou', 'jay'], ['林俊杰', 'jjlin', 'jj'], ['陈奕迅', 'easonchan', 'eason'],
-    ['陶喆', 'davidtao'], ['王力宏', 'leehomwang', 'leehom'], ['邓紫棋', 'gem', 'gem邓紫棋', '邓紫棋gem'],
+    ['陶喆', 'davidtao'], ['王力宏', 'leehomwang', 'wangleehom', 'leehom'], ['邓紫棋', 'gem', 'gem邓紫棋', '邓紫棋gem'],
     ['张学友', 'jackycheung'], ['刘德华', 'andylau'], ['王菲', 'fayewong'],
     ['张国荣', 'lesliecheung'], ['梅艳芳', 'anitamui'], ['孙燕姿', 'stefaniesun'],
     ['蔡依林', 'jolintsai', 'jolin'], ['五月天', 'mayday'], ['苏打绿', 'sodagreen', '鱼丁糸'],
@@ -293,7 +298,8 @@
     ['毛不易', 'maobuyi'], ['张杰', 'jasonzhang'], ['华晨宇', 'huachenyu'],
     ['单依纯', 'shanyichun'], ['方大同', 'khalilfong'], ['蔡健雅', 'tanyachua'],
     ['林宥嘉', 'yogalin'], ['田馥甄', 'hebe', 'hebetien'], ['伍佰', 'wubai', '伍佰chinablue'],
-    ['beyond', '黄家驹'], ['gala', 'gala乐队', 'gala樂隊'],
+    ['gala', 'gala乐队'], ['王嘉尔','jacksonwang'], ['告五人','accusefive'],
+    ['草东没有派对','nopartyforcaodong'], ['颜人中','enzoyan'], ['买辣椒也用券','冯沁苑'],
   ];
   const _ALIAS_LOOKUP = new Map();
   ARTIST_ALIAS_GROUPS.forEach((grp, idx) => {
@@ -335,8 +341,8 @@
     const rawCt = String(cand.song_name || '');
     const rawCa = String(cand.singers || '');
     const rawAlb = String(cand.album || '');
-    const nt = normClean(targetTitle || rawCt);
-    const ct = normClean(rawCt);
+    const nt = normClean(catalogueTitle(targetTitle || rawCt));
+    const ct = normClean(catalogueTitle(rawCt));
     const hasTargetArtist = Boolean(targetArtist && normClean(targetArtist) && normClean(targetArtist) !== '未知艺人');
     let sc = 0;
     if (nt && ct) {
@@ -356,8 +362,8 @@
     if (/原唱/i.test(rawCt) && !/原唱/i.test(targetTitle || '')) sc -= 240;
     const wantLive = LIVE_RE.test(targetTitle || '');
     const wantAlt = ALT_VER_RE.test(targetTitle || '');
-    const isAlt = ALT_VER_RE.test(rawCt) || ALT_VER_RE.test(rawAlb);
-    const isLive = LIVE_RE.test(rawCt) || LIVE_RE.test(rawAlb);
+    const isAlt = ALT_VER_RE.test(rawCt) || ALT_ALBUM.test(rawAlb);
+    const isLive = LIVE_RE.test(rawCt) || LIVE_ALBUM.test(rawAlb);
     if (isAlt && !wantAlt) sc -= 130;
     else if (isLive && !wantLive) sc -= 62;
     else {
@@ -378,9 +384,9 @@
   }
 
   function versionTagOf(cand, targetTitle = '') {
-    const raw = `${cand.song_name || ''} ${cand.album || ''}`;
-    if (ALT_VER_RE.test(raw) && !ALT_VER_RE.test(targetTitle || '')) return '改编/DJ';
-    if (LIVE_RE.test(raw) && !LIVE_RE.test(targetTitle || '')) return 'Live';
+    const song=metaText(cand.song_name), album=metaText(cand.album);
+    if ((ALT_VER_RE.test(song) || ALT_ALBUM.test(album)) && !ALT_VER_RE.test(targetTitle)) return '改编/DJ';
+    if ((LIVE_RE.test(song) || LIVE_ALBUM.test(album)) && !LIVE_RE.test(targetTitle)) return 'Live';
     return '正式原版';
   }
 
@@ -681,8 +687,8 @@
   async function searchMiguDirect(keyword, limit = 16, page = 1) {
     const sw = encodeURIComponent(JSON.stringify({ song: 1 }));
     const url = `https://c.musicapp.migu.cn/v1.0/content/search_all.do?text=${encodeURIComponent(keyword)}&pageNo=${page}&pageSize=${limit}&isCopyright=1&sort=1&searchSwitch=${sw}`;
-    const data = await miguFetchJson(url, false).catch(() => null);
-    const items = (data && data.songResultData && data.songResultData.result) || [];
+    const data = await miguFetchJson(url, false);
+    const items = requireRows(data?.songResultData?.result);
     return items.map(it => {
       const cid = String(it.contentId || '').trim();
       const copyId = String(it.copyrightId || '').trim();
@@ -866,7 +872,7 @@
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let data;
     try { data = JSON.parse(res.text); }
-    catch { try { data = JSON.parse(res.text.replace(/'/g, '"')); } catch { return []; } }
+    catch { data = JSON.parse(res.text.replace(/'/g, '"')); }
     const list = requireRows(data.abslist);
     return list.map(it => {
       const rid = String(it.MUSICRID || it.DC_TARGETID || '').replace(/^MUSIC_/, '');
@@ -2642,20 +2648,29 @@
   // ---------------- 5-Platform Official Studio-First Search & Resolver ----------------
   async function unifiedSearch(keyword, mode = 'all', onResults = null, page = 1) {
     const tasks = [];
-    if (mode === 'all' || mode === 'netease') tasks.push(searchNetEaseDirect(keyword, 16, page).catch(() => null));
-    if (mode === 'all' || mode === 'qq') tasks.push(searchQQDirect(keyword, 16, page).catch(() => null));
-    if (mode === 'all' || mode === 'kugou') tasks.push(searchKugouDirect(keyword, 12, page).catch(() => null));
-    if (mode === 'all' || mode === 'kuwo') tasks.push(searchKuwo(keyword, 14, page).catch(() => null));
-    if (mode === 'migu') tasks.push(searchMiguDirect(keyword, 16, page).catch(() => null));
+    if (mode === 'all' || mode === 'netease') tasks.push(searchNetEaseDirect(keyword, 16, page));
+    if (mode === 'all' || mode === 'qq') tasks.push(searchQQDirect(keyword, 16, page));
+    if (mode === 'all' || mode === 'kugou') tasks.push(searchKugouDirect(keyword, 12, page));
+    if (mode === 'all' || mode === 'kuwo') tasks.push(searchKuwo(keyword, 14, page));
+    if (mode === 'migu') tasks.push(searchMiguDirect(keyword, 16, page));
 
-    const batches = [];
+    const batches = [], reasons = new Set();
     await Promise.all(tasks.map(async (task, index) => {
-      const hits = await withBudget(task, 5000, null);
-      if (!hits) return;
+      let hits;
+      try { hits = await withBudget(task, 5000, null); }
+      catch (error) {
+        reasons.add(error?.message==='HTTP 404' ? '目录接口不存在' : networkReason(error));
+        return;
+      }
+      if (!hits) { reasons.add('超时'); return; }
       batches[index] = hits;
       if (onResults && hits.length) onResults(mergeSearch(keyword, batches.filter(Boolean)));
     }));
-    if (tasks.length && !batches.length) throw new Error('暂时无法连接所选平台');
+    if (tasks.length && !batches.length) {
+      const reason = ['域名解析失败','证书或安全连接异常','连接失败','超时','平台限制访问','接口异常','目录接口不存在']
+        .find(r=>reasons.has(r));
+      throw Object.assign(new Error('暂时无法连接所选平台'),{code:'NETWORK',reason});
+    }
     return mergeSearch(keyword, batches.filter(Boolean));
   }
 
@@ -2669,8 +2684,7 @@
         const editions = seen.get(key) || [];
         // Keep materially different durations apart. Copying IDs between
         // a short edit and a full track can reject the full track later.
-        const ex = editions.find(existing=>!existing.duration_sec || !item.duration_sec ||
-          Math.abs(existing.duration_sec-item.duration_sec)<=10);
+        const ex = editions.find(existing=>!existing.is_preview && sameRecording(existing,item));
         if (ex) {
           ex._alts = ex._alts || [{ ...ex }];
           if (!ex._alts.some(a => a.id === item.id)) ex._alts.push(item);
@@ -2688,16 +2702,6 @@
           }
           if (!ex.cover_url && item.cover_url) ex.cover_url = item.cover_url;
           if (!ex.duration_sec && item.duration_sec) { ex.duration_sec = item.duration_sec; ex.duration = item.duration; }
-          if (ex.is_preview && !item.is_preview) {
-            const alts = ex._alts, qqMid = ex.qqMid, qqSongId = ex.qqSongId, nid = ex.neteaseId, rid = ex.rid;
-            const kgH = ex.kugouHash, kg320 = ex.kugou320Hash, kgSq = ex.kugouSqHash;
-            Object.assign(ex, item);
-            ex._alts = alts;
-            if (qqMid && !ex.qqMid) { ex.qqMid = qqMid; ex.qqSongId = qqSongId; }
-            if (nid && !ex.neteaseId) ex.neteaseId = nid;
-            if (kgH && !ex.kugouHash) { ex.kugouHash = kgH; ex.kugou320Hash = kg320; ex.kugouSqHash = kgSq; }
-            if (rid && !ex.rid) ex.rid = rid;
-          }
         } else {
           item._alts = [{ ...item }];
           if (key && !key.startsWith('::')) {
@@ -2709,13 +2713,15 @@
       }
     }
     // Original versions precede live or cover versions unless explicitly requested.
-    merged.sort((a, b) => studioVersionScore(b, keyword) - studioVersionScore(a, keyword));
+    const scores = new Map(merged.map(item=>[item,studioVersionScore(item,keyword)]));
+    merged.sort((a,b)=>scores.get(b)-scores.get(a));
     return merged;
   }
 
   function catalogueQueries(track) {
-    const cleanSong = String(track.song_name || '').replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
-    const primaryArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
+    const title = catalogueTitle(track.song_name);
+    const cleanSong = title.replace(/[(【\[][^)】\]]*[)】\]]/g,'').trim() || title;
+    const primaryArtist = metaText(track.singers).split(CREDIT_SPLIT)[0].trim();
     const q = primaryArtist && primaryArtist!=='未知艺人' ? `${cleanSong} ${primaryArtist}` : cleanSong;
     return {q,cleanSong};
   }
@@ -2723,7 +2729,8 @@
   function alternateLookup(track, signal, onBatch) {
     const {q,cleanSong} = catalogueQueries(track);
     const batches = [];
-    let found, matched = false;
+    let found, matched = false, answered = false, failure = '';
+    const failed = () => answered ? '' : failure;
     const usable = new Promise(resolve => { found = resolve; });
     const search = (query,index) => unifiedSearch(query,'all',results => {
       if (signal?.aborted) return;
@@ -2735,7 +2742,11 @@
       }));
       if (onBatch) onBatch(results);
       else if (matched) found(batches.flat());
-    }).catch(() => []);
+    }).then(()=>{ answered=true; },error=>{
+      // A valid empty list is a negative search result. A complete outage
+      // must reach the network retry path, not the next-track path.
+      if (error?.code==='NETWORK' && (!failure || failure==='目录接口不存在')) failure=error.reason;
+    });
     const lookup = (async () => {
       const start = Date.now();
       const primary = search(q,0);
@@ -2755,7 +2766,7 @@
     })();
     // A matching title does not guarantee a playable URL. Keep the original
     // search alive for a second pass, even if the first result arrives early.
-    return {q, lookup, first:Promise.race([usable, lookup.then(()=>null)])};
+    return {q, lookup, failed, first:Promise.race([usable, lookup.then(()=>null)])};
   }
 
   async function findTrackAlternatives(track, signal) {
@@ -2770,19 +2781,27 @@
   // Both manual and automatic changes draw from the same candidate set.
   // The automatic path additionally verifies the recording before any lookup.
   const SOURCE_CHOICES = 12;
-  function rankedCandidates(track, hits) {
+  function knownAlternatives(track) {
+    return Array.isArray(track._alts)
+      ? track._alts.filter(t=>t && typeof t==='object').map(mobileRecording) : [];
+  }
+  function rankedCandidates(track, hits, automatic=false) {
     const raw = [];
     for (const [source,sourceLabel] of nativeSources.values()) {
       const id = streamIdentity(track,source);
       if (id) raw.push({...track,id,source,sourceLabel});
     }
-    raw.push(...(track._alts || []).map(mobileRecording), ...hits.flatMap(h => h._alts || [h]));
+    raw.push(...knownAlternatives(track), ...hits.flatMap(h => h._alts || [h]));
     const scored = new Map();
     for (const h of raw) {
-      if (h.is_preview) continue;
+      if (!h || h.is_preview || PREVIEW.test(h.song_name)) continue;
       const restored = restoresFullRecording(track,h);
-      const sc = studioVersionScore(h, track.song_name, track.singers, restored ? trackSeconds(h) : track.duration_sec || 0)
-        + (restored ? 45 : 0);
+      const matches = restored || sameRecording(track,h);
+      if (!matches && (automatic || !artistMatch(track,h))) continue;
+      // Score only orders matches. It must not veto a verified alias or
+      // allow a higher-scoring, different edition to reserve the same ID.
+      const score = studioVersionScore(h, track.song_name, track.singers, restored ? trackSeconds(h) : trackSeconds(track));
+      const sc = matches ? Math.max(160,score) + (restored ? 200 : 100) : score;
       const vTag = versionTagOf(h, track.song_name);
       if (vTag === '正式原版' && sc < 72) continue;
       if (vTag !== '正式原版' && sc < 20) continue;
@@ -2799,10 +2818,7 @@
     const scored = rankedCandidates(track,hits);
     if (!scored.length && q) {
       const mgHits = await withBudget(searchMiguDirect(q, 3).catch(() => []), 3200, []);
-      for (const h of mgHits) {
-        const sc = studioVersionScore(h, track.song_name, track.singers, track.duration_sec || 0);
-        if (sc >= 65) scored.push({ ...h, versionTag: versionTagOf(h, track.song_name), _sc: sc });
-      }
+      scored.push(...rankedCandidates(track,mgHits));
     }
     scored.sort((a, b) => b._sc - a._sc);
     return scored.slice(0, SOURCE_CHOICES).map(({ _sc, ...rest }) => rest);
@@ -2844,24 +2860,76 @@
     });
     return ticket;
   }
-  function sameRecording(track, other) {
-    if (!track || !other || other.is_preview || /试听|彩铃|铃声|片段|高潮版/.test(other.song_name)) return false;
-    const title = value => normClean(cleanHtml(value).normalize('NFKC')
-      .replace(/\s+(?:feat\.?|ft\.)\s+.*$/i,'')
-      .replace(/\s*[-–—·]?\s*(?:原版|正式版|录音室版|单曲版|studio version)$/i,''));
-    const name = title(track.song_name);
-    if (!name || name !== title(other.song_name) || versionTagOf(other) !== versionTagOf(track)) return false;
-    // Multiple different edits fall under the broad “改编/DJ” label. Never
-    // exchange e.g. a vocal and an instrumental or switch languages.
-    for (const re of [/伴奏|instrumental|karaoke/i,/remix|混音/i,/翻唱|cover/i,/acoustic|不插电/i,
-                      /粤语版|广东话版/i,/国语版|普通话版/i,/加速|sped up/i,/降调|慢速|slowed/i]) {
-      if (re.test(track.song_name) !== re.test(other.song_name)) return false;
+  // Normalize catalogue metadata, not arbitrary text in parentheses. A title
+  // containing "(Part II)" is a different work, while an OST credit can vary
+  // between providers. Preserve non-neutral edition labels for comparison.
+  const FEATURE = /\b(?:feat(?:uring)?|ft)\b\.?\s*/i;
+  const CREDIT_SPLIT = /[\/,&、;×]|\s+x\s+|\b(?:feat(?:uring)?|ft)\b\.?\s*/i;
+  const PREVIEW = /试听|彩铃|铃声|片段|高潮版|\b(?:preview|ringtone|snippet|teaser)\b/i;
+  const EDITIONS = [
+    /伴奏|纯音乐|\b(?:instrumental|karaoke|inst)\b/i, /remix|混音/i, /翻唱|\bcover\b/i,
+    /\bacoustic\b|不插电/i, /粤语版|广东话版/i, /国语版|普通话版/i, /加速|sped up/i,
+    /降调|慢速|slowed/i, /剪辑|短版|\bedit\b/i, /重录|重制|\bremaster(?:ed)?\b/i,
+    /加长|\bextended\b/i, /\bdemo\b|小样/i, LIVE_ALBUM,
+  ];
+  const metaText = value => foldTrad(cleanHtml(value).normalize('NFKC')
+    .replace(/<\/?(?:em|b|strong|font)\b[^>]*>/gi,'').replace(/\s+/g,' ')).trim();
+  const metaKey = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+  const OST_CREDIT = /\s*[-–—·|:]?\s*[(【\[]?\s*(?:电影|电视剧|电视|网剧|动画片?|动漫|游戏)?\s*《[^》]+》\s*(?:电影|电视剧|网剧|动画|游戏)?\s*(?:推广曲|宣传曲|主题曲|片头曲|片尾曲|插曲|原声带|OST)\s*[)】\]]?$/i;
+  const TITLE_CREDIT = /\s*[-–—·|:]?\s*[(【\[]?\s*(?:原版|正式版|录音室版|单曲版|\bstudio version|\b(?:original\s+(?:motion picture\s+)?)?soundtrack|\bo\.?s\.?t\.?|\bfrom\s+["“《][^"”》]+["”》])\s*[)】\]]?$/i;
+  function catalogueTitle(value) {
+    const raw = metaText(value);
+    const title = raw.replace(/\s*[(【\[]\s*(?:feat(?:uring)?|ft)\b[^)】\]]*[)】\]]\s*$/i,'')
+      .replace(/\s+(?:feat(?:uring)?|ft)\b\.?\s*.+$/i,'')
+      .replace(OST_CREDIT,'')
+      .replace(TITLE_CREDIT,'')
+      .trim();
+    return title || raw;
+  }
+
+  // Each contributor gets a set of exact spellings. Never use substrings
+  // ("Lab" must not authorize "Lab Cover"). An explicit bilingual credit
+  // can supply its two halves without guessing an alias for future songs.
+  function contributors(value) {
+    return metaText(value).split(CREDIT_SPLIT).map(part=>{
+      const text = part.trim();
+      const key = metaKey(text);
+      if (!key || /^(?:未知艺人|未知歌手|本地音乐|群星|unknown|variousartists)$/.test(key)) return null;
+      const names = [key];
+      const both = text.replace(/[()[\]【】]/g,' ').trim()
+        .match(/^(\p{Script=Han}{2,})\s+([a-z][a-z '.-]{1,})$|^([a-z][a-z '.-]{1,})\s+(\p{Script=Han}{2,})$/iu);
+      if (both && !ALT_VER_RE.test(text) && !LIVE_RE.test(text))
+        names.push(...both.slice(1).filter(Boolean).map(metaKey));
+      return new Set(names.map(s=>_ALIAS_LOOKUP.get(s) ?? s));
+    }).filter(Boolean);
+  }
+  const sharedArtist = (left,right) => !!left && !!right && [...left].some(k=>right.has(k));
+  function artistMatch(a,b) {
+    const guests = t => contributors(metaText(t.song_name).split(FEATURE)[1]);
+    const left = contributors(a.singers), right = contributors(b.singers);
+    if (/翻唱|模仿|致敬|\bcover\b/i.test(b.singers)) return false;
+    if (!left.length) return true;
+    if (!right.length) return false;
+    const firstGuests = guests(a), secondGuests = guests(b);
+    if (sharedArtist(left[0],right[0])) {
+      const aGuests=[...firstGuests,...left.slice(1)], bGuests=[...secondGuests,...right.slice(1)];
+      return !aGuests.length || !bGuests.length || aGuests.some(g=>bGuests.some(h=>sharedArtist(g,h)));
     }
-    const artists = text => cleanHtml(text).normalize('NFKC').split(/[\/,&、;]|\b(?:feat|ft)\.?\s+/i)
-      .map(normClean).filter(Boolean).map(s=>_ALIAS_LOOKUP.get(s) ?? s);
-    const lead = artists(track.singers)[0];
-    if (lead != null && lead !== '未知艺人' && !artists(other.singers).includes(lead)) return false;
+    // Credit order can change. Each lead must be named on the other side.
+    return [...right,...secondGuests].some(id=>sharedArtist(left[0],id)) &&
+      [...left,...firstGuests].some(id=>sharedArtist(right[0],id));
+  }
+
+  function sameRecording(track, other) {
+    if (!track || !other || other.is_preview) return false;
+    const name = metaKey(catalogueTitle(track.song_name));
+    if (!name || name!==metaKey(catalogueTitle(other.song_name))) return false;
+    const descriptor = t => metaText(t.song_name)+' '+metaText(t.album);
+    const left = descriptor(track), right = descriptor(other);
+    if (PREVIEW.test(right) || versionTagOf(track)!==versionTagOf(other) ||
+        EDITIONS.some(re=>re.test(left)!==re.test(right)) || !artistMatch(track,other)) return false;
     const a = trackSeconds(track), b = trackSeconds(other);
+    if (!a && [15,30,45,60].includes(b)) return false;
     return !a || !b || Math.abs(a-b)<=Math.min(12,Math.max(4,a*.07));
   }
 
@@ -2885,7 +2953,7 @@
     const name = canonical(row.song_name);
     if (!name || name!==canonical(candidate.song_name)) return false;
     for (const t of [row,candidate]) {
-      if (versionTagOf(t)!=='正式原版' ||
+      if (versionTagOf(t)!=='正式原版' || PREVIEW.test(t.song_name+' '+t.album) ||
           /混音|不插电|慢速|精简|剪辑|节选|选段|抢先|短版|加长|重制|重录|翻录|instrumental|karaoke|acoustic|slowed|sped up|\b(?:edit|extended|demo|remaster(?:ed)?)\b/i.test(t.song_name+' '+(t.album||''))) return false;
     }
     const artist = t => {
@@ -2919,7 +2987,7 @@
       if (short && !restoresFullRecording(track,t)) { reserve ||= t; return false; }
       return true;
     });
-    let candidate = select((track._alts || []).map(mobileRecording))[0];
+    let candidate = select(knownAlternatives(track))[0];
     if (!candidate) {
       const other = mainChannels.find(k=>streamIdentity(track,k) && k!==previous?.key);
       if (other) candidate = {...track,source:other};
@@ -3033,7 +3101,7 @@
     const rejectedUrls = new Set(opts.excludeUrls || []);
     const exact = Boolean(opts.exactSource);
     const distance = candidate => tierDistance(candidate.quality, quality);
-    let fallback = null, unverified = null, clipped = false;
+    let fallback = null, unverified = null, clipped = false, catalogueFailure = '';
     let notifyFallback;
     const available = new Promise(resolve=>{ notifyFallback = resolve; });
     const ticket = opts.ticket;
@@ -3046,7 +3114,7 @@
     if (opts.signal?.aborted) throw new Error('已取消');
     opts.signal?.addEventListener('abort', abort, {once:true});
 
-    async function tryTracks(tracks, keys) {
+    async function tryTracks(tracks, keys, requestBudget=6300) {
       const candidates = [];
       const planned = new Set(reserved);
       for (const key of keys) {
@@ -3084,7 +3152,7 @@
           group.signal.addEventListener('abort', cancel, {once:true});
           // Bound each worker independently. One unreachable host should not
           // consume the other worker's time or block the next network.
-          const slice = opts.download || exact ? budget : 6300;
+          const slice = opts.download || exact ? budget : requestBudget;
           const joined = prepared && t===(alternate || track) && key===ticket.key;
           const link = joined ? {...ticket} : {};
           link.failed = reason => failures.add(reason);
@@ -3123,7 +3191,7 @@
           stream.recording = {
             source: key, [field]: t[field], id: streamIdentity(t, key),
             song_name: t.song_name || track.song_name, singers: t.singers || track.singers,
-            duration_sec: trackSeconds(t) || expected,
+            album: t.album || track.album, duration_sec: trackSeconds(t) || expected,
           };
           // These IDs belong to the same selected recording, and are
           // required to request a different encoding without a title search.
@@ -3166,7 +3234,7 @@
       const keys = exact ? [channelKey(track.source)] : main.includes(primary)
         ? [primary,...main.filter(key=>key!==primary)] : main;
       const short = shortCatalogueRow(track);
-      const known = exact ? [track] : [track, ...(track._alts || []).map(mobileRecording)]
+      const known = exact ? [track] : [track, ...knownAlternatives(track)]
         .filter(t=>!short || restoresFullRecording(track,t));
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
@@ -3201,7 +3269,11 @@
             const [item] = pending.splice(index,1);
             const key = channelKey(item.source);
             active.add(key);
-            tryTracks([item],[key]).then(async stream => {
+            // One unresponsive ID should not consume the entire window
+            // for the remaining matches on that provider.
+            const backlog=pending.filter(t=>channelKey(t.source)===key).length;
+            const slice=Math.min(6300,Math.max(1900,Math.floor(remaining()/Math.min(4,backlog+1))));
+            tryTracks([item],[key],slice).then(async stream => {
               // Imported lists often have no IDs. Kuwo can answer before
               // the selected platform even returns its catalogue. Give
               // those other in-flight matches a brief chance to win.
@@ -3217,7 +3289,7 @@
         }
         function enqueue(rows) {
           if (closed || job.signal.aborted) return;
-          const newRows=rankedCandidates(track,rows).filter(r=>sameCatalogueRecording(track,r));
+          const newRows=rankedCandidates(track,rows,true);
           for (const r of newRows) {
             // Retain later IDs even while the first one is pending. A small
             // queue used to lose playable choices visible in the source menu.
@@ -3240,8 +3312,9 @@
           pump();
         }
         if (short && track._alts?.length) enqueue([]);
-        const {q,lookup}=alternateLookup(track,job.signal,enqueue);
+        const {q,lookup,failed}=alternateLookup(track,job.signal,enqueue);
         lookup.then(async rows=>{
+          catalogueFailure=failed();
           enqueue(rows);
           // A blocked primary can itself be the only search hit. Count
           // *new* usable ids, not rows, before deciding to stop looking.
@@ -3274,6 +3347,11 @@
       }
       if (job.signal.aborted) throw new Error('已取消');
       if (!selected && !fallback && !unverified) {
+        // A missing secondary API is not evidence of a device outage if
+        // the primary already supplied an explicit media result.
+        if (catalogueFailure && (catalogueFailure!=='目录接口不存在' || (!clipped && !failures.size))) {
+          failures.add(catalogueFailure==='接口异常' || catalogueFailure==='目录接口不存在' ? '连接失败' : catalogueFailure);
+        }
         const reason = ['域名解析失败','证书或安全连接异常','连接失败','超时','平台限制访问','无效音频']
           .find(value=>failures.has(value)) || (!remaining() ? '超时' : '');
         const code = !reason ? 'NO_MATCH' : reason==='平台限制访问' ? 'RESTRICTED' :
