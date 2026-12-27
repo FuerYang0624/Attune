@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
 Set-Location -LiteralPath $RepoRoot
 
-python -m pip install -r requirements.txt "pywebview>=6.2.1,<7" "PySide6-Essentials>=6.7,<6.10" pywin32 "pyinstaller>=6.10,<7"
+python -m pip install -r requirements.txt "pywebview>=6.2.1,<7" "PySide6-Essentials>=6.7,<6.10" pywin32 "pyinstaller>=6.10,<7" "truststore>=0.10.1,<1"
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 
 # Give the single EXE a native Windows version, including when downloaded under
@@ -44,6 +44,7 @@ python -m PyInstaller --noconfirm --clean --windowed --onefile --noupx `
   --collect-data "webview" `
   --collect-all "musicdl" `
   --collect-all "curl_cffi" `
+  --collect-all "truststore" `
   --collect-data "certifi" `
   --collect-data "fake_useragent" `
   --collect-data "puremagic" `
@@ -64,10 +65,19 @@ Compress-Archive -LiteralPath "dist\Attune.exe" -DestinationPath $Zip -Force
 
 # Test the actual ZIP entry away from the checkout. The test does not use the
 # real desktop, change the user's library, or contact any music service.
-$Sandbox = Join-Path ([IO.Path]::GetTempPath()) ("Attune test " + [guid]::NewGuid())
+$Sandbox = Join-Path ([IO.Path]::GetTempPath()) ("Attune 知音 新用户 " + [guid]::NewGuid())
 $PreviousLog = $env:ATTUNE_SMOKE_LOG
+$SavedPythonPath, $SavedPythonHome, $SavedPath = $env:PYTHONPATH, $env:PYTHONHOME, $env:PATH
+$SavedTemp, $SavedTmp = $env:TEMP, $env:TMP
 try {
+    # Test a non-ASCII first-run environment without the build machine's
+    # Python, Git, FFmpeg or checkout on PATH.
+    $env:PYTHONPATH = $null
+    $env:PYTHONHOME = $null
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
     Expand-Archive -LiteralPath $Zip -DestinationPath $Sandbox
+    $env:TEMP = $Sandbox
+    $env:TMP = $Sandbox
     $Packaged = Join-Path $Sandbox "Attune.exe"
     if ((Get-FileHash -LiteralPath $Packaged).Hash -ne (Get-FileHash -LiteralPath $Exe).Hash) {
         throw "Release EXE and ZIP entry differ"
@@ -85,7 +95,7 @@ try {
     Write-Host "$Report. Built $Exe and $Zip"
     $env:ATTUNE_SMOKE_LOG = Join-Path $Sandbox "webview.log"
     $Player = Start-Process -FilePath $Packaged -ArgumentList "--smoke-player" -WorkingDirectory $Sandbox -PassThru
-    if (-not $Player.WaitForExit(115000)) {
+    if (-not $Player.WaitForExit(175000)) {
         $Player.Kill($true)
         throw "Packaged WebView playback timed out"
     }
@@ -94,7 +104,23 @@ try {
         throw "WebView2 playback failed ($($Player.ExitCode)): $Playback"
     }
     Write-Host $Playback
+    if ($env:GITHUB_ACTIONS) {
+        # Only public catalogue metadata, separately from offline playback.
+        $env:ATTUNE_SMOKE_LOG = Join-Path $Sandbox "public.log"
+        $Net = Start-Process -FilePath $Exe -ArgumentList "--smoke-catalogue" -WorkingDirectory $Sandbox -PassThru
+        if (-not $Net.WaitForExit(90000)) {
+            $Net.Kill($true)
+            throw "Catalogue check timed out"
+        }
+        $Public = Get-Content -LiteralPath $env:ATTUNE_SMOKE_LOG -Raw
+        if ($Net.ExitCode -ne 0 -or $Public -notlike "Attune public catalogues*") {
+            throw "Packaged catalogue lookup failed ($($Net.ExitCode)): $Public"
+        }
+        Write-Host $Public
+    }
 } finally {
     $env:ATTUNE_SMOKE_LOG = $PreviousLog
+    $env:PYTHONPATH, $env:PYTHONHOME, $env:PATH = $SavedPythonPath, $SavedPythonHome, $SavedPath
+    $env:TEMP, $env:TMP = $SavedTemp, $SavedTmp
     Remove-Item -LiteralPath $Sandbox -Recurse -Force -ErrorAction SilentlyContinue
 }

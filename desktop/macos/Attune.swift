@@ -2145,6 +2145,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         )
         mainWindow.title = "Attune · 知音"
         mainWindow.titlebarAppearsTransparent = true
+        if #available(macOS 11.0, *) { mainWindow.titlebarSeparatorStyle = .none }
         mainWindow.titleVisibility = .hidden
         mainWindow.isMovableByWindowBackground = false
         mainWindow.minSize = NSSize(width: 980, height: 650)

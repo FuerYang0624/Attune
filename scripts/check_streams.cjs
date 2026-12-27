@@ -24,6 +24,14 @@ async function webProbe() {
   const raw = await E.resolveQQStream('fixture','hires');
   const stream = E.describeStream(raw,180);
   check(stream.quality==='hires' && stream.sampleRate===96000 && stream.channels===2, 'tagged FLAC header across chunks');
+  header.fill(0);
+  // 24-bit stereo PCM following an odd-sized JUNK chunk and its pad.
+  header.set([82,73,70,70,0,0,1,0,87,65,86,69,74,85,78,75,1,0,0,0,0,0,102,109,116,32,
+    16,0,0,0,1,0,2,0,0,119,1,0,0,202,8,0,6,0,24,0]);
+  const pcm=E.describeStream(await E.resolveQQStream('wave','hires'),180);
+  check(pcm.quality==='hires' && pcm.codec==='wav' && pcm.channels===2 && pcm.sampleRate===96000,'PCM after padding');
+  header[30]=85;
+  check(E.describeStream(await E.resolveQQStream('compressed','hires'),180).quality==='unknown','WAV may contain compressed audio');
   error = true;
   check(!await E.resolveQQStream('fixture'), 'an HTML error page cannot become an audio candidate');
 }
@@ -35,7 +43,7 @@ async function mobile() {
   check(gold.verifiedLossless && gold.quality === 'hires', 'verified depth');
   check(gold.bitrate === 2000 && gold.estimated && qualityDescription(gold).includes('双声道'), 'STREAMINFO duration beats catalog estimate');
   check(low.quality === 'standard' && !low.verifiedLossless, 'MP3 under FLAC extension');
-  for (const probe of [{codec:'flac'}, {contentType:'audio/flac'}, {codec:'ape',bitDepth:99,sampleRate:96000}]) {
+  for (const probe of [{codec:'wav',bitDepth:24,sampleRate:96000},{codec:'flac'}, {contentType:'audio/flac'}, {codec:'ape',bitDepth:99,sampleRate:96000}]) {
     check(!info(probe).verifiedLossless && info(probe).quality === 'unknown', 'unverified');
   }
 

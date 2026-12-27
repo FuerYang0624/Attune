@@ -524,6 +524,11 @@ final class AudioPrefixCache {
             file = new RandomAccessFile(p.file, "r");
             file.seek(start);
         }
+        @Override public int available() throws IOException {
+            if (closed) throw new IOException("Closed cache stream");
+            if (tail != null) return tail.available();
+            return (int) Math.max(0, Math.min(end+1, prefix.size) - next);
+        }
         @Override public int read() throws IOException {
             byte[] one = new byte[1];
             return read(one,0,1) < 0 ? -1 : one[0]&255;

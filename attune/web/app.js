@@ -3969,6 +3969,66 @@ bindScrollEdges();
 
 AttuneSearchFlow.bindMore($('#searchResultsWrap'), $('#searchMoreBtn'));
 
+// WebViews and filtering proxies may buffer event streams indefinitely.
+// Only fall back if the stream has not yielded any results, so that a
+// single interruption cannot restart a working search or reorder the list.
+function catalogueConnection(url,q,sources,onTrack,onDone,onFail) {
+  let sse, closed=false, received=false, retrying=false, watchdog;
+  const abort=new AbortController();
+  const close=()=>{
+    closed=true;
+    clearTimeout(watchdog);
+    sse?.close();
+    abort.abort();
+  };
+  async function recover() {
+    if (closed || retrying) return;
+    clearTimeout(watchdog);
+    sse?.close();
+    if (received) {onDone();return;}
+    retrying=true;
+    watchdog=setTimeout(()=>abort.abort(),12500);
+    let request=sources.length ? {q,sources} : {q};
+    try {
+      while (!closed) {
+        const r=await fetch('/api/search/mobile',{method:'POST',signal:abort.signal,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+        if (!r.ok) throw Error('catalogue');
+        const data=await r.json();
+        if (closed) return;
+        if (!data.ok || !Array.isArray(data.rows)) throw Error('catalogue');
+        for (const {ref,...item} of data.rows) {
+          onTrack({...item,token:ref,needs_resolve:!ref});
+        }
+        if (data.done!==false) break;
+        request={session:data.session,cursor:data.cursor};
+      }
+      if (!closed) onDone();
+    } catch { if (!closed) onFail(); }
+  }
+  try {
+    sse=new EventSource(url);
+    watchdog=setTimeout(recover,3500);
+    sse.addEventListener('source_start',()=>{
+      if (closed || retrying || received) return;
+      clearTimeout(watchdog);
+      watchdog=setTimeout(recover,10000);
+    });
+    sse.addEventListener('result',ev=>{
+      if (closed || retrying) return;
+      let row;
+      try { row=JSON.parse(ev.data); } catch { return; }
+      if (!row || typeof row.song_name!=='string') return;
+      clearTimeout(watchdog);
+      received=true;
+      onTrack(row);
+    });
+    sse.addEventListener('done',()=>{if (!closed && !retrying) onDone();});
+    sse.onerror=recover;
+  } catch {queueMicrotask(recover);}
+  return {close};
+}
+
 function runSearch(fromNav = false) {
   const q = $('#searchInput').value.trim();
   if (!q) { resetSearchHome(false); return; }
@@ -4015,12 +4075,12 @@ function runSearch(fromNav = false) {
   setStatus('#searchStatus', true, `正在检索 ${srcs.length} 个音源…`);
 
   const url = `/api/search?q=${encodeURIComponent(q)}&sources=${encodeURIComponent(srcs.join(','))}&limit=${limit}`;
-  const es = new EventSource(url);
+  const es = catalogueConnection(url,q,srcs,addResult,complete,failed);
   searchES = es;
 
-  es.addEventListener('result', (ev) => {
+  function addResult(row) {
     if (mySearchId !== activeSearchId) return;
-    const t = normalizeTrackMeta(JSON.parse(ev.data));
+    const t = normalizeTrackMeta(row);
     rawCount++;
     const key = mergeKeyFor(t);
     const existing = key && !key.startsWith('::') ? mergeMap.get(key) : null;
@@ -4049,9 +4109,9 @@ function runSearch(fromNav = false) {
       (!key.startsWith('::') && mergeKeyFor(item) === key))) {
       appendQueuedTracks([t]);
     }
-  });
+  }
 
-  es.addEventListener('done', () => {
+  function complete() {
     if (mySearchId !== activeSearchId) return;
     finished = true;
     es.close(); searchES = null;
@@ -4068,9 +4128,9 @@ function runSearch(fromNav = false) {
       offerSongPages(q, srcs, mergeMap);
       rerenderSearchResults();
     }
-  });
+  }
 
-  es.onerror = () => {
+  function failed() {
     if (finished || mySearchId !== activeSearchId) return;
     es.close(); searchES = null;
     setStatus('#searchStatus', false, '');
@@ -4082,7 +4142,7 @@ function runSearch(fromNav = false) {
       offerSongPages(q, srcs, mergeMap);
       rerenderSearchResults();
     }
-  };
+  }
 }
 
 $('#searchPlayAllBtn').onclick = () => {

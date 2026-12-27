@@ -31,6 +31,11 @@ def _configure_frozen_env():
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
 
+    if WINDOWS_APP:
+        # Use Windows certificate validation (including enterprise roots)
+        # before importing the server or its pooled requests adapters.
+        import truststore
+        truststore.inject_into_ssl()
     import certifi
 
     ca = certifi.where()
@@ -97,7 +102,11 @@ def _wait_for_health(port, timeout_sec):
     return False
 
 
+_owns_backend = False
+
+
 def _start_backend():
+    global _owns_backend
     from attune.server import run_server
 
     if sys.platform == "linux":
@@ -119,6 +128,7 @@ def _start_backend():
         os.environ.update(HOST=host, PORT=str(port))
         worker = threading.Thread(target=run_server, kwargs={"host": host, "port": port}, daemon=True)
         worker.start()
+        _owns_backend = True
         if not _wait_for_health(port, 25.0):
             raise RuntimeError(f"本地服务启动失败，请检查端口 {port} 是否可用。")
     return f"http://127.0.0.1:{port}/"
@@ -175,12 +185,9 @@ def _open_window(url):
     except Exception:
         if WINDOWS_APP:
             _startup_log()
-        webbrowser.open(url)
-        if WINDOWS_APP:
-            # A windowed process has no console in which to press Ctrl+C.
-            _message("未能启动内置浏览器，已尝试在默认浏览器打开知音。\n"
-                     f"{url}\n\n使用期间请保留此窗口。单击“确定”退出知音。")
+            _open_browser_player(url)
             return
+        webbrowser.open(url)
         print(f"Attune is running at {url} (Press Ctrl+C to quit)")
         try:
             while True:
@@ -189,9 +196,28 @@ def _open_window(url):
             pass
 
 
+def _open_browser_player(url):
+    """A modal acknowledgement must never terminate a working player."""
+    from attune.browser_session import session
+
+    if not _owns_backend:
+        webbrowser.open(url)
+        return
+    address = url + "#attune-window=" + session.begin()
+    if not webbrowser.open(address):
+        _message(f"请在浏览器中打开知音\n{address}")
+    if not session.wait():
+        _message("未能连接本地播放器。请确认系统默认浏览器可用，再重新打开知音。", error=True)
+
+
 def main():
     _configure_frozen_env()
     _configure_media()
+    if "--smoke-catalogue" in sys.argv:
+        from desktop_smoke import check_catalogue
+
+        check_catalogue()
+        return
     if "--smoke-player" in sys.argv:
         from desktop_smoke import check_player
 
@@ -230,7 +256,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        if "--smoke-test" in sys.argv or "--smoke-player" in sys.argv:
+        if set(sys.argv) & {"--smoke-test", "--smoke-player", "--smoke-catalogue"}:
             log = os.environ.get("ATTUNE_SMOKE_LOG")
             if log:
                 Path(log).write_text(traceback.format_exc(), encoding="utf-8")

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.1
+   Attune · 知音 Mobile Controller v4.3.2
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.1';
+let APP_VERSION = '4.3.2';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -983,6 +983,7 @@ function backFromSettings() {
   else closeSettingsOverlay();
 }
 function openSyncSubPage() {
+  refreshSourcePairing();
   settings.inert = true;
   $('#syncSubOverlay').hidden = false;
   $('#syncSubOverlay .spg-body').scrollTop = 0;
@@ -1190,6 +1191,7 @@ $('#fcCloseBtn').onclick = closeFullComments;
 
 let lastBackPressAt = 0;
 function unwindPage() {
+  if ($('#hubSheet').open) { $('#hubSheet').close(); return true; }
   if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
   if (!$('#importPlModal').hidden) { closeLinkImport(); return true; }
@@ -1300,6 +1302,7 @@ function cleanMobSourceBadge(t) {
   if (/咪咕|migu/i.test(raw)) return '咪咕';
   if (/apple/i.test(raw)) return 'Apple Music · 目录';
   if (/deezer/i.test(raw)) return 'Deezer · 目录';
+  if (window.AttuneHub?.byKey.has(t.source)) return window.AttuneHub.byKey.get(t.source).label;
   return '';
 }
 
@@ -1357,7 +1360,7 @@ async function loadMobDlSources(t, seq) {
       btn.type = 'button';
       btn.className = 'mob-dl-src-item' + (idx === mobSelectedDlIdx ? ' selected' : '');
       const plat = cleanMobSourceBadge(alt) || alt.sourceLabel || alt.source;
-      const subParts = [alt.album && alt.album !== '单曲' ? alt.album : '', alt.duration && alt.duration !== '—' ? alt.duration : '', alt.versionTag || '正式原版'].filter(Boolean);
+      const subParts = [alt._desktopChoice ? '电脑' : '',alt.album && alt.album !== '单曲' ? alt.album : '', alt.duration && alt.duration !== '—' ? alt.duration : '', alt.versionTag || '正式原版'].filter(Boolean);
       btn.innerHTML = `
         <span class="mob-src-radio"></span>
         <div class="mob-src-main">
@@ -1664,6 +1667,7 @@ function selectDiscoverSection(section, force = false) {
   $('#dsecRec').hidden = section !== 'rec' && section !== 'songs';
   $('#dsecPlaza').hidden = !playlists;
   $('#plazaSizeBtn').hidden = !playlists;
+  $('#hubMenu').hidden = playlists;
   $('#viewDiscover').scrollTop = 0;
   renderSearchHistory();
   if (activeTab === 'discover' && !$('#discoverHomeArea').hidden && !$('#dsecRec').hidden) showChart();
@@ -1916,7 +1920,7 @@ let mobPlazaPage = 0;
 let mobPlazaItems = [];
 let playlistRequest = 0;
 let detailRequest = 0;
-const playlistLabels = { netease: '网易云', qq: 'QQ音乐', kugou: '酷狗', kuwo: '酷我', migu: '咪咕', deezer: 'Deezer' };
+const playlistLabels = { soda: '汽水音乐', netease: '网易云', qq: 'QQ音乐', kugou: '酷狗', kuwo: '酷我', migu: '咪咕', deezer: 'Deezer' };
 const categories = Object.keys(E.PLAYLIST_CATEGORIES || { '全部精选': [], '华语': [], '粤语': [], '深夜治愈': [] });
 $('#mobPlazaCatChips').innerHTML = categories.map(category =>
   `<button type="button" class="h-pill" data-mcat="${esc(category)}">${esc(category === '全部精选' ? '全部' : category)}</button>`
@@ -1951,6 +1955,7 @@ $$('#mobPlazaPlatTabs [data-mpplat]').forEach(button => {
 });
 
 // Browsing and playlist search use the same grid and remembered density.
+$('#sodaImport').onclick=()=>openLinkImport('');
 const plazaSizeKey='attune_mob_plaza_size';
 function setPlazaSize(large) {
   const btn=$('#plazaSizeBtn');
@@ -1991,6 +1996,7 @@ async function loadMobilePublicPlaza(append = false, refresh = false) {
   const preserve = refresh && mobPlazaItems.length>0;
   const previous = preserve ? mobPlazaItems : front && discoveryCache.read('plaza');
   syncFilter('#mobPlazaPlatTabs', 'mpplat', mobPlazaPlatform);
+  $('#sodaGuide').hidden=mobPlazaPlatform!=='soda';
   syncFilter('#mobPlazaCatChips', 'mcat', mobPlazaCat);
   $('#mobPlazaQuery').hidden = !playlistQuery;
   $('#mobPlazaQueryText').textContent = playlistQuery ? `“${playlistQuery}” 的公开歌单` : '';
@@ -2078,6 +2084,7 @@ async function publicPlaylist(meta,onFirst,refresh=false) {
   if (old && (!old.completed || (!refresh && Date.now()-old.completed<600000))) return old.task;
   const id = meta.rawId || String(meta.id).split(':').pop();
   const providers = {
+    soda: () => E.fetchQishuiPlaylist('https://music.douyin.com/qishui/share/playlist?playlist_id='+encodeURIComponent(id)),
     qq: () => E.fetchQQPlaylist(id,onFirst),
     netease: () => E.fetchNetEasePlaylist(id,undefined,false,onFirst),
     migu: () => E.fetchMiguPlaylist(id,onFirst),
@@ -2269,13 +2276,96 @@ function setSearchScope(scope) {
   field.placeholder = searchScope === 'songs' ? '搜索歌曲或歌手' : '搜索公开歌单';
   field.setAttribute('aria-label', searchScope === 'songs' ? '搜索歌曲或歌手' : '搜索公开歌单');
 }
-$$('#searchSourceTabs [data-src]').forEach(p => {
-  p.onclick = () => {
-    searchMode = p.dataset.src || 'all';
-    syncFilter('#searchSourceTabs', 'src', searchMode);
-    if ($('#searchInput').value.trim()) runSongSearch($('#searchInput').value.trim());
-  };
-});
+const sourceHub=window.AttuneHub;
+const hubSheet=$('#hubSheet');
+function chooseDirectory(mode) {
+  searchMode=mode;
+  syncFilter('#searchSourceTabs','src',mode);
+  $('#hubMenu').classList.toggle('active',mode!=='all');
+  $('#hubMenu span').textContent=mode==='all' ? '来源 '+sourceHub.catalogue.length : sourceHub.byKey.get(mode)?.label;
+  if (hubSheet.open) hubSheet.close();
+  const q=$('#searchInput').value.trim();
+  if (q) runSearch();
+}
+function openDirectories() {
+  const pc=new Set(desktopSession()?.sources || []);
+  const connected=pc.size>0;
+  const count=sourceHub.catalogue.filter(s=>pc.has(s.id) || sourceHub.native.has(s.key)).length;
+  $('#hubHeading').textContent='搜索来源 · '+sourceHub.catalogue.length;
+  $('#hubHint').textContent=connected
+    ? '已连接电脑，可查 '+count+' 个目录。自动优先选择完整、符合所选音质的版本。'
+    : '手机可查询 '+count+' 个目录。连接同一网络下的电脑可用其余插件。';
+  $('#hubConnect').hidden=connected;
+  $('#hubAll').textContent=searchMode==='all' ? '已选全网 · 自动匹配' : '恢复全网搜索';
+  const groups=$('#hubGroups');
+  groups.replaceChildren();
+  const native=s=>sourceHub.native.has(s.key);
+  const categories=[
+    ['手机直连','播放前检查音频',s=>sourceHub.core.includes(s.key) || sourceHub.open.includes(s.key)],
+    ['目录搜索','按歌名匹配可播版本',s=>sourceHub.directories.includes(s.key)],
+    ['国内扩展','需连接电脑',s=>!native(s) && s.group.startsWith('cn_')],
+    ['海外扩展','需连接电脑',s=>!native(s) && s.group==='global'],
+    ['有声内容','需连接电脑',s=>!native(s) && s.group==='audio'],
+  ];
+  for (const [name,desc,match] of categories) {
+    const items=sourceHub.catalogue.filter(match);
+    if (!items.length) continue;
+    const section=document.createElement('section');
+    const hint=connected && desc==='需连接电脑' ? '使用电脑插件' : desc;
+    section.innerHTML='<h4>'+esc(name)+' · '+items.length+' <small>'+esc(hint)+'</small></h4><div></div>';
+    for (const item of items) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=item.label.replace(/\s*·\s*目录$/,'');
+      button.dataset.hubKey=item.key;
+      button.setAttribute('aria-pressed',String(searchMode===item.key));
+      if (!native(item) && !pc.has(item.id)) {
+        button.setAttribute('aria-label',item.label+'，搜索本机曲库，联网检索需连接电脑');
+        button.classList.add('needs-desktop');
+        button.onclick=()=>chooseDirectory(item.key);
+      } else button.onclick=()=>chooseDirectory(item.key);
+      section.lastElementChild.append(button);
+    }
+    groups.append(section);
+  }
+  hubSheet.showModal();
+  groups.scrollTop=0;
+  groups.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+}
+$('#hubMenu span').textContent='来源 '+sourceHub.catalogue.length;
+$('#hubMenu').onclick=openDirectories;
+$('#hubAll').onclick=()=>chooseDirectory('all');
+$('#hubClose').onclick=()=>hubSheet.close();
+$('#hubConnect').onclick=()=>{hubSheet.close();openSyncSubPage();};
+hubSheet.onclick=event=>{
+  if (event.target===hubSheet && event.clientY<hubSheet.getBoundingClientRect().top) hubSheet.close();
+};
+$$('#searchSourceTabs [data-src]').forEach(p=>{p.onclick=()=>chooseDirectory(p.dataset.src || 'all');});
+
+// Both search and playback use the phone first and the connected desktop
+// in parallel. A directory match is a lead, never a playback entitlement.
+async function federatedSearch(q,mode,onBatch,page=1) {
+  const source=sourceHub.byKey.get(mode);
+  const native=mode==='all' || sourceHub.native.has(mode);
+  const link=desktopSession();
+  const remote=page===1 && link?.sources?.some(id=>mode==='all' || source?.id===id);
+  if (!remote) {
+    if (native) return E.unifiedSearch(q,mode,onBatch,page);
+    return [];
+  }
+  let phone=[],desktop=[];
+  const combined=()=>E.mergeCatalogues(q,phone,link===desktopSession() ? desktop : []);
+  const fromPhone=rows=>{phone=rows;onBatch?.(combined());};
+  const fromDesk=rows=>{desktop=rows;onBatch?.(combined());};
+  const [local,other]=await Promise.allSettled([
+    native ? E.unifiedSearch(q,mode,fromPhone,page) : [],
+    linkedSearch(q,source?.id || '',page,fromDesk),
+  ]);
+  if (other.status==='fulfilled') desktop=other.value;
+  if (local.status==='fulfilled') phone=local.value;
+  else if (!desktop.length) throw local.reason;
+  return combined();
+}
 
 function getVisibleSearch() { return showPreviews ? searchRaw : searchRaw.filter(t => !t.is_preview); }
 
@@ -2307,11 +2397,13 @@ $('#searchPlayAllBtn').onclick = () => {
   if (list.length) { startQueue(list, 0, true); switchTab('player'); }
 };
 
-function searchLibrary(query, onlySoda = false) {
+function searchLibrary(query, mode='all') {
+  const selected=sourceHub.byKey.get(mode);
   const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
   const items = new Map();
   const add = t => {
-    if (!t.song_name || (onlySoda && t.source !== 'soda_import')) return;
+    if (!t.song_name) return;
+    if (selected && t.source_id!==selected.id && t.source!==mode && !(mode==='soda' && t.source==='soda_import')) return;
     const text = [t.song_name, t.singers, t.album].join(' ').toLowerCase();
     if (tokens.every(token => text.includes(token)) && !items.has(trackKey(t))) items.set(trackKey(t), t);
   };
@@ -2332,7 +2424,7 @@ mobileSongMore.onclick = async () => {
   mobileSongMore.textContent = '正在加载…';
   try {
     const page = mobileSongPage + 1;
-    const batch = await E.unifiedSearch(mobileSongKeyword, searchMode, null, page);
+    const batch = await federatedSearch(mobileSongKeyword, searchMode, null, page);
     if (request !== songRequest) return;
     const known = new Set(searchRaw.map(trackKey));
     const fresh = batch.filter(t=>{
@@ -2409,7 +2501,7 @@ async function runSongSearch(q) {
   $('#searchCountTag').textContent = '';
   $('#searchPlayAllBtn').disabled = true;
   $('#togglePreviewBtn').hidden = true;
-  const library = mode === 'all' || mode === 'soda' ? searchLibrary(q, mode === 'soda') : [];
+  const library = searchLibrary(q,mode);
   const display = (results, loading) => {
     if (request !== songRequest) return;
     searchRaw = joinSearchRows(library,results);
@@ -2417,27 +2509,29 @@ async function runSongSearch(q) {
     showPreviews = searchRaw.length > 0 && !searchRaw.some(t => !t.is_preview);
     renderSearchList();
     if (loading) $('#searchCountTag').textContent += ' · 继续搜索中';
-    if (mode === 'soda') {
-      $('#searchCountTag').textContent = '已导入的汽水歌单 · ' + searchRaw.length + ' 首';
-      if (!searchRaw.length) $('#searchList').innerHTML = '<li class="empty-box">暂无匹配。可在「我的」导入汽水歌单后查找。</li>';
+    if (!loading && mode==='soda' && !searchRaw.length) {
+      $('#searchList').innerHTML='<li class="empty-box">可从「发现 → 歌单 → 汽水 / 抖音」浏览，或导入公开分享链接。</li>';
+    } else if (!loading && !searchRaw.length && mode!=='all' && !sourceHub.native.has(mode) && !desktopSession()?.sources.length) {
+      $('#searchList').innerHTML='<li class="empty-box">曲库中没有匹配的歌曲<br><button type="button" class="text-link-sm">连接电脑搜索此来源</button></li>';
+      $('#searchList button').onclick=openSyncSubPage;
     }
   };
-  if (mode === 'soda' || (navigator.onLine===false && library.length)) { display([], false); return; }
+  if (navigator.onLine===false && library.length) { display([], false); return; }
   loadingRows($('#searchList'),'正在搜索歌曲');
   display([], true);
   let pendingFrame = 0;
   try {
-    const rows = await E.unifiedSearch(q, mode, partial => {
+    const rows = await federatedSearch(q, mode, partial => {
       cancelAnimationFrame(pendingFrame);
       pendingFrame = requestAnimationFrame(() => display(partial, true));
     });
     cancelAnimationFrame(pendingFrame);
     display(rows, false);
-    if (request === songRequest) mobileSongMore.hidden = !rows.length;
+    if (request === songRequest) mobileSongMore.hidden = !rows.length || mode!=='all' && !sourceHub.native.has(mode);
   } catch {
     cancelAnimationFrame(pendingFrame);
     if (request !== songRequest) return;
-    if (library.length) display([], false);
+    if (library.length || mode==='soda') display([], false);
     else retryRows($('#searchList'),'暂时无法取得搜索结果',()=>runSongSearch(q));
   }
 }
@@ -3089,7 +3183,12 @@ async function switchStream(alt = null) {
   let replaced = false, position = 0, resume = false;
   try {
     if (locked && !candidate?.id) {report('无法确认当前版本，保留原音频'); return;}
-    const stream = await E.resolvePlayable(candidate || cur, { quality: tier, matchTier: !alt, exactSource: Boolean(candidate), signal: job.signal });
+    const options={quality:tier,matchTier:!alt,exactSource:Boolean(candidate),signal:job.signal};
+    const link=desktopSession();
+    const stream=candidate?._desktopChoice && link?.refs.has(candidate.track_id)
+      ? await fromDesktop(link,candidate,tier,job.signal,candidate,true)
+      : await resolveWithDesktop(candidate || cur,options,opts=>E.resolvePlayable(candidate || cur,opts));
+    if (!stream) throw Error('音源暂不可用');
     if (!active()) return;
     const comparable = previous?.pcmTag && stream.pcmTag;
     const sameFormat = previous && ['codec','sampleRate','bitDepth','channels','frames','quality'].every(k=>previous[k] === stream[k]);
@@ -3212,22 +3311,27 @@ async function openMobSwitchSourceModal() {
   listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:14px"><span class="spin"></span>正在匹配其他平台版本…</div>`;
   modal.hidden = false;
   const seq = ++mobAltSrcSeq;
-  try {
-    const alts = await E.findTrackAlternatives(cur);
-    if (seq !== mobAltSrcSeq || curTrack() !== cur || modal.hidden) return;
-    if (!alts || !alts.length) {
-      listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:14px">暂无其他可用平台音源</div>`;
-      return;
-    }
-    listEl.innerHTML = '';
+  const link=desktopSession();
+  const connected=!!link?.sources.length;
+  $('#hubAltHint').textContent=connected ? '手机与电脑 · 搜索 '+link.sources.length+' 个目录'
+    : '手机直连 · 连接电脑可搜索更多来源';
+  $('#hubAltConnect').hidden=connected;
+  const seen=new Set();
+  const active=()=>seq===mobAltSrcSeq && curTrack()===cur && !modal.hidden;
+  function show(alts) {
+    if (!active() || !alts?.length) return;
+    if (!seen.size) listEl.replaceChildren();
     const curSrc = cur._resolvedSource || cleanMobSourceBadge(cur);
     alts.forEach(alt => {
+      const key=(alt._desktopChoice ? 'desktop:' : 'phone:')+(alt.id || alt.track_id);
+      if (seen.has(key)) return;
+      seen.add(key);
       const plat = cleanMobSourceBadge(alt) || alt.sourceLabel || alt.source;
       const isCur = Boolean(curSrc && plat === curSrc && alt.versionTag === '正式原版');
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mob-dl-src-item' + (isCur ? ' selected' : '');
-      const subParts = [alt.album && alt.album !== '单曲' ? alt.album : '', alt.duration && alt.duration !== '—' ? alt.duration : '', alt.versionTag || '正式原版'].filter(Boolean);
+      const subParts = [alt._desktopChoice ? '电脑' : '',alt.album && alt.album !== '单曲' ? alt.album : '', alt.duration && alt.duration !== '—' ? alt.duration : '', alt.versionTag || '正式原版'].filter(Boolean);
       btn.innerHTML = `
         <span class="mob-src-radio"></span>
         <div class="mob-src-main">
@@ -3240,10 +3344,21 @@ async function openMobSwitchSourceModal() {
       btn.onclick = () => switchMobileAudioSource(alt);
       listEl.appendChild(btn);
     });
-  } catch {
-    if (seq === mobAltSrcSeq) listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:14px">音源检索超时</div>`;
   }
+  const jobs=[E.findTrackAlternatives(cur).then(show)];
+  if (connected) jobs.push(linkedSearch(E.phoneTitle(cur),'',1,rows=>{
+    if (!active() || link!==desktopSession()) return;
+    show(rows.filter(t=>link.refs.has(t.track_id) && !t.is_preview && !t.catalog_only &&
+      (E.sameCatalogueRecording(cur,t) || cur._syncTitle && E.syncTitleHit(cur,t))).map(t=>({...t,_desktopChoice:true})));
+  }));
+  await Promise.allSettled(jobs);
+  if (active() && !seen.size) listEl.innerHTML='<div class="muted-sm" style="text-align:center;padding:14px">暂无其他可用平台音源</div>';
 }
+
+$('#hubAltConnect').onclick=()=>{
+  $('#mobAltSrcModal').hidden=true;
+  openSyncSubPage();
+};
 
 async function switchMobileAudioSource(alt) {
   const cur = curTrack();
@@ -3475,7 +3590,7 @@ function validatePrepared(slot) {
   const {track,tier,ticket,controller:{signal}}=slot;
   ticket.desktopTried=!!desktopCandidate(track);
   const options={quality:tier,signal,ticket};
-  slot.resolution=resolveWithDesktop(track,options,()=>E.resolvePlayable(track,options)).then(stream=>{
+  slot.resolution=resolveWithDesktop(track,options,opts=>E.resolvePlayable(track,opts)).then(stream=>{
     if (signal.aborted || !stream?.url) return null;
     const same=[stream.url,stream.effectiveUrl].includes(ticket.prefixUrl) ||
       !!slot.prefix?.url && slot.prefix.url===stream.effectiveUrl;
@@ -3952,9 +4067,8 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
       try { stream=await ticket.join(); }
       catch (error) {
         // A lookup started before pairing has not tried the desktop yet.
-        if (!active() || ticket.desktopTried || !desktopCandidate(t) ||
-            t._syncTitle && deskLink.current!==desktopRow(deskLink,t)) throw error;
-        stream=await fromDesktop(desktopCandidate(t),t,mobPlayQual,job.signal).catch(()=>null);
+        if (!active() || ticket.desktopTried || !desktopCandidate(t)) throw error;
+        stream=await desktopBackup(desktopCandidate(t),t,{quality:mobPlayQual},job.signal).catch(()=>null);
         if (!stream) throw error;
       }
     }
@@ -3971,7 +4085,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
         excludeIds:failedStream?.ids || [],
         excludeUrls:failedStream?.urls || [],
       };
-      stream=await resolveWithDesktop(row,options,()=>E.resolvePlayable(row,options));
+      stream=await resolveWithDesktop(row,options,opts=>E.resolvePlayable(row,opts));
     }
     if (!active()) return;
     try {
@@ -4135,6 +4249,7 @@ async function checkPlaybackRoute(event) {
   const changedTo=++networkRevision;
   E.resetPhoneSearch();
   deskLink=null;
+  refreshSourcePairing();
   releaseStandby();
   retriedWarmTracks=new WeakSet();
   // A partial LAN stream cannot reach its old host on cellular. Keep
@@ -5805,7 +5920,7 @@ async function connectAndSyncLanHost(rawTarget, label = '局域网电脑同步')
       localStorage.setItem('attune_mob_lan_url', res.baseUrl);
     }
     applyMergedSync(res.merged, label);
-    linkDesktop(res.baseUrl, res.desktopTracks || []);
+    linkDesktop(res.baseUrl, res.desktopTracks || [], null, res.sources);
     return true;
   } catch (err) {
     if ($('#syncNote')) $('#syncNote').textContent = err.message || '连接电脑失败，请确认手机与电脑在同一 Wi-Fi';
@@ -6156,16 +6271,21 @@ $('#syncLanForm').addEventListener('submit', async (e) => {
   $('#syncLanBtn').disabled = false;
 });
 
-// Keep a LAN connection in memory only after a user-initiated handoff or sync.
+// Keep a LAN connection in memory only after a user-initiated link, handoff or sync.
 // The phone must still work away from home. Never persist a desktop audio
 // token, copy signed URLs into a playlist, or trust a URL supplied by a row.
 let deskLink=null, handoffBusy=false, handoffRevision=0;
-function linkDesktop(base, tracks, current=null) {
+function desktopAddress(base) {
   let u;
   try { u=new URL(base); } catch { return; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password ||
       !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/.test(u.hostname) &&
       !u.hostname.endsWith('.local')) return;
+  return u;
+}
+function linkDesktop(base, tracks, current=null, sources=[]) {
+  const u=desktopAddress(base);
+  if (!u) return;
   // A library merge may keep the phone's ID. Retain the corresponding
   // computer IDs in memory, scoped to this connection and this recording.
   const reuse=current && deskLink?.base===u.origin && deskLink.revision===networkRevision;
@@ -6177,8 +6297,48 @@ function linkDesktop(base, tracks, current=null) {
     if (!titles.has(key)) titles.set(key,[]);
     titles.get(key).push(t);
   }
-  deskLink={base:u.origin,revision:networkRevision,byId,titles,current};
+  deskLink={base:u.origin,revision:networkRevision,byId,titles,current,
+    savedIds:reuse ? deskLink.savedIds : new Set(byId.keys()),
+    refs:reuse ? deskLink.refs : new Map(),searches:new Map(),
+    sources:Array.isArray(sources) ? [...new Set(sources.filter(s=>/^[A-Za-z0-9]+MusicClient$/.test(s)))] : []};
+  refreshSourcePairing();
 }
+function refreshSourcePairing() {
+  const n=desktopSession()?.sources.length;
+  $('#hubPair').textContent=n ? '断开音源' : '仅连接音源';
+  $('#hubPairStatus').textContent=n ? '电脑已连接 · '+n+' 个目录' : '不合并歌单、收藏和播放记录';
+}
+$('#hubPair').onclick=async()=>{
+  const btn=$('#hubPair'), info=$('#hubPairStatus'), input=$('#lanUrlInp');
+  if (desktopSession()?.sources.length) {
+    deskLink=null;
+    refreshSourcePairing();
+    return;
+  }
+  if (!input.value.trim()) {
+    info.textContent='先输入电脑的短码或局域网地址';
+    input.focus();
+    return;
+  }
+  const net=networkRevision, revision=handoffRevision, before=deskLink;
+  const stale=()=>net!==networkRevision || revision!==handoffRevision || deskLink!==before;
+  btn.disabled=true;
+  info.textContent='正在连接电脑…';
+  try {
+    const addr=desktopAddress(await E.resolveLanBaseUrl(input.value.trim()));
+    if (stale()) return;
+    if (!addr) {info.textContent='请使用同一网络上的电脑地址';return;}
+    const caps=await E.lanJsonRequest(addr.origin+'/api/search/mobile',{timeout:3500});
+    if (stale()) return;
+    if (caps?.app!=='Attune' || !Array.isArray(caps.sources) || !caps.sources.some(s=>/^[A-Za-z0-9]+MusicClient$/.test(s)))
+      throw Error('Unavailable');
+    linkDesktop(addr.origin,[],null,caps.sources);
+    input.value=addr.origin;
+    localStorage.setItem('attune_mob_lan_url',addr.origin);
+  } catch {
+    if (!stale()) info.textContent='连接失败，请检查同一 Wi‑Fi 和电脑端版本';
+  } finally {btn.disabled=false;}
+};
 function desktopTitle(track) {
   return (track.song_name||'').normalize('NFKC').toLowerCase().replace(/\s/g,'');
 }
@@ -6191,68 +6351,209 @@ function desktopRow(link,track) {
   if (best && !E.sameRecording(track,best)) return best;
   return trusted ? exact : best;
 }
-function desktopCandidate(track) {
-  if (!deskLink || deskLink.revision!==networkRevision || navigator.onLine===false ||
-      !E.lanJsonRequest || !desktopRow(deskLink,track)) return null;
-  return deskLink;
+// Keep registry references off playlist rows and out of persistent storage.
+// Only a completed LAN sync / handoff enables requests to this desktop.
+function desktopSession() {
+  return deskLink && deskLink.revision===networkRevision && navigator.onLine!==false && E.lanJsonRequest ? deskLink : null;
 }
-async function fromDesktop(link,track,tier,signal) {
-  // Ask the same local player that supplied the queue for its existing
-  // stream. The server looks up its own record by ID. No cookies, paths,
-  // preview flags or platform addresses cross the device boundary.
-  const target=desktopRow(link,track);
-  const active=link.current===target;
+function rememberDesktopRows(link,rows) {
+  for (const row of rows) {
+    if (!row?.track_id) continue;
+    const key=desktopTitle(row);
+    if (!link.titles.has(key)) link.titles.set(key,[]);
+    const list=link.titles.get(key);
+    if (!list.some(t=>t.track_id===row.track_id)) list.push(row);
+    if (!link.byId.has(row.track_id)) link.byId.set(row.track_id,row);
+    if (link.byId.size>link.savedIds.size+1400) {
+      const id=Array.from(link.byId.keys()).find(k=>!link.savedIds.has(k));
+      const name=desktopTitle(link.byId.get(id));
+      const left=link.titles.get(name).filter(t=>t.track_id!==id);
+      if (left.length) link.titles.set(name,left); else link.titles.delete(name);
+      link.byId.delete(id);
+      link.refs.delete(id);
+    }
+  }
+}
+async function linkedSearch(query, sourceId='', page=1, onBatch=null) {
+  const link=desktopSession();
+  if (!link?.sources?.length || page!==1 || !query?.trim()) return [];
+  const sources=sourceId ? link.sources.filter(id=>id===sourceId) : link.sources;
+  if (!sources.length) return [];
+  const key=JSON.stringify([query,sourceId]);
+  let entry=link.searches.get(key);
+  if (!entry || entry.until<Date.now()) {
+    entry={until:Date.now()+60000,rows:[],listeners:new Set()};
+    if (link.searches.size>=24) link.searches.delete(link.searches.keys().next().value);
+    link.searches.set(key,entry);
+    entry.task=(async()=>{
+      const end=Date.now()+9500, max=sources.length===1 ? 16 : sources.length*6;
+      let body={q:query,sources};
+      while (Date.now()<end && link===desktopSession() && entry.rows.length<max) {
+        const result=await E.lanJsonRequest(link.base+'/api/search/mobile',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(body),timeout:Math.min(3500,end-Date.now()),
+        });
+        if (link!==desktopSession() || !result?.ok || !Array.isArray(result.rows)) break;
+        const rows=[];
+        for (const item of result.rows.slice(0,max-entry.rows.length)) {
+          if (!sources.includes(item?.source_id) || !item.track_id) continue;
+          const t=E.portableTrack(item);
+          if (!t?.track_id) continue;
+          if (!item.is_preview && /^[a-f0-9]{16}$/.test(item.ref)) link.refs.set(t.track_id,item.ref);
+          if (item.is_preview) t.is_preview=true;
+          if (item.catalog_only) t.catalog_only=true;
+          t.sourceLabel=t.sourceLabel || t.source_label || item.source_id.replace(/MusicClient$/,'');
+          rows.push(t);
+        }
+        if (rows.length) {
+          rememberDesktopRows(link,rows.filter(t=>!t.is_preview));
+          entry.rows.push(...rows);
+          for (const show of entry.listeners) show(entry.rows.slice());
+        }
+        if (result.done!==false || !/^[a-f0-9]{32}$/.test(result.session) ||
+            !Number.isInteger(result.cursor) || result.cursor!==(body.cursor || 0)+result.rows.length) break;
+        body={session:result.session,cursor:result.cursor};
+      }
+    })().catch(()=>{}).then(()=>{
+      if (!entry.rows.length && link.searches.get(key)===entry) link.searches.delete(key);
+      return link===desktopSession() ? entry.rows : [];
+    });
+  }
+  if (onBatch) {
+    entry.listeners.add(onBatch);
+    if (entry.rows.length) onBatch(entry.rows.slice());
+  }
+  try {return await entry.task;}
+  finally {entry.listeners.delete(onBatch);}
+}
+function desktopCandidate(track) {
+  const link=desktopSession();
+  return link && (desktopRow(link,track) || link.sources?.length && track?.song_name) ? link : null;
+}
+async function fromDesktop(link,track,tier,signal,target=desktopRow(link,track),exact=false) {
+  if (!target || signal.aborted || desktopSession()!==link) return null;
+  const active=!exact && link.current===target;
   const quality=active && ['standard','high','lossless','hires'].includes(link.current.quality_tier)
     ? link.current.quality_tier : tier;
+  // A row from another device never controls a URL. Only registry keys
+  // issued by this computer in this network session can enter this request.
+  const token=link.refs.get(target.track_id);
+  const variants=(link.titles.get(desktopTitle(target)) || []).filter(t=>
+    link.refs.has(t.track_id) && E.sameRecording(target,t)).map(t=>({token:link.refs.get(t.track_id)}));
   const res=await E.lanJsonRequest(link.base+'/api/resolve',{
-    method:'POST',body:JSON.stringify({track_id:target.track_id,quality,handoff:true}),timeout:active?3800:2300,signal,
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({track_id:target.track_id,quality,handoff:true,...(exact ? {exact_source:true} : {}),
+      ...(token || variants.length ? {track:{token,_merged_sources:variants}} : {})}),
+    timeout:6400,signal,
   });
   const recording=E.portableTrack(res), measured=Number(res?.stream_duration);
   const expected=E.trackSeconds(recording) || E.trackSeconds(target);
-  if (signal.aborted || desktopCandidate(track)!==link || res?.is_preview ||
-      !/^[a-f0-9]{16}$/i.test(res?.token || '') || !E.sameCatalogueRecording(track,recording) ||
-      !E.sameCatalogueRecording(target,recording) || E.truncatedAudio(target,measured,recording) ||
+  const matches=row=>E.sameCatalogueRecording(row,recording) || (track._syncTitle &&
+    E.syncTitleHit(row,recording) && (row===track || !active && (E.trackSeconds(row)<=61 || row._syncTitle)) &&
+    E.sameRecording({...row,song_name:E.phoneTitle(row),duration_sec:0,duration:''},recording));
+  if (!recording || signal.aborted || desktopSession()!==link || res?.is_preview ||
+      !/^[a-f0-9]{16}$/i.test(res?.token || '') || !matches(track) || !matches(target) ||
+      E.truncatedAudio(track,measured,recording) ||
       (measured>0 && expected && Math.abs(measured-expected)>12)) return null;
   return {url:link.base+'/api/stream/'+res.token+'?handoff=1', desktop:true, sourceLabel:'电脑',
-    ext:res.ext, quality:res.quality_tier || 'unknown', verifiedLossless:!!res.verified_lossless,
+    ext:res.ext,codec:res.ext,bitrate:res.bitrate_kbps,bitDepth:res.bit_depth,sampleRate:res.sample_rate,
+    channels:res.channels,quality:res.quality_tier || 'unknown',verifiedLossless:!!res.verified_lossless,
     recording,desktopRevision:link.revision};
+}
+async function desktopBackup(link,track,options,signal) {
+  const target=desktopRow(link,track);
+  const direct=()=>fromDesktop(link,track,options.quality,signal,target).catch(()=>null);
+  // A saved catalogue row may no longer have a working ID. Re-run the same
+  // title on the desktop and include its plug-in matches in the quality race.
+  if (!link.sources.length) return direct();
+  // Start the best match immediately. If the first ID has died, use the next
+  // batch as it arrives, even when the search is still polling slow plug-ins.
+  const initialRef=link.refs.get(target?.track_id);
+  const search=()=>new Promise(resolve=>{
+    let rows=[],pending=0,settled=false,complete=false,hedge;
+    const tried=new Set();
+    const finish=stream=>{
+      if (settled) return;
+      settled=true;
+      clearTimeout(hedge);
+      signal.removeEventListener('abort',abort);
+      resolve(stream);
+    };
+    const abort=()=>finish(null);
+    const next=()=>{
+      if (settled) return;
+      if (signal.aborted || link!==desktopSession()) return abort();
+      if (pending>=2 || (pending && hedge)) return;
+      const fresh=rows.filter(t=>!t.is_preview && !tried.has(t.track_id) &&
+        (t.track_id!==target?.track_id || link.refs.get(t.track_id)!==initialRef));
+      const best=fresh[catalogueMatch(track,fresh)] || (track._syncTitle && fresh.find(t=>
+        E.syncTitleHit(track,t) && E.sameRecording({...track,song_name:E.phoneTitle(track),duration_sec:0,duration:''},t)));
+      if (!best) {
+        if (complete && !pending) finish(null);
+        return;
+      }
+      tried.add(best.track_id);
+      pending++;
+      // Avoid two server resolutions when the first ID responds promptly.
+      if (pending===1) hedge=setTimeout(()=>{hedge=null;next();},230);
+      fromDesktop(link,track,options.quality,signal,best).catch(()=>null).then(stream=>{
+        pending--;
+        clearTimeout(hedge);
+        hedge=null;
+        if (stream) finish(stream); else next();
+      });
+    };
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort',abort,{once:true});
+    linkedSearch(E.phoneTitle(track),'',1,batch=>{rows=batch;next();})
+      .then(batch=>{rows=batch;complete=true;next();},abort);
+  });
+  if (!target) return search();
+  const first=direct();
+  let timer;
+  try {
+    const early=await Promise.race([first,new Promise(done=>{timer=setTimeout(done,650);})]);
+    if (early || signal.aborted) return early;
+    const other=search();
+    return await Promise.race([first.then(s=>s || other),other.then(s=>s || first)]);
+  } finally {clearTimeout(timer);}
 }
 async function resolveWithDesktop(track,options,primary) {
   const link=desktopCandidate(track);
-  if (!link || options.skipDesktop) return primary();
-  const active=link.current===desktopRow(link,track);
-  // A paired computer may have disappeared while the listener is leaving
-  // home. Never race a relay against a playable native search result.
-  if (track._syncTitle) {
-    try { return await primary(); }
-    catch (error) {
-      if (!active || options.signal.aborted || link!==desktopCandidate(track)) throw error;
-      const relay=await fromDesktop(link,track,options.quality,options.signal).catch(()=>null);
-      if (relay) return relay;
-      throw error;
-    }
-  }
-  let timer,begin;
-  const headStart=new Promise(resolve=>{begin=resolve;timer=setTimeout(resolve,active ? 0 : 550);});
-  let originalError;
-  const phone=primary().catch(err=>{originalError=err;begin();return null;});
-  const desktop=headStart.then(()=>{
-    if (options.signal.aborted || !timer || link!==desktopCandidate(track)) return null;
-    return fromDesktop(link,track,options.quality,options.signal);
+  if (!link || options.skipDesktop || options.exactSource) return primary(options);
+  // A reachable phone result always has a head start. Slow sockets, an
+  // expired catalogue ID or a preview unlock the backup for every sync row.
+  const active=!!link.current && link.current===desktopRow(link,track);
+  const guard=new AbortController();
+  let start, trigger, deadline, qualityWindow, originalError;
+  const gate=new Promise(resolve=>{start=resolve;trigger=setTimeout(()=>{trigger=null;start();},active ? 140 : link.sources.length ? 460 : 1050);});
+  const cancel=()=>{guard.abort();start();};
+  if (options.signal.aborted) throw new DOMException('已取消','AbortError');
+  options.signal.addEventListener('abort',cancel,{once:true});
+  const local=primary({...options,signal:guard.signal}).catch(err=>{originalError=err;start();return null;});
+  const remote=gate.then(()=>{
+    if (guard.signal.aborted || link!==desktopSession()) return null;
+    return desktopBackup(link,track,options,guard.signal);
   }).catch(()=>null);
-  let limit;
-  const deadline=new Promise(resolve=>{limit=setTimeout(()=>resolve(null),active?4200:3200);});
-  const valid=s=>{if (!s) throw Error('暂无完整来源');return s;};
+  const timed=Promise.race([remote,new Promise(done=>{deadline=setTimeout(()=>done(null),10500);})]);
+  const select=s=>{if (!s) throw Error('暂无完整来源');return s;};
   try {
-    // For other rows a live computer can still supply its exact recording.
-    const local=Promise.race([desktop,deadline]);
-    if (active) {
-      const fast=await Promise.race([local,new Promise(done=>setTimeout(done,170))]);
-      if (fast) return fast;
+    const first=await Promise.any([local.then(select),timed.then(select)]);
+    // Don't trade an immediate good start for a long wait. If both services
+    // are already probing, prefer a verified result close to the chosen tier.
+    if (E.tierDistance(first.quality,options.quality) && (first.desktop || !trigger || active || link.sources.length)) {
+      start();
+      const other=await Promise.race([first.desktop ? local : timed,
+        new Promise(done=>{qualityWindow=setTimeout(()=>done(null),145);})]);
+      if (other && E.tierDistance(other.quality,options.quality)<E.tierDistance(first.quality,options.quality)) return other;
     }
-    return await Promise.any([phone.then(valid),local.then(valid)]);
-  } catch { throw originalError || Object.assign(Error('暂未找到可用音源'),{code:'NO_MATCH'}); }
-  finally {clearTimeout(timer);timer=0;begin();clearTimeout(limit);}
+    return first;
+  } catch {
+    throw originalError || Object.assign(Error('暂未找到可用音源'),{code:'NO_MATCH'});
+  } finally {
+    options.signal.removeEventListener('abort',cancel);
+    clearTimeout(trigger);clearTimeout(deadline);clearTimeout(qualityWindow);cancel();
+  }
 }
 async function pullDesktopPlayback() {
   if (handoffBusy) return;
@@ -6284,7 +6585,7 @@ async function pullDesktopPlayback() {
     if (ho.updated_at && Date.now()/1000-ho.updated_at>45) throw Error('电脑播放信息已过期，请在电脑上播放后再接力');
     localStorage.setItem('attune_mob_lan_url', res.baseUrl);
     $('#lanUrlInp').value=res.baseUrl;
-    linkDesktop(res.baseUrl,[tr],tr);
+    linkDesktop(res.baseUrl,[tr],tr,res.sources);
     // Reconnect to the same playlist if we have it. A single-song queue
     // would strand the listener as soon as the handoff finishes.
     const source=[queue,...store.playlists.map(p=>p.tracks || [])].filter(list=>list.length>1);

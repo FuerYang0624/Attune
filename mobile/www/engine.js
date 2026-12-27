@@ -2,13 +2,14 @@
 
 /* ==========================================================================
    Attune · 知音 Mobile Standalone Engine (Zero-Server Native Android & iOS)
-   - 5-Platform Official Studio-First Engine (QQ / NetEase / Kugou / Kuwo / Qishui)
+   - Direct phone lookups, open catalogues and optional paired desktop sources
    - Strict Artist-Alias & Anti-Cover Shield (Zero Wrong-Song / Cover Impostors)
    - Full 300–500+ Song Playlist Import (QQ 30-Step / NetEase 100-Chunk / Qishui)
    - Multi-Platform Aggregated Comments + Exact-ID Instant Synced Lyrics
    ========================================================================== */
 
 (function (global) {
+  const hub = global.AttuneHub;
   const UA_MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
   const UA_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -468,7 +469,7 @@
         duration: fmtSec(dur),
         cover_url: cover,
         lossless: true,
-        is_preview: (dur > 0 && dur < 50) || /(彩铃|铃声|片段|高潮版)/.test(song),
+        is_preview: [15,30,45,60].includes(dur) || /(试听|彩铃|铃声|片段|高潮版)/.test(song),
       };
     }).filter(Boolean);
   }
@@ -864,6 +865,28 @@
           const tag = head.subarray(26,42);
           if (probe.frames && tag.some(Boolean)) probe.pcmTag = Array.from(tag,b=>b.toString(16).padStart(2,'0')).join('');
         }
+      } else if (magic===0x52494646 && n>=12 && data.getUint32(8)===0x57415645) {
+        probe.codec='wav';
+        // Match the native bounded RIFF inspection, including padded chunks.
+        for (let pos=12;pos+8<=n;) {
+          const size=data.getUint32(pos+4,true),start=pos+8;
+          if (start+size>n) break;
+          if (data.getUint32(pos)!==0x666d7420) {pos=start+size+(size&1);continue;}
+          if (size<16) break;
+          const channels=data.getUint16(start+2,true),width=data.getUint16(start+14,true);
+          let type=data.getUint16(start,true),bits=width;
+          if (type===0xfffe) {
+            if (size<40 || data.getUint16(start+16,true)<22 || data.getUint16(start+16,true)>size-18 ||
+                data.getUint32(start+28)!==0x00001000 || data.getUint32(start+32)!==0x800000aa ||
+                data.getUint32(start+36)!==0x00389b71) break;
+            type=data.getUint32(start+24,true);
+            bits=data.getUint16(start+18,true);
+          }
+          if ((type===1 || type===3 && bits===width && [32,64].includes(bits)) && channels>0 &&
+              bits>0 && bits<=width && width<=64 && width%8===0 && data.getUint16(start+12,true)===channels*width/8)
+            Object.assign(probe,{wavPcm:true,sampleRate:data.getUint32(start+4,true),bitDepth:bits,channels});
+          break;
+        }
       } else if (magic === 0x4d414320) {
         probe.codec = 'ape';
         if (n < 76) return probe;
@@ -924,7 +947,7 @@
         duration: fmtSec(dur),
         cover_url: cover,
         lossless: String(it.MINFO || '').toLowerCase().includes('flac') || Number(it.HASKG) === 1,
-        is_preview: (dur > 0 && dur < 62) || /(彩铃|铃声|片段|高潮版)/.test(song),
+        is_preview: [15,30,45,60].includes(dur) || /(试听|彩铃|铃声|片段|高潮版)/.test(song),
       };
     }).filter(Boolean);
   }
@@ -1043,7 +1066,7 @@
         cover_url: String(it.album_sizable_cover || it.imgurl || it.album_img || it.sizable_cover || '')
           .replace('{size}','300').replace(/^http:/,'https:'),
         lossless: Boolean(sqHash),
-        is_preview: (dur > 0 && dur < 52) || /(彩铃|铃声|片段|高潮版)/.test(song),
+        is_preview: [15,30,45,60].includes(dur) || /(试听|彩铃|铃声|片段|高潮版)/.test(song),
       };
     }).filter(Boolean);
   }
@@ -1154,7 +1177,7 @@
         duration: fmtSec(dur),
         cover_url: albumPicture(s),
         lossless: true,
-        is_preview: (dur > 0 && dur < 62) || /(彩铃|铃声|片段)/.test(song),
+        is_preview: [15,30,45,60].includes(dur) || /(试听|彩铃|铃声|片段)/.test(song),
       };
     }).filter(Boolean);
   }
@@ -1387,12 +1410,12 @@
       sub: [Number(count) > 0 ? Number(count) + ' 首' : '', readable(creator)].filter(Boolean).join(' · '),
     });
 
-    async function netease() {
-      const url = keyword
-        ? 'https://music.163.com/api/cloudsearch/pc?s=' + encoded + '&type=1000'
+    async function netease(search = keyword && term) {
+      const url = search
+        ? 'https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(search) + '&type=1000'
         : 'https://music.163.com/api/playlist/list?cat=' + encodeURIComponent(neteaseCat) + '&order=hot';
       const d = await get(url + '&limit=' + limit + '&offset=' + offset, 'https://music.163.com/');
-      const rows = keyword ? d?.result?.playlists : d?.playlists;
+      const rows = search ? d?.result?.playlists : d?.playlists;
       return (rows || []).filter(p => p?.id).map(p => card('netease', p.id, p.name,
         p.coverImgUrl || p.picUrl, p.trackCount, p.creator?.nickname));
     }
@@ -1446,7 +1469,18 @@
       return (d?.data || []).filter(p => p?.id).map(p => card('deezer', p.id, p.title,
         p.picture_medium || p.picture_big, p.nb_tracks, p.user?.name));
     }
-    const providers = { netease, qq, kugou, kuwo, migu, global };
+    // Match the desktop's themed collection. Preserve the actual provider
+    // for loading the full playlist. Original Soda shares use the link importer.
+    async function soda() {
+      const key = keyword || (categoryText ? '汽水音乐 ' + categoryText : '汽水音乐 抖音热歌');
+      let rows = await netease(key);
+      if (rows.length < 4 && categoryText && !keyword) {
+        const more = await netease('抖音 ' + categoryText).catch(()=>[]);
+        rows = [...new Map([...rows, ...more].map(row=>[row.id,row])).values()];
+      }
+      return rows.map(row=>({...row, collection:'soda'}));
+    }
+    const providers = { netease, qq, kugou, kuwo, migu, soda, global };
     const load = async provider => (await provider()).filter(row => row.title).slice(0,limit);
     if (platform !== 'all') {
       if (!Object.prototype.hasOwnProperty.call(providers, platform)) return [];
@@ -1455,11 +1489,16 @@
 
     // A full first page from one provider says nothing about the others.
     // A late overseas catalogue may append cards but never holds up domestic results.
-    const selected=Object.values(providers);
+    const selected=Object.values(providers).filter(provider=>provider!==soda || !keyword);
     const batches=selected.map(()=>[]);
     const interleave=rows=>{
-      const out=[];
-      for (let i=0;i<limit;i++) for (const list of rows) if (list[i]) out.push(list[i]);
+      const out=[], seen=new Set();
+      for (let i=0;i<limit;i++) for (const list of rows) {
+        const row=list[i];
+        if (!row || seen.has(row.id)) continue;
+        seen.add(row.id);
+        out.push(row);
+      }
       return out;
     };
     let responses=0;
@@ -2415,6 +2454,10 @@
     ['KuwoMusicClient', ['kuwo','酷我']],
     ['MiguMusicClient', ['migu','咪咕']],
   ]);
+  for (const key of hub?.open || []) {
+    const {id,label}=hub.byKey.get(key);
+    desktopSources.set(id,[key,label]);
+  }
   const nativeSources = new Map([...desktopSources.values()].map(pair=>[pair[0],pair]));
   const placeholderId = /^(?:null|none|undefined|unknown|nan|false|-1)$/i;
   function mobileRecording(track) {
@@ -2440,7 +2483,8 @@
     const numeric = /^\d{1,20}$/;
     const hash = /^[a-f0-9]{32}$/i;
     const row = {...track,source,sourceLabel};
-    if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
+    if (hub?.open.includes(source) && /^[\w-]+$/.test(id)) row[source+'Id']=id;
+    else if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
       // Some earlier QQ and Kuwo imports used the list position in id
       // when the provider omitted its actual ID. Never promote those.
       if (!client && numeric.test(id)) return track;
@@ -2638,20 +2682,30 @@
     const nb = getNativeBridge();
     const method = (opts.method || 'GET').toUpperCase();
     const timeout = opts.timeout || 5000;
-    if (nb && typeof nb.lanHttpRequest === 'function') {
-      try {
-        const res = await nb.lanHttpRequest({
-          url,
-          method,
-          body: opts.body || null,
-          timeout,
-        });
-        if (res && res.ok && res.text) {
+    const signal=opts.signal;
+    if (signal?.aborted) throw new DOMException('已取消','AbortError');
+    let timer, cancel;
+    const request=async()=>{
+      // A timed-out merge may have succeeded on the desktop. Never replay
+      // a write over a second transport. iOS has no Android LAN plug-in.
+      if (typeof nb?.lanHttpRequest==='function') {
+        try {
+          const res=await nb.lanHttpRequest({url,method,body:opts.body || null,timeout});
+          if (!res?.ok || !res.text) throw Error('电脑暂未响应');
           return JSON.parse(res.text);
+        } catch (err) {
+          if (signal?.aborted || (method!=='GET' && !['UNIMPLEMENTED','UNAVAILABLE'].includes(err.code))) throw err;
         }
-      } catch {}
-    }
-    return httpJson(url, opts);
+      }
+      return httpJson(url,opts);
+    };
+    const timeoutOrCancel=new Promise((_,reject)=>{
+      cancel=()=>reject(new DOMException('已取消','AbortError'));
+      timer=setTimeout(()=>reject(Error('连接电脑超时')),timeout);
+      signal?.addEventListener('abort',cancel,{once:true});
+    });
+    try { return await Promise.race([request(),timeoutOrCancel]); }
+    finally { clearTimeout(timer); signal?.removeEventListener('abort',cancel); }
   }
 
   async function probeAttuneHost(baseUrl, timeoutMs = 950) {
@@ -2781,7 +2835,7 @@
     // Duplicate rows can have different library IDs on each device. Keep
     // the desktop's list of IDs for this LAN session only, outside the union.
     const desktopTracks = (res.playlists || []).flatMap(p=>p?.tracks || []).map(portableTrack).filter(Boolean);
-    return { baseUrl: base, nowPlaying: res.now_playing || null, merged, desktopTracks };
+    return { baseUrl: base, nowPlaying: res.now_playing || null, merged, desktopTracks, sources:res.catalogue_sources };
   }
 
   async function handoffPullFromDesktop(lanUrl) {
@@ -2792,7 +2846,7 @@
     }
     const track=portableTrack(res.desktop_now_playing.track);
     if (!track) throw Error('电脑端没有提供歌曲信息');
-    return { baseUrl: base, handoff: {...res.desktop_now_playing,track} };
+    return { baseUrl: base, handoff: {...res.desktop_now_playing,track}, sources:res.catalogue_sources };
   }
 
   async function handoffPushToDesktop({ lanUrl, track, positionSec = 0 }) {
@@ -2881,6 +2935,10 @@
     const optionalMigu=mode==='all' ? tasks.length : -1;
     if (mode === 'migu' || mode === 'all') tasks.push(searchMiguDirect(keyword, MIGU_PAGE_SIZE, page));
 
+    const firstOptional=tasks.length;
+    for (const key of hub?.open || []) {
+      if (mode==='all' || mode===key) tasks.push(hub.search(keyword,key,page,httpRequest));
+    }
     const batches = [], reasons = new Set();
     await Promise.all(tasks.map(async (task, index) => {
       let hits;
@@ -2888,11 +2946,12 @@
       catch (error) {
         // Some WebViews lack the optional Migu bridge. An absent plugin
         // cannot change a conclusive response from the other providers.
-        if (index===optionalMigu && networkReason(error)==='接口异常') return;
+        if (mode==='all' && index>=firstOptional || index===optionalMigu && networkReason(error)==='接口异常') return;
         reasons.add(error?.message==='HTTP 404' ? '目录接口不存在' : networkReason(error));
         return;
       }
-      if (!hits) { reasons.add('超时'); return; }
+      if (!hits) { if (mode!=='all' || index<firstOptional) reasons.add('超时'); return; }
+      if (mode==='all' && index>=firstOptional && !hits.length) return;
       batches[index] = hits;
       if (onResults && hits.length) onResults(mergeSearch(keyword, batches.filter(Boolean)));
     }));
@@ -2988,20 +3047,30 @@
 
   // Share the exact same primary results with sync and prefetch. Only send
   // manually submitted terms to additional directory-only services.
+  let directoryGeneration=0;
   async function searchLibraryAndDirectories(keyword, mode='all', onResults=null, page=1) {
-    if (mode==='apple' || mode==='deezer') return publicDirectory(keyword,mode,page);
+    const generation=++directoryGeneration;
+    const directory=key=>['apple','deezer'].includes(key) ? publicDirectory(keyword,key,page) : hub.search(keyword,key,page,httpRequest);
+    if ((hub?.directories || ['apple','deezer']).includes(mode)) return directory(mode);
     if (mode!=='all' || !String(keyword || '').trim()) return searchPhone(keyword,mode,onResults,page);
     let primary=[], failure;
-    const extra=[[],[]];
+    const providers=hub?.directories || ['apple','deezer'];
+    const extra=providers.map(()=>[]);
     const combined=()=>extra.some(rows=>rows.length)
       ? mergeSearch(keyword,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),...extra]) : primary;
     const update=rows=>{ primary=rows; onResults?.(combined()); };
     const main=searchPhone(keyword,mode,update,page).then(rows=>{primary=rows;},err=>{failure=err;});
-    const directories=extra.map(async (_,i)=>{
-      const rows=await withBudget(publicDirectory(keyword,i ? 'deezer':'apple',page).catch(()=>[]),3200,[]);
-      if (rows.length) { extra[i]=rows; onResults?.(combined()); }
-    });
-    await Promise.all([main,...directories]);
+    // Leave network slots for playback. Drain secondary catalogues as they
+    // complete, and stop dispatching queued work when a new search starts.
+    let cursor=0;
+    const worker=async()=>{
+      while (generation===directoryGeneration && cursor<providers.length) {
+        const i=cursor++;
+        const rows=await withBudget(directory(providers[i]).catch(()=>[]),3500,[]);
+        if (rows.length && generation===directoryGeneration) {extra[i]=rows;onResults?.(combined());}
+      }
+    };
+    await Promise.all([main,...Array.from({length:Math.min(providers.length,7)},worker)]);
     if (failure && !extra.some(rows=>rows.length)) throw failure;
     return combined();
   }
@@ -3015,7 +3084,10 @@
     const credited=part=>metaKey(metaText(part))===metaKey(metaText(row.singers));
     if (parts.length>1 && credited(parts[0])) parts.shift();
     else if (parts.length>1 && credited(parts.at(-1))) parts.pop();
-    return parts.join(' - ').replace(OST_CREDIT,'').replace(TITLE_CREDIT,'').trim() || raw;
+    const title=parts.join(' - ').replace(OST_CREDIT,'').replace(TITLE_CREDIT,'').trim() || raw;
+    // Treat a desktop clip's trailing badge as a hint only for the query.
+    // A returned clip still fails the normal preview and length checks.
+    return title.replace(/\s*[(（【\[]\s*(?:片段|试听版?|试听片段|高潮版|preview|snippet)\s*[)）】\]]$/i,'').trim() || title;
   }
   function phoneLookup(row, signal, onBatch) {
     const q=phoneTitle(row);
@@ -3167,7 +3239,7 @@
     if (signal?.aborted) return [];
     const scored = rankedCandidates(track,hits);
     scored.sort((a, b) => b._sc - a._sc);
-    return scored.slice(0, SOURCE_CHOICES).map(({ _sc, ...rest }) => rest);
+    return scored.map(({ _sc, ...rest }) => rest);
   }
 
   function withBudget(task, ms, fallback) {
@@ -3185,6 +3257,18 @@
     kuwo: { field: 'rid', read: (t,q,s,opts,link) => resolveKuwoStream(t.rid,opts.preferMp3,q,s,link) },
     migu: { field: 'miguContentId', read: (t,q,s,opts,link) => resolveMiguStream(t,q,s,link) },
   };
+  for (const key of hub?.open || []) {
+    channels[key]={field:key+'Id',async read(track,quality,signal,opts,ticket) {
+      // Never route a URL from a shared row. Only use a fresh catalogue
+      // response from this phone, with a validated first-party destination.
+      const url=hub.address(key,track);
+      if (!url || signal?.aborted) return null;
+      if (ticket===addressOnly) return {data:{url}};
+      const probe=await probeRealAudio(url,ticket);
+      if (!probe || signal?.aborted) return null;
+      return {url,ext:url.match(/\.(mp3|flac|m4a|ogg|wav)$/i)?.[1] || 'mp3',probe,sourceLabel:hub.byKey.get(key).label};
+    }};
+  }
   const mainChannels = Object.keys(channels);
   function prepareAddress(track, quality, signal) {
     track=mobileRecording(track);
@@ -3450,19 +3534,20 @@
   function describeStream(stream, duration) {
     const {probe = {}, ...result} = stream;
     const mime = String(probe.contentType || '').split(';')[0].toLowerCase();
-    const declared = { 'audio/mpeg': 'mp3', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/mp4': 'm4a' }[mime];
+    const declared = { 'audio/mpeg': 'mp3', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/mp4': 'm4a', 'audio/wav':'wav', 'audio/x-wav':'wav' }[mime];
     const codec = probe.codec || declared || '';
-    const ext = codec || (['mp3','m4a','flac','ape'].includes(stream.ext) ? stream.ext : 'mp3');
+    const ext = codec || (['mp3','m4a','flac','ape','wav','ogg'].includes(stream.ext) ? stream.ext : 'mp3');
     const sampleRate = Number(probe.sampleRate) || 0, bitDepth = Number(probe.bitDepth) || 0;
-    const lossless = !probe.unverified && ['flac','ape'].includes(probe.codec) && sampleRate >= 8000 && sampleRate <= 768000 &&
-      bitDepth >= 4 && bitDepth <= 32;
+    const lossless = !probe.unverified && (['flac','ape'].includes(probe.codec) || probe.codec==='wav' && probe.wavPcm) &&
+      sampleRate >= 8000 && sampleRate <= 768000 &&
+      bitDepth >= 4 && bitDepth <= (probe.codec==='wav' ? 64 : 32);
     const channels = Number(probe.channels) || 0;
     const frames = lossless && probe.codec === 'flac' ? Number(probe.frames) || 0 : 0;
     const pcmTag = frames && channels && probe.pcmTag ? probe.pcmTag : '';
     const prefixTag = !probe.unverified && probe.totalBytes >= 4096 && probe.prefixDigest
       ? probe.totalBytes + ':' + probe.prefixDigest : '';
     const seconds = frames ? frames / sampleRate : duration;
-    const losslessContainer = ['flac','ape'].includes(ext);
+    const losslessContainer = ['flac','ape','wav'].includes(ext);
     const kbps = losslessContainer ? 0 : Number(stream.bitrate) || 0;
     const frameRate = !probe.unverified && probe.codec === 'mp3' ? Number(probe.bitrateKbps) || 0 : 0;
     const audioBytes = Number(probe.totalBytes) - (Number(probe.tagBytes) || 0);
@@ -3538,7 +3623,8 @@
         else { firstBySource.add(key); i++; }
       }
       candidates.push(...deferred);
-      candidates.length=Math.min(6,candidates.length);
+      // Limit concurrent sockets, never discard the seventh service before testing it.
+      candidates.length=Math.min(Math.max(6,firstBySource.size),candidates.length);
       for (const {key,t} of candidates) reserved.add(streamIdentity(t,key));
       // Stagger one probe per known service. A pair of stalled sockets must
       // never hold the only high-resolution candidate until the next timeout.
@@ -3613,7 +3699,7 @@
         return null;
       };
       const run = new Promise(resolve => {
-        let workers = Math.min(candidates.length, Math.max(2, firstBySource.size));
+        let workers = Math.min(candidates.length, 6, Math.max(2, firstBySource.size));
         const finish = value => { if (value || --workers === 0) resolve(value); };
         const runNext = () => attempt().then(finish, () => finish(null));
         for (let i=1;i<workers;i++) {
@@ -3808,7 +3894,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.1') {
+  async function checkAppUpdate(currentVersion = '4.3.2') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -3934,7 +4020,7 @@
 
   const exportedEngine = {
     mobileRecording, portableTrack, preferIdentified,
-    sameRecording, sameCatalogueRecording, syncTitleHit, trackSeconds, lanJsonRequest,
+    sameRecording, sameCatalogueRecording, syncTitleHit, trackSeconds, lanJsonRequest, phoneTitle, tierDistance,
     checkConnectivity,
     neteaseCoverBatch,
     NETEASE_CHARTS,
@@ -3945,6 +4031,10 @@
     browseMobilePlaza,
     kuwoEncryptQuery,
     unifiedSearch:searchLibraryAndDirectories,
+    mergeCatalogues(query,primary,other) {
+      if (!other.length) return primary;
+      return mergeSearch(query,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),other]);
+    },
     resetPhoneSearch:()=>phoneQueries.clear(),
     searchQQDirect,
     resolveQQStream,
@@ -3981,6 +4071,7 @@
     discoverLanDesktop,
     discoverLanDesktops,
     parseQrOrRawLanInput,
+    resolveLanBaseUrl,
     handoffPullFromDesktop,
     handoffPushToDesktop,
     syncWithWebDav,

@@ -39,8 +39,11 @@ python3 -m PyInstaller --noconfirm --clean \
   cd "$sandbox"
   unset PYTHONPATH
   "$REPO_ROOT/dist/Attune/Attune" --smoke-test
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    timeout 90s "$REPO_ROOT/dist/Attune/Attune" --smoke-catalogue
+  fi
   if [[ -n "${GITHUB_ACTIONS:-}" ]] || command -v xvfb-run >/dev/null; then
-    timeout 100s xvfb-run -a "$REPO_ROOT/dist/Attune/Attune" --smoke-player
+    timeout 165s xvfb-run -a "$REPO_ROOT/dist/Attune/Attune" --smoke-player
   else
     "$REPO_ROOT/dist/Attune/Attune" --smoke-player
   fi

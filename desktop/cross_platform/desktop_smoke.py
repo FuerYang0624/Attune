@@ -19,7 +19,7 @@ def _offline(event, args):
 
 def _check_assets(wait_for_health):
     from attune import APP_NAME, __version__
-    from attune.server import app, ICON_CATALOG, MANAGER, DATA_DIR
+    from attune.server import app, ICON_CATALOG, MANAGER, DATA_DIR, SOURCE_ORDER
     from werkzeug.serving import make_server
 
     for source in ("QQ", "Netease", "Kuwo", "Kugou", "Migu", "Soda"):
@@ -43,13 +43,13 @@ def _check_assets(wait_for_health):
     with app.test_client() as client:
         health = client.get("/api/health").get_json()
         if not (health["ok"] and health["name"] == APP_NAME and health["version"] == __version__
-                and health["sources"] > 0):
+                and health["sources"] == len(SOURCE_ORDER) == 57):
             raise RuntimeError(f"Unexpected application health response: {health}")
         with client.get("/") as home:
             html = home.get_data(as_text=True)
         assets = set(re.findall(r'(?:src|href)="(/static/[^"?]+)', html))
         required = {"/static/app.js", "/static/fx.js", "/static/space.js", "/static/weather.js", "/static/style.css",
-                    "/static/windows-frame.js", "/static/windows-frame.css",
+                    "/static/windows-frame.js", "/static/windows-frame.css", "/static/browser-session.js",
                     "/static/voyage.js", "/static/years.js", "/static/landing.css", "/static/vendor/qrcode.js",
                     "/static/timeline.css", "/static/timeline.js", "/static/transport.css",
                     "/static/search-flow.js", "/static/search-flow.css",
@@ -130,6 +130,64 @@ def check_package(wait_for_health=None):
     print(result)
 
 
+def check_catalogue():
+    """Explicit release test. Query public metadata only, without library data."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlsplit
+    import requests
+
+    with tempfile.TemporaryDirectory(prefix="attune-catalog-", ignore_cleanup_errors=True) as tmp:
+        os.environ.update(ATTUNE_DATA_DIR=str(Path(tmp)/"profile"), ATTUNE_DOWNLOAD_DIR=str(Path(tmp)/"downloads"),
+                          MUSICDL_ACCESS_KEY="")
+        from attune import server as backend
+
+        allowed = {
+            ("music.163.com", "/api/cloudsearch/pc"),
+            ("itunes.apple.com", "/search"),
+            ("c.musicapp.migu.cn", "/v1.0/content/search_all.do"),
+            ("pd.musicapp.migu.cn", "/MIGUM3.0/v1.0/content/search_all.do"),
+        }
+        send = requests.adapters.HTTPAdapter.send
+        codes = []
+
+        def metadata_only(adapter, req, **options):
+            url = urlsplit(req.url)
+            if url.scheme != "https" or (url.hostname, url.path) not in allowed or options.get("verify") is False:
+                raise requests.ConnectionError("Not a public metadata endpoint")
+            try:
+                response = send(adapter, req, **options)
+            except requests.RequestException as exc:
+                codes.append((url.hostname, type(exc).__name__))
+                raise
+            codes.append((url.hostname, response.status_code))
+            if 'audio/' in response.headers.get("Content-Type", ""):
+                response.close()
+                raise requests.ConnectionError("Unexpected media response")
+            return response
+
+        def catalogue(source):
+            start = time.monotonic()
+            rows = backend._CATALOG_PROVIDERS[source+"MusicClient"]("Spring", limit=5, catalog_page=1)
+            if any(not r.get("song_name") or r.get("download_url") or r.get("token") for r in rows):
+                raise RuntimeError("Unexpected catalogue payload")
+            return source, (len(rows), round(time.monotonic()-start, 2))
+
+        requests.adapters.HTTPAdapter.send = metadata_only
+        try:
+            with ThreadPoolExecutor(3) as pool:
+                results = dict(pool.map(catalogue, ("Netease", "Migu", "Apple")))
+        finally:
+            requests.adapters.HTTPAdapter.send = send
+    summary = f"Attune public catalogues (count, seconds) {results} transport {codes}"
+    if not any(count for count, _ in results.values()):
+        raise RuntimeError(summary)
+    if os.environ.get("ATTUNE_SMOKE_LOG"):
+        Path(os.environ["ATTUNE_SMOKE_LOG"]).write_text(summary, encoding="utf-8")
+    print(summary)
+
+
+
 def _open_test_player(url, profile, finished):
     import webview
     window = webview.create_window("Attune playback check", url, width=1140, height=720)
@@ -140,7 +198,7 @@ def _open_test_player(url, profile, finished):
         permissions = register_player_media(window, url)
 
     def close():
-        finished.wait(45)
+        finished.wait(116)
         window.destroy()
 
     webview.start(close, gui="qt" if sys.platform == "linux" else "edgechromium",
@@ -150,8 +208,8 @@ def _open_test_player(url, profile, finished):
 
 def check_player(opener=_open_test_player):
     """Exercise the packaged app in its real WebView, using silent local audio only."""
-    import io
-    import wave
+    from urllib.parse import parse_qs, urlsplit
+    import requests
     from flask import request, Response, jsonify
     from werkzeug.serving import make_server
 
@@ -164,11 +222,11 @@ def check_player(opener=_open_test_player):
         app = backend.app
         finished = threading.Event()
         report, resolved, streamed = {}, set(), set()
-        buffer = io.BytesIO()
-        with wave.open(buffer, "wb") as media:
-            media.setparams((2, 2, 44100, 0, "NONE", ""))
-            media.writeframes(bytes(44100 * 4 * 4))
-        content = buffer.getvalue()
+        # Locally constructed MPEG-1 Layer III silent frames (no program
+        # material). At 48 kHz each 320 kb/s frame is 960 bytes or 24 ms.
+        frame = bytes.fromhex("ff fb e4 00") + bytes(956)
+        contents = {"901": frame * 1650, "902": frame * 1700}
+        looked_up = threading.Event()
         # Only this test process serves the fixture. No test endpoint exists
         # on the installed server, and all test state uses an isolated profile.
         @app.before_request
@@ -178,33 +236,47 @@ def check_player(opener=_open_test_player):
                 html = (Path(backend.STATIC_DIR) / "index.html").read_text(encoding="utf-8")
                 test = """<script>
                 addEventListener('load', () => {
-                  let sent=false, started=false, first=0;
+                  let sent=false;
+                  const tracks=[], started=[], ended=[];
                   const done = (ok,detail) => {
                     if (sent) return;
                     sent=true;
                     fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},
                       body:JSON.stringify({ok,detail})});
                   };
-                  const fail=()=>done(false,[document.getElementById('audio')?.error?.code,document.getElementById('toast')?.textContent,first]);
-                  setTimeout(fail,26000);
+                  const fail=()=>done(false,{error:audio?.error?.code,notice:document.getElementById('toast')?.textContent,
+                    found:tracks.length,started,ended,time:audio?.currentTime});
+                  setTimeout(fail,109000);
                   try {
-                    playQuality='lossless';
-                    const tracks=['901','902'].map(identifier=>({identifier, source_id:'NeteaseMusicClient',
-                      track_id:'NeteaseMusicClient:'+identifier,singers:'Fixture',song_name:'Test '+identifier,
-                      duration_sec:4,needs_resolve:true}));
-                    startQueueFromList(tracks,0,'fixture');
-                    const timer=setInterval(()=>{
-                      if (sent) {clearInterval(timer);return;}
-                      const el=document.getElementById('audio');
-                      if (el.paused || el.readyState<2 || el.currentTime<.2 || !el.currentSrc.includes('/api/stream/')) return;
-                      if (!started && queueIndex===0) {
-                        started=true;first=el.currentTime;
-                        playAtIndex(1);
-                      } else if (queueIndex===1 && started && currentTrack()?.identifier==='902' &&
-                          el.currentSrc.endsWith('/'+currentTrack().token)) {
-                        done(true,[first,el.currentTime,el.canPlayType('audio/mpeg'),el.canPlayType('audio/flac')]);
-                      }
-                    },60);
+                    repeatMode='off';
+                    shuffleOn=false;
+                    playQuality='high';
+                    const source=new EventSource('/api/search?q=Fixture&sources=NeteaseMusicClient&limit=3');
+                    source.addEventListener('result',event=>tracks.push(JSON.parse(event.data)));
+                    source.onerror=()=>{source.close();fail();};
+                    source.addEventListener('done',()=>{
+                      source.close();
+                      tracks.sort((a,b)=>Number(a.identifier)-Number(b.identifier));
+                      if (tracks.length!==2 || tracks.some(t=>!t.needs_resolve || t.token)) return fail();
+                      document.addEventListener('playing',event=>{
+                        if (event.target!==audio) return;
+                        const cur=currentTrack();
+                        if (!cur?.token || !audio.currentSrc.endsWith('/api/stream/'+cur.token) ||
+                            queueIndex!==started.length || audio.currentTime>1) return fail();
+                        started.push([cur.identifier,performance.now()]);
+                      },true);
+                      document.addEventListener('ended',event=>{
+                        if (event.target!==audio) return;
+                        const id=currentTrack()?.identifier, expected=39.6+ended.length*1.2;
+                        if (id!==String(901+ended.length) || !started[ended.length] ||
+                            Math.abs(audio.currentTime-expected)>.25 ||
+                            performance.now()-started[ended.length][1]<(expected-1)*1000) return fail();
+                        ended.push([id,audio.currentTime,performance.now()]);
+                        if (ended.length===2) done(true,{started,ended,switchMs:started[1][1]-ended[0][2],
+                          mp3:audio.canPlayType('audio/mpeg'),flac:audio.canPlayType('audio/flac')});
+                      },true);
+                      startQueueFromList(tracks,0,'fixture');
+                    });
                   } catch(e){done(false,String(e));}
                 });
                 </script>"""
@@ -214,40 +286,60 @@ def check_player(opener=_open_test_player):
                 report.update(request.get_json())
                 finished.set()
                 return Response(status=204)
+            if path == "/catalogue" and request.form.get("s") == "Fixture":
+                looked_up.set()
+                return jsonify(result={"songs": [
+                    {"id": int(key), "name": "Fixture " + key, "ar": [{"name": "Fixture"}],
+                     "dt": 39600 + i*1200, "al": {"name": "Silence"}}
+                    for i, key in enumerate(contents)
+                ]})
             if path in ("/test/901", "/test/902"):
-                if request.headers.get("Range") != "bytes=0-4095":
-                    streamed.add(path.rsplit("/", 1)[1])
-                return Response(content, mimetype="audio/wav").make_conditional(
+                ident = path.rsplit("/", 1)[1]
+                content = contents[ident]
+                if request.headers.get("Range") == "bytes=0-4095":
+                    resolved.add(ident)
+                else:
+                    streamed.add(ident)
+                return Response(content, mimetype="audio/mpeg").make_conditional(
                     request, accept_ranges=True, complete_length=len(content))
-            if path.startswith("/api/") and path != "/api/resolve" and not path.startswith("/api/stream/"):
+            if path.startswith("/api/") and path not in ("/api/resolve", "/api/search") and not path.startswith("/api/stream/"):
                 return jsonify({})
             return None
 
         with make_server("127.0.0.1", 0, app, threaded=True) as server:
             base = f"http://127.0.0.1:{server.server_port}"
 
-            def local_source(ident, quality):
-                if ident not in ("901", "902"):
-                    raise ValueError("Unexpected recording")
-                url = base + "/test/" + ident
-                ok, length = backend._probe_audio_info(url)
-                if not ok or length != len(content):
-                    raise RuntimeError("Could not verify local WAV header")
-                resolved.add(ident)
-                return dict(url=url, ext="wav", lossless=True, file_size="689 KB", size_bytes=length,
-                            quality_tier="lossless", headers={})
+            # Route only the two external HTTPS paths to our fixture.
+            # Leave provider parsing, quality checks, SSE, registry, Range
+            # transport and the real decoder/queue in the installed binary.
+            send = requests.adapters.HTTPAdapter.send
 
-            backend._direct_netease_id_url = local_source
+            def fixture_send(adapter, req, **options):
+                url = urlsplit(req.url)
+                if url.hostname == "music.163.com" and url.path == "/api/cloudsearch/pc":
+                    req.url = base + "/catalogue"
+                elif url.hostname == "music.163.com" and url.path == "/song/media/outer/url":
+                    ident = parse_qs(url.query).get("id", [""])[0].split(".")[0]
+                    if ident not in contents:
+                        raise requests.ConnectionError("Unexpected recording")
+                    req.url = base + "/test/" + ident
+                elif url.hostname != "127.0.0.1":
+                    raise requests.ConnectionError("No external network in package test")
+                options["proxies"] = {}
+                return send(adapter, req, **options)
+
+            requests.adapters.HTTPAdapter.send = fixture_send
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
                 permissions = opener(base + "/?desktop=1", root / "WebView", finished)
             finally:
+                requests.adapters.HTTPAdapter.send = send
                 server.shutdown()
                 worker.join(timeout=3)
         if permissions is not None:
             report["permissions"] = permissions
-        if not report.get("ok") or resolved != {"901", "902"} or streamed != resolved:
+        if not looked_up.is_set() or not report.get("ok") or resolved != {"901", "902"} or streamed != resolved:
             raise RuntimeError(f"Decoder check failed: {report}, sources={resolved}, streams={streamed}")
         result = f"Attune WebView playback passed: {report['detail']}"
         if permissions is not None:

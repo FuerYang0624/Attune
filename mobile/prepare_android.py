@@ -98,5 +98,21 @@ def prepare(main):
         shutil.copyfile(source, bridge / source.name)
 
 
+def set_version(gradle, version):
+    """Use the same app version for locally generated and CI Android builds."""
+    major, minor, patch = map(int, version.split("."))
+    if not 0 <= minor < 100 or not 0 <= patch < 100:
+        raise ValueError(f"Invalid Android version {version}")
+    code = major * 10000 + minor * 100 + patch
+    content = gradle.read_text(encoding="utf-8")
+    for key, value, pattern in (("versionCode", code, r"\d+"), ("versionName", f'"{version}"', r'"[^"]+"')):
+        content, n = re.subn(rf'(?m)^(\s*{key}\s+){pattern}', rf'\g<1>{value}', content)
+        if n != 1:
+            raise ValueError(f"Expected a single {key} in {gradle}")
+    gradle.write_text(content, encoding="utf-8")
+
+
 if __name__ == "__main__":
     prepare(ROOT / "android/app/src/main")
+    set_version(ROOT / "android/app/build.gradle",
+                json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"])

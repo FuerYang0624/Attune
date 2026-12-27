@@ -699,6 +699,38 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
                     if (present) out.put("pcmTag", tag.toString());
                 }
             }
+        } else if ("RIFF".equals(magic) && length >= 12 &&
+                   "WAVE".equals(new String(b, 8, 4, StandardCharsets.US_ASCII))) {
+            // WAV is a container. Only count verified PCM or IEEE samples.
+            out.put("codec", "wav");
+            java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            for (int pos = 12; pos + 8 <= length; ) {
+                int size = bytes.getInt(pos + 4), start = pos + 8;
+                if (size < 0 || size > length - start) return;
+                if (bytes.getInt(pos) != 0x20746d66) {
+                    pos = start + size + (size & 1);
+                    continue;
+                }
+                if (size < 16) return;
+                int format = bytes.getShort(start) & 65535, channels = bytes.getShort(start+2) & 65535;
+                int width = bytes.getShort(start+14) & 65535, bits = width;
+                if (format == 0xfffe) {
+                    if (size < 40 || bytes.getShort(start+16) < 22 || bytes.getShort(start+16) > size-18 ||
+                        bytes.getInt(start+28) != 0x00100000 || bytes.getInt(start+32) != 0xaa000080 ||
+                        bytes.getInt(start+36) != 0x719b3800) return;
+                    format = bytes.getInt(start+24);
+                    bits = bytes.getShort(start+18);
+                }
+                if ((format == 1 || (format == 3 && bits == width && (bits == 32 || bits == 64))) &&
+                    bits > 0 && bits <= width && width <= 64 && width % 8 == 0 && channels > 0 &&
+                    (bytes.getShort(start+12) & 65535) == channels * width / 8) {
+                    out.put("sampleRate", bytes.getInt(start+4));
+                    out.put("wavPcm", true);
+                    out.put("bitDepth", bits);
+                    out.put("channels", channels);
+                }
+                return;
+            }
         } else if ("MAC ".equals(magic)) {
             out.put("codec", "ape");
             if (length < 76) return;
@@ -1082,12 +1114,12 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.3.1");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.3.2");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "4.3.1");
-            ret.put("versionCode", 40301);
+            ret.put("versionName", "4.3.2");
+            ret.put("versionCode", 40302);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1109,7 +1141,7 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.3.1");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.3.2");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

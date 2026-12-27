@@ -39,6 +39,8 @@ def check_web():
             raise ValueError(f"Desktop-only renderer in phone bundle: {name}")
     if 'id="playerArtBtn"' not in html or 'id="recordDeck"' not in html:
         raise ValueError("Missing mobile player artwork switch")
+    if assets.index("source-hub.js") >= assets.index("engine.js") or "source-hub.css" not in assets:
+        raise ValueError("Missing source hub assets or invalid load order")
     for dep in ("phone-theme", "source-icons", "engine", "timeline", "search-flow", "icons/catalog", "updates", "launch", "review-like"):
         if assets.index(f"{dep}.js") >= assets.index("app.js"):
             raise ValueError(f"Load {dep}.js before app.js")

@@ -1,0 +1,319 @@
+// Shared IDs are checked against SOURCE_ORDER at release time. Adapters
+// return catalogue metadata. Only locally validated first-party addresses
+// stay in memory, never in sync payloads or history.
+(function (global) {
+  'use strict';
+  const rows = [
+    ["Netease", "网易云音乐", "cn_main", "netease"],
+    ["QQ", "QQ音乐", "cn_main", "qq"],
+    ["Soda", "汽水音乐", "cn_main", "soda"],
+    ["Kugou", "酷狗音乐", "cn_main", "kugou"],
+    ["Kuwo", "酷我音乐", "cn_main", "kuwo"],
+    ["Migu", "咪咕音乐", "cn_main", "migu"],
+    ["Qianqian", "千千静听", "cn_main", "qianqian"],
+    ["Bodian", "波点音乐", "cn_main", "bodian"],
+    ["Bilibili", "哔哩哔哩", "cn_main", "bilibili"],
+    ["FiveSing", "5SING原创", "cn_main", "fivesing"],
+    ["StreetVoice", "街声", "cn_main", "streetvoice"],
+    ["Joox", "JOOX", "cn_main", "joox"],
+    ["MOOV", "MOOV", "cn_main", "moov"],
+    ["GDStudio", "GD音乐台", "cn_free", "gdstudio"],
+    ["TuneHub", "TuneHub", "cn_free", "tunehub"],
+    ["JBSou", "JB搜", "cn_free", "jbsou"],
+    ["MyFreeMP3", "MyFreeMP3", "cn_free", "myfreemp3"],
+    ["Fangpi", "放屁音乐网", "cn_free", "fangpi"],
+    ["Gequbao", "歌曲宝", "cn_free", "gequbao"],
+    ["Gequhai", "歌曲海", "cn_free", "gequhai"],
+    ["Gequke", "歌曲客", "cn_free", "gequke"],
+    ["Mitu", "米兔音乐", "cn_free", "mitu"],
+    ["Yinyuedao", "音乐岛", "cn_free", "yinyuedao"],
+    ["Yinyueku", "音乐库", "cn_free", "yinyueku"],
+    ["Buguyy", "布谷音乐", "cn_free", "buguyy"],
+    ["FiveSong", "5Song", "cn_free", "fivesong"],
+    ["HTQYY", "好听轻音乐", "cn_free", "htqyy"],
+    ["Heishan", "黑山音乐", "cn_free", "heishan"],
+    ["KKWS", "KKWS", "cn_free", "kkws"],
+    ["Leedodo", "Leedodo", "cn_free", "leedodo"],
+    ["MGMP3", "MGMP3", "cn_free", "mgmp3"],
+    ["Sgogo", "Sgogo", "cn_free", "sgogo"],
+    ["TwoT58", "2T58音乐", "cn_free", "twot58"],
+    ["XMFWAV", "XMF无损", "cn_free", "xmfwav"],
+    ["Xiageba", "下歌吧", "cn_free", "xiageba"],
+    ["XiaoBai", "小白音乐", "cn_free", "xiaobai"],
+    ["YouTube", "YouTube Music", "global", "youtube"],
+    ["Spotify", "Spotify", "global", "spotify"],
+    ["Apple", "Apple Music · 目录", "global", "apple"],
+    ["Qobuz", "Qobuz", "global", "qobuz"],
+    ["TIDAL", "TIDAL", "global", "tidal"],
+    ["Deezer", "Deezer", "global", "deezer"],
+    ["SoundCloud", "SoundCloud", "global", "soundcloud"],
+    ["ITunes", "iTunes", "global", "itunes"],
+    ["Jamendo", "Jamendo", "global", "jamendo"],
+    ["Audius", "Audius", "global", "audius"],
+    ["Suno", "Suno AI", "global", "suno"],
+    ["JioSaavn", "JioSaavn", "global", "jiosaavn"],
+    ["FMA", "FMA", "global", "fma"],
+    ["CCMixter", "ccMixter", "global", "ccmixter"],
+    ["MP3Juice", "MP3Juice", "global", "mp3juice"],
+    ["OpenGameArt", "OpenGameArt", "global", "opengameart"],
+    ["WikimediaCommons", "维基共享", "global", "wikimedia"],
+    ["Ximalaya", "喜马拉雅", "audio", "ximalaya"],
+    ["Qingting", "蜻蜓FM", "audio", "qingting"],
+    ["Lizhi", "荔枝FM", "audio", "lizhi"],
+    ["LRTS", "懒人听书", "audio", "lrts"],
+  ];
+  const catalogue = rows.map(([client,label,group,key])=>({id:client+'MusicClient',label,group,key}));
+  const byKey = new Map(catalogue.map(item=>[item.key,item]));
+  const core = ['netease','qq','kugou','kuwo','migu'];
+  const open = ['audius','fma','ccmixter','wikimedia'];
+  const directories = [
+    'apple','soda','qianqian','streetvoice','bilibili','joox','ximalaya','qingting','jiosaavn',
+    'deezer','itunes','opengameart','moov','bodian','soundcloud','youtube','buguyy','mitu',
+    'sgogo','fivesong','leedodo',
+  ];
+  const native = new Set([...core,...open,...directories]);
+  const verified = new Map();
+  const allowed = {
+    audius: /^https:\/\/api\.audius\.co\/v1\/tracks\/[\w-]+\/stream$/,
+    fma: /^https:\/\/freemusicarchive\.org\/track\/[\w.-]+\/stream\/$/,
+    ccmixter: /^https:\/\/ccmixter\.org\/content\/[\w.-]+\/[^/?#]+\.(?:mp3|ogg|flac|m4a|wav)$/i,
+    wikimedia: /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[^/?#]+\.(?:mp3|ogg|oga|flac|wav)$/i,
+  };
+  function register(key,id,raw) {
+    if (!raw || !allowed[key] || !/^[\w-]+$/.test(id)) return false;
+    let uri;
+    try {uri=new URL(raw);} catch {return false;}
+    if (uri.username || uri.password || !allowed[key].test(uri.origin+uri.pathname)) return false;
+    if (verified.size>=1200) verified.delete(verified.keys().next().value);
+    verified.set(key+':'+id,uri.origin+uri.pathname);
+    return true;
+  }
+  function address(key,row) {
+    return verified.get(key+':'+row[key+'Id']) || '';
+  }
+
+  const text=value=>String(value ?? '').replace(/<[^>]{0,1024}>/g,' ').replace(/&amp;/g,'&')
+    .replace(/&quot;/g,'"').replace(/&#(?:39|x27);/ig,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>')
+    .replace(/\s+/g,' ').trim().slice(0,300);
+  const names=items=>Array.isArray(items) ? items.map(item=>text(item?.name || item?.artist_name || item)).filter(Boolean).join(' / ') : text(items);
+  function searchItem(key,id,title,artist,seconds,album,cover,media) {
+    const source=byKey.get(key);
+    title=text(title);
+    id=String(id || '').trim();
+    if (!source || !title || !id || id.length>180 || /^(?:[a-z]+:|\/)/i.test(id) || title.includes('\uFFFD')) return null;
+    const duration=Math.max(0,Math.round(Number(seconds) || 0));
+    const coverUrl=String(cover || '').replace(/^\/\//,'https://').replace(/^http:/,'https:');
+    const track_id=source.id+':'+id;
+    return {id:track_id,track_id,identifier:id,source:key,source_id:source.id,sourceLabel:source.label,
+      song_name:title,singers:names(artist) || '未知艺人',album:text(album),
+      duration_sec:duration,duration:duration ? Math.floor(duration/60)+':'+String(duration%60).padStart(2,'0') : '',
+      cover_url:/^https:\/\//i.test(coverUrl) ? coverUrl : '',
+      ...(register(key,id,media) ? {[key+'Id']:id} : {catalog_only:true})};
+  }
+
+  // Parse a detached template. Remote documents (and their image/script URLs)
+  // never enter the visible page. Only plain labels and stable IDs survive.
+  function listing(html) {
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    return template.content;
+  }
+  const clock=s=>String(s || '').trim().split(':').reduce((a,b)=>60*a+Number(b),0);
+  const onePage=new Set(['qianqian','soundcloud','youtube','buguyy','mitu','sgogo']);
+
+  async function search(keyword,key,page,request) {
+    if (page>1 && onePage.has(key)) return [];
+    const n=16, offset=(page-1)*n, q=encodeURIComponent(keyword);
+    const load=async (url,raw=false)=>{
+      const r=await request(url,{publicLookup:true,timeout:3500,ua:'Attune (catalogue; https://github.com/FuerYang0624/Attune)',
+        headers:{Accept:raw?'text/html, application/xml, text/xml':'application/json'}});
+      if (!r.ok || (r.text || '').length>3000000) throw Error('HTTP '+r.status);
+      return raw ? r.text : (r.json || JSON.parse(r.text));
+    };
+    const item=(...args)=>searchItem(key,...args);
+    const unique=new Map();
+    function add(row) {if (row && unique.size<n) unique.set(row.id,row);}
+    switch (key) {
+      case 'qianqian': {
+        const root=listing(await load('https://music.91q.com/search?word='+q,true));
+        for (const a of root.querySelectorAll('.song-box a[href^="/song/"]')) {
+          const line=a.closest('li');
+          if (!line) continue;
+          const artists=[...line.querySelectorAll('.artist a')].map(el=>el.textContent);
+          add(item(a.getAttribute('href').slice(6),a.textContent,artists,clock(line.querySelector('.time')?.textContent),
+            line.querySelector('.album a')?.textContent));
+        }
+        break;
+      }
+      case 'buguyy': {
+        const d=await load('https://buguyy.top/api/search?keyword='+q);
+        for (const r of d.data || []) add(item(r.id,r.title,r.singer));
+        break;
+      }
+      case 'mitu': {
+        const d=await load('https://api.qqmp3.vip/api/songs.php?keyword='+q+'&type=search');
+        for (const r of d.data || []) add(item(r.rid,r.name,r.artist));
+        break;
+      }
+      case 'sgogo': {
+        const root=listing(await load('https://www.sgogo.com/src/'+q,true));
+        for (const a of root.querySelectorAll('a.srcsong-item[href^="/song/"]')) {
+          add(item(a.getAttribute('href').slice(6),a.querySelector('.srcsong-name')?.textContent,
+            a.querySelector('.srcsinger-name')?.textContent));
+        }
+        break;
+      }
+      case 'fivesong': {
+        const root=listing(await load('https://www.5song.xyz/search.html?keyword='+q+'&page='+page,true));
+        for (const a of root.querySelectorAll('a[href$=".html"]')) {
+          const id=a.getAttribute('href').match(/^\/\w+\/(\d+)\.html$/)?.[1];
+          if (id) add(item(id,a.querySelector('h3')?.textContent,a.querySelector('.singer')?.textContent));
+        }
+        break;
+      }
+      case 'leedodo': {
+        const root=listing(await load('https://music.leedodo.com/'+(page>1?'page/'+page+'/':'')+'?s='+q+'&post_type=post',true));
+        for (const a of root.querySelectorAll('a[href^="https://music.leedodo.com/song/"]')) {
+          const id=a.getAttribute('href').match(/\/song\/(\d+)\/?$/)?.[1];
+          if (id) add(item(id,a.textContent,a.closest('article')?.querySelector('.post_artist')?.textContent));
+        }
+        break;
+      }
+      case 'soundcloud': {
+        const root=listing(await load('https://soundcloud.com/search/sounds?q='+q,true));
+        for (const a of root.querySelectorAll('li h2 a[href^="/"]')) {
+          const id=a.getAttribute('href').match(/^\/([\w-]+)\/([\w-]+)$/);
+          if (id) add(item(id[0].slice(1),a.textContent,id[1]));
+        }
+        break;
+      }
+      case 'youtube': {
+        const html=await load('https://www.youtube.com/results?search_query='+q,true);
+        // Public search metadata only. Never run a script or follow a video.
+        const json=html.split('var ytInitialData = ')[1]?.split(';</script>')[0];
+        if (!json) break;
+        const sections=JSON.parse(json).contents?.twoColumnSearchResultsRenderer
+          ?.primaryContents?.sectionListRenderer?.contents || [];
+        for (const section of sections) for (const hit of section.itemSectionRenderer?.contents || []) {
+          const v=hit.videoRenderer;
+          if (!v?.videoId || !v.lengthText?.simpleText) continue;
+          add(item(v.videoId,v.title?.runs?.[0]?.text,v.ownerText?.runs?.[0]?.text,clock(v.lengthText.simpleText)));
+        }
+        break;
+      }
+      case 'audius': {
+        const d=await load('https://api.audius.co/v1/tracks/search?query='+q+'&limit='+n+'&offset='+offset+'&app_name=Attune');
+        for (const r of d.data || []) {
+          const allowed=r.is_available===true && r.is_streamable===true && r.is_stream_gated===false && !r.is_delete && !r.is_unlisted;
+          add(item(r.id,r.title,r.user?.name,r.duration,r.album_backlink?.playlist_name,r.artwork?.['480x480'],
+            allowed && 'https://api.audius.co/v1/tracks/'+r.id+'/stream'));
+        }
+        break;
+      }
+      case 'fma': {
+        const html=await load('https://freemusicarchive.org/search/?quicksearch='+q+'&page='+page,true);
+        for (const m of html.matchAll(/data-track-info='([^']{1,14000})'/g)) {
+          try {
+            const r=JSON.parse(m[1]);
+            const path='https://freemusicarchive.org/track/'+r.handle+'/stream/';
+            add(item(r.id,r.title,r.artistName,null,'','',r.playbackUrl===path && path));
+          } catch { /* A bad card must not discard the page. */ }
+        }
+        break;
+      }
+      case 'ccmixter': {
+        const xml=await load('https://ccmixter.org/api/query?f=xspf&t=search_uploads&search_type=any&search='+q+'&limit='+n+'&offset='+offset,true);
+        if (/<!(?:DOCTYPE|ENTITY)/i.test(xml)) return [];
+        const doc=new DOMParser().parseFromString(xml,'application/xml');
+        for (const node of doc.getElementsByTagName('track')) {
+          const read=tag=>node.getElementsByTagName(tag)[0]?.textContent?.trim();
+          const license=read('meta') || '';
+          // The XSPF duration can be a file size. Let the decoder measure it.
+          add(item(read('identifier'),read('title'),read('creator'),null,read('album'),read('image'),
+            /^https?:\/\/creativecommons\.org\/(?:licenses|publicdomain)\//.test(license) && read('location')));
+        }
+        break;
+      }
+      case 'wikimedia': {
+        const d=await load('https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch='+q+
+          '%20filetype%3Aaudio&gsrlimit='+n+'&gsroffset='+offset+'&gsrnamespace=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist%7CObjectName&format=json&formatversion=2');
+        if (d.error) throw Error('Catalogue temporarily unavailable');
+        for (const r of d.query?.pages || []) {
+          const info=r.imageinfo?.[0], meta=info?.extmetadata, license=meta?.LicenseShortName?.value || '';
+          add(item(r.pageid,meta?.ObjectName?.value || r.title?.replace(/^File:/,'').replace(/\.\w+$/,''),meta?.Artist?.value,
+            null,license,'',/^(?:CC0|CC BY|Public domain)/i.test(license) && info?.url));
+        }
+        break;
+      }
+      case 'joox': {
+        if (page!==1) return [];
+        const d=await load('https://cache.api.joox.com/openjoox/v2/search_type?country=hk&lang=zh_TW&key='+q+'&type=0');
+        for (const r of (d.tracks || []).flat()) add(item(r.id,r.name,r.artist_list,r.play_duration,r.album_name,r.images?.[0]?.url));
+        break;
+      }
+      case 'jiosaavn': {
+        const d=await load('https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&api_version=4&q='+q+'&p='+page+'&n='+n);
+        for (const r of d.results || []) add(item(r.id,r.title,r.more_info?.artistMap?.primary_artists || r.subtitle,
+          r.more_info?.duration,r.more_info?.album,r.image));
+        break;
+      }
+      case 'streetvoice': {
+        const html=await load('https://www.streetvoice.cn/search/?q='+q+'&type=song&_pjax=%23pjax-container&page='+page,true);
+        for (const section of html.split('class="work-item-info"').slice(1,40)) {
+          const match=section.slice(0,1800).match(/\/songs\/(\d+)\/">([^<]+)<\/a>[\s\S]*?<h5[^>]*>\s*<a[^>]*>([^<]+)</);
+          if (match) add(item(match[1],match[2],match[3]));
+        }
+        break;
+      }
+      case 'ximalaya': {
+        const d=await load('https://www.ximalaya.com/revision/search?core=track&kw='+q+'&page='+page+'&pageSize='+n);
+        for (const r of d.data?.result?.response?.docs || []) add(item(r.id,r.title,r.nickname,r.duration,r.album_title,r.cover_path));
+        break;
+      }
+      case 'qingting': {
+        const d=await load('https://app.qtfm.cn/m-bff/v1/search/result?k='+q+'&sort_type=0&page='+page+'&include=channel_ondemand&pagesize='+n+'&k_src=direct');
+        for (const r of d.data?.data || []) add(item(r.id,r.title,r.podcaster?.name,null,'节目',r.cover));
+        break;
+      }
+      case 'itunes': {
+        const d=await load('https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&country=us&term='+q+'&limit='+n+'&offset='+offset);
+        for (const r of d.results || []) add(item(r.trackId,r.trackName,r.collectionName,r.trackTimeMillis/1000,r.collectionName,r.artworkUrl160 || r.artworkUrl100));
+        break;
+      }
+      case 'opengameart': {
+        const html=await load('https://opengameart.org/art-search-advanced?field_art_type_tid%5B%5D=12&keys='+q+'&page='+(page-1),true);
+        for (const m of html.matchAll(/class="art-preview-title"><a href="\/content\/([\w-]+)">([^<]+)</g)) add(item(m[1],m[2],'OpenGameArt'));
+        break;
+      }
+      case 'soda': {
+        const d=await load('https://api.qishui.com/luna/pc/search/track?aid=386088&device_platform=web&channel=pc_web&keyword='+q+'&count='+n+'&cursor='+offset);
+        for (const row of d.data?.tracks || d.tracks || d.data?.track_list || []) {
+          const r=row.track || row;
+          add(item(r.id || r.track_id,r.name || r.track_name,r.artists,r.duration/1000,r.album?.name,r.album?.url_cover?.urls?.[0]));
+        }
+        break;
+      }
+      case 'bilibili': {
+        const d=await load('https://api.bilibili.com/x/web-interface/search/type?search_type=video&tids=3&keyword='+q+'&page='+page+'&page_size='+n);
+        if (d.code) throw Error('HTTP 403');
+        for (const r of d.data?.result || []) add(item(r.bvid,r.title,r.author,
+          String(r.duration || '').split(':').reduce((acc,v)=>acc*60+Number(v),0),'',r.pic));
+        break;
+      }
+      case 'moov': {
+        const d=await load('https://search-hk.moov-music.com/search/api/search/search?type=product&value='+q+'&from='+offset+'&count='+n);
+        for (const r of d.data?.product || d.data?.products || []) add(item(r.productId,r.productTitle,r.artistName,r.duration,r.albumTitle,r.cover));
+        break;
+      }
+      case 'bodian': {
+        const d=await load('https://bd-api.kuwo.cn/api/search/music/list?keyword='+q+'&pn='+(page-1)+'&rn='+n+'&correct=1');
+        if (d.code && Number(d.code)!==200) throw Error('HTTP 403');
+        for (const r of d.data?.list || d.data?.musicList || []) add(item(r.id || r.musicId,r.name || r.musicName,r.artist || r.artistName,r.duration,r.album,r.pic));
+        break;
+      }
+    }
+    return [...unique.values()];
+  }
+
+  global.AttuneHub={catalogue,byKey,native,core,open,directories,address,search};
+})(window);

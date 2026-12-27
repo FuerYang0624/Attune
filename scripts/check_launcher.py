@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mobile"))
-from prepare_android import A, NAME, PREFIX, icon_ids, prepare
+from prepare_android import A, NAME, PREFIX, icon_ids, prepare, set_version
 
 # Model the state overrides and disabled manifest entries from PackageManager.
 STUBS = {
@@ -92,6 +92,11 @@ public class AliasTest {
 
 with TemporaryDirectory() as folder:
     main = Path(folder)
+    gradle = main / "build.gradle"
+    gradle.write_text('    versionCode 1\n    versionName "1.0"\n')
+    set_version(gradle, "4.3.2")
+    set_version(gradle, "4.3.2")
+    assert gradle.read_text() == '    versionCode 40302\n    versionName "4.3.2"\n'
     manifest = main / "AndroidManifest.xml"
     manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
         <activity android:name=".MainActivity">

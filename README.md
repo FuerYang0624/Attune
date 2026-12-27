@@ -7,14 +7,14 @@
 
 ## 安装与升级
 
-| 设备 | 下载 4.3.1 | GitHub 慢时 | 安装 |
+| 设备 | 下载 4.3.2 | GitHub 慢时 | 安装 |
 | --- | --- | --- | --- |
-| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
-| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
-| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.1/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
+| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
+| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
+| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
 
-备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.1) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
+备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.2) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
 
 <details>
 <summary><strong>Mac 第一次打开提示“无法验证开发者”怎么办？</strong></summary>

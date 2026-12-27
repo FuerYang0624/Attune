@@ -107,7 +107,9 @@ async function desktopLayout(page) {
     applyPolarity('light',false);
     AttuneFX.setMode('orbital_city');
     const panel = rect('#viewCharts'), player = rect('#player');
-    check(panel.left===player.left && panel.right===player.right && panel.right<innerWidth,'align chart panel to player');
+    check(panel.left===rect('#sidebar').right, 'chart backdrop reaches the sidebar');
+    const inset=parseFloat(getComputedStyle($('#viewCharts')).paddingLeft);
+    check(panel.left+inset===player.left && panel.right===player.right && panel.right<innerWidth,'align chart content to player');
     check(panel.bottom<player.top,'no player overlap');
     function checkInk() {
       check(getComputedStyle($('#viewCharts')).backgroundImage.includes('linear-gradient'), 'protect contrast at panel level');

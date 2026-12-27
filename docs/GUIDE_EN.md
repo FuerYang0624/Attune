@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.3.1**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 4.3.2**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -160,7 +160,7 @@ Check the package version. If an older ZIP contains an `_internal` folder, extra
 
 **Windows opened a browser or skipped the shortcut.**
 
-If the embedded window fails, Attune tries the default browser. Keep the message box open. Clicking OK stops the local server. Check whether WebView2 is available. The downloaded EXE can still run if the installation directory is read-only. See `%USERPROFILE%\.attune\desktop-startup.log` for launch and shortcut errors.
+If the embedded window fails, Attune tries the default browser. Keep the player tab open to continue listening. The local server exits automatically after you close the tab. Check WebView2 if you want to use the embedded player. The downloaded EXE can still run if the installation directory is read-only. See `%USERPROFILE%\.attune\desktop-startup.log` for launch and shortcut errors.
 
 **macOS cannot open the app or verify its developer.**
 

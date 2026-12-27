@@ -30,6 +30,7 @@ from musicdl.modules import MusicClientBuilder
 from musicdl.modules.sources.base import BaseMusicClient
 
 from attune import audio_quality as aq
+from attune.mobile_catalogue import MobileCatalogue
 from attune.annual import chart_response
 from attune.photo_search import gallery as photo_search
 from attune import APP_NAME, APP_ZH_NAME, APP_TAGLINE, __version__
@@ -53,7 +54,7 @@ from attune.discovery import (
     browse_plaza_playlists,
 )
 from attune.comments import CommentsService, format_comments_export
-from attune.sync import SyncManager, detect_lan_ip
+from attune.sync import SyncManager, detect_lan_ip, portable_bundle, portable_track
 
 
 # ---------------------------------------------------------------------------
@@ -586,7 +587,7 @@ def _serialize_track(song_info, source, token, track_id=None):
     album = _clean_album_name(getattr(song_info, 'album', ''))
     dur_fmt, dur_sec = _clean_duration_and_secs(getattr(song_info, 'duration', ''))
     low_name = song_name.lower()
-    is_preview = (0 < dur_sec < 62) or any(w in low_name for w in ('彩铃', '铃声', '高潮版', '片段'))
+    is_preview = dur_sec in (15, 30, 45, 60) or any(w in low_name for w in ('试听', '彩铃', '铃声', '高潮版', '片段'))
     protocol = (_safe_str(getattr(song_info, 'protocol', '')) or 'HTTP').upper()
     bitrate = _safe_str(getattr(song_info, 'bitrate', ''))
     tid = track_id or (f"{src_id}:{identifier}" if identifier else f"{src_id}:{song_name}:{singers}")
@@ -1332,7 +1333,7 @@ def _non_audio_response(headers, prefix=b''):
     return prefix.lstrip().removeprefix(b'\xef\xbb\xbf').lstrip().startswith((b'<', b'{', b'['))
 
 
-def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2):
+def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2, *, cookies=None):
     '''Verify a candidate audio stream is a genuine full track; returns (ok, total_bytes).'''
     if not url or not str(url).startswith('http'):
         return False, 0
@@ -1341,7 +1342,8 @@ def _probe_audio_info(url, headers=None, min_bytes=420000, timeout=3.2):
     try:
         hdrs = {'User-Agent': 'Mozilla/5.0', **(headers or {}), 'Range': 'bytes=0-4095', 'Accept-Encoding': 'identity'}
         # Some upstreams ignore Range. Never download a full track just to probe it.
-        with requests.get(url, headers=hdrs, timeout=timeout, allow_redirects=True, stream=True) as r:
+        with requests.get(url, headers=hdrs, timeout=timeout, allow_redirects=True, stream=True,
+                          **({'cookies': cookies} if cookies else {})) as r:
             if r.status_code not in (200, 206):
                 return False, 0
             if _non_audio_response(r.headers):
@@ -1818,16 +1820,23 @@ def _direct_netease_turbo_records(keyword, limit=4, quality='high', target_song=
     out = []
     hdrs = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36', 'Referer': 'https://music.163.com/'}
     try:
-        r = requests.post(
-            'https://music.163.com/api/cloudsearch/pc',
-            data={'s': keyword, 'type': 1, 'limit': str(limit if catalog_page else max(8, limit * 2 + 4)),
-                  'offset': (catalog_page - 1) * limit if catalog_page else 0},
-            headers=hdrs,
-            timeout=(1.5, 2.6) if catalog_page else 3.8,
-        )
-        if r.status_code != 200:
-            return out
-        songs = ((r.json() or {}).get('result') or {}).get('songs') or []
+        endpoint = 'https://music.163.com/api/cloudsearch/pc'
+        params = {'s': keyword, 'type': 1, 'limit': str(limit if catalog_page else max(8, limit * 2 + 4)),
+                  'offset': (catalog_page - 1) * limit if catalog_page else 0}
+        # Networks that drop a form POST can still serve the same public
+        # catalogue GET used by phones. Do not retry explicit access denials.
+        try:
+            r = requests.post(endpoint, data=params, headers=hdrs, timeout=(1.5, 2.6) if catalog_page else 3.8)
+            if r.status_code in (401, 403, 429):
+                return out
+            songs = ((r.json() or {}).get('result') or {}).get('songs') if r.status_code == 200 else None
+        except (requests.RequestException, ValueError, AttributeError):
+            songs = None
+        if songs is None:
+            r = requests.get(endpoint, params=params, headers=hdrs, timeout=(1.5, 2.6))
+            if r.status_code != 200:
+                return out
+            songs = ((r.json() or {}).get('result') or {}).get('songs') or []
         if not songs:
             return out
 
@@ -2781,18 +2790,6 @@ def search_stream(keyword, sources, search_size=DEFAULT_SEARCH_SIZE):
     yield f'event: done\ndata: {{"count": {total}}}\n\n'
 
 
-def _url_looks_alive(url, headers, cookies):
-    if not url or not url.startswith('http'):
-        return False
-    try:
-        h = dict(headers or {})
-        h['Range'] = 'bytes=0-1'
-        with requests.get(url, headers=h, cookies=cookies or {}, stream=True, timeout=(1.2, 1.8)) as r:
-            return r.status_code in (200, 206)
-    except Exception:
-        return False
-
-
 def _score_candidate(song_info, target_title, target_artist, target_ident, orig_source, src, target_dur=0, quality_tier='high'):
     cand_title = _safe_str(getattr(song_info, 'song_name', ''))
     cand_artist = _safe_str(getattr(song_info, 'singers', ''))
@@ -2831,7 +2828,8 @@ def _lock_for_tid(tid):
         return _RESOLVE_LOCKS.setdefault(tid, threading.Lock())
 
 
-def smart_resolve_track(record, quality='high', force_quality=False, exact_source=False, *, catalogue_tokens=()):
+def smart_resolve_track(record, quality='high', force_quality=False, exact_source=False, *, catalogue_tokens=(),
+                        stored_record=False):
     """Resolve a stable track identity with a private, per-quality cache key."""
     q_tier = quality if quality in ('standard', 'high', 'lossless', 'hires') else 'high'
     tid = re.sub(r'(?:@@(?:standard|high|lossless|hires))+$', '', record.get('track_id') or '')
@@ -2859,11 +2857,30 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
             if cached_tok and cached_payload and cached_payload.get('quality_tier') == q_tier and full_length(cached_payload):
                 return cached_tok, cached_payload
 
-        # Reuse only when the recorded format actually matches this request.
-        if (not force_quality and not exact_source and record.get('download_url')
-                and (stored := aq.for_record(record))['quality_tier'] == q_tier and full_length(stored)
-                and _url_looks_alive(record.get('download_url'), record.get('headers'), record.get('cookies'))):
-            return REGISTRY.add_persisted(dict(record, track_id=tid), cache_id=cache_tid)
+        # Only a server-side record can supply a saved stream. A quality
+        # preference must not discard the only complete recording. Validate
+        # its bytes while direct lookups run and compare the measured tier.
+        saved = None
+        if (stored_record and not force_quality and not exact_source and record.get('download_url')
+                and not record.get('is_preview') and not record.get('catalog_only')
+                and (record.get('protocol') or 'HTTP').upper() != 'HLS'):
+            def validate_saved():
+                ok, size = _probe_audio_info(record['download_url'], headers=record.get('headers'),
+                                             cookies=record.get('cookies'), timeout=(1.2, 1.8))
+                if not ok:
+                    return []
+                rec = dict(record, track_id=tid, file_size_bytes=size or record.get('file_size_bytes') or 0)
+                rec.update(aq.for_record(rec))
+                return [(999, rec)] if full_length(rec) else []
+
+            saved = _VARIANT_POOL.submit(validate_saved)
+            if aq.for_record(record)['quality_tier'] == q_tier:
+                try:
+                    result = saved.result(timeout=.14)
+                except Exception:
+                    result = []
+                if result and result[0][1]['quality_tier'] == q_tier:
+                    return REGISTRY.add_persisted(result[0][1], cache_id=cache_tid)
 
         song_name = _unescape_meta((record.get('song_name') or '').strip())
         singers = _unescape_meta((record.get('singers') or '').strip())
@@ -3010,7 +3027,8 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
             score = _score_rec(rec)
             if score < 75:
                 return []
-            ok, size = _probe_audio_info(url, headers=rec.get('headers'), timeout=2.5)
+            ok, size = _probe_audio_info(url, headers=rec.get('headers'), timeout=2.5,
+                                         **({'cookies': rec['cookies']} if rec.get('cookies') else {}))
             return [(score, dict(rec, file_size_bytes=size or rec.get('file_size_bytes')))] if ok else []
 
         def rank(item):
@@ -3021,6 +3039,17 @@ def smart_resolve_track(record, quality='high', force_quality=False, exact_sourc
         # Additional plug-ins can deliver the best full recording, even if
         # the direct catalogues have no matching IDs. Dedup just the URL.
         checked = set()
+        if saved is not None:
+            pending.add(saved)
+            checked.add(record['download_url'])
+        if tid and not force_quality:
+            # The phone may ask for Hi-Res while the desktop just played
+            # another tier, or vice versa. Revalidate recent results, including
+            # fallback tiers stored under the requested key. Don't reuse a
+            # stale URL, trust only the registry, and never override a pin.
+            cached = (REGISTRY.find_cached_by_tid(f'{tid}@@{tier}')[0]
+                      for tier in ('hires', 'lossless', 'high', 'standard'))
+            catalogue_tokens = (*catalogue_tokens, *(tok for tok in cached if tok))
         for token in catalogue_tokens:
             variant = REGISTRY.to_persisted(token)
             url = variant and variant.get('download_url')
@@ -3943,6 +3972,17 @@ def api_cookies():
 # ---------------------------------------------------------------------------
 # discovery: Cross-Platform Hot Top 50, Daily 10 Picks, Mood Radios, Public Playlists
 # ---------------------------------------------------------------------------
+@app.post('/api/browser-session')
+def api_browser_session():
+    from attune.browser_session import session
+    if request.remote_addr != '127.0.0.1' or request.headers.get('Origin') != request.host_url.rstrip('/'):
+        return '', 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not session.ping(data.get('token'), data.get('close') is True):
+        return '', 404
+    return '', 204
+
+
 @app.route('/api/health')
 def api_health():
     return jsonify({
@@ -6268,7 +6308,7 @@ def api_sync_handoff():
             pending = _HANDOFF_STATE.get('pending_to_desktop')
             if consume and pending is not None:
                 _HANDOFF_STATE['pending_to_desktop'] = None
-        return jsonify({'ok': True, 'desktop_now_playing': np, 'pending_to_desktop': pending})
+        return jsonify({'ok': True, 'desktop_now_playing': np, 'pending_to_desktop': pending, 'catalogue_sources': SOURCE_ORDER})
 
     data = request.get_json(force=True, silent=True) or {}
     role = (data.get('from') or 'desktop').strip().lower()
@@ -6278,7 +6318,7 @@ def api_sync_handoff():
     if not isinstance(track, dict) or not (track.get('song_name') or track.get('title')):
         return jsonify({'ok': False, 'error': '没有正在播放的曲目'}), 400
     snap = {
-        'track': track,
+        'track': portable_track(track),
         'position_sec': round(max(0.0, pos_sec), 1),
         'playing': playing,
         'updated_at': int(time.time()),
@@ -6318,12 +6358,12 @@ def api_sync_lan_merge():
         'user_comments': USER_COMMENTS.list_all(),
         'taste': TASTE.snapshot(),
     }
-    merged = merge_sync_bundles(local_bundle, {
+    merged = merge_sync_bundles(local_bundle, portable_bundle({
         'playlists': remote_pls,
         'history': remote_hist,
         'user_comments': remote_cmts,
         'taste': remote_taste,
-    })
+    }))
 
     if merged.get('playlists'):
         PLAYLISTS.replace_all(merged['playlists'])
@@ -6337,14 +6377,15 @@ def api_sync_lan_merge():
     with _HANDOFF_LOCK:
         np = _HANDOFF_STATE.get('desktop_now_playing')
 
-    return jsonify({
+    return jsonify(portable_bundle({
         'ok': True,
+        'catalogue_sources': SOURCE_ORDER,
         'playlists': merged.get('playlists') or [],
         'history': (merged.get('history') or [])[:200],
         'user_comments': _enrich_user_comments(USER_COMMENTS.list_all())[:200],
         'taste': TASTE.snapshot(),
         'now_playing': np,
-    })
+    }))
 
 
 @app.route('/api/radios/<radio_id>')
@@ -6501,6 +6542,46 @@ def api_search_page():
     tracks = [t for batch in batches for t in batch]
     META_CACHE.put_many(tracks)
     return jsonify(tracks=tracks, has_more=page < 30 and any(len(batch) >= limit // 2 for batch in batches))
+
+
+_MOBILE_CATALOGUE = MobileCatalogue()
+
+
+@app.get('/api/search/mobile')
+def api_mobile_capabilities():
+    # The phone can request this without sending either device's library.
+    return jsonify(app='Attune', sources=SOURCE_ORDER), 200, {'Cache-Control': 'no-store'}
+
+
+@app.post('/api/search/mobile')
+def api_search_mobile():
+    """Run the desktop's full search in small batches over the mobile LAN bridge."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error='搜索条件无效'), 400
+    if 'session' in data:
+        key = data['session']
+        offset = data.get('cursor')
+        if not isinstance(key, str) or not re.fullmatch(r'[a-f0-9]{32}', key) or type(offset) is not int:
+            return jsonify(error='搜索进度无效'), 400
+        job = _MOBILE_CATALOGUE.resume(key)
+        if job is None:
+            return jsonify(error='搜索已结束'), 410
+    else:
+        offset = 0
+        keyword = data.get('q')
+        requested = data.get('sources', SOURCE_ORDER)
+        if (not isinstance(keyword, str) or not 0 < len(keyword.strip()) <= 240
+                or not isinstance(requested, list) or not 0 < len(requested) <= len(SOURCE_ORDER)
+                or any(not isinstance(s, str) or s not in SUPPORTED_SOURCES for s in requested)):
+            return jsonify(error='请选择有效目录和关键词'), 400
+        job = _MOBILE_CATALOGUE.open(keyword.strip(), list(dict.fromkeys(requested)), search_stream)
+        if job is None:
+            return jsonify(error='电脑正在搜索其他歌曲'), 429
+    batch = job.poll(offset)
+    if not batch:
+        return jsonify(error='搜索进度无效'), 400
+    return jsonify(batch), 200, {'Cache-Control': 'no-store'}
 
 
 @app.route('/api/search')
@@ -6821,23 +6902,43 @@ def api_resolve():
             record = None
     previous_url = (record or {}).get('download_url')
     prior = dict(REGISTRY.get(previous['token']) or {}) if record else {}
-    if not record and exact_source and previous.get('source_id') and previous.get('identifier'):
+    if data.get('handoff') is True and exact_source and record and previous_url:
+        # A plug-in may only support a fresh search result, not the six
+        # direct ID resolvers. A manual pin must stick to that exact result.
+        if not record.get('catalog_only') and not record.get('is_preview'):
+            ok, size = _probe_audio_info(previous_url, headers=record.get('headers'), timeout=2.5,
+                                         **({'cookies': record['cookies']} if record.get('cookies') else {}))
+            if ok:
+                meta = aq.for_record(dict(record, file_size_bytes=size or record.get('file_size_bytes')))
+                return jsonify({**portable_track(record), **meta, 'token': previous['token']})
+        return jsonify(error='所选版本暂时无法播放'), 503
+    client_record = False
+    if not record and not data.get('handoff') and exact_source and previous.get('source_id') and previous.get('identifier'):
+        client_record = True
         # The caller holds the actual playing ID. A saved playlist row may
         # still point at a different original source after manual selection.
         record = previous
     record = record or (_find_any_record(track_id, pid=pid) if track_id else None)
-    if not record and isinstance(data.get('track'), dict):
+    if not record and not data.get('handoff') and isinstance(data.get('track'), dict):
         record = data['track']
-        META_CACHE.put_many([record])
+        client_record = True
+        META_CACHE.put_many([portable_track(record)])
     if not record:
         return jsonify({'error': '未找到该曲目记录'}), 404
     variants = previous.get('_merged_sources')
     tokens = [t.get('token') for t in variants if isinstance(t, dict)] if isinstance(variants, list) else []
     tokens = [t for t in [previous.get('token'), *tokens] if isinstance(t, str) and re.fullmatch(r'[a-f0-9]{16}', t)]
     extras = {'catalogue_tokens': tuple(dict.fromkeys(tokens))[:len(SOURCE_ORDER)]} if tokens and not exact_source else {}
+    if not client_record and record.get('download_url'):
+        extras['stored_record'] = True
     tok, payload = smart_resolve_track(record, quality=quality, force_quality=force_quality, exact_source=exact_source, **extras)
     if not tok or not payload:
         return jsonify({'error': '当前曲目暂无法解析播放链接，请换源或重试'}), 503
+    if data.get('handoff') is True:
+        fields = ('token', 'quality_tier', 'is_preview', 'verified_lossless', 'bit_depth',
+                  'sample_rate', 'channels', 'stream_duration', 'bitrate_kbps')
+        public = {k: payload[k] for k in fields if k in payload}
+        return jsonify({**portable_track(payload), **public}), 200, {'Cache-Control': 'no-store'}
     entry = REGISTRY.get(tok) or {}
     evidence = _compare_streams(prior, entry)
     # A stable URL may serve a new format. Conversely two different CDN URLs

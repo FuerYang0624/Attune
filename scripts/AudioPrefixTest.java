@@ -383,6 +383,20 @@ public class AudioPrefixTest {
             WebResourceResponse small=get(route,"bytes=100-240");
             assert small.status==206 && small.headers.get("Content-Range").equals("bytes 100-240/"+bytes.length);
             verify(small.data,100,240);
+            // Real Chromium WebView first verifies bounds, then calls
+            // InputStream.skip(start), even on an already-positioned 206.
+            var nearEnd=get(route,"bytes=-31").data;
+            assert nearEnd.available()==bytes.length;
+            assert nearEnd.skip(bytes.length-31)==bytes.length-31;
+            verify(nearEnd,bytes.length-31,bytes.length-1);
+            var bounded=get(route,"bytes=20-39").data;
+            assert bounded.available()==bytes.length;
+            assert bounded.skip(8)==8 && bounded.skip(12)==12;
+            verify(bounded,20,39);
+            var normal=get(route,"bytes=50-70").data;
+            assert normal.read()==(bytes[50]&255);
+            assert normal.skip(4)==4;
+            verify(normal,55,70);
             WebResourceResponse full=get(route,"bytes=0-");
             assert full.status==206 && full.headers.get("Content-Length").equals(""+bytes.length);
             verify(full.data,0,bytes.length-1);

@@ -288,6 +288,36 @@ def check():
         alternates.return_value = [studio]
         aq.remember_probe(via, flac(24,96000,30))
         assert app.smart_resolve_track(record, quality='hires', force_quality=True)[1]['quality_tier'] == 'high'
+        # A phone using its default "highest available" must be able to
+        # play a desktop recording when its original directory disappears.
+        primary.return_value = None
+        alternates.return_value = []
+        local = dict(record, track_id='QQMusicClient:saved', identifier='saved')
+        saved_url = 'https://example.invalid/saved'
+        saved = dict(local, download_url=saved_url, cookies={'fixture': 'private'}, ext='flac')
+        aq.remember_probe(saved_url, flac(16, 44100, 120))
+        with patch.object(app, '_probe_audio_info', return_value=(True, 20_000_000)) as verify:
+            # A URL handed in by a client is not a server record.
+            assert app.smart_resolve_track(saved, quality='hires') == (None, None)
+            assert not verify.called
+            _, backup = app.smart_resolve_track(saved, quality='hires', stored_record=True)
+            assert backup['quality_tier'] == 'lossless' and verify.call_args.kwargs['cookies']==saved['cookies']
+            _, recent = app.smart_resolve_track(local, quality='high')
+            assert recent['quality_tier']=='lossless' and verify.call_count==2
+            assert app.smart_resolve_track(local, quality='high', exact_source=True)==(None,None)
+            assert app.smart_resolve_track(local, quality='high', force_quality=True)==(None,None)
+            assert verify.call_count==2
+            verify.return_value = (False, 0)
+            assert app.smart_resolve_track(local, quality='hires')==(None,None)
+            verify.return_value = (True, 20_000_000)
+            assert app.smart_resolve_track(dict(local, song_name='Other'), quality='hires')==(None,None)
+            aq.remember_probe(saved_url, flac(16, 44100, 30))
+            assert app.smart_resolve_track(saved, quality='hires', stored_record=True)==(None,None)
+            aq.remember_probe(saved_url, flac(16, 44100, 120))
+            aq.remember_probe(via, flac(24, 96000, 120))
+            alternates.return_value = [studio]
+            _, upgraded = app.smart_resolve_track(saved, quality='hires', stored_record=True)
+            assert upgraded['quality_tier']=='hires'
     with wave.open(os.path.join(app.DOWNLOAD_DIR, 'silent.wav'), 'wb') as test:
         test.setparams((2,3,48000,0,'NONE','not compressed'))
         test.writeframes(bytes(288000))

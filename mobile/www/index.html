@@ -11,15 +11,16 @@
   <script src="./phone-theme.js"></script>
   <link rel="icon" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
-  <link rel="stylesheet" href="./style.css?v=40301">
+  <link rel="stylesheet" href="./style.css?v=40302">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=40301">
-<link rel="stylesheet" href="./liked-comments.css?v=40301">
+  <link rel="stylesheet" href="./review-like.css?v=40302">
+<link rel="stylesheet" href="./liked-comments.css?v=40302">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
   <link rel="stylesheet" href="./quality-compare.css">
   <link rel="stylesheet" href="./controls.css">
+  <link rel="stylesheet" href="./source-hub.css?v=40302">
 </head>
 <body data-active-tab="player">
   <!-- Dismissible Auto-Update Top Pill -->
@@ -60,6 +61,10 @@
           <button type="button" data-dsec="rec" class="active" aria-pressed="true">推荐</button>
           <button type="button" data-dsec="songs" data-sscope="songs" aria-pressed="false">歌曲</button>
           <button type="button" data-dsec="plaza" data-sscope="playlists" aria-pressed="false">歌单</button>
+          <button type="button" id="hubMenu" aria-haspopup="dialog" aria-controls="hubSheet">
+            <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>
+            <span>来源</span>
+          </button>
           <button type="button" id="plazaSizeBtn" aria-label="切换为大封面" aria-controls="mobPublicPlazaGrid" hidden>
             <svg class="sf grid-large" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
             <svg class="sf grid-small" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="4" stroke-linecap="round" d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1"/></svg>
@@ -130,7 +135,8 @@
               <button type="button" class="h-pill" data-mpplat="kugou">酷狗</button>
               <button type="button" class="h-pill" data-mpplat="kuwo">酷我</button>
               <button type="button" class="h-pill" data-mpplat="migu">咪咕</button>
-              <button type="button" class="h-pill" data-mpplat="global">Deezer</button>
+              <button type="button" class="h-pill" data-mpplat="soda">汽水 / 抖音</button>
+              <button type="button" class="h-pill" data-mpplat="global">海外</button>
             </div>
           </div>
           <div class="filter-line">
@@ -139,6 +145,10 @@
             <button type="button" class="expand-categories" id="mobCatExpandBtn" aria-label="展开全部分类" aria-expanded="false" aria-controls="mobPlazaCatChips">
               <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
+          </div>
+          <div id="sodaGuide" class="search-res-bar" hidden>
+            <span class="muted-sm">汽水热歌精选 · 封面标注歌单来源</span>
+            <button type="button" class="back-chip-btn" id="sodaImport">导入汽水链接</button>
           </div>
           <div class="pl-plaza-grid" id="mobPublicPlazaGrid" aria-live="polite"></div>
           <button type="button" class="btn-ghost btn-sm" id="mobPlazaMoreBtn" hidden>加载更多歌单</button>
@@ -155,16 +165,18 @@
         </div>
 
         <div id="searchSongsPane">
+          <div class="hub-filter">
           <div class="h-pills" id="searchSourceTabs">
             <button type="button" class="h-pill active" data-src="all">全网</button>
             <button type="button" class="h-pill" data-src="netease">网易云</button>
             <button type="button" class="h-pill" data-src="qq">QQ音乐</button>
-            <button type="button" class="h-pill" data-src="soda">汽水导入</button>
+            <button type="button" class="h-pill" data-src="soda">汽水音乐</button>
             <button type="button" class="h-pill" data-src="kugou">酷狗</button>
             <button type="button" class="h-pill" data-src="kuwo">酷我</button>
             <button type="button" class="h-pill" data-src="migu">咪咕</button>
             <button type="button" class="h-pill" data-src="apple">Apple Music</button>
             <button type="button" class="h-pill" data-src="deezer">Deezer</button>
+          </div>
           </div>
           <div class="search-meta-row">
             <span id="searchCountTag" class="muted-sm"></span>
@@ -541,7 +553,7 @@
         </button>
         <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="inlay" d="M12 11v5.3m0-8.7v.2" stroke-width="2.1"/></svg>
-          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.1</small>
+          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.3.2</small>
         </button>
       </nav>
       <section class="phone-palette" data-settings-page="appearance" aria-labelledby="phoneThemeHeading" hidden>
@@ -714,7 +726,7 @@
       <div data-settings-page="about" hidden>
         <div class="about-heading">
           <img data-app-icon src="./icon.png" alt="" width="68" height="68">
-          <strong>Attune · 知音</strong><small data-ver-text>v4.3.1</small>
+          <strong>Attune · 知音</strong><small data-ver-text>v4.3.2</small>
         </div>
         <div class="set-row update-row">
           <div>
@@ -776,6 +788,10 @@
           <button type="submit" class="btn-ghost btn-sm" id="syncLanBtn">连接同步</button>
         </form>
 
+        <div class="hub-alt-note hub-pair">
+          <span id="hubPairStatus" role="status">只使用电脑音源，保留各自的曲库</span>
+          <button type="button" id="hubPair">仅连接音源</button>
+        </div>
         <div class="handoff-grid">
           <button type="button" class="btn-ghost btn-sm" id="handoffPullBtn" aria-label="接力到手机，继续播放电脑当前曲目"><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>接力到手机</button>
           <button type="button" class="btn-ghost btn-sm" id="handoffPushBtn" aria-label="推送到电脑，接力当前曲目"><svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg>推送到电脑</button>
@@ -1073,6 +1089,21 @@
     </div>
   </div>
 
+  <dialog id="hubSheet" aria-labelledby="hubHeading" aria-describedby="hubHint">
+    <div class="hub-header">
+      <h3 id="hubHeading">搜索来源</h3>
+      <button type="button" class="np-top-btn" id="hubClose" aria-label="关闭搜索来源">
+        <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <p id="hubHint"></p>
+    <div class="hub-actions">
+      <button type="button" id="hubAll">全网搜索</button>
+      <button type="button" id="hubConnect">连接电脑</button>
+    </div>
+    <div id="hubGroups"></div>
+  </dialog>
+
   <!-- ONE-CLICK AUDIO SOURCE SWITCHER MODAL -->
   <div class="glass-modal" id="mobAltSrcModal" hidden>
     <div class="gm-backdrop" id="mobAltSrcBg"></div>
@@ -1083,6 +1114,7 @@
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
+      <div class="hub-alt-note"><span id="hubAltHint"></span><button type="button" id="hubAltConnect">连接电脑</button></div>
       <div class="mob-dl-sources" id="mobAltSrcList"></div>
     </div>
   </div>
@@ -1094,7 +1126,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.1</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.3.2</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1193,17 +1225,18 @@
 
   <audio id="audioDirect" preload="auto" playsinline></audio>
   <div class="toast" id="toast"></div>
-  <script src="./engine.js?v=40301"></script>
+  <script src="./source-hub.js?v=40302"></script>
+  <script src="./engine.js?v=40302"></script>
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=40301"></script>
-  <script src="./source-icons.js?v=40301"></script>
-  <script src="./like-store.js?v=40301"></script>
-<script src="./liked-comments.js?v=40301"></script>
-<script src="./review-like.js?v=40301"></script>
+  <script src="./launch.js?v=40302"></script>
+  <script src="./source-icons.js?v=40302"></script>
+  <script src="./like-store.js?v=40302"></script>
+<script src="./liked-comments.js?v=40302"></script>
+<script src="./review-like.js?v=40302"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
-  <script src="./app.js?v=40301"></script>
+  <script src="./app.js?v=40302"></script>
 </body>
 </html>

@@ -110,6 +110,7 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         String codec = info.optString("codec", "");
         if ("mp3".equals(codec)) type = "audio/mpeg";
         else if ("flac".equals(codec)) type = "audio/flac";
+        else if ("wav".equals(codec)) type = "audio/wav";
         else if ("m4a".equals(codec)) type = "audio/mp4";
         info.put("contentType", type);
         try {
@@ -196,6 +197,57 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         throw new IOException("Too many redirects");
     }
 
+    // WebView can call available() to check the bounds of the *original*
+    // resource and then skip(offset) before it consumes an intercepted body
+    // (Chromium InputStreamReader::Seek). Both our disk reader and a 206
+    // upstream have already positioned the body. Account for that one
+    // initial seek without consuming bytes. Engines reading the body directly
+    // see ordinary partial content. All later skips are real stream skips.
+    private static final java.util.regex.Pattern CONTENT_RANGE = java.util.regex.Pattern.compile(
+        "bytes ([0-9]{1,18})-([0-9]{1,18})/([0-9]{1,18}|[*])", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static InputStream forWebView(InputStream body, int code, Map<String,String> headers) {
+        long position = 0, length = 0;
+        if (code == 206) {
+            java.util.regex.Matcher match = CONTENT_RANGE.matcher(headers.getOrDefault("Content-Range",""));
+            if (!match.matches()) return body;
+            position = Long.parseLong(match.group(1));
+            if (!"*".equals(match.group(3))) length = Long.parseLong(match.group(3));
+        } else {
+            try { length = Long.parseLong(headers.getOrDefault("Content-Length","0")); }
+            catch (NumberFormatException ignored) { return body; }
+        }
+        final long offset = position;
+        final int size = length > 0 && length <= Integer.MAX_VALUE ? (int) length : 0;
+        return new FilterInputStream(body) {
+            private boolean initial = true;
+            private long alreadySkipped = offset;
+
+            @Override public int available() throws IOException {
+                return initial ? size : super.available();
+            }
+            @Override public long skip(long n) throws IOException {
+                if (n <= 0) return 0;
+                if (initial && alreadySkipped > 0) {
+                    long used = Math.min(n, alreadySkipped);
+                    alreadySkipped -= used;
+                    if (alreadySkipped == 0) initial = false;
+                    return used;
+                }
+                initial = false;
+                return super.skip(n);
+            }
+            @Override public int read() throws IOException {
+                initial = false;
+                return super.read();
+            }
+            @Override public int read(byte[] bytes, int off, int n) throws IOException {
+                if (n > 0) initial = false;
+                return super.read(bytes, off, n);
+            }
+        };
+    }
+
     private static WebResourceResponse empty(int code) {
         return new WebResourceResponse("text/plain", "utf-8", code, "Unavailable",
                 new HashMap<>(), new ByteArrayInputStream(new byte[0]));
@@ -255,7 +307,8 @@ final class AttuneAudioClient extends BridgeWebViewClient {
                     try { super.close(); } finally { c.disconnect(); }
                 }
             };
-            return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers, data);
+            return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers,
+                    forWebView(data, code, headers));
         } catch (IOException | RuntimeException e) {
             if (connection != null) connection.disconnect();
             return empty(502);
@@ -291,7 +344,8 @@ final class AttuneAudioClient extends BridgeWebViewClient {
         try {
             input = new BufferedInputStream(p.open(start, end));
             type = readFormat(route, input, type, headers, code);
-            return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers, input);
+            return new WebResourceResponse(type, null, code, code == 206 ? "Partial Content" : "OK", headers,
+                    forWebView(input, code, headers));
         } catch (IOException | RuntimeException e) {
             if (input != null) try { input.close(); } catch (IOException ignored) {}
             return null;
@@ -323,7 +377,9 @@ final class AttuneAudioClient extends BridgeWebViewClient {
             headers.put("Content-Range", "bytes " + start + "-" + end + "/" + wav.length);
         }
         headers.put("Content-Length", String.valueOf(end - start + 1));
-        return new WebResourceResponse("audio/wav", null, range == null ? 200 : 206,
-                range == null ? "OK" : "Partial Content", headers, new ByteArrayInputStream(wav,start,end-start+1));
+        int code = range == null ? 200 : 206;
+        return new WebResourceResponse("audio/wav", null, code,
+                range == null ? "OK" : "Partial Content", headers,
+                forWebView(new ByteArrayInputStream(wav,start,end-start+1), code, headers));
     }
 }

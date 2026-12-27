@@ -9,6 +9,7 @@ Supports zero-server-cost & optional account sync across macOS, Windows, Linux, 
 """
 
 import os
+import re
 import json
 import time
 import socket
@@ -317,6 +318,9 @@ class SyncManager:
         if not isinstance(remote, dict) or any(k in remote and not isinstance(remote[k], list)
                                                for k in ("playlists", "history", "user_comments")):
             raise ValueError("备份结构异常，已停止同步")
+        # A foreign session may still contain an old stream, file path or
+        # preview flag. Keep usable local handles on this device only.
+        remote = portable_bundle(remote)
         if direction == "push":
             merged = dict(local_bundle)
         elif direction == "pull" and remote:
@@ -328,12 +332,13 @@ class SyncManager:
         merged["app"] = "Attune"
 
         if direction in ("merge", "push"):
+            outgoing = portable_bundle(merged)
             if provider == "gist":
-                self._push_gist(merged)
+                self._push_gist(outgoing)
             elif provider == "webdav":
-                self._push_webdav(merged)
+                self._push_webdav(outgoing)
             elif provider == "supabase":
-                self._push_supabase(merged)
+                self._push_supabase(outgoing)
 
         now = int(time.time())
         status_msg = f"已通过 {provider.upper()} 同步成功"
@@ -351,6 +356,50 @@ class SyncManager:
             "user_comments": len(merged.get("user_comments") or []),
             "status": status_msg,
         }
+
+
+_TRACK_FIELDS = frozenset("""
+    id track_id source_id source_label source sourceLabel identifier title artist song_name
+    singers album cover cover_url duration duration_sec played_at added_at ext bitrate file_size
+    has_lyric lossless quality_tier neteaseId qqMid qqSongId qq_song_id kugouHash kugou320Hash
+    kugouSqHash rid miguContentId miguCopyrightId rank
+""".split())
+
+
+def portable_track(row):
+    """Only catalogue values may cross the sync boundary, including old backups."""
+    if not isinstance(row, dict):
+        return {}
+    out = {k: v for k, v in row.items() if k in _TRACK_FIELDS and isinstance(v, (str, int, float))}
+    for key in ('id', 'track_id', 'identifier'):
+        if re.match(r'^(?:/|\\|[a-z]:[/\\]|(?:https?|data|blob|file|content):)', str(out.get(key, '')).strip(), re.I):
+            out.pop(key, None)
+    for key in ('cover', 'cover_url'):
+        if key in out and not re.match(r'^https?://', str(out[key]), re.I):
+            out.pop(key)
+    if isinstance(row.get('kugou_variants'), dict):
+        out['kugou_variants'] = {
+            k: v for k, v in row['kugou_variants'].items()
+            if k in ('FileHash', 'HQFileHash', 'SQFileHash') and re.fullmatch(r'[a-f0-9]{32}', str(v), re.I)
+        }
+    return out
+
+
+def portable_bundle(bundle):
+    """Make a wire copy without mutating the provider's on-device records."""
+    result = dict(bundle)
+    if 'playlists' in bundle:
+        result['playlists'] = [
+            {**{k: p[k] for k in ('id', 'name', 'system', 'created_at', 'updated_at', 'description') if k in p},
+             'tracks': [portable_track(t) for t in p.get('tracks') or [] if isinstance(t, dict)]}
+            for p in bundle['playlists'] if isinstance(p, dict)]
+    if 'history' in bundle:
+        result['history'] = [portable_track(t) for t in bundle['history'] if isinstance(t, dict)]
+    if 'user_comments' in bundle:
+        result['user_comments'] = [
+            dict(c, track=portable_track(c['track'])) if isinstance(c.get('track'), dict) else c
+            for c in bundle['user_comments'] if isinstance(c, dict)]
+    return result
 
 
 def _norm_sync_track(t: dict) -> dict:

@@ -708,7 +708,8 @@ html[data-theme="vinyl_noir"] .dock-col{
   box-shadow:var(--shadow-sm), inset 0 1px 0 rgba(255,255,255, calc(var(--glass-sheen, .58) * .42));
 }
 .sidebar{
-  box-shadow:inset -1px 0 0 var(--line), inset 0 1px 0 rgba(255,255,255, calc(var(--glass-sheen, .58) * .35));
+  /* The full-height sidebar already has a separator. It has no card rim. */
+  box-shadow:none;
 }
 html[data-theme="mist_blue"] .results-head,
 html[data-theme="sakura_glass"] .results-head,
@@ -1749,6 +1750,8 @@ html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#1214
   width:6px;flex-shrink:0;cursor:col-resize;position:relative;z-index:12;
   background:transparent;transition:background .15s;touch-action:none;
 }
+/* Keep the 12px drag target centred on the seam, outside the flex flow. */
+@media (min-width:721px){#sidebarResizer{margin-inline:-3px}}
 .split-resizer::before{content:"";position:absolute;inset:0 -3px}
 .split-resizer::after{
   content:'';position:absolute;top:50%;left:2px;width:2px;height:42px;border-radius:99px;
