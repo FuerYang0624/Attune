@@ -7,12 +7,14 @@
 
 ## Download
 
-| Platform | [Version 4.3.2](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.2) | Installation |
+This is the **4.3.3 pre-release**. The [Android field test APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android-FieldTest.apk) uses separate app storage and can run alongside the stable app.
+
+| Platform | [Version 4.3.3](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.3) | Installation |
 | --- | --- | --- |
-| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
-| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Android.apk) | Open the APK on your device. |
-| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
+| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
+| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android.apk) | Open the APK on your device. |
+| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
 
 ## What it does
 
@@ -21,7 +23,7 @@ I keep some of my music on disk and the rest in playlists on different services.
 - Open a music folder on your computer or mounted NAS. Import public playlist links to add track listings.
 - Search across services and compare albums, durations and audio formats before choosing a recording.
 - Move lyrics anywhere on your desktop. Save a comment or add a note at a particular point in a song.
-- Pair a phone and computer on the same trusted Wi-Fi network to sync playlists and listening history.
+- Pair a phone and computer on the same trusted Wi-Fi network to sync playlists and listening history. Once synced, you can turn off the computer. Your phone can search all 57 catalogues on its own. Some services require credentials or provide listings only.
 
 ## The name
 

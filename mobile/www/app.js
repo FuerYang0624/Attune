@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.2
+   Attune · 知音 Mobile Controller v4.3.3
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.2';
+let APP_VERSION = '4.3.3';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -157,7 +157,7 @@ let searchMode = 'all';
 let searchRaw = [];
 let playlistQuery = '';
 let songRequest = 0;
-let showPreviews = false;
+let showPreviews = false, onlyLossless = false, previewChoice = null;
 let searchOrigin = '';
 
 let mobPlayQual = localStorage.getItem('attune_mob_play_qual') || 'hires';
@@ -1497,6 +1497,7 @@ function syncDlUI() {
 // A skeleton reserves the same space as the first few rows. Keep the
 // last good content instead whenever we are updating a cached result.
 function loadingRows(ul, label) {
+  stopTrackList(ul);
   const status = document.createElement('li');
   status.className = 'loading-rows';
   status.setAttribute('role','status');
@@ -1553,21 +1554,52 @@ function searchableTracks(ul, input, tracks, play, key) {
   paint();
 }
 
-function showTrackList(ul,tracks,play,ranked=false) {
+function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
   stopTrackList(ul);
   const downloaded = new Set(store.downloads.map(trackKey));
   const end = document.createElement('li');
   end.className = 'list-tail';
   end.setAttribute('aria-hidden','true');
-  const limit = tracks.length>60 && window.IntersectionObserver ? 32 : tracks.length;
+  const limit = window.IntersectionObserver ? (streaming ? 24 : tracks.length>60 ? 32 : tracks.length) : tracks.length;
   let index=0;
+  // Reconcile only the visible prefix during a search. A later platform may
+  // contribute a better ID to an unchanged row. Rebind actions to that row
+  // without restarting its image load or changing the scroll position.
+  const signature=t=>JSON.stringify([t.id,t.song_name,t.singers,t.album,t.duration,t.source,
+    t.sourceLabel,t.cover_url,!!t.localUri,downloaded.has(trackKey(t))]);
+  if (streaming) {
+    const keep=new Map();
+    for (const row of [...ul.children]) {
+      if (!row.resultKey || keep.has(row.resultKey)) row.remove();
+      else keep.set(row.resultKey,row);
+    }
+    const until=Math.min(Math.max(limit,keep.size),tracks.length);
+    while (index<until) {
+      const i=index++, t=tracks[i], key=signature(t);
+      let row=keep.get(key);
+      const opts={downloaded,onPlay:()=>play(i)};
+      if (row) {
+        keep.delete(key);
+        bindTrackActions(row,t,opts);
+      } else {
+        row=createRow(t,opts);
+        row.resultKey=key;
+      }
+      if (ul.children[i]!==row) ul.insertBefore(row,ul.children[i] || null);
+    }
+    for (const unused of keep.values()) unused.remove();
+    if (index===tracks.length) return;
+    ul.appendChild(end);
+  }
   function append() {
     const frag = document.createDocumentFragment();
     const until = Math.min(index+limit,tracks.length);
     while (index<until) {
       const i=index++;
       const rank = ranked ? Number(tracks[i].rank) || i+1 : 0;
-      frag.appendChild(createRow(tracks[i],{downloaded,rank,onPlay:()=>play(i)}));
+      const row=createRow(tracks[i],{downloaded,rank,onPlay:()=>play(i)});
+      if (streaming) row.resultKey=signature(tracks[i]);
+      frag.appendChild(row);
     }
     end.before(frag);
     if (index===tracks.length) {
@@ -1575,9 +1607,11 @@ function showTrackList(ul,tracks,play,ranked=false) {
       stopTrackList(ul);
     }
   }
-  ul.replaceChildren(end);
-  ul.scrollTop = 0;
-  append();
+  if (!streaming) {
+    ul.replaceChildren(end);
+    ul.scrollTop = 0;
+    append();
+  }
   if (index<tracks.length) {
     const observer = new IntersectionObserver(entries=>{
       if (trackObservers.get(ul)!==observer || !entries.some(e=>e.isIntersecting)) return;
@@ -1614,11 +1648,14 @@ function createRow(t, opts = {}) {
       <button type="button" class="t-ibtn addpl" aria-label="收藏到歌单">${ICON_PLUS}</button>
     </div>`;
   if (!t.cover_url) requestMissingCover(li.querySelector('.t-cov img'),t);
+  bindTrackActions(li,t,opts);
+  return li;
+}
+function bindTrackActions(li,t,opts) {
   li.onclick = () => opts.onPlay && opts.onPlay();
   const dlBtn = li.querySelector('.dl');
   dlBtn.onclick = (e) => { e.stopPropagation(); downloadMobileTrack(t, dlBtn); };
   li.querySelector('.addpl').onclick = (e) => { e.stopPropagation(); openAddToPlModal(t); };
-  return li;
 }
 
 function syncFavUI() {
@@ -1928,7 +1965,7 @@ $('#mobPlazaCatChips').innerHTML = categories.map(category =>
 function syncFilter(group, key, selected) {
   const wrap = $(group);
   wrap.querySelectorAll('button').forEach(button => {
-    const active = button.dataset[key] === selected;
+    const active = inScope(selected,button.dataset[key]);
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
     if (active && wrap.clientWidth && !wrap.classList.contains('expanded')) {
@@ -2084,7 +2121,7 @@ async function publicPlaylist(meta,onFirst,refresh=false) {
   if (old && (!old.completed || (!refresh && Date.now()-old.completed<600000))) return old.task;
   const id = meta.rawId || String(meta.id).split(':').pop();
   const providers = {
-    soda: () => E.fetchQishuiPlaylist('https://music.douyin.com/qishui/share/playlist?playlist_id='+encodeURIComponent(id)),
+    soda: () => E.fetchQishuiPlaylist('https://music.douyin.com/qishui/share/playlist?playlist_id='+encodeURIComponent(id),onFirst),
     qq: () => E.fetchQQPlaylist(id,onFirst),
     netease: () => E.fetchNetEasePlaylist(id,undefined,false,onFirst),
     migu: () => E.fetchMiguPlaylist(id,onFirst),
@@ -2278,56 +2315,137 @@ function setSearchScope(scope) {
 }
 const sourceHub=window.AttuneHub;
 const hubSheet=$('#hubSheet');
+const hubMulti=$('#hubMulti'), hubFilter=$('#hubFilter');
+let picking=null;
+function inScope(mode,key) { return Array.isArray(mode) ? mode.includes(key) : mode===key; }
+function syncPicking() {
+  $('#hubAll').textContent=picking ? '恢复全网' : searchMode==='all' ? '全网 ✓' : '恢复全网';
+  $('#hubAll').classList.toggle('primary',!picking && searchMode==='all');
+  hubMulti.setAttribute('aria-pressed',String(!!picking));
+  hubMulti.disabled=picking?.size===0;
+  hubMulti.textContent=picking ? '应用 · '+picking.size : '多选';
+  for (const b of $$('#hubGroups [data-hub-key]')) {
+    b.setAttribute('aria-pressed',String(picking ? picking.has(b.dataset.hubKey) : inScope(searchMode,b.dataset.hubKey)));
+  }
+}
+hubFilter.oninput=()=>{
+  const q=hubFilter.value.trim().toLowerCase();
+  for (const section of $$('#hubGroups section')) {
+    let count=0;
+    for (const b of section.querySelectorAll('[data-hub-key]')) {
+      const s=sourceHub.byKey.get(b.dataset.hubKey);
+      b.hidden=![s.label,s.id,s.key].join(' ').toLowerCase().includes(q);
+      if (!b.hidden) count++;
+    }
+    section.hidden=!count;
+  }
+  $('#hubGroups').scrollTop=0;
+};
+hubMulti.onclick=()=>{
+  if (!picking) {
+    picking=new Set(searchMode==='all' ? [] : [].concat(searchMode));
+    syncPicking();
+    return;
+  }
+  if (picking.size) chooseDirectory(picking.size===sourceHub.native.size ? 'all' :
+    picking.size===1 ? [...picking][0] : [...picking]);
+};
 function chooseDirectory(mode) {
   searchMode=mode;
   syncFilter('#searchSourceTabs','src',mode);
   $('#hubMenu').classList.toggle('active',mode!=='all');
-  $('#hubMenu span').textContent=mode==='all' ? '来源 '+sourceHub.catalogue.length : sourceHub.byKey.get(mode)?.label;
+  $('#hubMenu span').textContent=mode==='all' ? '来源 '+sourceHub.catalogue.length :
+    Array.isArray(mode) ? '已选 '+mode.length : sourceHub.byKey.get(mode)?.label;
   if (hubSheet.open) hubSheet.close();
   const q=$('#searchInput').value.trim();
   if (q) runSearch();
 }
+const providerKeys=window.AttunePhoneCatalogues;
+const authPanel=$('#hubAuth'), authField=$('#hubCredential'), authChoice=$('#hubAccount');
+for (const [key,text] of Object.entries(providerKeys.fields)) authChoice.add(new Option(text,key));
+function updateDirectory(key) {
+  const button=$('#hubGroups [data-hub-key="'+key+'"]');
+  if (!button) return;
+  const status=sourceHub.needsGrant(key) ? '需授权' :
+    sourceHub.states.get(key) || (providerKeys.authorized(key) ? '已设置' : '');
+  button.querySelector('small').textContent=status;
+}
+window.addEventListener('attune-source-status',event=>{
+  if (hubSheet.open && sourceHub.native.has(event.detail)) updateDirectory(event.detail);
+});
+function showAccess(show,key) {
+  authField.value='';
+  if (key) authChoice.value=key;
+  authPanel.hidden=!show;
+  $('#hubGroups').hidden=show;
+  hubMulti.hidden=hubFilter.hidden=show;
+  $('#hubConnect').setAttribute('aria-expanded',String(show));
+  $('#hubConnect').textContent=show ? '返回来源' : '平台授权';
+  if (!show) return;
+  const label=providerKeys.fields[authChoice.value];
+  authField.setAttribute('aria-label', label);
+  authField.placeholder=label;
+  $('#hubNotice').textContent='只发给所选平台，仅本次运行有效。请勿输入密码或客户端密钥。';
+  $('#hubRemove').disabled=!providerKeys.authorized(authChoice.value);
+}
+authChoice.onchange=()=>showAccess(true);
+function grantAccess(value) {
+  const key=authChoice.value;
+  authField.value='';
+  if (!providerKeys.grant(key,value)) {
+    $('#hubNotice').textContent='格式不正确，请检查授权信息。';
+    return;
+  }
+  E.resetPhoneSearch();
+  showAccess(false);
+  for (const row of sourceHub.catalogue) updateDirectory(row.key);
+}
+authPanel.onsubmit=event=>{
+  event.preventDefault();
+  if (authField.value.trim()) grantAccess(authField.value.trim());
+  else authField.focus();
+};
+$('#hubRemove').onclick=()=>grantAccess('');
+hubSheet.addEventListener('close',()=>showAccess(false));
 function openDirectories() {
-  const pc=new Set(desktopSession()?.sources || []);
-  const connected=pc.size>0;
-  const count=sourceHub.catalogue.filter(s=>pc.has(s.id) || sourceHub.native.has(s.key)).length;
-  $('#hubHeading').textContent='搜索来源 · '+sourceHub.catalogue.length;
-  $('#hubHint').textContent=connected
-    ? '已连接电脑，可查 '+count+' 个目录。自动优先选择完整、符合所选音质的版本。'
-    : '手机可查询 '+count+' 个目录。连接同一网络下的电脑可用其余插件。';
-  $('#hubConnect').hidden=connected;
-  $('#hubAll').textContent=searchMode==='all' ? '已选全网 · 自动匹配' : '恢复全网搜索';
+  picking=null;
+  hubFilter.value='';
+  const count=sourceHub.native.size;
+  $('#hubHeading').textContent='搜索来源';
+  $('#hubHint').textContent='手机独立检索 · '+count+' 个来源。目录用于查找同名版本，能否完整播放取决于平台授权和网络。';
+  showAccess(false);
   const groups=$('#hubGroups');
   groups.replaceChildren();
-  const native=s=>sourceHub.native.has(s.key);
   const categories=[
-    ['手机直连','播放前检查音频',s=>sourceHub.core.includes(s.key) || sourceHub.open.includes(s.key)],
-    ['目录搜索','按歌名匹配可播版本',s=>sourceHub.directories.includes(s.key)],
-    ['国内扩展','需连接电脑',s=>!native(s) && s.group.startsWith('cn_')],
-    ['海外扩展','需连接电脑',s=>!native(s) && s.group==='global'],
-    ['有声内容','需连接电脑',s=>!native(s) && s.group==='audio'],
+    ['直接播放','自动比较可用音质',s=>sourceHub.core.includes(s.key) || sourceHub.direct.includes(s.key)],
+    ['国内目录','按歌名找可播版本',s=>sourceHub.directories.includes(s.key) && s.group.startsWith('cn_')],
+    ['海外目录','部分平台需要授权',s=>sourceHub.directories.includes(s.key) && s.group==='global'],
+    ['播客与有声读物','目录搜索',s=>sourceHub.directories.includes(s.key) && s.group==='audio'],
   ];
   for (const [name,desc,match] of categories) {
     const items=sourceHub.catalogue.filter(match);
     if (!items.length) continue;
     const section=document.createElement('section');
-    const hint=connected && desc==='需连接电脑' ? '使用电脑插件' : desc;
-    section.innerHTML='<h4>'+esc(name)+' · '+items.length+' <small>'+esc(hint)+'</small></h4><div></div>';
+    section.innerHTML='<h4>'+esc(name)+' · '+items.length+' <small>'+esc(desc)+'</small></h4><div></div>';
+    groups.append(section);
     for (const item of items) {
       const button=document.createElement('button');
       button.type='button';
       button.textContent=item.label.replace(/\s*·\s*目录$/,'');
+      button.append(document.createElement('small'));
       button.dataset.hubKey=item.key;
-      button.setAttribute('aria-pressed',String(searchMode===item.key));
-      if (!native(item) && !pc.has(item.id)) {
-        button.setAttribute('aria-label',item.label+'，搜索本机曲库，联网检索需连接电脑');
-        button.classList.add('needs-desktop');
-        button.onclick=()=>chooseDirectory(item.key);
-      } else button.onclick=()=>chooseDirectory(item.key);
+      button.onclick=()=>{
+        if (sourceHub.needsGrant(item.key)) return showAccess(true,item.key);
+        if (!picking) return chooseDirectory(item.key);
+        if (picking.has(item.key)) picking.delete(item.key);
+        else picking.add(item.key);
+        syncPicking();
+      };
       section.lastElementChild.append(button);
+      updateDirectory(item.key);
     }
-    groups.append(section);
   }
+  syncPicking();
   hubSheet.showModal();
   groups.scrollTop=0;
   groups.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
@@ -2336,19 +2454,19 @@ $('#hubMenu span').textContent='来源 '+sourceHub.catalogue.length;
 $('#hubMenu').onclick=openDirectories;
 $('#hubAll').onclick=()=>chooseDirectory('all');
 $('#hubClose').onclick=()=>hubSheet.close();
-$('#hubConnect').onclick=()=>{hubSheet.close();openSyncSubPage();};
+$('#hubConnect').onclick=()=>showAccess(authPanel.hidden);
 hubSheet.onclick=event=>{
   if (event.target===hubSheet && event.clientY<hubSheet.getBoundingClientRect().top) hubSheet.close();
 };
 $$('#searchSourceTabs [data-src]').forEach(p=>{p.onclick=()=>chooseDirectory(p.dataset.src || 'all');});
 
-// Both search and playback use the phone first and the connected desktop
-// in parallel. A directory match is a lead, never a playback entitlement.
+// Manual source pairing is optional and short-lived. Neither a playlist
+// merge nor a transport handoff should ever turn it on.
 async function federatedSearch(q,mode,onBatch,page=1) {
-  const source=sourceHub.byKey.get(mode);
-  const native=mode==='all' || sourceHub.native.has(mode);
+  const ids=mode==='all' ? [] : [].concat(mode).map(k=>sourceHub.byKey.get(k)?.id).filter(Boolean);
+  const native=mode==='all' || [].concat(mode).some(k=>sourceHub.native.has(k));
   const link=desktopSession();
-  const remote=page===1 && link?.sources?.some(id=>mode==='all' || source?.id===id);
+  const remote=page===1 && link?.sources?.some(id=>mode==='all' || ids.includes(id));
   if (!remote) {
     if (native) return E.unifiedSearch(q,mode,onBatch,page);
     return [];
@@ -2359,7 +2477,7 @@ async function federatedSearch(q,mode,onBatch,page=1) {
   const fromDesk=rows=>{desktop=rows;onBatch?.(combined());};
   const [local,other]=await Promise.allSettled([
     native ? E.unifiedSearch(q,mode,fromPhone,page) : [],
-    linkedSearch(q,source?.id || '',page,fromDesk),
+    linkedSearch(q,ids.length>1 ? ids : ids[0] || '',page,fromDesk),
   ]);
   if (other.status==='fulfilled') desktop=other.value;
   if (local.status==='fulfilled') phone=local.value;
@@ -2367,9 +2485,18 @@ async function federatedSearch(q,mode,onBatch,page=1) {
   return combined();
 }
 
-function getVisibleSearch() { return showPreviews ? searchRaw : searchRaw.filter(t => !t.is_preview); }
-
-function renderSearchList(append = false) {
+function getVisibleSearch() {
+  const rows=showPreviews ? searchRaw : searchRaw.filter(t=>!t.is_preview);
+  if (!onlyLossless) return rows;
+  const tagged=t=>t.lossless || ['hires','lossless'].includes(t.quality_tier);
+  return rows.flatMap(t=>{
+    if (tagged(t)) return [t];
+    const match=t._alts?.find(alt=>tagged(alt) && (showPreviews || !alt.is_preview));
+    return match ? [{...match,_alts:t._alts}] : [];
+  });
+}
+function renderSearchList() {
+  $('#searchLossless').setAttribute('aria-pressed',String(onlyLossless));
   const pvCount = searchRaw.filter(t => t.is_preview).length;
   const pvBtn = $('#togglePreviewBtn');
   if (pvCount > 0) {
@@ -2380,30 +2507,29 @@ function renderSearchList(append = false) {
   $('#searchCountTag').textContent = `共 ${list.length} 首`;
   $('#searchPlayAllBtn').disabled = !list.length;
   const ul = $('#searchList');
-  if (!append || !ul.firstElementChild?.classList.contains('t-row')) ul.replaceChildren();
-  if (!list.length) { ul.innerHTML = `<li class="empty-box">未找到匹配歌曲，可切换上方「歌单」试试</li>`; return; }
-  const rows = document.createDocumentFragment();
-  const downloaded = new Set(store.downloads.map(trackKey));
-  for (let idx = ul.childElementCount; idx < list.length; idx++) {
-    rows.appendChild(createRow(list[idx], {downloaded,
-      onPlay: () => { startQueue(getVisibleSearch(), idx, true); switchTab('player'); },
-    }));
+  if (!list.length) {
+    stopTrackList(ul);
+    ul.innerHTML='<li class="empty-box"></li>';
+    ul.firstChild.textContent=onlyLossless && searchRaw.length ? '暂未找到标注无损的版本，点「仅无损」查看全部' : '未找到匹配歌曲，可切换到「歌单」试试';
+    return;
   }
-  ul.appendChild(rows);
+  showTrackList(ul,list,i=>{startQueue(list,i,true);switchTab('player');},false,true);
 }
-$('#togglePreviewBtn').onclick = () => { showPreviews = !showPreviews; renderSearchList(); };
+$('#togglePreviewBtn').onclick = () => { previewChoice=showPreviews=!showPreviews; renderSearchList(); };
+$('#searchLossless').onclick = () => { onlyLossless=!onlyLossless;renderSearchList(); };
 $('#searchPlayAllBtn').onclick = () => {
   const list = getVisibleSearch();
   if (list.length) { startQueue(list, 0, true); switchTab('player'); }
 };
 
 function searchLibrary(query, mode='all') {
-  const selected=sourceHub.byKey.get(mode);
+  const selected=[].concat(mode).map(key=>sourceHub.byKey.get(key)).filter(Boolean);
   const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
   const items = new Map();
   const add = t => {
     if (!t.song_name) return;
-    if (selected && t.source_id!==selected.id && t.source!==mode && !(mode==='soda' && t.source==='soda_import')) return;
+    if (selected.length && !selected.some(s=>t.source_id===s.id || t.source===s.key ||
+      s.key==='soda' && t.source==='soda_import' || s.key==='netease' && t.source==='netease_direct')) return;
     const text = [t.song_name, t.singers, t.album].join(' ').toLowerCase();
     if (tokens.every(token => text.includes(token)) && !items.has(trackKey(t))) items.set(trackKey(t), t);
   };
@@ -2435,7 +2561,7 @@ mobileSongMore.onclick = async () => {
     });
     mobileSongPage = page;
     searchRaw.push(...fresh);
-    if (fresh.length) renderSearchList(true);
+    if (fresh.length) renderSearchList();
     mobileSongMore.hidden = !fresh.length || page >= 30;
     mobileSongMore.textContent = '加载更多歌曲';
   } catch {
@@ -2501,19 +2627,20 @@ async function runSongSearch(q) {
   $('#searchCountTag').textContent = '';
   $('#searchPlayAllBtn').disabled = true;
   $('#togglePreviewBtn').hidden = true;
+  previewChoice=null;
   const library = searchLibrary(q,mode);
   const display = (results, loading) => {
     if (request !== songRequest) return;
     searchRaw = joinSearchRows(library,results);
     if (loading && !searchRaw.length) return;
-    showPreviews = searchRaw.length > 0 && !searchRaw.some(t => !t.is_preview);
+    showPreviews = previewChoice ?? (searchRaw.length > 0 && !searchRaw.some(t => !t.is_preview));
     renderSearchList();
     if (loading) $('#searchCountTag').textContent += ' · 继续搜索中';
     if (!loading && mode==='soda' && !searchRaw.length) {
       $('#searchList').innerHTML='<li class="empty-box">可从「发现 → 歌单 → 汽水 / 抖音」浏览，或导入公开分享链接。</li>';
-    } else if (!loading && !searchRaw.length && mode!=='all' && !sourceHub.native.has(mode) && !desktopSession()?.sources.length) {
-      $('#searchList').innerHTML='<li class="empty-box">曲库中没有匹配的歌曲<br><button type="button" class="text-link-sm">连接电脑搜索此来源</button></li>';
-      $('#searchList button').onclick=openSyncSubPage;
+    } else if (!loading && !searchRaw.length && mode!=='all' && sourceHub.needsGrant(mode)) {
+      $('#searchList').innerHTML='<li class="empty-box"><button type="button" class="text-link-sm">设置平台授权</button></li>';
+      $('#searchList button').onclick=()=>{ openDirectories(); showAccess(true,mode); };
     }
   };
   if (navigator.onLine===false && library.length) { display([], false); return; }
@@ -2527,11 +2654,11 @@ async function runSongSearch(q) {
     });
     cancelAnimationFrame(pendingFrame);
     display(rows, false);
-    if (request === songRequest) mobileSongMore.hidden = !rows.length || mode!=='all' && !sourceHub.native.has(mode);
+    if (request === songRequest) mobileSongMore.hidden = !rows.length || mode!=='all' && ![].concat(mode).some(k=>sourceHub.native.has(k));
   } catch {
     cancelAnimationFrame(pendingFrame);
     if (request !== songRequest) return;
-    if (library.length || mode==='soda') display([], false);
+    if (library.length || mode==='soda' || sourceHub.needsGrant(mode)) display([], false);
     else retryRows($('#searchList'),'暂时无法取得搜索结果',()=>runSongSearch(q));
   }
 }
@@ -3313,9 +3440,7 @@ async function openMobSwitchSourceModal() {
   const seq = ++mobAltSrcSeq;
   const link=desktopSession();
   const connected=!!link?.sources.length;
-  $('#hubAltHint').textContent=connected ? '手机与电脑 · 搜索 '+link.sources.length+' 个目录'
-    : '手机直连 · 连接电脑可搜索更多来源';
-  $('#hubAltConnect').hidden=connected;
+  $('#hubAltHint').textContent=connected ? '已另外连接电脑' : '手机独立匹配 · 优先完整版本';
   const seen=new Set();
   const active=()=>seq===mobAltSrcSeq && curTrack()===cur && !modal.hidden;
   function show(alts) {
@@ -3357,7 +3482,7 @@ async function openMobSwitchSourceModal() {
 
 $('#hubAltConnect').onclick=()=>{
   $('#mobAltSrcModal').hidden=true;
-  openSyncSubPage();
+  openDirectories();
 };
 
 async function switchMobileAudioSource(alt) {
@@ -5920,7 +6045,7 @@ async function connectAndSyncLanHost(rawTarget, label = '局域网电脑同步')
       localStorage.setItem('attune_mob_lan_url', res.baseUrl);
     }
     applyMergedSync(res.merged, label);
-    linkDesktop(res.baseUrl, res.desktopTracks || [], null, res.sources);
+    updatePairedRows(res.baseUrl,res.desktopTracks || [],null,res.sources);
     return true;
   } catch (err) {
     if ($('#syncNote')) $('#syncNote').textContent = err.message || '连接电脑失败，请确认手机与电脑在同一 Wi-Fi';
@@ -6283,12 +6408,18 @@ function desktopAddress(base) {
       !u.hostname.endsWith('.local')) return;
   return u;
 }
-function linkDesktop(base, tracks, current=null, sources=[]) {
+function updatePairedRows(base,tracks,current,sources) {
+  // Retain IDs in memory for a subsequent, explicit pairing with the
+  // same host. Holding metadata is never permission to access the LAN.
+  const link=desktopSession();
+  linkDesktop(base,tracks,current,sources,!!link && link.base===desktopAddress(base)?.origin);
+}
+function linkDesktop(base, tracks, current=null, sources=[], paired=true) {
   const u=desktopAddress(base);
   if (!u) return;
   // A library merge may keep the phone's ID. Retain the corresponding
   // computer IDs in memory, scoped to this connection and this recording.
-  const reuse=current && deskLink?.base===u.origin && deskLink.revision===networkRevision;
+  const reuse=(current || !tracks.length) && deskLink?.base===u.origin && deskLink.revision===networkRevision;
   const byId=reuse ? deskLink.byId : new Map();
   for (const t of tracks) if (t?.track_id) byId.set(t.track_id,t);
   const titles=new Map();
@@ -6297,7 +6428,7 @@ function linkDesktop(base, tracks, current=null, sources=[]) {
     if (!titles.has(key)) titles.set(key,[]);
     titles.get(key).push(t);
   }
-  deskLink={base:u.origin,revision:networkRevision,byId,titles,current,
+  deskLink={base:u.origin,revision:networkRevision,byId,titles,current,paired,
     savedIds:reuse ? deskLink.savedIds : new Set(byId.keys()),
     refs:reuse ? deskLink.refs : new Map(),searches:new Map(),
     sources:Array.isArray(sources) ? [...new Set(sources.filter(s=>/^[A-Za-z0-9]+MusicClient$/.test(s)))] : []};
@@ -6306,7 +6437,7 @@ function linkDesktop(base, tracks, current=null, sources=[]) {
 function refreshSourcePairing() {
   const n=desktopSession()?.sources.length;
   $('#hubPair').textContent=n ? '断开音源' : '仅连接音源';
-  $('#hubPairStatus').textContent=n ? '电脑已连接 · '+n+' 个目录' : '不合并歌单、收藏和播放记录';
+  $('#hubPairStatus').textContent=n ? '电脑已连接 · '+n+' 个目录' : '手机可独立播放。按需连接电脑补充本地资源。';
 }
 $('#hubPair').onclick=async()=>{
   const btn=$('#hubPair'), info=$('#hubPairStatus'), input=$('#lanUrlInp');
@@ -6352,9 +6483,9 @@ function desktopRow(link,track) {
   return trusted ? exact : best;
 }
 // Keep registry references off playlist rows and out of persistent storage.
-// Only a completed LAN sync / handoff enables requests to this desktop.
+// Only the explicit source pairing button enables requests to this desktop.
 function desktopSession() {
-  return deskLink && deskLink.revision===networkRevision && navigator.onLine!==false && E.lanJsonRequest ? deskLink : null;
+  return deskLink?.paired && deskLink.revision===networkRevision && navigator.onLine!==false && E.lanJsonRequest ? deskLink : null;
 }
 function rememberDesktopRows(link,rows) {
   for (const row of rows) {
@@ -6377,7 +6508,7 @@ function rememberDesktopRows(link,rows) {
 async function linkedSearch(query, sourceId='', page=1, onBatch=null) {
   const link=desktopSession();
   if (!link?.sources?.length || page!==1 || !query?.trim()) return [];
-  const sources=sourceId ? link.sources.filter(id=>id===sourceId) : link.sources;
+  const sources=sourceId ? link.sources.filter(id=>inScope(sourceId,id)) : link.sources;
   if (!sources.length) return [];
   const key=JSON.stringify([query,sourceId]);
   let entry=link.searches.get(key);
@@ -6585,7 +6716,7 @@ async function pullDesktopPlayback() {
     if (ho.updated_at && Date.now()/1000-ho.updated_at>45) throw Error('电脑播放信息已过期，请在电脑上播放后再接力');
     localStorage.setItem('attune_mob_lan_url', res.baseUrl);
     $('#lanUrlInp').value=res.baseUrl;
-    linkDesktop(res.baseUrl,[tr],tr,res.sources);
+    updatePairedRows(res.baseUrl,[tr],tr,res.sources);
     // Reconnect to the same playlist if we have it. A single-song queue
     // would strand the listener as soon as the handoff finishes.
     const source=[queue,...store.playlists.map(p=>p.tracks || [])].filter(list=>list.length>1);

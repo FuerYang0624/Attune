@@ -2,6 +2,7 @@
   "appId": "io.github.fueryang0624.attune",
   "appName": "Attune",
   "webDir": "www",
+  "loggingBehavior": "none",
   "bundledWebRuntime": false,
   "plugins": {
     "CapacitorHttp": {

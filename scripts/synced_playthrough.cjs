@@ -69,6 +69,10 @@ async function test(type) {
       if (!await connectAndSyncLanHost('http://fixture.local:5050')) throw Error('LAN merge failed');
       const list = store.playlists.find(pl=>pl.id==='lanfixture')?.tracks;
       if (list?.length!==2 || list.some(t=>!t._syncTitle || t.token || t.download_url || t.cookies)) throw Error('Invalid sync');
+      if (desktopSession()) throw Error('Library sync must not implicitly pair desktop sources');
+      // This separate test exercises the explicitly enabled LAN option.
+      $('#lanUrlInp').value='http://fixture.local:5050';
+      await $('#hubPair').onclick();
       if (desktopSession()?.sources?.length!==events.sources) throw Error('Inconsistent search scope');
       repeatMode='off';
       audioDirect.addEventListener('playing',()=>events.starts.push([qIdx,audioDirect.currentTime,performance.now(),audioDirect.duration]));

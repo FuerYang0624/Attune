@@ -5,8 +5,9 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import wave
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -30,6 +31,59 @@ def check():
     client = server.app.test_client()
     sources = client.post('/api/sync/lan-merge', json={}).get_json()['catalogue_sources']
     assert sources == server.SOURCE_ORDER == client.get('/api/sync/handoff').get_json()['catalogue_sources']
+    # Isolated field run: no relay, filenames, artist constraints or writes.
+    sample = {'name': '样本', 'tracks': [
+        {'song_name':'磁盘 样本', 'singers':'不同署名'},
+        {'song_name':'本地', 'track_id':'local:20'},
+        {'song_name':'路径', 'localUri':'file:///private'},
+        {'song_name':'未下载', 'singers':'测试', 'track_id':'a:73', 'token':'private', 'duration_sec':30},
+    ]}
+    root = Path(os.environ['ATTUNE_DOWNLOAD_DIR'])
+    assert root.resolve() == Path(server.get_active_download_dir()).resolve()
+    root.mkdir(exist_ok=True)
+    with wave.open(str(root/'磁盘样本 - 测试者.wav'), 'wb') as silent:
+        silent.setparams((1, 2, 44100, 44100, 'NONE', 'NONE'))
+        silent.writeframes(bytes(88200))
+    assert [t['song_name'] for t in server._background_downloads()] == ['磁盘样本']
+    before = server.PLAYLISTS.export_all()
+    with patch.object(server.PLAYLISTS, 'export_all', return_value={'playlists':[sample]}):
+        reply = client.post('/api/sync/lan-merge', json={'catalogue_only':True,'history':[{'song_name':'禁止合并'}]})
+        assert reply.status_code==200 and 'no-store' in reply.headers['Cache-Control']
+        assert reply.get_json()=={'ok':True,'catalogue_only':True,'excluded_downloads':True,'playlists':[
+            {'id':'catalogue-0','name':'样本','tracks':[{'song_name':'未下载','singers':'测试','track_id':'catalogue:0:3'}]}]}
+    assert server.PLAYLISTS.export_all() == before
+    with patch.object(server, '_volume_scan_pending',return_value=True), \
+         patch.object(server, '_background_downloads',side_effect=AssertionError('no blocking scan')):
+        assert client.post('/api/sync/lan-merge',json={'catalogue_only':True}).get_json()['excluded_downloads'] is False
+    # A Soda playlist is different from a NetEase playlist *about* Soda.
+    # IDs exceed JavaScript's safe integer range. Shared cases are also in
+    # check_phone_catalogues.cjs, with the same cover template and pagination.
+    from attune import discovery
+    pid = '7205557074331320323'
+    cover = {'urls':['https://p3.douyinpic.com/img/'], 'uri':'tos-cn-i-test/ab',
+             'template_prefix':'tplv-b829550vbb'}
+    playlist = {'title':'春季新声', 'count_tracks':2, 'url_cover':cover, 'id':pid}
+    def get(url, params, **kwargs):
+        assert kwargs.get('verify', True) and not kwargs['allow_redirects']
+        if url.endswith('/luna/search/playlist'):
+            assert params['q'] == '春季' and params['cursor'] == 20
+            data = {'result_groups':[{'data':[{'entity':{'playlist':playlist}}]*2}]}
+        else:
+            assert url.endswith('/luna/pc/playlist/detail') and params['playlist_id'] == pid
+            first = params['cursor'] == '0'
+            track = {'id': '7305557074331320324' if first else '7305557074331320325',
+                     'name':'春季小雨' if first else '春季夜晚', 'artists':[{'name':'测试者'}],
+                     'duration':213000, 'album':{'url_cover':cover}}
+            data = {'playlist':playlist, 'media_resources':[{'entity':{'track':track}}],
+                    'next_cursor':'20', 'has_more':first}
+        return Mock(status_code=200, json=lambda: data)
+    with patch.object(discovery.requests, 'get', side_effect=get):
+        found = discovery._browse_soda_plaza(keyword='春季', page=2)
+        assert len(found) == 1 and found[0]['raw_id'] == pid and found[0]['platform'] == 'soda'
+        assert found[0]['cover_url'].endswith('-image.image')
+        tracks = discovery._fast_soda_playlist(found[0]['url'])['tracks']
+        assert [r['song_name'] for r in tracks] == ['春季小雨', '春季夜晚']
+        assert all(r['duration_sec'] == 213 and r['needs_resolve'] and not r['lossless'] for r in tracks)
     url = '/api/search/mobile'
     caps = client.get(url)
     assert caps.get_json() == {'app':'Attune','sources':sources} and 'no-store' in caps.headers['Cache-Control']

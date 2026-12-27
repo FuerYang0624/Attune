@@ -424,7 +424,7 @@
     // Three broken arcs behind the vanishing light suggest a distant orbit.
     for (let ring = 0; ring < 3; ring++) {
       c.beginPath();
-      const r = unit * (0.16 + 0.046 * ring + 0.005 * bass);
+      const r = unit * (0.16 + 0.046 * ring + 0.012 * bass + .009 * beat);
       c.arc(x, base, r, PI * 0.95, PI * 1.97);
       c.setLineDash([r * 0.13, r * 0.025, r * 0.013, r * 0.016]);
       c.lineDashOffset = flight * 5 * (ring % 2 ? 1 : -1);
@@ -952,7 +952,7 @@
     }
     c.globalAlpha=base;
     if (backdropOnly) return;
-    const lead = x + r*.025*cos(t*.41), altitude = y + r*(.029*sin(t*.54)-.012*beat);
+    const lead = x + r*.025*cos(t*.41), altitude = y + r*(.029*sin(t*.54)-.012*beat-.024*(f.kick||0));
     const k = r*.00247*(banner ? 1.08 : 1);
     for (const [dx,dy,z,p] of [[-.42,-.16,.22,1.03],[-.344,-.086,.28,.45],[.36,-.154,.34,2.1],[-.37,.17,.39,2.85]]) {
       crane(c,lead+r*(dx+.03*cos(t*.26+p)),altitude+r*(dy+.037*sin(t*.53+p)),
@@ -1457,7 +1457,7 @@
     for(const [dx,dy,s] of [[-.396,.064,.43],[.265,-.122,.53],[0,0,1]]){
       const phase=t*.64+dx*8;
       paperLantern(c,x+r*(dx+.032*sin(phase)),y+r*(dy-.057*sin(phase*.72)),
-        r*.00246*s,.13*sin(phase+.81),.49+.23*beat+.18*bass+.11*sin(t*12+dx*7),true);
+        r*.00246*s*(1+.073*(f.kick||0)),.13*sin(phase+.81),.42+.31*beat+.22*bass+.11*sin(t*12+dx*7),true);
     }
   }
 
@@ -1650,7 +1650,7 @@
     for(const [dx,dy,s,ph] of [[-.34,-.109,.33,3],[.343,.11,.38,2.6],[0,0,1,0]]){
       const phase=t*(4.4+ph)+ph, roll=-.26+.32*sin(t*.8+3*ph);
       const px=x+r*(dx+(.039+ph*.009)*sin(.647*t+ph));
-      const py=y+r*(dy+.029*cos(t*1.66+ph)+.021*sin(phase-.6));
+      const py=y+r*(dy+.029*cos(t*1.66+ph)+.021*sin(phase-.6)-.023*s*(f.kick||0));
       glow(c,px,py,r*.38*s,r*.34*s,'123,185,255',.67+.27*beat);
       morpho(c,px,py,r*.00231*s,phase,roll,s===1);
       star(c,px,py,r*.057*s,aqua,.42+.58*high);
@@ -1941,7 +1941,7 @@
     const tides=new Float32Array(n+1);
     if(!backdropOnly){
       c.save();
-      c.translate(x+.054*r*sin(.6*t),edge+.021*r*cos(1.35*t));
+      c.translate(x+.054*r*sin(.6*t),edge+r*(.021*cos(1.35*t)-.012*(f.kick||0)));
       c.rotate(-.037+.059*sin(1.35*t-.63));
       c.scale(r*.00239,r*.00239);
       motif(c,'M-115-7L-11-198L106-24L68-125L144-49M-79-149L-150-20 M-79-149L-11-180L68-121M-11-190L170-60 M68-125L107-24',

@@ -37,7 +37,7 @@
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
     ctx.moveTo(x,y);ctx.lineTo(x+dx,y+dy);ctx.stroke();
   }
-  function drizzle({ctx,w,h,t,light},n,scale) {
+  function drizzle({ctx,w,h,t,light,kick=0,high=0,beat=0},n,scale) {
     const tint=light?'#395d87':'#c3deff';
     const tilt=-0.22 + Math.sin(t*0.49)*0.035;
     for(let i=0;i<n;i++) {
@@ -45,8 +45,9 @@
       const vy=(270+475*z)*scale, d=vy*(0.033+0.012*p.spin);
       const y=fract(p.y+t*vy/(h+2*d))*(h+2*d)-d;
       const x=fract(p.x+(tilt*y+9*Math.sin(t*0.73+p.phase))/(w+30))*(w+30)-15;
-      ctx.globalAlpha=(0.18+z*0.35)*(0.79+0.21*Math.cos(p.phase+y*0.021));
-      line(ctx,x,y,-d*tilt,-d,scale*(0.52+z*0.63),tint);
+      const streak=d*(1+z*(.27*kick+.20*high));
+      ctx.globalAlpha=(.18+z*(.35+.17*beat))*(.79+.21*Math.cos(p.phase+y*.021));
+      line(ctx,x,y,-streak*tilt,-streak,scale*(.52+z*.63),tint);
       if(z>0.72) line(ctx,x,y,-d*tilt*0.19,-d*0.19,1.2*scale,light?'#183456':'#f5feff');
     }
     // Edge beads gather, hold on the glass, then slide away under gravity.
@@ -54,27 +55,27 @@
       const p=field[i+17], a=fract(p.phase+t*(0.062+p.z*0.06));
       const x=(i%2?1-p.x*0.145:p.x*0.145)*w;
       const y=(p.y*0.91+0.015)*h + 54*scale*Math.max(0,(a-0.67)*3)**2;
-      const r=(1.2+p.spin*2.25)*scale*(0.6+a*0.65);
+      const r=(1.2+p.spin*2.25)*scale*(.6+a*.65+.16*kick*p.spin);
       ctx.globalAlpha=0.68*Math.sin(Math.PI*a);
       ctx.fillStyle='#18293d68';ctx.beginPath();ctx.ellipse(x,y,r,r*1.37,0,0,tau);ctx.fill();
       disc(ctx,x+r*0.2,y+r*0.68,r*0.82,'#e6f5ff',true);
       line(ctx,x-r*0.35,y-r*0.65,r*0.42,-r*0.12,0.82,'#f5fcff');
     }
   }
-  function snowfall({ctx,w,h,t,light},n,scale) {
+  function snowfall({ctx,w,h,t,light,kick=0,high=0,bass=0},n,scale) {
     const blue=light?'#49749d':'#cae7ff', white=light?'#6d8fbd':'#f3faff';
     for(let i=0;i<n;i++){
       const p=field[i], z=p.z*p.z, a=p.phase+t*(0.43+p.spin*0.36);
       const y=fract(p.y+t*(14+z*38)*scale/(h+32))*(h+32)-16;
       const shift=scale*((4+z*5)*t+Math.sin(a)*(8+z*19)+12*Math.sin(0.46*t+y*0.005));
-      const x=fract(p.x+shift/(w+42))*(w+42)-21;
-      const r=scale*(1.07+3.1*z);
+      const x=fract(p.x+(shift+scale*z*(9*kick+4*bass)*Math.sin(a))/(w+42))*(w+42)-21;
+      const r=scale*(1.07+3.1*z)*(1+.24*high+.16*z*kick);
       ctx.globalAlpha=(0.46+0.43*z)*(0.81+0.19*Math.cos(a));
       if(p.z>0.94) {
         ctx.globalAlpha*=0.58;
         disc(ctx,x,y,r*2.5,white);
       } else if(p.z>0.84) {
-        ctx.save();ctx.translate(x,y);ctx.rotate(a*0.66);
+        ctx.save();ctx.translate(x,y);ctx.rotate(a*.66+.45*kick*p.spin);
         ctx.scale(1,0.76+0.2*Math.sin(a*1.15));
         for(let j=0;j<3;j++){
           line(ctx,-r*1.45,0,r*2.9,0,0.93*scale,white);
@@ -84,14 +85,14 @@
       } else disc(ctx,x,y,r*1.3,z<0.22?blue:white,true);
     }
   }
-  function petals({ctx,w,h,t,light},n,scale) {
+  function petals({ctx,w,h,t,light,kick=0,mid=0},n,scale) {
     const face=light?'#d45989':'#ffbecf', edge=light?'#af3364':'#ffe5ed';
     for(let i=0;i<n;i++) {
       const p=field[i], z=p.z*p.z, a=p.phase+t*(0.61+p.spin*0.53);
       const y=fract(p.y+t*(19+20*z)*scale/(h+52))*(h+52)-26+8*Math.cos(a);
       const x=fract(p.x+scale*(t*(13+z*14)+32*Math.sin(a)+21*Math.sin(t*0.31+y*0.008))/(w+50))*(w+50)-25;
-      ctx.save();ctx.translate(x,y);ctx.rotate(a*1.2+0.5*Math.cos(a));
-      const size=(0.47+z*0.79)*scale;
+      ctx.save();ctx.translate(x,y-scale*z*(8*kick+5*mid));ctx.rotate(a*1.2+.5*Math.cos(a)+.35*kick*Math.sin(p.phase));
+      const size=(.47+z*.79)*scale*(1+.17*mid);
       ctx.scale(size, size*(0.1+0.87*Math.abs(Math.cos(a*1.25))));
       ctx.globalAlpha=0.5+0.36*z;
       ctx.fillStyle=face; ctx.beginPath(); ctx.moveTo(-6,0);
@@ -101,27 +102,27 @@
       ctx.bezierCurveTo(3,5,0,5,-6,0);ctx.fill();ctx.restore();
     }
   }
-  function lights({ctx,w,h,t,light,mid},n,scale,warm) {
+  function lights({ctx,w,h,t,light,mid=0,high=0,kick=0,beat=0},n,scale,warm) {
     const color=warm?(light?'#bc4612':'#ffa24f'):(light?'#268d7b':'#b6ff9c');
     for(let i=0;i<n;i++){
       const p=field[i], z=p.z**2,a=p.phase+t*(0.57+p.spin*0.52);
       const u=fract(p.y+t*(0.029+0.05*z));
       const y=warm?h*(1.04-u*0.94):h*(0.20+0.76*p.y)+scale*(27*Math.sin(a)+12*Math.cos(2.1*a));
       const x=p.x*w+scale*(21*Math.cos(1.16*a)+(warm?12*Math.sin(2.7*a):30*Math.sin(a*0.54)));
-      const r=(1+z*1.6)*scale, glow=warm?1-u:0.14+0.86*(0.5+0.5*Math.sin(a*1.4))**2;
-      ctx.globalAlpha=Math.min(0.96,glow*(0.8+mid*0.12+0.12*Math.sin(a*2)));
+      const r=(1+z*1.6)*scale*(1+(.18+.32*z)*kick+.22*high), glow=warm?1-u:0.14+0.86*(0.5+0.5*Math.sin(a*1.4))**2;
+      ctx.globalAlpha=Math.min(0.96,glow*(.8+mid*.18+.12*Math.sin(a*2))+.19*beat*(.3+z));
       const tint=!warm && i%3===0 ? (light?'#a58019':'#ffed78') : color;
       disc(ctx,x,y,r*5.4,tint);
       if(warm) line(ctx,x,y,Math.cos(a)*r,1.5*r,0.62*r,light?tint:'#ffe8a0');
       else disc(ctx,x,y,r*0.98,light?tint:'#ffffd4',true);
     }
   }
-  function meteors({ctx,w,h,t,light,preview},n,scale) {
+  function meteors({ctx,w,h,t,light,preview,beat=0,high=0,kick=0},n,scale) {
     const tint=light?'52,85,162':'175,221,255';
     for(let i=0;i<n;i++){
       const p=field[i];
-      ctx.globalAlpha=0.26+Math.cos(t*0.87+p.phase)*0.20;
-      disc(ctx,w*p.x,h*p.y,scale*(0.8+p.z*1.65),light?'#5274a6':'#c2e7ff',true);
+      ctx.globalAlpha=.26+Math.cos(t*.87+p.phase)*.2+(.21*beat+.19*high)*p.z;
+      disc(ctx,w*p.x,h*p.y,scale*(.8+p.z*1.65)*(1+.49*kick*p.z),light?'#5274a6':'#c2e7ff',true);
     }
     const cycle= t/3.1;
     for(let i=0;i<(preview?3:2);i++) {
@@ -130,13 +131,13 @@
       const p=field[preview?[18,10,39][i]:(Math.floor(cycle+i*0.5)*2+i)%field.length];
       const x=w*((preview?[0.55,0.9,0.32][i]:0.34+p.x*0.92)-0.49*a*a);
       const y=h*(0.04+0.40*p.y)+Math.min(w,h)*0.37*a*a;
-      const d=Math.min(w*0.22,210*scale)*(0.32+a*0.7);
+      const d=Math.min(w*0.22,210*scale)*(.32+a*.7+.22*kick);
       const extent=d*(0.38+p.spin*0.22);
       const g=ctx.createLinearGradient(x,y,x+d,y-extent);
       g.addColorStop(0,'rgb('+tint+')');g.addColorStop(1,'rgba('+tint+',0)');
       ctx.globalAlpha=0.95*Math.sin(a*Math.PI);
       line(ctx,x,y,d,-extent,1.6*scale,g);
-      disc(ctx,x,y,8*scale,light?'#4d72ba':'#b4e5ff');
+      disc(ctx,x,y,(8+5*beat)*scale,light?'#4d72ba':'#b4e5ff');
       ctx.globalAlpha*=0.2;
       line(ctx,x,y,d,-extent,4*scale,g);
     }

@@ -66,14 +66,33 @@
   const byKey = new Map(catalogue.map(item=>[item.key,item]));
   const core = ['netease','qq','kugou','kuwo','migu'];
   const open = ['audius','fma','ccmixter','wikimedia'];
+  const extra=global.AttunePhoneCatalogues;
+  const direct=[...open,...(extra?.keys || []).filter(k=>k==='lizhi' || k==='jamendo')];
   const directories = [
     'apple','soda','qianqian','streetvoice','bilibili','joox','ximalaya','qingting','jiosaavn',
     'deezer','itunes','opengameart','moov','bodian','soundcloud','youtube','buguyy','mitu',
     'sgogo','fivesong','leedodo',
+    ...(extra?.keys || []).filter(k=>!direct.includes(k)),
   ];
-  const native = new Set([...core,...open,...directories]);
+  const native = new Set([...core,...direct,...directories]);
+  const needsGrant=key=>!!extra?.fields[key] && !extra.authorized(key);
+  const states=new Map();
+  let revision=0;
+  function begin(keys) {
+    states.clear();
+    for (const key of keys) states.set(key,needsGrant(key) ? '需授权' : '等待查询');
+    const current=++revision;
+    return (key,status)=>{
+      if (current!==revision || !states.has(key)) return;
+      states.set(key,needsGrant(key) ? '需授权' : status);
+      global.dispatchEvent?.(new CustomEvent('attune-source-status',{detail:key}));
+    };
+  }
   const verified = new Map();
+  let networkEpoch=0;
   const allowed = {
+    lizhi: /^https:\/\/cdn\d+\.lizhi\.fm\/audio\/[\w./-]+\.(?:mp3|m4a)$/i,
+    jamendo: /^https:\/\/(?:[a-z0-9-]+\.storage|mp3l)\.jamendo\.com\/$/i,
     audius: /^https:\/\/api\.audius\.co\/v1\/tracks\/[\w-]+\/stream$/,
     fma: /^https:\/\/freemusicarchive\.org\/track\/[\w.-]+\/stream\/$/,
     ccmixter: /^https:\/\/ccmixter\.org\/content\/[\w.-]+\/[^/?#]+\.(?:mp3|ogg|flac|m4a|wav)$/i,
@@ -85,7 +104,13 @@
     try {uri=new URL(raw);} catch {return false;}
     if (uri.username || uri.password || !allowed[key].test(uri.origin+uri.pathname)) return false;
     if (verified.size>=1200) verified.delete(verified.keys().next().value);
-    verified.set(key+':'+id,uri.origin+uri.pathname);
+    let query='';
+    if (key==='jamendo') {
+      const fmt=uri.searchParams.get('format');
+      if (!/^\d+$/.test(id) || uri.searchParams.get('trackid')!==id || !['mp31','mp32','ogg','flac'].includes(fmt)) return false;
+      query='?trackid='+id+'&format='+fmt;
+    }
+    verified.set(key+':'+id,uri.origin+uri.pathname+query);
     return true;
   }
   function address(key,row) {
@@ -130,9 +155,14 @@
       if (!r.ok || (r.text || '').length>3000000) throw Error('HTTP '+r.status);
       return raw ? r.text : (r.json || JSON.parse(r.text));
     };
-    const item=(...args)=>searchItem(key,...args);
+    const epoch=networkEpoch;
+    const item=(...args)=>epoch===networkEpoch ? searchItem(key,...args) : null;
     const unique=new Map();
     function add(row) {if (row && unique.size<n) unique.set(row.id,row);}
+    if (extra?.keys.includes(key)) {
+      await extra.search(key,keyword,page,request,listing,(...args)=>add(item(...args)));
+      return [...unique.values()];
+    }
     switch (key) {
       case 'qianqian': {
         const root=listing(await load('https://music.91q.com/search?word='+q,true));
@@ -286,9 +316,11 @@
         break;
       }
       case 'soda': {
-        const d=await load('https://api.qishui.com/luna/pc/search/track?aid=386088&device_platform=web&channel=pc_web&keyword='+q+'&count='+n+'&cursor='+offset);
-        for (const row of d.data?.tracks || d.tracks || d.data?.track_list || []) {
-          const r=row.track || row;
+        const d=await load('https://api.qishui.com/luna/search/track?aid=386088&q='+q+
+          '&count=20&cursor='+((page-1)*20)+'&device_platform=web&app_name=luna&search_type=track');
+        const entries=d.result_groups?.flatMap(group=>group.data || []) || d.data?.tracks || d.tracks || d.data?.track_list || [];
+        for (const row of entries) {
+          const r=row.entity?.track_wrapper?.track || row.entity?.track || row.track || row;
           add(item(r.id || r.track_id,r.name || r.track_name,r.artists,r.duration/1000,r.album?.name,r.album?.url_cover?.urls?.[0]));
         }
         break;
@@ -315,5 +347,6 @@
     return [...unique.values()];
   }
 
-  global.AttuneHub={catalogue,byKey,native,core,open,directories,address,search};
+  global.AttuneHub={catalogue,byKey,native,core,open,direct,directories,address,search,
+    needsGrant,states,begin,clear:()=>{++networkEpoch;++revision;states.clear();verified.clear();}};
 })(window);

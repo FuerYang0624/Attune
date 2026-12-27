@@ -6,7 +6,7 @@ async function exercise() {
   const hub=AttuneHub;
   check(hub.catalogue.length===57 && hub.byKey.size===57,'shared sources');
   const sourceIds=hub.catalogue.map(s=>s.id);
-  check(hub.native.size===30 && hub.open.length+hub.core.length===9,'native scope');
+  check(hub.native.size===57 && hub.direct.length+hub.core.length===11 && hub.catalogue.every(s=>hub.native.has(s.key)),'native scope');
   check($('#hubMenu').closest('#discoverSecTabs') && !$('#hubMenu').hidden,'source selector before querying');
   const closeSheet=()=>check(window.__attuneHandleBack() && !hubSheet.open,'phone back closes the menu');
   $('#hubMenu').click();
@@ -97,7 +97,7 @@ async function exercise() {
   check(!desktopSession() && !$('#hubPair').disabled,'disconnect');
   await $('#hubPair').onclick();
   $('#hubMenu').click();
-  check($('#hubConnect').hidden && $('#hubHint').textContent.includes('57'),'connected scope');
+  check($('#hubConnect').textContent==='平台授权' && $('#hubHint').textContent.includes('57'),'connected scope');
   closeSheet();
   const batches=[];
   const done=federatedSearch(q,'all',rows=>batches.push(rows));

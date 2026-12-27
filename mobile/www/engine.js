@@ -141,7 +141,7 @@
     if (/unknownhost|resolve host|not resolved|getaddrinfo|dns/i.test(msg)) return '域名解析失败';
     if (/certificate|certpath|ssl|tls|trust anchor/i.test(msg)) return '证书或安全连接异常';
     if (/timeout|timed out|abort/i.test(msg)) return '超时';
-    if (/HTTP (401|403|429)/.test(msg)) return '平台限制访问';
+    if (error?.code==='RESTRICTED' || /HTTP (401|403|429)/.test(msg)) return '平台限制访问';
     if (/failed to connect|network|unreachable|connection|failed to fetch/i.test(msg)) return '连接失败';
     return '接口异常';
   }
@@ -415,7 +415,7 @@
     return rows;
   }
 
-  async function searchQQDirect(keyword, limit = 16, page = 1, officialOnly = false, status) {
+  async function searchQQDirect(keyword, limit = 16, page = 1, officialOnly = false, status, fullList=false) {
     const query = encodeURIComponent(keyword);
     const request = url => httpJson(url, {
       headers:{Referer:'https://y.qq.com/'}, ua:UA_DESKTOP, timeout:3200, publicLookup:true,
@@ -441,7 +441,7 @@
       `https://api.vkeys.cn/v2/music/tencent?word=${query}&page=${page}&num=${limit}`,
       { ua: UA_DESKTOP, timeout: 3200 }
     ).then(d => usableRows(requireRows(d?.data).filter(Boolean).map(v => ({mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:trackSeconds({duration:v.time,duration_sec:v.time})}))));
-    const list = officialOnly ? await direct() : await firstBatch(direct,secondary,900);
+    const list = fullList ? await search() : officialOnly ? await direct() : await firstBatch(direct,secondary,900);
     if (status) status.fallback = list===fallback;
     return qqTracks(list);
   }
@@ -1024,10 +1024,11 @@
   }
 
   // ---------------- Source 1B: Kugou Direct Search & Mobile Hi-Fi Stream ----------------
-  async function searchKugouDirect(keyword, limit = 14, page = 1) {
+  async function searchKugouDirect(keyword, limit = 14, page = 1, {secondList=false}={}) {
     const params = `keyword=${encodeURIComponent(keyword)}&page=${page}&pagesize=${limit}`;
     const get = url => httpJson(url,{ua:UA_MOBILE, timeout:3500, publicLookup:true});
-    const list = await firstBatch(
+    const read=secondList ? (_,second)=>second() : firstBatch;
+    const list = await read(
       () => get('https://mobiles.kugou.com/api/v3/search/song?format=json&' + params + '&showtype=1')
         .then(d => requireRows(d?.data?.info)),
       () => get('https://songsearch.kugou.com/song_search_v2?' + params + '&platform=WebFilter')
@@ -1153,12 +1154,12 @@
     }
     return covers;
   }
-  async function searchNetEaseDirect(keyword, limit = 16, page = 1) {
+  async function searchNetEaseDirect(keyword, limit = 16, page = 1, {cloudOnly=false}={}) {
     const get = path => httpJson(
       `https://music.163.com/api/${path}?s=${encodeURIComponent(keyword)}&type=1&limit=${limit}&offset=${(page-1)*limit}`,
       { headers: { Referer: 'https://music.163.com/' }, timeout: 3600, publicLookup:true }
     ).then(d => requireRows(d?.result?.songs));
-    const songs = await firstBatch(() => get('search/get/web'), () => get('cloudsearch/pc'));
+    const songs = cloudOnly ? await get('cloudsearch/pc') : await firstBatch(() => get('search/get/web'), () => get('cloudsearch/pc'));
     return songs.map(s => {
       const nid = String(s.id || '');
       if (!nid) return null;
@@ -1393,6 +1394,29 @@
     '汽水热歌': ['网络歌曲', 3216, 'viral hits'], '影视原声': ['影视原声', 133, 'soundtracks'],
   };
 
+  function sodaCover(cover) {
+    const base=cover?.urls?.[0], uri=cover?.uri;
+    if (!/^https:\/\/[\w.-]+\.douyinpic\.com\/img\/$/.test(base) || !uri || !/^[\w/-]+$/.test(uri)) return '';
+    const template=cover.template_prefix;
+    return base+uri+(/^tplv-[\w-]{1,50}$/.test(template) && uri.startsWith('tos-cn-i-')
+      ? '~'+template+'-image.image' : '~c5_300x300.jpg');
+  }
+  async function sodaPlaylistRows(key,page) {
+    const url='https://api.qishui.com/luna/search/playlist?aid=386088&q='+encodeURIComponent(key)+
+      '&count=20&cursor='+((page-1)*20)+'&device_platform=web&app_name=luna&search_type=playlist';
+    const data=await httpJson(url,{publicLookup:true,timeout:2600,
+      ua:'Attune (catalogue; https://github.com/FuerYang0624/Attune)'});
+    const items=new Map();
+    for (const group of data.result_groups || []) {
+      for (const row of group.data || []) {
+        const pl=row.entity?.playlist;
+        if (!pl?.title || !/^\d{8,24}$/.test(pl.id) || !Number(pl.count_tracks)) continue;
+        items.set(String(pl.id),pl);
+      }
+    }
+    return [...items.values()];
+  }
+
   async function browseMobilePlaza(platform = 'all', category = '全部精选', page = 1, query = '', onBatch = null) {
     const knownCategory = Object.prototype.hasOwnProperty.call(PLAYLIST_CATEGORIES, category);
     const [neteaseCat, qqCat, globalCat] = PLAYLIST_CATEGORIES[knownCategory ? category : '全部精选'];
@@ -1469,10 +1493,15 @@
       return (d?.data || []).filter(p => p?.id).map(p => card('deezer', p.id, p.title,
         p.picture_medium || p.picture_big, p.nb_tracks, p.user?.name));
     }
-    // Match the desktop's themed collection. Preserve the actual provider
-    // for loading the full playlist. Original Soda shares use the link importer.
+    // The public Qishui catalogue advances 20 positions even when fewer
+    // cards are visible. Keep its string IDs intact across platforms.
     async function soda() {
-      const key = keyword || (categoryText ? '汽水音乐 ' + categoryText : '汽水音乐 抖音热歌');
+      const key=keyword ? term : categoryText ? '汽水音乐 '+categoryText : '汽水音乐 抖音热歌';
+      const native=await sodaPlaylistRows(key,pg).catch(()=>[]);
+      if (native.length) return native.map(p=>card('soda',p.id,p.title,sodaCover(p.url_cover),
+        p.count_tracks,p.owner?.nickname || p.owner?.public_name));
+      if (platform==='all' && keyword) return [];
+      // Preserve the provider on topics supplied by another catalogue.
       let rows = await netease(key);
       if (rows.length < 4 && categoryText && !keyword) {
         const more = await netease('抖音 ' + categoryText).catch(()=>[]);
@@ -1481,7 +1510,7 @@
       return rows.map(row=>({...row, collection:'soda'}));
     }
     const providers = { netease, qq, kugou, kuwo, migu, soda, global };
-    const load = async provider => (await provider()).filter(row => row.title).slice(0,limit);
+    const load = async provider => (await provider()).filter(row => row.title).slice(0,provider===soda ? 20 : limit);
     if (platform !== 'all') {
       if (!Object.prototype.hasOwnProperty.call(providers, platform)) return [];
       return load(providers[platform]);
@@ -1489,11 +1518,12 @@
 
     // A full first page from one provider says nothing about the others.
     // A late overseas catalogue may append cards but never holds up domestic results.
-    const selected=Object.values(providers).filter(provider=>provider!==soda || !keyword);
+    const selected=Object.values(providers);
     const batches=selected.map(()=>[]);
     const interleave=rows=>{
       const out=[], seen=new Set();
-      for (let i=0;i<limit;i++) for (const list of rows) {
+      const pages=Math.max(0,...rows.map(batch=>batch.length));
+      for (let i=0;i<pages;i++) for (const list of rows) {
         const row=list[i];
         if (!row || seen.has(row.id)) continue;
         seen.add(row.id);
@@ -1914,7 +1944,7 @@
       }
     }
     if (!tracks.length) throw new Error('该链接未能解析出公开曲目，可尝试粘贴每行「歌名 - 歌手」文本直接导入');
-    return { name: plName, cover: '', tracks };
+    return {name:plName,cover:coverUrl,tracks,partial,total};
   }
 
   function parseTextPlaylist(raw) {
@@ -1947,7 +1977,7 @@
     return { name: `导入歌单 (${tracks.length}首)`, cover: '', tracks };
   }
 
-  async function fetchQishuiPlaylist(targetUrl) {
+  async function fetchQishuiPlaylist(targetUrl, onFirst=null, firstPageOnly=false) {
     let finalUrl = targetUrl;
     let plId = '';
     const extractId = (u) => {
@@ -1974,6 +2004,7 @@
     };
     const tracks = [];
     const seen = new Set();
+    let coverUrl='', partial=false, total=0;
     let plName = `汽水歌单 ${plId}`, cursor = '0';
     for (let page = 0; page < 25; page++) {
       let d = null;
@@ -1981,12 +2012,13 @@
         try {
           const jd = await httpJson(
             `${host}/luna/pc/playlist/detail?playlist_id=${encodeURIComponent(plId)}&cursor=${encodeURIComponent(cursor)}&cnt=20&aid=386088&device_platform=web&channel=pc_web`,
-            { headers: lunaHdrs, ua: lunaHdrs['User-Agent'], timeout: 9000 }
+            { headers: lunaHdrs, ua: lunaHdrs['User-Agent'], publicLookup:true,timeout: firstPageOnly ? 1350 : 4800 }
           );
           if (jd && (jd.media_resources || jd.playlist)) { d = jd; break; }
         } catch {}
       }
-      if (!d) break;
+      if (!d) {partial=true;break;}
+      coverUrl ||= sodaCover(d.playlist?.url_cover);
       if (d.playlist && d.playlist.title) plName = cleanHtml(d.playlist.title);
       const items = d.media_resources || d.tracks || [];
       if (!items.length) break;
@@ -2002,7 +2034,7 @@
         const singers = ((t && t.artists) || []).map(a => a && a.name).filter(Boolean).join(' / ') || '未知艺人';
         const dur = Math.round((Number(t && t.duration) || 0) / 1000);
         const covObj = t && t.album && t.album.url_cover;
-        const cover = (covObj && covObj.urls && covObj.urls[0] && covObj.uri) ? `${covObj.urls[0]}${covObj.uri}~c5_300x300.jpg` : '';
+        const cover=sodaCover(covObj);
         tracks.push({
           id: `soda:${tid || tracks.length}`,
           source: 'soda_import',
@@ -2014,17 +2046,21 @@
           duration_sec: dur,
           duration: fmtSec(dur),
           cover_url: cover,
-          lossless: true,
+          catalog_only: true,
+          _syncTitle: true,
           is_preview: false,
         });
         added++;
       }
-      const total = Number(d.playlist && d.playlist.count_tracks) || 0;
+      total=Number(d.playlist?.count_tracks) || total;
+      partial=total>tracks.length || (!total && d.has_more===true);
+      if (page===0 && tracks.length && partial) onFirst?.(tracks.slice());
+      if (firstPageOnly) break;
       cursor = (d.next_cursor != null && String(d.next_cursor) !== '' && String(d.next_cursor) !== cursor) ? String(d.next_cursor) : String(tracks.length);
       if (added === 0 || (total > 0 && tracks.length >= total) || d.has_more === false) break;
     }
     if (!tracks.length) throw new Error('未能读取该汽水歌单，请确认歌单已设为公开可见');
-    return { name: plName, cover: '', tracks };
+    return {name:plName,cover:coverUrl,tracks,partial,total};
   }
 
   async function importAnyPlaylist(rawInput) {
@@ -2454,7 +2490,7 @@
     ['KuwoMusicClient', ['kuwo','酷我']],
     ['MiguMusicClient', ['migu','咪咕']],
   ]);
-  for (const key of hub?.open || []) {
+  for (const key of hub?.direct || hub?.open || []) {
     const {id,label}=hub.byKey.get(key);
     desktopSources.set(id,[key,label]);
   }
@@ -2483,7 +2519,7 @@
     const numeric = /^\d{1,20}$/;
     const hash = /^[a-f0-9]{32}$/i;
     const row = {...track,source,sourceLabel};
-    if (hub?.open.includes(source) && /^[\w-]+$/.test(id)) row[source+'Id']=id;
+    if ((hub?.direct || hub?.open)?.includes(source) && /^[\w-]+$/.test(id)) row[source+'Id']=id;
     else if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
       // Some earlier QQ and Kuwo imports used the list position in id
       // when the provider omitted its actual ID. Never promote those.
@@ -2818,12 +2854,14 @@
     return (res && res.hosts && res.hosts[0]) || null;
   }
 
-  async function syncWithLan({ lanUrl, localPayload }) {
+  async function syncWithLan({ lanUrl, localPayload, catalogueOnly=false }) {
+    if (catalogueOnly) localPayload={};
     const base = await resolveLanBaseUrl(lanUrl);
     const res = await lanJsonRequest(`${base}/api/sync/lan-merge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...(catalogueOnly ? {catalogue_only:true} : {}),
         playlists: localPayload.playlists || [],
         history: localPayload.history || [],
         user_comments: localPayload.user_comments || [],
@@ -2835,7 +2873,8 @@
     // Duplicate rows can have different library IDs on each device. Keep
     // the desktop's list of IDs for this LAN session only, outside the union.
     const desktopTracks = (res.playlists || []).flatMap(p=>p?.tracks || []).map(portableTrack).filter(Boolean);
-    return { baseUrl: base, nowPlaying: res.now_playing || null, merged, desktopTracks, sources:res.catalogue_sources };
+    return { baseUrl: base, nowPlaying: res.now_playing || null, merged, desktopTracks, sources:res.catalogue_sources,
+      excludedDownloads:catalogueOnly && res.catalogue_only===true && res.excluded_downloads===true };
   }
 
   async function handoffPullFromDesktop(lanUrl) {
@@ -2926,32 +2965,82 @@
   }
 
   // Playback catalogues (metadata-only directories are added to manual searches below).
-  async function unifiedSearch(keyword, mode = 'all', onResults = null, page = 1) {
-    const tasks = [];
-    if (mode === 'all' || mode === 'netease') tasks.push(searchNetEaseDirect(keyword, 16, page));
-    if (mode === 'all' || mode === 'qq') tasks.push(searchQQDirect(keyword, 16, page));
-    if (mode === 'all' || mode === 'kugou') tasks.push(searchKugouDirect(keyword, 12, page));
-    if (mode === 'all' || mode === 'kuwo') tasks.push(searchKuwo(keyword, 14, page));
-    const optionalMigu=mode==='all' ? tasks.length : -1;
-    if (mode === 'migu' || mode === 'all') tasks.push(searchMiguDirect(keyword, MIGU_PAGE_SIZE, page));
-
-    const firstOptional=tasks.length;
-    for (const key of hub?.open || []) {
-      if (mode==='all' || mode===key) tasks.push(hub.search(keyword,key,page,httpRequest));
+  const primarySearch = {
+    netease:(q,p)=>searchNetEaseDirect(q,16,p), qq:(q,p)=>searchQQDirect(q,16,p),
+    kugou:(q,p)=>searchKugouDirect(q,12,p), kuwo:(q,p)=>searchKuwo(q,14,p),
+    migu:(q,p)=>searchMiguDirect(q,MIGU_PAGE_SIZE,p),
+  };
+  const optionalChannels=hub?.direct || hub?.open || [];
+  function statusLabel(error) {
+    if (error?.code==='AUTH_REQUIRED') return '需授权';
+    if (error?.code==='UNAVAILABLE' || error?.message==='HTTP 404') return '暂不可用';
+    return networkReason(error);
+  }
+  // Some networks receive a blank public track response. Search the
+  // matching public playlists' first page for actual catalogue entries.
+  // This never treats a playlist title as a song or requests audio.
+  async function sodaMatches(keyword,page) {
+    let directError;
+    const rows=await hub.search(keyword,'soda',page,httpRequest).catch(error=>{
+      directError=error;
+      return [];
+    });
+    if (rows.length) return rows;
+    const lists=await sodaPlaylistRows(keyword,page);
+    const matches=new Map();
+    const tokens=keyword.split(/\s+/).map(normClean).filter(Boolean);
+    if (!tokens.length) return [];
+    const groups=await Promise.all(lists.slice(0,2).map(p=>fetchQishuiPlaylist(
+      'https://music.douyin.com/qishui/share/playlist?playlist_id='+p.id,null,true).catch(()=>null)));
+    for (const group of groups) {
+      for (const track of group?.tracks || []) {
+        const text=normClean([track.song_name,track.singers].join(' '));
+        if (!tokens.every(t=>text.includes(t))) continue;
+        const id=track.id.split(':')[1];
+        if (!/^\d{8,24}$/.test(id)) continue;
+        const track_id='SodaMusicClient:'+id;
+        matches.set(id,{...track,id:track_id,track_id,source_id:'SodaMusicClient',source:'soda',identifier:id});
+      }
     }
+    if (!matches.size && directError && !groups.some(Boolean)) throw directError;
+    return [...matches.values()].slice(0,16);
+  }
+
+  async function lookupProvider(key,keyword,page,report,ms) {
+    if (hub?.needsGrant?.(key)) {
+      report?.(key,'需授权');
+      throw Object.assign(Error('需授权'),{code:'AUTH_REQUIRED'});
+    }
+    report?.(key,'查询中');
+    try {
+      const direct=Object.prototype.hasOwnProperty.call(primarySearch,key);
+      const search=direct ? primarySearch[key](keyword,page) : key==='soda' ? sodaMatches(keyword,page) :
+        ['apple','deezer'].includes(key) ? publicDirectory(keyword,key,page) :
+        hub.search(keyword,key,page,httpRequest);
+      const rows=await withBudget(search,ms,null);
+      if (!rows) throw Error('timeout');
+      report?.(key,rows.length ? '返回 '+rows.length+' 条' : '暂无结果');
+      return rows;
+    } catch (error) {
+      report?.(key,statusLabel(error));
+      throw error;
+    }
+  }
+
+  async function unifiedSearch(keyword, mode = 'all', onResults = null, page = 1, report = null) {
+    const tasks = [...Object.keys(primarySearch),...optionalChannels].filter(key=>mode==='all' || mode===key);
     const batches = [], reasons = new Set();
-    await Promise.all(tasks.map(async (task, index) => {
+    await Promise.all(tasks.map(async (key, index) => {
+      const optional=mode==='all' && optionalChannels.includes(key);
       let hits;
-      try { hits = await withBudget(task, 5000, null); }
+      try { hits = await lookupProvider(key,keyword,page,report,5000); }
       catch (error) {
-        // Some WebViews lack the optional Migu bridge. An absent plugin
-        // cannot change a conclusive response from the other providers.
-        if (mode==='all' && index>=firstOptional || index===optionalMigu && networkReason(error)==='接口异常') return;
+        if (optional || mode==='all' && key==='migu' && networkReason(error)==='接口异常') return;
+        if (error?.code==='AUTH_REQUIRED') throw error;
         reasons.add(error?.message==='HTTP 404' ? '目录接口不存在' : networkReason(error));
         return;
       }
-      if (!hits) { if (mode!=='all' || index<firstOptional) reasons.add('超时'); return; }
-      if (mode==='all' && index>=firstOptional && !hits.length) return;
+      if (optional && !hits.length) return;
       batches[index] = hits;
       if (onResults && hits.length) onResults(mergeSearch(keyword, batches.filter(Boolean)));
     }));
@@ -2985,6 +3074,10 @@
             ex.kugouSqHash = item.kugouSqHash;
           }
           if (!ex.rid && item.rid) ex.rid = item.rid;
+          for (const k of optionalChannels) {
+            const field=k+'Id';
+            if (item[field] && !ex[field]) ex[field]=item[field];
+          }
           if (!ex.miguContentId && item.miguContentId) {
             ex.miguContentId = item.miguContentId;
             ex.miguCopyrightId = item.miguCopyrightId;
@@ -3011,13 +3104,14 @@
   // Share only public first-page *metadata*. Playback URLs, cookies, errors
   // and device-specific queue fields never enter this cache. A new manual
   // search refreshes completed results. A network change drops the window.
-  const phoneQueries = new Map();
-  function searchPhone(keyword, mode='all', onResults=null, page=1, signal=null, reuse=false) {
+  const phoneQueries = new Map(), secondQueries = new Map();
+  let lookupRevision=0;
+  function searchPhone(keyword, mode='all', onResults=null, page=1, signal=null, reuse=false, report=null) {
     const q=String(keyword || '').trim();
-    if (mode!=='all' || page!==1 || !q) return unifiedSearch(q,mode,onResults,page);
+    if (mode!=='all' || page!==1 || !q) return unifiedSearch(q,mode,onResults,page,report);
     let entry=phoneQueries.get(q);
     if (!entry || entry.ready && (!reuse || Date.now()>=entry.expires)) {
-      entry={listeners:new Set(),rows:[],ready:false};
+      entry={listeners:new Set(),rows:[],ready:false,status:new Map(),report};
       phoneQueries.set(q,entry);
       if (phoneQueries.size>48) phoneQueries.delete(phoneQueries.keys().next().value);
       entry.done=unifiedSearch(q,'all',rows=>{
@@ -3026,6 +3120,9 @@
         for (const fn of entry.listeners) {
           try { fn(rows); } catch { entry.listeners.delete(fn); }
         }
+      },1,(key,label)=>{
+        entry.status.set(key,label);
+        entry.report?.(key,label);
       }).then(rows=>{
         entry.rows=rows;
         entry.ready=true;
@@ -3034,7 +3131,11 @@
       }).finally(()=>{
         if ((!entry.ready || !entry.rows.length) && phoneQueries.get(q)===entry) phoneQueries.delete(q);
         entry.listeners.clear();
+        entry.report=null;
       });
+    } else if (report) {
+      entry.report=report;
+      entry.status.forEach((label,key)=>report(key,label));
     }
     if (!onResults || signal?.aborted) return entry.done;
     if (entry.rows.length) onResults(entry.rows);
@@ -3050,28 +3151,55 @@
   let directoryGeneration=0;
   async function searchLibraryAndDirectories(keyword, mode='all', onResults=null, page=1) {
     const generation=++directoryGeneration;
-    const directory=key=>['apple','deezer'].includes(key) ? publicDirectory(keyword,key,page) : hub.search(keyword,key,page,httpRequest);
-    if ((hub?.directories || ['apple','deezer']).includes(mode)) return directory(mode);
-    if (mode!=='all' || !String(keyword || '').trim()) return searchPhone(keyword,mode,onResults,page);
-    let primary=[], failure;
-    const providers=hub?.directories || ['apple','deezer'];
+    // Multi-select changes manual search only. A synced track always goes
+    // through the same unrestricted, priority phone playback search.
+    const selected=Array.isArray(mode) ? new Set(mode.filter(k=>hub?.native.has(k))) : null;
+    const report=hub?.begin?.(selected || (mode==='all' ? hub.native : [mode]));
+    if (!String(keyword || '').trim() || selected?.size===0) return [];
+    const directories=hub?.directories || ['apple','deezer'];
+    const directory=key=>lookupProvider(key,keyword,page,report,directories.includes(key) ? 3500 : 5000);
+    if (directories.includes(mode)) return directory(mode);
+    if (mode!=='all' && !selected) return searchPhone(keyword,mode,onResults,page,null,false,report);
+    let primary=[], failure, successful=0;
+    const providers=selected ? [...hub.native].filter(key=>selected.has(key)) : directories;
     const extra=providers.map(()=>[]);
     const combined=()=>extra.some(rows=>rows.length)
       ? mergeSearch(keyword,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),...extra]) : primary;
-    const update=rows=>{ primary=rows; onResults?.(combined()); };
-    const main=searchPhone(keyword,mode,update,page).then(rows=>{primary=rows;},err=>{failure=err;});
+    let published=false;
+    const emit=()=>{
+      if (generation!==directoryGeneration || !onResults) return;
+      published=true;
+      onResults(combined());
+    };
+    const update=rows=>{ primary=rows; schedule(); };
+    // Joining several hundred metadata hits is more expensive than a DOM
+    // frame on slower phones. Publish early results and coalesce late pages.
+    let publishTimer;
+    const schedule=()=>{
+      if (!onResults || publishTimer || generation!==directoryGeneration) return;
+      if (!published) return emit();
+      publishTimer=setTimeout(()=>{publishTimer=null;emit();},110);
+    };
+    const main=selected ? null : searchPhone(keyword,mode,update,page,null,false,report)
+      .then(rows=>{primary=rows;},err=>{failure=err;});
     // Leave network slots for playback. Drain secondary catalogues as they
     // complete, and stop dispatching queued work when a new search starts.
     let cursor=0;
     const worker=async()=>{
       while (generation===directoryGeneration && cursor<providers.length) {
         const i=cursor++;
-        const rows=await withBudget(directory(providers[i]).catch(()=>[]),3500,[]);
-        if (rows.length && generation===directoryGeneration) {extra[i]=rows;onResults?.(combined());}
+        try {
+          const rows=await directory(providers[i]);
+          successful++;
+          if (rows.length && generation===directoryGeneration) {extra[i]=rows;schedule();}
+        } catch (error) {
+          if (selected && (!failure || failure.code==='AUTH_REQUIRED')) failure=error;
+        }
       }
     };
     await Promise.all([main,...Array.from({length:Math.min(providers.length,7)},worker)]);
-    if (failure && !extra.some(rows=>rows.length)) throw failure;
+    clearTimeout(publishTimer);
+    if (failure && !extra.some(rows=>rows.length) && (!selected || !successful)) throw failure;
     return combined();
   }
 
@@ -3079,7 +3207,7 @@
   // Preserve the user's spelling for the query, including traditional Chinese.
   // Strip display credits and only strip a filename's artist if it matches.
   function phoneTitle(row) {
-    const raw=cleanHtml(row.song_name).replace(/<\/?(?:em|b|strong|span|font|i)\b[^>]*>/gi,'').trim();
+    const raw=cleanHtml(row.song_name).replace(/[\u200b-\u200f\ufeff]/g,'').replace(/\.(mp3|aac|flac|aiff|m4a|ogg|opus|wav|ape)$/i,'').replace(/<\/?(?:em|b|strong|span|font|i)\b[^>]*>/gi,'').trim();
     const parts=raw.split(/\s+[-–—]\s+/);
     const credited=part=>metaKey(metaText(part))===metaKey(metaText(row.singers));
     if (parts.length>1 && credited(parts[0])) parts.shift();
@@ -3089,14 +3217,67 @@
     // A returned clip still fails the normal preview and length checks.
     return title.replace(/\s*[(（【\[]\s*(?:片段|试听版?|试听片段|高潮版|preview|snippet)\s*[)）】\]]$/i,'').trim() || title;
   }
-  function phoneLookup(row, signal, onBatch) {
+  // Mobile suggestion APIs may return several matches but only previews.
+  // Revisit the full official lists independently of the "first batch" race.
+  // Coalesce active playback and speculative work, never cache a failed pass.
+  function secondaryLists(q,signal,receive) {
+    let entry=secondQueries.get(q);
+    if (!entry || entry.expiry<Date.now()) {
+      entry={rows:[],listeners:new Set(),expiry:Infinity};
+      const revision=lookupRevision;
+      secondQueries.set(q,entry);
+      if (secondQueries.size>24) secondQueries.delete(secondQueries.keys().next().value);
+      const lookups=[
+        searchNetEaseDirect(q,30,1,{cloudOnly:true}),searchKugouDirect(q,24,1,{secondList:true}),
+        searchQQDirect(q,24,1,true,null,true),
+      ];
+      entry.done=Promise.allSettled(lookups.map(async pending=>{
+        const hits=await withBudget(pending,3400,[]);
+        if (!hits.length || revision!==lookupRevision) return;
+        entry.rows.push(...hits);
+        for (const fn of entry.listeners) fn(entry.rows);
+      })).finally(()=>{
+        entry.listeners.clear();
+        entry.expiry=Date.now()+30000;
+        if (!entry.rows.length && secondQueries.get(q)===entry) secondQueries.delete(q);
+      });
+    }
+    if (entry.rows.length) receive(entry.rows);
+    if (entry.expiry!==Infinity || signal?.aborted) return entry.done;
+    entry.listeners.add(receive);
+    const stop=()=>entry.listeners.delete(receive);
+    signal?.addEventListener('abort',stop,{once:true});
+    return entry.done.finally(()=>signal?.removeEventListener('abort',stop));
+  }
+  async function phoneLookup(row,signal,onBatch,afterHit=false) {
     const q=phoneTitle(row);
+    if (!q) return [];
     const simple=catalogueTitle(q).replace(/\s*[(（【\[][^)）】\]]+[)）】\]]\s*$/,'').trim();
-    const search=term=>searchPhone(term,'all',onBatch,1,signal,true);
-    return search(q).then(rows=>{
-      if (signal?.aborted || !simple || simple===q || rows.some(t=>syncTitleHit(row,t))) return rows;
-      return search(simple);
-    });
+    const revision=lookupRevision;
+    const active=()=>!signal?.aborted && revision===lookupRevision;
+    const batches=[];
+    let playable=false;
+    function publish(i,hits) {
+      if (!active() || !hits?.length) return;
+      batches[i]=hits;
+      playable ||= syncTitleCandidates(row,hits).length>0;
+      onBatch(batches.flat());
+    }
+    const search=(term,i)=>searchPhone(term,'all',hits=>publish(i,hits),1,signal,true);
+    const primary=search(q,0);
+    // Don't wait for every slow catalogue to time out before trying a less
+    // decorated title. Stop immediately if the foreground already won.
+    await withBudget(primary.catch(()=>[]),afterHit ? 300 : 720,null);
+    const more=[];
+    if (active() && (!playable || afterHit)) {
+      if (simple && simple!==q) more.push(search(simple,1));
+      const term=simple && syncTitleHit(row,{song_name:simple}) ? simple : q;
+      more.push(secondaryLists(term,signal,hits=>publish(2,hits)));
+    }
+    const [result]=await Promise.allSettled([primary,...more]);
+    if (!active()) return [];
+    if (result.status==='rejected' && !playable) throw result.reason;
+    return batches.flat();
   }
 
   // Pick the actual merged row displayed in phone search, keeping all its
@@ -3105,9 +3286,11 @@
   function firstPhoneHit(row, signal) {
     return new Promise((resolve,reject)=>{
       let best, score=-Infinity, timer, finished=false;
+      const subscriber=new AbortController();
       const finish=(err=null)=>{
         if (finished) return;
         finished=true;
+        subscriber.abort();
         clearTimeout(timer);
         signal?.removeEventListener('abort',abort);
         if (err) reject(err);
@@ -3121,15 +3304,17 @@
       function receive(hits) {
         if (finished) return;
         for (const hit of hits) {
-          if (!syncTitleHit(row,hit) || !mainChannels.some(k=>streamIdentity(hit,k))) continue;
-          const value=syncTitleScore(row,hit);
-          if (value>score) { score=value; best=hit; }
+          for (const candidate of [hit,...(hit._alts || [])]) {
+            if (!syncTitleHit(row,candidate) || !mainChannels.some(k=>streamIdentity(candidate,k))) continue;
+            const value=syncTitleScore(row,candidate);
+            if (value>score) {score=value; best=candidate;}
+          }
         }
         if (!best) return;
         if (!credited || score>=100) finish();
         else timer ||= setTimeout(()=>finish(),155);
       }
-      phoneLookup(row,signal,receive).then(rows=>{receive(rows);finish();},err=>finish(best ? null : err));
+      phoneLookup(row,subscriber.signal,receive).then(rows=>{receive(rows);finish();},err=>finish(best ? null : err));
     });
   }
 
@@ -3150,7 +3335,7 @@
     let found, matched = false, answered = false, failure = '';
     const failed = () => answered ? '' : failure;
     const usable = new Promise(resolve => { found = resolve; });
-    const run = track._syncTitle ? (_,fn)=>phoneLookup(track,signal,fn) :
+    const run = track._syncTitle ? (_,fn)=>phoneLookup(track,signal,fn,true) :
       (query,fn)=>unifiedSearch(query,'all',fn);
     const search = (query,index) => run(query,results => {
       if (signal?.aborted) return;
@@ -3257,7 +3442,7 @@
     kuwo: { field: 'rid', read: (t,q,s,opts,link) => resolveKuwoStream(t.rid,opts.preferMp3,q,s,link) },
     migu: { field: 'miguContentId', read: (t,q,s,opts,link) => resolveMiguStream(t,q,s,link) },
   };
-  for (const key of hub?.open || []) {
+  for (const key of hub?.direct || hub?.open || []) {
     channels[key]={field:key+'Id',async read(track,quality,signal,opts,ticket) {
       // Never route a URL from a shared row. Only use a fresh catalogue
       // response from this phone, with a validated first-party destination.
@@ -3470,9 +3655,10 @@
       const {q,cleanSong} = catalogueQueries(track);
       const read = fn => async () => {
         if (signal.aborted) return [];
-        const first = fn(q,10,1,true).then(select).catch(()=>[]);
+        const fetch=term=>(fn===searchQQDirect ? fn(term,10,1,true) : fn(term,10,1)).then(select).catch(()=>[]);
+        const first = fetch(q);
         if (q===cleanSong) return first;
-        return firstBatch(()=>first,()=>signal.aborted ? [] : fn(cleanSong,10,1,true).then(select),550);
+        return firstBatch(()=>first,()=>signal.aborted ? [] : fetch(cleanSong),550);
       };
       const sources = previous?.key==='netease_direct' ? [searchKugouDirect,searchQQDirect] :
         [searchNetEaseDirect,searchKugouDirect];
@@ -3566,7 +3752,7 @@
 
   async function resolvePlayable(track, opts = {}) {
     const started=Date.now();
-    const imported=track._syncTitle && !opts.exactSource && !track.localUri
+    const imported=(track._syncTitle || track.catalog_only) && !opts.exactSource && !track.localUri
       ? {_syncTitle:true,song_name:track.song_name,singers:track.singers} : null;
     if (imported) {
       const ready=opts.ticket?.alternate;
@@ -3694,7 +3880,7 @@
           if (stream.quality === quality || (quality === 'lossless' && stream.quality === 'hires')) return stream;
           if (!fallback) notifyFallback();
           if (!fallback || distance(stream) < distance(fallback)) fallback = stream;
-          if (exact || (!opts.matchTier && !opts.download && (quality === 'high' || quality === 'standard'))) return stream;
+          if (exact) return stream;
         }
         return null;
       };
@@ -3813,7 +3999,7 @@
         // Start catalogue matching before that provider's socket timeout.
         const first = await withBudget(preferred, prepared && ticket.prefixId ? 160 : 95, undefined);
         if (first) selected = first;
-        else if (!job.signal.aborted && remaining() && (!fallback || opts.matchTier || wantsLossless)) {
+        else if (!job.signal.aborted && remaining()) {
           const secondary = alternatives();
           const winner = Promise.race([
             preferred.then(x => x || secondary),
@@ -3823,11 +4009,17 @@
           // appears after the second search has already started.
           selected = await withBudget(opts.matchTier ? winner : Promise.race([winner,available]),remaining(),null);
           if (selected === undefined && fallback)
-            selected = await withBudget(winner,Math.min(1100,remaining()),null);
+            selected = await withBudget(winner,Math.min(wantsLossless ? 1100 : 175,remaining()),null);
         } else selected = await preferred;
       }
       if (job.signal.aborted) throw new Error('已取消');
       if (!selected && !fallback && !unverified) {
+        // Don't keep handing the same stale phone IDs to a manual retry.
+        if (imported) {
+          const q=phoneTitle(imported);
+          phoneQueries.delete(q);
+          secondQueries.delete(q);
+        }
         // A missing secondary API is not evidence of a device outage if
         // the primary already supplied an explicit media result.
         if (catalogueFailure && (catalogueFailure!=='目录接口不存在' || (!clipped && !failures.size))) {
@@ -3894,7 +4086,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.2') {
+  async function checkAppUpdate(currentVersion = '4.3.3') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -4035,7 +4227,7 @@
       if (!other.length) return primary;
       return mergeSearch(query,[primary.flatMap(t=>t._alts?.length ? t._alts : [t]),other]);
     },
-    resetPhoneSearch:()=>phoneQueries.clear(),
+    resetPhoneSearch:()=>{phoneQueries.clear();secondQueries.clear();++lookupRevision; ++directoryGeneration; hub?.clear?.();},
     searchQQDirect,
     resolveQQStream,
     resolveNetEaseStream,

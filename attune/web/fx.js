@@ -102,7 +102,8 @@
   let orbitBasis = new Float32Array(0);
   let fluxFloor = .01, fluxDeviation = .01;
   let smoothBass = 0, smoothMid = 0, smoothHigh = 0;
-  let rollingBassAvg = 0.18, rollingPeak = 0.45;
+  let rollingBassAvg = 0.18, rollingPeak = 0.45, lastBass = 0;
+  let motion = 0;
   let beatPulse = 0;       // Instant onset impulse [0..1.4]
   let beatSpring = 0;      // Spring-damped bounce displacement
   let beatVel = 0;         // Spring velocity
@@ -247,11 +248,13 @@
       for (let i = 0; i < subEnd; i++) sub += freqData[i];
       for (let i = midStart; i < midEnd; i++) lowMid += freqData[i];
       for (let i = midEnd; i < vEnd; i++) hiMid += freqData[i];
-      for (let i = vEnd; i < binCount; i++) treb += freqData[i];
+      // Avoid diluting the upper band with silence above the codec cutoff.
+      const trebleEnd = Math.min(binCount, Math.max(vEnd + 1, Math.ceil(12000 / hzPerBin)));
+      for (let i = vEnd; i < trebleEnd; i++) treb += freqData[i];
 
       const rawBass = sub / (subEnd * 255);
       const rawMid = (lowMid / ((midEnd - midStart) * 255)) * 0.45 + (hiMid / ((vEnd - midEnd) * 255)) * 0.55;
-      const rawHigh = treb / (Math.max(1, binCount - vEnd) * 255);
+      const rawHigh = treb / ((trebleEnd - vEnd) * 255);
 
       // Adaptive dynamic range normalization so quiet folk & loud rock both dance vividly!
       rollingPeak = Math.max(0.28, rollingPeak * Math.pow(0.996, frameStep), rawBass, rawMid);
@@ -269,6 +272,8 @@
       previousBins.set(freqData);
       const flux=rise/(255*Math.max(1,upper-1));
       const bassAttack=Math.max(0,nBass-rollingBassAvg);
+      const transient = nBass - lastBass;
+      lastBass = nBass;
       rollingBassAvg+=(nBass-rollingBassAvg)*ease(.15);
       const threshold=Math.max(.016,fluxFloor+1.6*fluxDeviation);
       fluxDeviation+=(Math.abs(flux-fluxFloor)-fluxDeviation)*ease(.042);
@@ -278,7 +283,7 @@
       smoothMid += (nMid - smoothMid) * ease(0.28);
       smoothHigh += (nHigh - smoothHigh) * ease(0.32);
 
-      if (beatCooldown===0 && (flux>threshold || bassAttack>.105 && nBass>0.20)) {
+      if (beatCooldown===0 && (flux>threshold || (transient>.04 && bassAttack>.105 && nBass>0.20))) {
         const strength=Math.min(1.25,.36+Math.max(0,flux-threshold)*4.2+bassAttack*1.8);
         beatPulse = Math.max(beatPulse, strength);
         beatVel += strength * 0.24;
@@ -292,6 +297,7 @@
       previousBins = null;
       fluxFloor = fluxDeviation = .01;
       rollingBassAvg = .18;
+      lastBass = 0;
       rollingPeak = .45;
       beatCooldown = beatPulse = beatSpring = beatVel = 0;
       const idle = 0, decay = ease(.18);
@@ -312,7 +318,7 @@
     swayAngle += (swayTarget + Math.sin(t * 1.35) * (0.14 + smoothMid * 0.28) - swayAngle) * ease(0.09);
 
     // Subtle vinyl platter bass breathing in Full-Screen Immersive mode
-    if (isImmersiveStage()) {
+    if (!canvas.hidden && isImmersiveStage()) {
       const vs = document.getElementById('vinylStage');
       if (vs) {
         const sc = 1 + Math.max(0, beatSpring * 0.018 + smoothBass * 0.012);
@@ -1273,7 +1279,7 @@
       case 'nebula_warp':     drawNebulaWarp(gain, c1, c2, light); break;
       default: {
         const env = {ctx, w, h, t, flight, gain, light, preview, mobile, beat: beatPulse, bass: smoothBass,
-          mid: smoothMid, high: smoothHigh, banner, stage: isImmersiveStage() || mobile};
+          mid: smoothMid, high: smoothHigh, kick: Math.max(0,beatSpring), banner, stage: isImmersiveStage() || mobile};
         if (preview && WEATHER.some(m => m.id === active)) {
           global.AttuneWeather.draw(active, {...env, level: 'vivid'});
         } else if (global.AttuneVoyage.modes.some(m => m.id === active)) {
@@ -1449,8 +1455,12 @@
     frameStep = lastFrame ? Math.min(3, (now - lastFrame) * 0.06) : 1;
     lastFrame = now;
     if (!still) {
-      t += frameStep / 60;
-      if (!canvas.hidden) sampleAudio(playing);
+      // Either layer can be visible on its own. Integrate tempo instead of
+      // scaling elapsed time, which would jump when a kick hits after a long song.
+      sampleAudio(playing);
+      const speed = playing ? Math.min(.86, .22*smoothMid + .18*smoothHigh + .74*beatPulse) : 0;
+      motion += (speed - motion) * ease(speed > motion ? .34 : .12);
+      t += (1 + motion) * frameStep / 60;
       flight += (0.65 + smoothBass * 0.48 + beatPulse * 0.64) * frameStep / 60;
     }
     if (!canvas.hidden) {
@@ -1460,7 +1470,8 @@
     if (!weatherCanvas.hidden) {
       weatherCtx.clearRect(0, 0, w, h);
       global.AttuneWeather.draw(weather, {ctx: weatherCtx, w, h, t, light: lightMode, preview: false,
-        level: weatherIntensity, mid: canvas.hidden ? 0 : smoothMid});
+        level: weatherIntensity, mid: smoothMid, high: smoothHigh, bass: smoothBass,
+        kick: Math.max(0, beatSpring), beat: beatPulse});
     }
   }
 

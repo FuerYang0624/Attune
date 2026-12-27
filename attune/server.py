@@ -6350,6 +6350,29 @@ def api_sync_lan_merge():
             or any(not isinstance(data.get(k, []), list) for k in ('playlists', 'history', 'user_comments'))
             or not isinstance(data.get('taste', {}), dict)):
         return jsonify({'ok': False, 'error': '同步内容格式有误'}), 400
+    # The isolated phone build can request a read-only selection. Never
+    # merge test data into a real desktop library or send local paths/tokens.
+    if data.get('catalogue_only') is True:
+        known = not _volume_scan_pending()
+        downloads = _background_downloads() if known else []
+        def title_key(row):
+            return _dl_dedup_key(row.get('song_name') or '', '').partition('::')[0]
+        excluded = {title_key(r) for r in downloads}
+        selected = []
+        for index, playlist in enumerate(PLAYLISTS.export_all().get('playlists') or []):
+            tracks = []
+            for pos, row in enumerate(playlist.get('tracks') or []):
+                if (not title_key(row) or row.get('is_local') or row.get('local_path') or row.get('localUri')
+                        or row.get('source_id') == 'LocalLibrary' or str(row.get('track_id', '')).startswith('local:')
+                        or title_key(row) in excluded):
+                    continue
+                tracks.append({'song_name': row['song_name'], 'singers': row.get('singers') or '',
+                               'track_id': f'catalogue:{index}:{pos}'})
+            if tracks:
+                selected.append({'id': f'catalogue-{index}', 'name': playlist.get('name') or '歌单',
+                                 'tracks': tracks})
+        return jsonify(ok=True, playlists=selected, catalogue_only=True, excluded_downloads=known), 200, {
+            'Cache-Control': 'no-store'}
     remote_pls = data.get('playlists') or []
     remote_hist = data.get('history') or []
     remote_cmts = data.get('user_comments') or []

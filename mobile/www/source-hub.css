@@ -33,7 +33,7 @@
   flex:1; font-size:14px; min-height:44px; border-radius:16px;
   color:var(--text);background:var(--surface-2);font-weight:600;
 }
-#hubAll {color:var(--on-accent);background:var(--accent)}
+#hubAll.primary,#hubMulti[aria-pressed=true]:enabled {color:var(--on-accent);background:var(--accent)}
 #hubGroups {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 2px 8px}
 #hubGroups h4 {display:flex;align-items:baseline;gap:6px;margin:15px 0 8px;font-size:15px}
 #hubGroups small {font-weight:430;font-size:12px;color:var(--muted)}
@@ -47,7 +47,22 @@
 #hubGroups button[aria-pressed=true] {
   color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-soft);
 }
-#hubGroups button.needs-desktop {color:var(--muted)}
+#hubGroups button small:not(:empty) {display:block;margin-top:4px;font-size:11px}
+#hubAuth:not([hidden]) {display:grid;gap:12px;overflow:auto;padding:3px 2px 8px}
+#hubAuth label {font-size:14px;font-weight:600}
+#hubAuth select,#hubAuth input,#hubAuth button {
+  width:100%;min-width:0;min-height:46px;border-radius:14px;border:0;
+  padding:0 14px;box-sizing:border-box;background:var(--surface-2);color:var(--text);font-size:16px;
+}
+#hubAuth :focus-visible {outline:2px solid var(--accent)}
+#hubAuth>div {display:flex;gap:8px}
+#hubAuth button[type=submit] {color:var(--on-accent);background:var(--accent)}
+#hubAuth button:disabled {opacity:.5}
+#hubNotice {font-size:13px;line-height:1.55;color:var(--muted);margin:0}
+@media (max-height:510px) {
+  #hubSheet[open] {max-height:98dvh;overflow:auto}
+  #hubHint {display:none}
+}
 @media (max-width:349px) {
   #discoverSecTabs #hubMenu {padding-inline:6px;gap:3px;font-size:12px}
   #hubSheet {padding-inline:14px}
@@ -63,3 +78,23 @@
   .hub-actions {margin-bottom:0}
   #hubHint {margin:0 0 5px}
 }
+
+#hubMulti[aria-pressed=true],#searchLossless[aria-pressed=true] {
+  color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px currentColor;
+}
+#hubMulti:disabled {opacity:.55}
+#hubFilter {
+  width:100%;min-height:42px;padding:0 14px;box-sizing:border-box;flex:none;
+  color:var(--text);background:var(--surface-2);border:1px solid var(--line);border-radius:14px;font-size:16px;
+}
+#hubFilter:focus-visible {outline:2px solid var(--accent)}
+#hubGroups:has(section):not(:has(section:not([hidden])))::before {
+  content:'没有匹配的平台';display:block;padding:28px 0;text-align:center;color:var(--muted);
+}
+#hubGroups button[hidden],#hubGroups section[hidden] {display:none}
+.search-meta-row {flex-wrap:wrap;gap:2px 8px}
+#searchLossless {
+  margin-left:auto;min-height:36px;padding:0 12px;flex-shrink:0;border-radius:18px;
+  font-size:13px;font-weight:550;color:var(--muted);background:var(--surface-2);
+}
+@media (max-width:370px) {.hub-actions button {font-size:13px;padding:0 4px}}

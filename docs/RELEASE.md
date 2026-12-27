@@ -1,19 +1,22 @@
-## 知音 4.3.2
+## 知音 4.3.3 预发布版
 
-[Mac · Apple 芯片](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-macOS-arm64.dmg)　[Windows x64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Windows-x64.exe)　[Android](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Android.apk)　[Linux x86_64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.2/Attune-Linux-x86_64.tar.gz)
+[Android 常规版](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android.apk)　[Android 独立测试版](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Android-FieldTest.apk)　[Mac · Apple 芯片](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-macOS-arm64.dmg)　[Windows x64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Windows-x64.exe)　[Linux x86_64](https://github.com/FuerYang0624/Attune/releases/download/v4.3.3/Attune-Linux-x86_64.tar.gz)
 
-[下载慢？查看备用链接和 Mac 首次打开方法](https://github.com/FuerYang0624/Attune/blob/v4.3.2/README.md#安装与升级)
+日常使用选常规 APK。想保留现有应用和数据，另装独立测试版。Mac 需要 macOS 15 或更高版本。iOS 附件是未签名的开发包，无法直接安装。
 
-### 手机找歌和接力
+### 出门后，电脑可以关了
 
-- 「发现 → 来源」列出与电脑一致的 57 个入口。手机可独立查询 30 个，其中 9 个能尝试直接播放，21 个提供目录。连接同一网络的电脑后，另外 27 个也参与搜索。只想用电脑插件，可以选「仅连接音源」，不必合并曲库。
-- 同步歌单优先按歌名在本机查找，同时可向已连接的电脑查询。电脑「已下载」中有匹配的文件时，也可在手机上播放。先验证能否播放完整录音，再在及时返回的结果里优先选接近目标音质的版本。具体可用性取决于网络和账号权限。
-- 修复 Android 读取大文件时可能在中途卡住的问题。当前歌曲和接下来几首会在后台缓存，完整缓存后可断网继续播放。
-- 「发现 → 歌单 → 汽水 / 抖音」与桌面端一样展示相关主题歌单，标明歌单实际来自哪个平台。也可以导入汽水分享链接。
+- 手机和电脑列出相同的 57 个搜索来源。打开「发现 → 来源」，按名称筛选，或多选几个平台一起查。先到的结果先显示，点「仅无损」可以找标注了无损的版本。
+- 11 个来源可以尝试直接播放，另外 46 个提供曲目目录。选中目录里的歌曲后，手机会继续按歌名寻找可播版本。4 个来源需要额外授权。实际可用性和音质取决于平台、网络和账号权限。
+- 从电脑同步歌单或接力，手机会重新查歌，旧的试听时长和失效地址不会限制搜索。需要电脑提供本地文件时，再选「仅连接音源」。
+- 手机和桌面都能查汽水公开歌单。若相关主题歌单来自其他平台，卡片会注明来源。
 
-### 电脑播放和窗口
+### 画面随音乐变化
 
-- Windows 读取系统信任的证书。内置窗口无法打开时，默认浏览器会继续连接本地播放器。流式搜索异常时可自动切换查询方式。
-- 修复桌面侧栏与主内容之间的空隙，调整 Mac 标题栏上沿。Windows 和 Linux 安装包增加从搜索到整曲播完并自动切歌的检查。
+桌面端打开音质菜单，勾选「音乐律动」。单独打开雨雪等前景也能跟着节奏动。暂停后，音乐带来的变化会停止。
 
-[使用手册](https://github.com/FuerYang0624/Attune/blob/v4.3.2/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v4.3.2/mobile/MOBILE_GUIDE.md) · [使用声明](https://github.com/FuerYang0624/Attune/blob/v4.3.2/README.md#使用与权利声明)
+### 测试说明
+
+Android 15 模拟器已验证公开目录搜索和三段测试音频的断网连播。真机移动网络尚待验证。用独立测试版打开「我的 → 移动网络连播测试」，先同步歌单，再关闭电脑、Wi-Fi 和 VPN。结果仅保存在本机。
+
+[安装和 Mac 首次打开](https://github.com/FuerYang0624/Attune/blob/v4.3.3/README.md#安装与升级) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v4.3.3/mobile/MOBILE_GUIDE.md) · [桌面端指南](https://github.com/FuerYang0624/Attune/blob/v4.3.3/docs/GUIDE.md) · [使用声明](https://github.com/FuerYang0624/Attune/blob/v4.3.3/README.md#使用与权利声明)

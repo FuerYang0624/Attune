@@ -186,6 +186,7 @@ async function verify() {
     'library import no longer hides online full result');
   E.resolvePlayable=async()=>{throw Object.assign(Error('preview'),{code:'PREVIEW'});};
   $('#lanUrlInp').value='http://192.168.1.12:5050';
+  linkDesktop($('#lanUrlInp').value,[],null,['NeteaseMusicClient']);
   $('#playerDesktopBtn').click();
   await wait(()=>!handoffBusy && !mediaOperation && currentStream?.desktop,'desktop pull');
   check(s.lan.length===2 && JSON.parse(s.lan[1].body).handoff && JSON.parse(s.lan[1].body).quality==='hires' &&

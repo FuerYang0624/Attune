@@ -1132,10 +1132,10 @@ function syncFxUI() {
   // Choosing or restoring a visible scene enables motion by default. Both
   // the spectrum switch and the original-audio button keep their opt-out.
   const savedSpectrum = localStorage.getItem('attune_live_spectrum');
-  liveSpectrum = savedSpectrum === null ? fm !== 'off' : savedSpectrum === '1';
-  $('#liveSpectrum').checked = liveSpectrum;
-  if (audioCtx || (liveSpectrum && fm !== 'off' && !audio.paused)) prepareAudioOutput();
   const enabled = fm !== 'off' || fw !== 'off';
+  liveSpectrum = savedSpectrum === null ? enabled : savedSpectrum === '1';
+  $('#liveSpectrum').checked = liveSpectrum;
+  if (audioCtx || (liveSpectrum && enabled && !audio.paused)) prepareAudioOutput();
   const item = fx.MODES.find(m => m.id === fm);
   const front = fx.WEATHER.find(m => m.id === fw);
   $$('[data-fx-mode], [data-imm-fx], [data-fx-int], [data-imm-fxint], [data-weather], [data-weather-level]').forEach(b => {
@@ -7982,7 +7982,8 @@ function wantsEq() {
 }
 
 function wantsSpectrum() {
-  return liveSpectrum && window.AttuneFX?.canShow() && window.AttuneFX.getMode() !== 'off' &&
+  const fx = window.AttuneFX;
+  return liveSpectrum && fx?.canShow() && (fx.getMode() !== 'off' || fx.getWeather() !== 'off') &&
     !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
@@ -8067,7 +8068,7 @@ function prepareAudioOutput() {
   try {
     ensureAudioGraph();
     syncSpectrumTap();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') audioCtx.resume().catch(() => {});
     syncPlayQualityUI();
   } catch { /* Keep native playback on engines without Web Audio. */ }
 }
@@ -8787,11 +8788,14 @@ $('#npArtist').onclick = () => {
 listenAudio('playing', () => {
   consecutiveErrors = 0;
   // A scene can be selected while paused, before the first analyser exists.
-  if (!srcNode) prepareAudioOutput();
+  if (!srcNode || audioCtx?.state !== 'running' || !!spectrumTap !== !!wantsSpectrum()) prepareAudioOutput();
   syncPlayIcon(true);
   schedulePrefetchNext();
 });
-document.addEventListener('visibilitychange', schedulePrefetchNext);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !audio.paused && audioCtx && audioCtx.state !== 'running') prepareAudioOutput();
+  schedulePrefetchNext();
+});
 window.addEventListener('online', schedulePrefetchNext);
 window.addEventListener('offline', stopQueuePrefetch);
 window.addEventListener('pagehide', stopQueuePrefetch);

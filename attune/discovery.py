@@ -1454,6 +1454,19 @@ def _resolve_redirect_url(url: str) -> str:
         return url
 
 
+def _soda_cover(cover):
+    if not isinstance(cover, dict):
+        return ''
+    base = next(iter(cover.get('urls') or []), '')
+    uri = str(cover.get('uri') or '')
+    if not re.fullmatch(r'https://[\w.-]+\.douyinpic\.com/img/', base) or not re.fullmatch(r'[\w/-]+', uri):
+        return ''
+    template = str(cover.get('template_prefix') or '')
+    if uri.startswith('tos-cn-i-') and re.fullmatch(r'tplv-[\w-]{1,50}', template):
+        return f'{base}{uri}~{template}-image.image'
+    return f'{base}{uri}~c5_300x300.jpg'
+
+
 def _fast_soda_playlist(final_url: str):
     q = parse_qs(urlparse(final_url).query)
     pl_id = (q.get('playlist_id') or q.get('id') or [None])[0]
@@ -1491,7 +1504,7 @@ def _fast_soda_playlist(final_url: str):
                 r = requests.get(
                     f'{host}/luna/pc/playlist/detail',
                     params={'playlist_id': pl_id, 'cursor': str(cursor), 'cnt': str(page_size), 'aid': '386088', 'device_platform': 'web', 'channel': 'pc_web'},
-                    headers=_SODA_LUNA_HEADERS, timeout=10, verify=False,
+                    headers=_SODA_LUNA_HEADERS, timeout=10, allow_redirects=False,
                 )
                 if r.status_code == 200:
                     jd = r.json()
@@ -1505,10 +1518,7 @@ def _fast_soda_playlist(final_url: str):
         pl_info = d.get('playlist') or {}
         if not pl_name:
             pl_name = _clean_meta_text(pl_info.get('title')) or f'汽水歌单 {pl_id}'
-            cov = pl_info.get('url_cover') or {}
-            urls = cov.get('urls') or []
-            if urls and cov.get('uri'):
-                pl_cover = f"{urls[0]}{cov['uri']}~c5_500x500.jpg"
+            pl_cover = _soda_cover(pl_info.get('url_cover'))
         items = d.get('media_resources') or d.get('tracks') or []
         if not items:
             break
@@ -1528,9 +1538,7 @@ def _fast_soda_playlist(final_url: str):
                 seen.add(tid)
             singers = ' / '.join(_clean_meta_text(a.get('name')) for a in (t.get('artists') or []) if isinstance(a, dict) and a.get('name')) or '未知艺人'
             alb = t.get('album') or {}
-            acov = alb.get('url_cover') or {}
-            aurls = acov.get('urls') or []
-            cover = f"{aurls[0]}{acov['uri']}~c5_300x300.jpg" if (aurls and acov.get('uri')) else ''
+            cover = _soda_cover(alb.get('url_cover'))
             dur_s = int(round(float(t.get('duration') or 0) / 1000.0))
             tracks.append({
                 'track_id': f'SodaMusicClient:{tid or make_norm_key(name, singers)}',
@@ -2988,15 +2996,48 @@ def _browse_kuwo_plaza(category: str = '全部精选', keyword: str = '', limit:
 def _browse_soda_plaza(category: str = '全部精选', keyword: str = '', limit: int = 14, page: int = 1):
     offset = max(0, (page - 1) * limit)
     q = keyword or (f'汽水音乐 {category}' if category != '全部精选' else '汽水音乐 抖音热歌')
+    # The app and Android both use the public playlist catalogue. IDs are
+    # int64-sized strings. Keep the title and links tied to the same provider.
+    try:
+        response = requests.get(
+            'https://api.qishui.com/luna/search/playlist',
+            params={'aid': '386088', 'q': q, 'count': 20, 'cursor': max(0, page - 1)*20,
+                    'device_platform': 'web', 'app_name': 'luna', 'search_type': 'playlist'},
+            headers={'User-Agent': 'Attune (catalogue; https://github.com/FuerYang0624/Attune)',
+                     'Accept': 'application/json'}, allow_redirects=False, timeout=2.6,
+        )
+        data = response.json() if response.status_code == 200 else {}
+        playlists = {}
+        for group in data.get('result_groups') or []:
+            for row in group.get('data') or []:
+                p = (row.get('entity') or {}).get('playlist') or {}
+                pid = str(p.get('id') or '')
+                title = _clean_meta_text(p.get('title') or '')
+                if not re.fullmatch(r'\d{8,24}', pid) or not title or not p.get('count_tracks'):
+                    continue
+                pic = _soda_cover(p.get('url_cover'))
+                owner = p.get('owner') or {}
+                playlists[pid] = {
+                    'id': f'soda_{pid}', 'raw_id': pid, 'name': title, 'cover_url': pic,
+                    'track_count': int(p['count_tracks']), 'play_count': 0,
+                    'creator': _clean_meta_text(owner.get('nickname') or owner.get('public_name') or ''),
+                    'platform': 'soda', 'source': 'SodaMusicClient', 'source_label': '汽水音乐',
+                    'tag': category if category != '全部精选' else '汽水热门',
+                    'url': f'https://music.douyin.com/qishui/share/playlist?playlist_id={pid}',
+                }
+        if playlists:
+            return list(playlists.values())[:limit]
+    except (requests.RequestException, TypeError, AttributeError, ValueError):
+        pass
+    # Topic fallback is a NetEase playlist and must open on NetEase.
     raw = search_public_playlists(q, limit=limit, offset=offset)
     if len(raw) < 4 and category != '全部精选':
         raw = search_public_playlists(f'抖音 {category}', limit=limit, offset=offset)
     out = []
     for p in raw[:limit]:
         item = dict(p)
-        item['id'] = f'sd_{p["raw_id"]}'
-        item['platform'] = 'soda'
-        item['source_label'] = '汽水风向'
+        item['platform'] = 'netease'
+        item['source_label'] = '网易云'
         item['tag'] = category if category != '全部精选' else '汽水热门'
         out.append(item)
     return out
