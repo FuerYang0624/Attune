@@ -14,7 +14,8 @@ async function setup() {
   E.fetchNetEaseComments = async () => { seen.push('comment'); return {hot:[{id:'ne:1',user:'听众',content:'测试'}]}; };
   E.browseMobilePlaza = async (platform,cat,page,query) => {
     seen.push('plaza:'+query);
-    return tracks.slice(0,2).map(t=>({platform:'netease',id:t.id,name:'歌单 '+query,cover_url:t.cover_url,track_count:2}));
+    return tracks.slice(0,15).map((t,i)=>({platform:'netease',id:t.id,title:'歌单 '+query+' 山海之间与民谣同行 '+i,
+      cover:'./radios/'+['cafe_jazz','folk_guitar','cantonese','global_pop','gufeng_ink','focus_study'][i%6]+'.jpg',sub:'12 首'}));
   };
   E.searchKuwo = E.searchQQDirect = async () => [];
   E.unifiedSearch = async (q,mode,partial,page=1) => {
@@ -52,10 +53,18 @@ async function checkSwipes(p) {
   await slide(389,cover,80);
   await right(cover);
   await section('rec');
+  const pull=async(key,y)=>{
+    const count=()=>p.evaluate(k=>requests.filter(x=>x===k).length,key);
+    const before=await count();
+    await slide(134,y,140,y+114,true);
+    assert.equal(await count(),before,'cancel pull');
+    await slide(134,y,140,y+114);
+    assert.equal(await count(),before+1,'refresh '+key);
+  };
+  await pull('taste',cover);
   await left(cover);
-  await section('rec');
-  await p.click('[data-dsec=songs]');
   await section('songs');
+  await pull('chart',350);
   await left(await mid('#chartTabs'));
   await section('songs');
   assert.ok(await p.evaluate(()=>$('#chartTabs').scrollLeft>0),'native horizontal scroll');
@@ -63,22 +72,30 @@ async function checkSwipes(p) {
   await section('songs');
   assert.ok(await p.evaluate(()=>$('#viewDiscover').scrollTop>0),'native vertical scroll');
   await left(400);
-  await section('songs');
-  await p.click('[data-dsec=plaza]');
   await section('plaza');
+  const listCover=await mid('#mobPublicPlazaGrid button');
+  await pull('plaza:',listCover);
+  await p.evaluate(()=>{
+    window.browseBefore=E.browseMobilePlaza;
+    window.firstPlaza=$('#mobPublicPlazaGrid button');
+    E.browseMobilePlaza=async()=>{throw Error('offline')};
+  });
+  await slide(134,listCover,140,listCover+110);
+  assert.equal(await p.evaluate(()=>firstPlaza===$('#mobPublicPlazaGrid button') && $('#mobPlazaMoreBtn').dataset.retry==='true'),true,'refresh failure keeps previous cards');
+  await p.evaluate(()=>{ E.browseMobilePlaza=browseBefore; });
   await left(await mid('#mobPlazaPlatTabs'));
   assert.ok(await p.evaluate(()=>$('#mobPlazaPlatTabs').scrollLeft>0),'playlist strip');
   await p.emulateMedia({reducedMotion:'reduce'});
-  await right(await mid('#mobPublicPlazaGrid button'));
+  await left(await mid('#mobPublicPlazaGrid button'));
   await section('plaza');
-  await p.click('[data-dsec=songs]');
+  await right(await mid('#mobPublicPlazaGrid button'));
   await section('songs');
   await right(360);
-  await section('songs');
-  await p.click('[data-dsec=rec]');
   await section('rec');
   assert.ok(await p.evaluate(()=>!window.played && activeTab==='discover' && !$('#plDetailSheet').classList.contains('open')));
   await p.fill('#searchInput','保留文字');
+  await left(cover);
+  await section('rec');
   await left(await mid('#searchInput'));
   assert.equal(await p.inputValue('#searchInput'),'保留文字');
   await p.press('#searchInput','Enter');
@@ -97,7 +114,7 @@ async function checkSwipes(p) {
   await section('rec');
   await p.emulateMedia({reducedMotion:'no-preference'});
   await cdp.detach();
-  console.log('PASS tap-only Discover tabs, scrolling, no accidental swipe navigation, search and back');
+  console.log('PASS Discover paging, pull refresh, scrolling, search and back');
 }
 
 (async()=>{
@@ -123,7 +140,7 @@ async function checkSwipes(p) {
         const d=$('#viewDiscover');
         check(d.scrollWidth===d.clientWidth,'scrolls horizontally');
         check($('#discoveryPicks').getBoundingClientRect().top<225,'first track visible');
-        const buttons=$$('#discoverSecTabs button');
+        const buttons=$$('#discoverSecTabs [data-dsec]');
         for (let i=1;i<buttons.length;i++)
           check(buttons[i-1].getBoundingClientRect().right<=buttons[i].getBoundingClientRect().left,'nav overlap');
       });
@@ -133,8 +150,18 @@ async function checkSwipes(p) {
       await p.waitForFunction(()=>document.querySelector('#chartList .t-name')?.textContent==='山海 24');
       await click('[data-dsec=plaza]');
       await p.waitForSelector('#mobPublicPlazaGrid [data-pubidx]');
+      const sixVisible=()=>p.evaluate(()=>{
+        const last=$$('#mobPublicPlazaGrid button')[5].getBoundingClientRect();
+        check(last.bottom<=$('#tabbar').getBoundingClientRect().top,'at least six playlists visible '+innerWidth+'x'+innerHeight+' '+last.bottom);
+        check($('#viewDiscover').scrollWidth===$('#viewDiscover').clientWidth,'playlist grid fits');
+      });
+      await sixVisible();
+      await click('#plazaSizeBtn');
       await search('夏日');
       await p.waitForSelector('#mobPlazaQuery');
+      assert.ok(await visible('#mobPublicPlazaGrid.large-covers'));
+      await click('#plazaSizeBtn');
+      await sixVisible();
       await click('[data-sscope=songs]');
       await p.waitForSelector('#searchList .t-row');
       assert.equal(await p.inputValue('#searchInput'),'夏日');
@@ -167,7 +194,7 @@ async function checkSwipes(p) {
       assert.equal(await p.evaluate(()=>requests.includes('play')||!!window.played),false);
       console.log('PASS mobile discovery, single search, cover picks and Android back',width,height);
     };
-    for (const [w,h] of [[320,640],[393,852],[844,390]]) {
+    for (const [w,h] of [[320,568],[320,640],[393,852],[844,390]]) {
       await mobile(w,h);await p.reload();
     }
   } finally {await browser.close();}

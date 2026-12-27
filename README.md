@@ -7,14 +7,14 @@
 
 ## 安装与升级
 
-| 设备 | 下载 4.0.0 | GitHub 慢时 | 安装 |
+| 设备 | 下载 4.0.1 | GitHub 慢时 | 安装 |
 | --- | --- | --- | --- |
-| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
-| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
-| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
+| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
+| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
+| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
 
-备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/tag/v4.0.0) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
+备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/tag/v4.0.1) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
 
 <details>
 <summary><strong>Mac 第一次打开提示“无法验证开发者”怎么办？</strong></summary>
@@ -45,7 +45,7 @@ open "x-apple.systempreferences:com.apple.preference.security"
 - **整理歌单**　选一个本地或 NAS 音乐目录。手里的公开歌单，复制链接就能批量导入。导入的是曲目列表，能否播放取决于来源和账号权限。
 - **找歌和选版本**　一次搜索可以看多个平台的结果。对照专辑、歌手和时长选录音室版或现场版，播放时能看实际拿到的音频规格。
 - **看歌词、写评论**　桌面歌词能拖到屏幕边缘，重开后还在原位。随笔可以记到某一秒，自己写的和赞过的都在「我的评论」里。
-- **手机接着听**　电脑和手机连同一个 Wi-Fi，扫码同步歌单、收藏和播放记录。手机播放页左滑看歌词，再滑看评论，右滑逐页返回。
+- **手机接着听**　电脑和手机连同一个 Wi-Fi，扫码同步歌单、收藏和播放记录。手机播放页右滑看歌词，左滑看评论。
 
 [4.0 更新内容](docs/RELEASE.md) · [常见问题](docs/GUIDE.md#常见问题) · [从源码运行](docs/GUIDE.md#从源码运行)
 

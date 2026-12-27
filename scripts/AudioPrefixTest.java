@@ -171,6 +171,14 @@ public class AudioPrefixTest {
                 }
                 exchange.sendResponseHeaders(206,count);
                 var out=exchange.getResponseBody();
+                if (path.endsWith("drop") && (start==1234 || start==limit)) {
+                    // A successful response whose socket disappears mid-body.
+                    out.write(bytes,start,68431); out.flush();
+                    return;
+                }
+                if (path.equals("weakCorruptdrop") && start>1234) {
+                    out.write(29^bytes[start++]); count--;
+                }
                 if (path.equals("partial") && start==0) {
                     out.write(bytes,0,65536); out.flush();
                     try { resume.await(3,TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
@@ -273,6 +281,24 @@ public class AudioPrefixTest {
                 assert cache.find(key,base+key,false)==null;
             }
             idle(0);
+            for (String key : List.of("drop","weakdrop","weakCorruptdrop")) {
+                route=client.register(base+key,false,null);
+                int before=requests.size();
+                try (var in=get(route,"bytes=1234-230000").data) {
+                    assert Arrays.equals(in.readAllBytes(),Arrays.copyOfRange(bytes,1234,230001));
+                    assert !key.equals("weakCorruptdrop") : "accepted incompatible recovery bytes";
+                } catch (IOException expected) { assert key.equals("weakCorruptdrop") : expected; }
+                assert requests.size()==before+2 : "expected exactly one cold range recovery";
+                int offset=1234+68431-(key.startsWith("weak") ? 4096 : 0);
+                assert requests.get(before+1).equals(key+":bytes="+offset+"-230000");
+            }
+            cache.warm("warmdrop",base+"warmdrop");
+            await("warmdrop",limit);
+            route=client.register(base+"warmdrop",false,"warmdrop");
+            try (var in=get(route,"bytes=0-").data) {
+                assert Arrays.equals(in.readAllBytes(),bytes) : "gap after a warm prefix and interrupted tail";
+            }
+            System.out.println("PASS cold and warm mid-stream reconnect, exact bytes and changed-body rejection");
             checkShutdown();
             System.out.println("PASS five consecutive cached skips, parallel prefixes, slow first connection, cancellation, expiry, shutdown, partial hit, exact Range/If-Range, seeks, redirects and changed data");
         } finally {

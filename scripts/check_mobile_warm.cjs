@@ -139,6 +139,32 @@ async function verify() {
   await playAt(6,true);
   check(log.routes.at(-1).ticket===last && !paused,'one failed item must not flush the next prepared track');
   discardNextAudio(); stopMetadataWarmup();
+  const firstThree=[];
+  let releaseLyrics;
+  const heldLyrics=new Promise(done=>releaseLyrics=done);
+  E.fetchNetEaseLyrics=async t=>{
+    firstThree.push(t.qqMid);
+    await heldLyrics;
+    return {sc:300,lrc:stub(t.qqMid)};
+  };
+  E.resolvePlayable=resolve;
+  const imports=rows.slice(0,6).map((t,i)=>({...t,id:'qq:mix'+i,qqMid:'mix'+i,neteaseId:null}));
+  navigator.connection.effectiveType='2g';
+  startQueue(imports);
+  await wait(()=>!mediaOperation && nextAddresses.length===5 && nextAddresses.every(s=>s.stream) && firstThree.length===4);
+  check(firstThree.join()==='mix0,mix1,mix2,mix3','current lyrics plus three concurrent lookaheads despite misleading WebView RTT');
+  releaseLyrics();
+  await wait(()=>firstThree.length===6);
+  const ready=nextAddresses.slice();
+  Native.networkStatus=async()=>({transport:'Wi-Fi',networkId:'a'});
+  await checkPlaybackRoute();
+  Native.networkStatus=async()=>({transport:'Wi-Fi',networkId:'b',vpn:true});
+  await checkPlaybackRoute();
+  check(ready.every(s=>nextAddresses.includes(s)),'handover keeps verified bytes and metadata');
+  navigator.connection.saveData=true;
+  refreshWarmup();
+  check(!nextAddresses.length,'explicit data saver still suppresses speculative media');
+  discardNextAudio(); stopMetadataWarmup();
 }
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});

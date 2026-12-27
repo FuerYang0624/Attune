@@ -83,7 +83,7 @@ async function mobile() {
   check(qIdx===0,'stale ended event');
   // Compress only the watchdog deadlines, not general UI timers.
   const delay=window.setTimeout;
-  window.setTimeout=(fn,ms,...args)=>delay(fn,ms===8000?20:ms,...args);
+  window.setTimeout=(fn,ms,...args)=>delay(fn,[1900,2500,8000].includes(ms)?20:ms,...args);
   a.dispatchEvent(new Event('waiting'));
   await new Promise(done=>delay(done,80));
   check(qIdx===0 && time===35 && src==='uri-3' && requests.at(-1).excludeIds[0]==='provider-2','interruption keeps queue/position');

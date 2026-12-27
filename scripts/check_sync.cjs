@@ -24,6 +24,45 @@ async function checkSync() {
     confirmMerged(merged);
     confirmMerged(E.mergeSyncData(merged,right));
   }
+  const desktop={song_name:'Fixture',singers:'Artist',track_id:'QQMusicClient:Abc001',
+    source_id:'QQMusicClient',identifier:'Abc001',localUri:'content://media/external/downloads/9',
+    token:'private',headers:{Authorization:'private'},_resolvedSource:'other',_alts:[{token:'private'}],
+    download_url:'https://offline.invalid/private',url:'https://offline.invalid/private',
+    downloadSpec:{token:'private'},is_preview:true,played_at:old};
+  const sparse={song_name:'Fixture',singers:'Artist',played_at:recent};
+  const wrap=track=>({playlists:[{id:'favorites',tracks:[track]}],history:[track],
+    user_comments:[{...a,id:'snap',ts:old*1000,content:'test',trackSnapshot:track}]});
+  for (const input of [[sparse,desktop],[desktop,sparse]]) {
+    const merged=E.mergeSyncData(...input.map(wrap));
+    for (const row of [merged.history[0],merged.playlists[0].tracks[0]]) {
+      check(row.qqMid==='Abc001' && row.source==='qq' && row.identifier==='Abc001','recover a real lookup ID');
+      check(!row.localUri && !row.is_preview && !row._resolvedSource,'foreign queue state removed');
+    }
+    check(!JSON.stringify(merged).includes('private') && merged.history[0].played_at===recent,
+      'keep the latest timestamp while discarding transient URLs/credentials');
+  }
+  Object.assign(store,wrap(desktop));
+  const outbound=JSON.stringify(buildLocalSyncPayload());
+  check(!outbound.includes('private') && !outbound.includes('content://'),'sanitize before LAN POST');
+  check(!restoreMobileTrack(desktop).localUri,'migrate stale foreign URI');
+  store.downloads=[desktop];
+  check(restoreMobileTrack(desktop).localUri===desktop.localUri,'keep valid device download');
+  store.downloads=[];
+  let rejected=false;
+  try { E.mergeSyncData(local,{playlists:[{id:'bad',tracks:'not an array'}]}); } catch { rejected=true; }
+  check(rejected,'reject malformed tracks');
+  queue=[{...c},{...sparse}];qIdx=0;
+  const active=curTrack(), request=playReq;
+  const stale={track:queue[1],controller:new AbortController()};
+  nextAddresses=[stale];
+  applyMergedSync(wrap(desktop),'fixture');
+  check(curTrack()===active && request===playReq && queue[1].qqMid==='Abc001','repair queued tracks without stopping playback');
+  check(stale.controller.signal.aborted && !nextAddresses.length,'drop stale metadata-only warmup');
+  store.downloads=[{...desktop,source:'QQ音乐'}];
+  check(deviceDownloadFor(queue[1])?.localUri===desktop.localUri,'offline copy remains linked after sync');
+  store.downloads=[];
+  queue=[];qIdx=-1;
+  mobMyJournal=[];
   const batch=E.mergeSyncData(local,{history:Array.from({length:205},(_,i)=>({
     song_name:'Row'+i,singers:'Lab',played_at:(recent+i+2)*1000}))});
   check(batch.history.length===200 && batch.history[0].played_at===recent+206,'sort then limit');

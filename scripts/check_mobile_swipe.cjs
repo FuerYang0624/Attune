@@ -30,8 +30,9 @@ async function setup(){
     for(const width of [320,360,375,390,420,480]) {
       await p.setViewportSize({width,height:720});
       await p.evaluate(()=>{
+        check($$('.listen-pages').every(nav=>nav.textContent.trim()==='歌词播放评论'),'consistent tab order');
         const buttons=$$('.sp-topbar button').filter(b=>b.offsetWidth);
-        check(buttons.length===6,'cover, pages, lock and search');
+        check(buttons.length===6,'collapse, pages, lock and search');
         check(!document.getElementById('plOpenCommentsBtn') && !document.querySelector('.sp-actions-row'),'one comment entry and no extra toolbar');
         check($('#npLiveLrc').getBoundingClientRect().bottom<=$('#npTitle').getBoundingClientRect().top,'title clear of lyrics');
         check($('#npTitle').getBoundingClientRect().right<=$('#npFavBtn').getBoundingClientRect().left && $('#plMoreMenuBtn').getBoundingClientRect().right<=innerWidth,'title and shortcuts fit');
@@ -56,9 +57,21 @@ async function setup(){
         check(Math.abs(bounds('#npTitle').top-original)<1,'stable player during intro');
         if(innerHeight>innerWidth) check(bounds('#npArtBox').bottom<bounds('#npLrc1').top,'artwork remains separate');
         else check(bounds('#npArtBox').right<bounds('#npLrc1').left,'landscape divides artwork and preview');
+        reportPlayback('暂未找到可用音源，即将播放下一首');
+        check(bounds('#npArtBox').bottom<=bounds('#playbackNotice').top+.1,'notice does not cover the record');
+        check(bounds('#playbackSource').right<=innerWidth && bounds('#playbackRetry').height>=44,'usable retry and source buttons');
+        check(bounds('#npLrc2').bottom<bounds('#npTitle').top,'lyrics stay clear on error');
+        reportPlayback();
       });
     }
     await p.setViewportSize({width:360,height:742});
+    await p.click('#playerCollapseBtn');
+    assert.ok(await p.isVisible('#viewDiscover'));
+    await p.click('#stbMine');
+    await p.click('#stbCenterBtn');
+    await p.click('#playerCollapseBtn');
+    assert.ok(await p.isVisible('#viewLibrary'));
+    await p.click('#stbCenterBtn');
     await p.click('#plMoreMenuBtn');
     assert.ok(await p.isVisible('#npDlBtn') && await p.isVisible('#pmoreDeskLrcBtn'));
     await p.click('#npAddPlBtn');
@@ -69,13 +82,13 @@ async function setup(){
     const right=()=>slide(80,274,270,274);
     // The system can steal a gesture at either screen edge. A pending
     // animation frame must not reapply its transform after that cancellation.
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:260,y:275}]});
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:138,y:275}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:90,y:275}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:212,y:275}]});
     await p.waitForFunction(()=>$('#fullLyricsOverlay').classList.contains('paging'));
     await p.evaluate(()=>{
       const overlay=$('#fullLyricsOverlay');
       const x=overlay.getBoundingClientRect().x;
-      check(x>0 && x<innerWidth-30 && overlay.inert,'adjacent lyrics preview follows drag without intercepting taps');
+      check(x<0 && x>30-innerWidth && overlay.inert,'adjacent lyrics preview follows drag without intercepting taps');
     });
     await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
     await p.waitForTimeout(50);
@@ -88,21 +101,23 @@ async function setup(){
     });
     await slide(8,274,195,274);
     assert.equal(await p.evaluate(()=>activeTab),'player','system edge gesture not captured');
-    await left();await page(1);
+    await right();await page(1);
     await slide(185,330,165,331);await page(1);
     assert.ok(await p.evaluate(()=>!lyricScrollPausedUntil),'horizontal movement preserves the lyric clock');
     await slide(150,420,150,245);await page(1);
     assert.ok(await p.evaluate(()=>$('#npLrcScroll').scrollTop>0));
+    await right();await page(1);
+    await left();await page(0);
     await left();await page(2);
     await left();await page(2);
     assert.ok(await p.isVisible('#fullCommentsOverlay #flCoverImg'));
     assert.match(await p.textContent('#npCmtMeta'),/30 条/);
     await slide(150,465,150,215);await page(2);
     assert.ok(await p.evaluate(()=>$('#npCmtList').scrollTop>0));
+    await right();await page(0);
     await right();await page(1);
     assert.ok(await p.isVisible('#fullLyricsOverlay #flCoverImg'));
-    await right();await page(0);
-    await right();await page(0);
+    await left();await page(0);
     await p.evaluate(()=>{
       check(activeTab==='player' && !$('#queueSheet').classList.contains('open'),'right edge of player never opens Discover');
       check(!$('#modeSelectModal') && !$('#playerModeBtn'),'no old listening mode');
@@ -120,14 +135,13 @@ async function setup(){
       window.__attuneHandleBack();
     });
     await p.click('#playerSwipeStage [data-listen="2"]');await page(2);
-    await p.evaluate(()=>window.__attuneHandleBack());await page(1);
     await p.evaluate(()=>window.__attuneHandleBack());await page(0);
     await slide(90,205,202,320);await page(0);
     assert.deepEqual(await p.evaluate(()=>selections),[]);
     await slide(166,285,168,108);
     assert.deepEqual(await p.evaluate(()=>selections),[157]);
     await p.emulateMedia({reducedMotion:'reduce'});
-    await left();await page(1);
+    await right();await page(1);
     await p.click('#fullLyricsOverlay [data-listen="0"]');await page(0);
     // Match Android acceptance labels and guarantee the first tap at each
     // level works without a preparatory scroll, even on a short display.

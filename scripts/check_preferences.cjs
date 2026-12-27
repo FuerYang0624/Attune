@@ -125,8 +125,8 @@ async function mobile(browser) {
     await page.setViewportSize({width,height});
     await page.evaluate(() => {
       const box = id=>$(id).getBoundingClientRect();
-      const left=box('#playerArtBtn'),nav=box('.listen-pages'),right=box('.sp-top-right');
-      check(left.width>0 && left.right<=nav.left+1 && nav.right<=right.left+1 && right.right<=innerWidth+1,'art switch fits toolbar');
+      const left=box('#playerCollapseBtn'),nav=box('.listen-pages'),right=box('.sp-top-right');
+      check(left.width>0 && left.right<=nav.left+1 && nav.right<=right.left+1 && right.right<=innerWidth+1,'collapse fits toolbar');
       const art=box('#npArtBox');
       check(art.width>0 && Math.abs(art.width-art.height)<1,'round record');
     });
@@ -165,10 +165,12 @@ async function mobile(browser) {
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.locator('#npArtBox img').evaluate(el=>getComputedStyle(el).animationName),'none');
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.click('#plMoreMenuBtn');
   await page.click('#playerArtBtn');
   assert.equal(await page.locator('#npArtBox img').evaluate(el=>getComputedStyle(el).animationName),'none');
   await page.reload();
   assert.equal(await page.locator('#recordDeck').getAttribute('data-art'),'cover');
+  await page.click('#plMoreMenuBtn');
   await page.getByRole('button',{name:'切换为黑胶唱片'}).click();
   await page.reload();
   assert.equal(await page.locator('#recordDeck').getAttribute('data-art'),'vinyl');

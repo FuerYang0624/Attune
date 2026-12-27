@@ -1,6 +1,6 @@
 {
   "name": "attune-mobile",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Attune (知音) Android APK & iOS Xcode wrapper via Capacitor",
   "private": true,
   "scripts": {

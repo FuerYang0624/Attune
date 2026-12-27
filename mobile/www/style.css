@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Attune · 知音 Mobile Design System v4.0.0
+   Attune · 知音 Mobile Design System v4.0.1
    - 3-Entry Architecture: 发现 · [Immersive Vertical Player / Play Ring] · 我的
    - Opaque phone themes + Full-Screen Lyrics & Comments
    - Responsive Auto-Adaptation across Phone & Tablet Split Layouts
@@ -209,20 +209,25 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   touch-action: none;
 }
 .sp-stage-card > * { flex-shrink: 0; min-width: 0; }
+/* Reserve one compact action line below the artwork only on failure. */
 #playbackNotice:not([hidden]) {
-  position:absolute; z-index:10; bottom:3%; width:min(96%,348px);
-  display:flex; align-items:center; justify-content:center; gap:6px;
-  padding:8px 9px 8px 15px; border-radius:19px;
-  color:var(--text); background:var(--surface-strong);
-  border:1px solid var(--line); box-shadow:0 4px 22px #0002;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  width:100%;min-width:0;padding:4px 0 0;
 }
-#playbackNotice strong {flex:1;text-align:left;font-size:13px;line-height:1.5;font-weight:550}
-#playbackNotice button {flex:none;padding:0 12px;min-height:40px;border-radius:20px;color:var(--text);background:var(--surface-2);font-size:13px}
-#playbackNotice #playbackRetry {background:var(--text);color:var(--bg);font-weight:600}
+#playbackNotice strong {
+  min-width:0;overflow-wrap:anywhere;font-size:12px;line-height:1.45;
+  font-weight:470;color:var(--muted);text-align:left;
+}
+#playbackNotice button {
+  flex:none;min-width:44px;min-height:44px;color:var(--accent);font-size:13px;
+  border-radius:10px;font-weight:610;touch-action:manipulation;
+}
+#playbackNotice button:active {background:var(--accent-soft)}
+#playbackNotice #playbackSource {color:var(--text);font-weight:500}
 #playbackTest { flex-shrink:0; min-height:44px; }
 .sp-cover-wrap {
-  position: relative; flex: 1; min-height: 0;
-  display: flex; justify-content: center; align-items: center;
+  position:relative;flex:1;min-height:0;display:grid;place-items:center;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
 }
 .sp-cover-box {
   height: 100%; max-width: 100%; max-height: min(480px, 100vw - 2 * var(--gutter));
@@ -235,8 +240,8 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 }
 #npArtBox img { display:block; width:100%; height:100%; border-radius:inherit; object-fit:cover; pointer-events:none }
 #recordDeck[data-art=cover] .record-arm,
-#playerArtBtn[data-art=vinyl] .sf:first-child,
-#playerArtBtn[data-art=cover] .sf:last-child { display:none }
+#playerMoreModal #playerArtBtn[data-art=vinyl] .sf:first-child,
+#playerMoreModal #playerArtBtn[data-art=cover] .sf:nth-child(2) { display:none }
 #recordDeck[data-art=vinyl] #npArtBox {
   border-radius:50%;
   /* One local, static texture. Only the label rotates during playback. */
@@ -349,7 +354,7 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 .sp-seek-range::-moz-range-thumb {background:var(--text);border:none}
 
 /* ==========================================================================
-   ENTRY 1 (LEFT): 发现 — Search + Atmospheric 2-Col Cards + Plaza (Image 2)
+   ENTRY 1 (LEFT): 发现 — search, recommendations, songs and public playlists
    ========================================================================== */
 .soda-search-pill {
   flex: 1; min-width: 0; height: 46px; border-radius: 23px;
@@ -516,9 +521,10 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 .expand-categories .sf { width: 17px; transition: transform .18s ease; }
 .expand-categories[aria-expanded=true] .sf { transform: rotate(180deg); }
 .pl-plaza-grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 13px;
-  margin-top: 20px; width: 100%;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 11px;
+  margin-top: 14px; width: 100%;
 }
+.pl-plaza-grid.large-covers { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px 14px; }
 .pl-plaza-grid .empty-box { grid-column: 1 / -1; }
 .pl-plaza-card { position: relative; min-width: 0; text-align: left; display: flex; flex-direction: column; }
 .pl-cov-wrap {
@@ -540,6 +546,41 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
   position: absolute; bottom: 8px; left: 8px; padding: 3px 8px; border-radius: 8px;
   background: rgba(13,20,32,.56);
   color: #fff; font-size: 11px; font-weight: 600;
+}
+#discoverSecTabs #plazaSizeBtn { margin-left:auto; display:grid; place-items:center; color:var(--text); }
+#plazaSizeBtn .sf { width:20px; height:20px; stroke-width:1.7; }
+#plazaSizeBtn.large-covers .grid-large, #plazaSizeBtn:not(.large-covers) .grid-small {display:none}
+#discoverPull {
+  position:absolute;left:50%;top:100%;transform:translateX(-50%);pointer-events:none;
+  padding:7px 14px;border-radius:20px;background:var(--text);color:var(--bg);
+  font-size:12px;font-weight:600;
+}
+#viewDiscover {overscroll-behavior-y:none}
+#discoverHomeArea {min-height:calc(100% - 110px)}
+#chartList,#discoveryPicks,#mobPublicPlazaGrid {touch-action:pan-y pinch-zoom}
+.pl-plaza-grid:not(.large-covers) .pl-cov-wrap {border-radius:12px}
+.pl-plaza-grid:not(.large-covers) .pl-plat-tag {bottom:5px;left:5px;padding:2px 6px;border-radius:6px;font-size:10px}
+.pl-plaza-grid:not(.large-covers) .pl-plaza-body {padding:6px 0 0}
+.pl-plaza-grid:not(.large-covers) strong {font-size:13px;line-height:1.35}
+.pl-plaza-grid:not(.large-covers) small {font-size:11px;margin-top:3px}
+@media (max-height:790px) {
+  #mobPlazaQuery {margin-bottom:6px}
+  #dsecPlaza .filter-line {margin-bottom:4px}
+  .pl-plaza-grid:not(.large-covers) {row-gap:11px;margin-top:8px}
+  .pl-plaza-grid:not(.large-covers) .pl-cov-wrap {max-height:clamp(70px,13.7vh,106px)}
+  .pl-plaza-grid:not(.large-covers) small {display:none}
+}
+@media (orientation:landscape) and (max-height:510px) {
+  #dsecPlaza {display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
+  #dsecPlaza .filter-line {min-width:0}
+  #mobPlazaQuery,#mobPublicPlazaGrid,#mobPlazaMoreBtn {grid-column:1/-1}
+}
+@media (orientation:landscape) and (max-height:510px), (max-height:625px) and (orientation:portrait) {
+  #mobPublicPlazaGrid:not(.large-covers) {grid-template-columns:repeat(auto-fit,minmax(min(46%,162px),1fr));row-gap:10px}
+  #mobPublicPlazaGrid:not(.large-covers) .pl-plaza-card {flex-direction:row;align-items:center;gap:8px}
+  #mobPublicPlazaGrid:not(.large-covers) .pl-cov-wrap {width:clamp(46px,12vh,54px);flex:none}
+  #mobPublicPlazaGrid:not(.large-covers) .pl-plaza-body {padding:0;min-width:0}
+  #mobPublicPlazaGrid:not(.large-covers) .pl-plat-tag {bottom:0;left:0;width:100%;padding:1px 0;text-align:center}
 }
 #mobPlazaMoreBtn { display: block; margin: 20px auto; padding: 10px 20px; border-radius: 20px; }
 .track-rank {
@@ -1178,6 +1219,7 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 #playerMoreModal .pmore-btn:nth-child(-n+2) {color:var(--accent);background:var(--accent-soft);border-color:transparent;font-weight:600;min-height:50px}
 #playerMoreModal .pmore-btn:active {background:var(--line-2)}
 #playerMoreModal .pmore-btn svg {display:block;width:17px;height:17px;flex:none}
+#playerArtBtn {grid-column:1/-1}
 #playerMoreCloseBtn {flex:none;width:44px;height:44px;margin-right:-8px}
 #pmoreSongTitle {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin:0}
 
@@ -1329,6 +1371,7 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 }
 @media (min-width: 740px) {
   .pl-plaza-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pl-plaza-grid.large-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .soda-pl-rows, #chartList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
   #chartList .empty-box { grid-column: 1 / -1; }
   .mine-mosaic { grid-template-columns: repeat(8, 1fr); }
@@ -1600,6 +1643,8 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
    album, lyric lines, and discussion, even with the overlay lock visible. */
 .sp-topbar {margin-inline:-10px;gap:0;display:grid;grid-template-columns:1fr auto 1fr}
 .sp-top-right {justify-self:end}
+.sp-top-left {justify-self:start}
+#playerCollapseBtn .sf {width:23px;height:23px;stroke-width:1.8}
 .sp-top-left,.sp-top-right {display:flex;align-items:center;gap:0;margin:0}
 .sp-topbar .sp-top-ico {
   display:grid;place-items:center;width:clamp(36px,10.8vw,44px);height:44px;

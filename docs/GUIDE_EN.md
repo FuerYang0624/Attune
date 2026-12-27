@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.0.0**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 4.0.1**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -12,12 +12,12 @@ This guide covers **Attune 4.0.0**. See the [project home](../README_EN.md) for 
 
 | Desktop key | Action | Phone gesture | Action |
 | --- | --- | --- | --- |
-| <kbd>/</kbd> | Focus search | Swipe right | Return from comments to lyrics, then to the player |
-| <kbd>Space</kbd> | Play or pause | Swipe left | Open lyrics, then comments |
+| <kbd>/</kbd> | Focus search | Swipe right | From the player, open lyrics. From comments, return to the player. |
+| <kbd>Space</kbd> | Play or pause | Swipe left | From the player, open comments. From lyrics, return to the player. |
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
 
-Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Horizontal gestures in Discover scroll filters without changing tabs. Switch between songs (歌曲) and playlists (歌单) while searching. Swipe right from comments to return to lyrics, then to the player. A further swipe stays there. Tap Discover in the bottom bar to explore. Settings are in My Library.
+Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Swipe between those tabs, or pull down at the top to refresh. Switch between songs (歌曲) and playlists (歌单) while searching. The player sits between lyrics and comments. The screen stays on while you read lyrics. Tap Discover in the bottom bar to explore. Settings are in My Library.
 
 In Discover or My Library, tap the song title at the bottom to return to the player. The player has Previous, Play/Pause and Next controls. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. Tap the subtitles icon and grant overlay permission to display lyrics above other apps. The car layout is available under My Library → Settings → Playback and downloads (我的 → 设置 → 播放与下载).
 

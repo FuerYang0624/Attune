@@ -7,12 +7,12 @@
 
 ## Download
 
-| Platform | [Version 4.0.0](https://github.com/FuerYang0624/Attune/releases/tag/v4.0.0) | Installation |
+| Platform | [Version 4.0.1](https://github.com/FuerYang0624/Attune/releases/tag/v4.0.1) | Installation |
 | --- | --- | --- |
-| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
-| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk) | Open the APK on your device. |
-| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
+| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
+| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Android.apk) | Open the APK on your device. |
+| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.0.1/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
 
 ## What it does
 

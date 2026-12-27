@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.0.0
+   Attune · 知音 Mobile Controller v4.0.1
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.0.0';
+let APP_VERSION = '4.0.1';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -53,7 +53,7 @@ function loadJSON(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
 }
 function saveJSON(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch { return false; }
 }
 
 // ---------------- Persistent Local Store & Listening Time Analytics ----------------
@@ -78,7 +78,29 @@ if (typeof store.listenSeconds !== 'number' || store.listenSeconds <= 0) {
 if (!store.hourStats || typeof store.hourStats !== 'object') store.hourStats = {};
 if (!store.artistStats || typeof store.artistStats !== 'object') store.artistStats = {};
 
-function saveStore() { saveJSON('attune_mob_store_v1', store); }
+function saveStore() { return saveJSON('attune_mob_store_v1', store); }
+
+// Clean old synced records once on load. Only this phone's downloads may
+// reference its media store. Regular search results retain their alternatives.
+function deviceDownloadFor(track) {
+  if (!track) return null;
+  return store.downloads.find(d=>{
+    if (!d.localUri || trackKey(d)!==trackKey(track)) return false;
+    if (d.id && d.id===track.id && d.source===track.source) return true;
+    // Older desktop imports can use a Client name and track_id only.
+    const local=E.portableTrack(d);
+    return local && local.source===track.source && !!(d.track_id || d.id) &&
+      (d.track_id || d.id)===(track.track_id || track.id);
+  });
+}
+function restoreMobileTrack(row) {
+  if (row?.localUri && store.downloads.some(d=>d.localUri===row.localUri && trackKey(row)===trackKey(d))) return row;
+  return E.portableTrack(row);
+}
+for (const p of store.playlists) {
+  if (Array.isArray(p.tracks)) p.tracks=p.tracks.map(restoreMobileTrack).filter(Boolean);
+}
+store.history=store.history.map(restoreMobileTrack).filter(Boolean);
 function favPlaylist() { return store.playlists.find(p => p.id === 'favorites'); }
 function trackKey(t) { return t ? `${t.song_name || ''}::${t.singers || ''}` : ''; }
 function isFav(t) { return Boolean(t && favPlaylist().tracks.some(x => trackKey(x) === trackKey(t))); }
@@ -138,6 +160,9 @@ const discoveryCache = (() => {
   const items=new Map();
   const week=7*86400000;
   for (const item of Array.isArray(saved) ? saved : []) {
+    // Older QQ responses were decoded as UTF-8 before reaching the catalogue.
+    if (item?.name==='plaza' && Array.isArray(item.list))
+      item.list=item.list.filter(row => row?.platform!=='qq' || !/\uFFFD/.test([row.title,row.sub].join('')));
     if (item?.age > Date.now()-week && item.age <= Date.now() && Array.isArray(item.list) && item.list.length)
       items.set(item.name,item);
   }
@@ -723,8 +748,11 @@ $$('#mobDeskLrcColors .sw-dot').forEach(d => { d.onclick = () => { deskLrc.color
 renderDeskLrcControls();
 
 // ---------------- Navigation & Android back ----------------
+let playerOrigin='discover';
+$('#playerCollapseBtn').onclick=()=>switchTab(playerOrigin);
 function switchTab(tab) {
   if (!['discover', 'player', 'library'].includes(tab)) tab = 'player';
+  if (tab==='player' && activeTab!=='player') playerOrigin=activeTab;
   if (tab !== 'player' && listenPage) showListenPage(0);
   activeTab = tab;
   if (tab==='player' && !activeAudio.paused) startMobKaraokeLoop();
@@ -863,6 +891,9 @@ $('#syncSubBackBtn').onclick = closeSyncSubPage;
 const listenViews = [$('#playerSwipeStage'), $('#fullLyricsOverlay'), $('#fullCommentsOverlay')];
 const listenPanes = [$('#spStageCard'), $('#npLrcScroll'), $('#npCmtList')];
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// Keep the player's stable page id (0) independent of its visual position.
+const listenOrder = [1, 0, 2];
+const listenNeighbor = (index,dx) => listenOrder[listenOrder.indexOf(index) + (dx<0 ? 1 : -1)];
 let listenPage = 0;
 let pageMotion, slide;
 
@@ -883,7 +914,7 @@ function previewSlide(from,to,dx) {
   if (slide?.to!==to) {
     clearSlide();
     const layer=listenViews[Math.max(from,to)];
-    slide={from,to,layer,track:curTrack()};
+    slide={from,to,layer,side:layer===listenViews[1] ? -1 : 1,track:curTrack()};
     for (const i of [from,to]) {
       if (!i) continue;
       listenViews[i].classList.add('paging');
@@ -893,13 +924,13 @@ function previewSlide(from,to,dx) {
     if (to===2) refreshCommentPage();
   }
   const distance=Math.min(innerWidth,Math.abs(dx));
-  slide.x=to>from ? innerWidth-distance : distance;
+  slide.x=slide.side*(from===0 ? innerWidth-distance : distance);
   slide.layer.style.transform='translate3d('+slide.x+'px,0,0)';
 }
 function settleSlide(commit) {
   const {layer,x,from,to}=slide;
   if (commit) showListenPage(to,true);
-  const end=(commit ? to>from : from>to) ? 0 : innerWidth;
+  const end=(commit ? to : from)===0 ? slide.side*innerWidth : 0;
   if (!layer.animate || quietMotion.matches || Math.abs(end-x)<1) return clearSlide();
   for (const view of listenViews.slice(1)) view.inert=view.hidden;
   const animation=slide.motion=layer.animate(
@@ -907,13 +938,50 @@ function settleSlide(commit) {
     {duration:115+Math.abs(end-x)/innerWidth*95,easing:'cubic-bezier(.2,.78,.26,1)',fill:'both'});
   animation.onfinish=()=>{ if (slide?.motion===animation) clearSlide(); };
 }
+// Keep the screen on while reading lyrics, even during a pause. Serialize
+// requests so a late permission response cannot re-lock a page we just left.
+let lyricScreen=null, lyricScreenPending=false, nativeScreenState=null;
+let lyricPageHidden=false;
+async function syncLyricScreen() {
+  const visible=()=>listenPage===1 && activeTab==='player' && !document.hidden && !lyricPageHidden;
+  const enabled=visible();
+  const plugin=Native?.setLyricsAwake ? Native : window.Capacitor?.Plugins?.AttuneLyrics;
+  if (plugin?.setLyricsAwake && nativeScreenState!==enabled) {
+    nativeScreenState=enabled;
+    try { await plugin.setLyricsAwake({enabled}); return; }
+    catch { nativeScreenState=null; }
+  } else if (plugin?.setLyricsAwake) return;
+  if (!visible()) {
+    const lock=lyricScreen;
+    lyricScreen=null;
+    if (lock) await lock.release().catch(()=>{});
+    return;
+  }
+  if (lyricScreenPending || lyricScreen || !navigator.wakeLock?.request) return;
+  lyricScreenPending=true;
+  try {
+    const lock=await navigator.wakeLock.request('screen');
+    if (!visible()) await lock.release();
+    else {
+      lyricScreen=lock;
+      lock.addEventListener('release',()=>{ if (lyricScreen===lock) lyricScreen=null; },{once:true});
+    }
+  } catch { /* Browser, battery, or permissions can disallow a screen lock. */ }
+  finally { lyricScreenPending=false; }
+}
+document.addEventListener('visibilitychange',syncLyricScreen);
+window.addEventListener('pagehide',()=>{ lyricPageHidden=true; syncLyricScreen(); });
+window.addEventListener('pageshow',()=>{ lyricPageHidden=false; syncLyricScreen(); });
+window.addEventListener('focus',syncLyricScreen);
+
 function showListenPage(index,sliding=false) {
   if (index === listenPage || !listenViews[index]) return;
   if (!sliding) clearSlide();
-  const direction = Math.sign(index-listenPage);
+  const direction = Math.sign(listenOrder.indexOf(index)-listenOrder.indexOf(listenPage));
   const previous = listenViews[listenPage];
   const returnFocus = previous.contains(document.activeElement);
   listenPage = index;
+  syncLyricScreen();
   const [stage, lyrics, comments] = listenViews;
   lyrics.hidden = index !== 1;
   comments.hidden = index !== 2;
@@ -943,7 +1011,8 @@ function showListenPage(index,sliding=false) {
 }
 for (const [idx, view] of listenViews.entries()) {
   const nav = view.querySelector('.listen-pages');
-  ['播放','歌词','评论'].forEach((label, i)=>{
+  listenOrder.forEach(i=>{
+    const label=['播放','歌词','评论'][i];
     const button=document.createElement('button');
     button.type='button';
     button.textContent=label;
@@ -983,7 +1052,7 @@ $('#flOpenCmtBtn').onclick = openFullComments;
 $('#flFavBtn').onclick = () => toggleFavorite(curTrack());
 $('#flDlBtn').onclick = () => downloadMobileTrack(curTrack(), $('#flDlBtn'));
 
-$('#fcCloseBtn').onclick = openFullLyrics;
+$('#fcCloseBtn').onclick = closeFullComments;
 
 let lastBackPressAt = 0;
 window.__attuneHandleBack = window.__lyraHandleBack = function () {
@@ -999,7 +1068,7 @@ window.__attuneHandleBack = window.__lyraHandleBack = function () {
   if ($('#queueSheet').classList.contains('open')) { closeQueueSheet(); return true; }
   if (!$('#syncSubOverlay').hidden) { closeSyncSubPage(); return true; }
   if (!settings.hidden) { backFromSettings(); return true; }
-  if (!$('#fullCommentsOverlay').hidden) { openFullLyrics(); return true; }
+  if (!$('#fullCommentsOverlay').hidden) { closeFullComments(); return true; }
   if (!$('#fullLyricsOverlay').hidden) { closeFullLyrics(); return true; }
   if (activeTab === 'discover') {
     if (playlistQuery || !$('#searchResultsArea').hidden || searchOrigin) {
@@ -1401,6 +1470,7 @@ function toggleFavorite(t) {
 // ---------------- ENTRY 1: 发现 (Recommendations, Song charts, Playlists, More) ----------------
 // Discovery keeps just three sections. Search uses the same song and playlist tabs.
 function selectDiscoverSection(section, force = false) {
+  $('#discoverPull').hidden=true;
   discoverSection = section;
   const playlists = section === 'plaza';
   setSearchScope(playlists ? 'playlists' : 'songs');
@@ -1411,6 +1481,7 @@ function selectDiscoverSection(section, force = false) {
   });
   $('#dsecRec').hidden = section !== 'rec' && section !== 'songs';
   $('#dsecPlaza').hidden = !playlists;
+  $('#plazaSizeBtn').hidden = !playlists;
   $('#viewDiscover').scrollTop = 0;
   renderSearchHistory();
   if (activeTab === 'discover' && !$('#discoverHomeArea').hidden && !$('#dsecRec').hidden) showChart();
@@ -1429,6 +1500,103 @@ $$('#viewDiscover [data-dsec]').forEach(btn => {
     selectDiscoverSection(dsec);
   };
 });
+
+// Bind once to the persistent container. Results, input, scrollable filters and
+// the playlist detail sheet keep their own gestures, including system back.
+function bindDiscoverGestures() {
+  const view=$('#viewDiscover'), home=$('#discoverHomeArea'), hint=$('#discoverPull');
+  const sections=['rec','songs','plaza'];
+  const threshold=78;
+  let drag, refreshing, frame=0, motion, suppressClickUntil=0;
+  const available=()=>activeTab==='discover' && !home.hidden && !searchOrigin &&
+    !playlistQuery && !$('#searchInput').value && $('#searchResultsArea').hidden &&
+    !document.activeElement?.matches('input,textarea,[contenteditable=true]') &&
+    !$('#plDetailSheet').classList.contains('open');
+  const neighbor=dx=>sections[sections.indexOf(discoverSection)+(dx<0 ? 1 : -1)];
+  function draw() {
+    frame=0;
+    const {axis,dx,dy}=drag;
+    if (axis==='pull') {
+      const label=dy>=threshold ? '松开刷新' : '下拉刷新';
+      if (hint.textContent!==label) hint.textContent=label;
+      hint.hidden=false;
+    }
+    if (quietMotion.matches) return;
+    const x=axis==='page' ? Math.tanh(dx/140)*(neighbor(dx)?62:12) : 0;
+    const y=axis==='pull' ? Math.tanh(Math.max(0,dy)/105)*68 : 0;
+    home.style.transform='translate3d('+x+'px,'+y+'px,0)';
+  }
+  function reset() {
+    if (frame) cancelAnimationFrame(frame);
+    frame=0;
+    drag=null;
+    if (!refreshing) hint.hidden=true;
+    home.style.removeProperty('transform');
+  }
+  async function refresh() {
+    if (refreshing) return;
+    refreshing=true;
+    hint.textContent='正在刷新';
+    hint.hidden=false;
+    try {
+      if (discoverSection==='plaza') await loadMobilePublicPlaza(false,true);
+      else await loadChart(activeChart,true);
+    } finally {
+      refreshing=false;
+      hint.hidden=true;
+    }
+  }
+  home.addEventListener('touchstart',e=>{
+    reset();
+    suppressClickUntil=0;
+    if (!available() || e.touches.length!==1 || window.getSelection()?.isCollapsed===false ||
+        e.target.closest('.h-pills,.hist-strip,form,a,input,button:not(#discoveryPicks button,.pl-plaza-card,.t-ibtn)')) return;
+    const {clientX:x,clientY:y}=e.touches[0];
+    if (x<20 || x>innerWidth-20) return;
+    motion?.cancel();
+    drag={x,y,stamp:e.timeStamp,top:view.scrollTop<=1,section:discoverSection};
+  },{passive:true});
+  home.addEventListener('touchmove',e=>{
+    if (!drag) return;
+    if (e.touches.length!==1 || drag.section!==discoverSection) return reset();
+    const dx=e.touches[0].clientX-drag.x, dy=e.touches[0].clientY-drag.y;
+    if (!drag.axis) {
+      if (Math.max(Math.abs(dx),Math.abs(dy))<9) return;
+      if (Math.abs(dx)>Math.abs(dy)*1.3) drag.axis='page';
+      else if (e.cancelable && dy>Math.abs(dx)*1.3 && drag.top && view.scrollTop<=1 && !refreshing) drag.axis='pull';
+      else return reset();
+    }
+    suppressClickUntil=performance.now()+500;
+    if (e.cancelable) e.preventDefault();
+    drag.dx=dx;
+    drag.dy=dy;
+    if (!frame) frame=requestAnimationFrame(draw);
+  },{passive:false});
+  home.addEventListener('touchend',e=>{
+    if (!drag) return;
+    const {axis,section,stamp,dx,dy}=drag;
+    const start=home.style.transform;
+    reset();
+    if (!axis || !available() || discoverSection!==section) return;
+    if (axis==='pull' && dy>=threshold && dy>Math.abs(dx)*1.3) refresh();
+    const next=axis==='page' && Math.abs(dx)>Math.abs(dy)*1.3 &&
+      Math.abs(dx)>=(e.timeStamp-stamp<180 ? 36 : Math.min(innerWidth*.19,78)) && neighbor(dx);
+    if (next) selectDiscoverSection(next);
+    if (home.animate && !quietMotion.matches && (next || start)) {
+      motion=home.animate([
+        {transform:next ? 'translate3d('+(-Math.sign(dx)*38)+'px,0,0)' : start, opacity:next ? .78 : 1},
+        {transform:'none',opacity:1}
+      ],{duration:180,easing:'cubic-bezier(.2,.78,.26,1)'});
+    }
+  },{passive:true});
+  home.addEventListener('touchcancel',reset,{passive:true});
+  home.addEventListener('click',e=>{
+    if (e.detail && performance.now()<suppressClickUntil) { e.preventDefault();e.stopPropagation(); }
+    suppressClickUntil=0;
+  },true);
+  window.addEventListener('blur',reset);
+}
+bindDiscoverGestures();
 
 // Loading a car deck or a playback mode must not switch the visible song chart.
 const pendingCharts = new Map();
@@ -1591,6 +1759,26 @@ $$('#mobPlazaPlatTabs [data-mpplat]').forEach(button => {
   button.onclick = () => { mobPlazaPlatform = button.dataset.mpplat; loadMobilePublicPlaza(); };
 });
 
+// Browsing and playlist search use the same grid and remembered density.
+const plazaSizeKey='attune_mob_plaza_size';
+function setPlazaSize(large) {
+  const btn=$('#plazaSizeBtn');
+  $('#mobPublicPlazaGrid').classList.toggle('large-covers',large);
+  btn.setAttribute('aria-label',large ? '切换为小封面' : '切换为大封面');
+  btn.title=btn.getAttribute('aria-label');
+  btn.classList.toggle('large-covers',large);
+}
+setPlazaSize(localStorage.getItem(plazaSizeKey)==='large');
+$('#plazaSizeBtn').onclick=()=>{
+  const grid=$('#mobPublicPlazaGrid'), view=$('#viewDiscover');
+  const top=$('.discover-head').getBoundingClientRect().bottom;
+  const first=Array.from(grid.children).find(card=>card.getBoundingClientRect().bottom>top);
+  const large=!grid.classList.contains('large-covers');
+  setPlazaSize(large);
+  localStorage.setItem(plazaSizeKey,large ? 'large' : 'small');
+  if (first && grid.getBoundingClientRect().top<top) view.scrollTop+=first.getBoundingClientRect().top-top;
+};
+
 function renderPublicPlaylist(p, index) {
   const label = playlistLabels[p.platform] || p.tag || '公开歌单';
   return `
@@ -1602,19 +1790,20 @@ function renderPublicPlaylist(p, index) {
       <span class="pl-plaza-body"><strong>${esc(p.title)}</strong><small>${esc(p.sub || '')}</small></span>
     </button>`;
 }
-async function loadMobilePublicPlaza(append = false) {
+async function loadMobilePublicPlaza(append = false, refresh = false) {
   const grid = $('#mobPublicPlazaGrid');
   const moreBtn = $('#mobPlazaMoreBtn');
   if (append && moreBtn.disabled) return;
   const request = ++playlistRequest;
   const page = append ? mobPlazaPage + 1 : 1;
   const front = !append && mobPlazaPlatform === 'all' && mobPlazaCat === '全部精选' && !playlistQuery;
-  const previous = front && discoveryCache.read('plaza');
+  const preserve = refresh && mobPlazaItems.length>0;
+  const previous = preserve ? mobPlazaItems : front && discoveryCache.read('plaza');
   syncFilter('#mobPlazaPlatTabs', 'mpplat', mobPlazaPlatform);
   syncFilter('#mobPlazaCatChips', 'mcat', mobPlazaCat);
   $('#mobPlazaQuery').hidden = !playlistQuery;
   $('#mobPlazaQueryText').textContent = playlistQuery ? `“${playlistQuery}” 的公开歌单` : '';
-  if (!append) {
+  if (!append && !preserve) {
     mobPlazaPage = 0;
     mobPlazaItems = previous || [];
     grid.innerHTML = previous ? previous.map(renderPublicPlaylist).join('') :
@@ -1627,15 +1816,15 @@ async function loadMobilePublicPlaza(append = false) {
   try {
     const input = await E.browseMobilePlaza(mobPlazaPlatform, mobPlazaCat, page, playlistQuery);
     if (request !== playlistRequest) return;
-    if (previous && !input?.length) throw Error('empty response');
-    if (!append) mobPlazaItems = [];
     const identity = item => item.platform + ':' + item.id;
-    const seen = new Set(mobPlazaItems.map(identity));
+    const seen = new Set(append ? mobPlazaItems.map(identity) : []);
     const fresh = (input || []).filter(item => {
       if (!item?.id || seen.has(identity(item))) return false;
       seen.add(identity(item));
       return true;
     });
+    if (previous && !fresh.length) throw Error('empty response');
+    if (!append) mobPlazaItems = [];
     mobPlazaPage = page;
     mobPlazaItems.push(...fresh);
     if (front) discoveryCache.save('plaza',mobPlazaItems);
@@ -1650,6 +1839,7 @@ async function loadMobilePublicPlaza(append = false) {
     moreBtn.textContent = '加载更多歌单';
   } catch {
     if (request !== playlistRequest) return;
+    if (preserve) mobPlazaPage=0;
     if (previous) toast('暂时无法更新，仍显示上次的歌单');
     else if (!append) grid.innerHTML = '<div class="empty-box">暂时无法加载歌单，请检查网络后重试。</div>';
     moreBtn.hidden = false;
@@ -1660,7 +1850,10 @@ async function loadMobilePublicPlaza(append = false) {
   }
 }
 AttuneSearchFlow.bindMore($('#viewDiscover'), $('#mobPlazaMoreBtn'));
-$('#mobPlazaMoreBtn').onclick = () => loadMobilePublicPlaza(Boolean(mobPlazaItems.length && mobPlazaPage));
+$('#mobPlazaMoreBtn').onclick = () => {
+  const append=Boolean(mobPlazaItems.length && mobPlazaPage);
+  loadMobilePublicPlaza(append,!append);
+};
 $('#mobPublicPlazaGrid').onclick = event => {
   const card = event.target.closest('[data-pubidx]');
   if (card) openPublicPlaylist(mobPlazaItems[Number(card.dataset.pubidx)]);
@@ -2337,6 +2530,7 @@ applySpeed(playSpeed);
 
 const MOB_PQ_LABELS = { standard: '标准', high: '极高', lossless: '无损', hires: 'Hi-Res', unknown: '待确认' };
 let currentStream = null;
+let interruptedOnPause = null;
 let pendingRecording = null;
 let lastQualityChange = '';
 let deferredPlaybackStart = null;
@@ -2415,8 +2609,9 @@ function playWithDeadline(job) {
       audioDirect.removeEventListener('error', fail);
       if (error) reject(error); else resolve();
     };
-    const fail = () => finish(new Error('播放超时或中断'));
-    const timer = setTimeout(fail, 8000);
+    const fail = () => finish(Object.assign(new Error('播放超时或中断'),
+      {code:audioDirect.error?.code || 'LOAD_TIMEOUT'}));
+    const timer = setTimeout(fail, Native?.openAudioRoute ? 5000 : 8000);
     if (job?.signal.aborted) return fail();
     audioDirect.addEventListener('error', fail, {once:true});
     job?.signal.addEventListener('abort', fail, {once:true});
@@ -2501,7 +2696,14 @@ function loadMediaSource(url, position, job, element = audioDirect, stream = nul
       }
       resolve();
     };
-    const timer = setTimeout(failed, 5500);
+    // The native route can still be negotiating a redirect. Allow one
+    // extension for real decoder progress, without extending dead requests.
+    let timer = setTimeout(()=>{
+      if (element.readyState>=1 && !element.error) return ready();
+      if (element.buffered?.length)
+        timer=setTimeout(failed,3000);
+      else failed();
+    },Native?.openAudioRoute ? 4200 : 5500);
     job.signal.addEventListener('abort', failed, { once: true });
     element.addEventListener('error', failed);
     element.addEventListener('loadedmetadata', ready);
@@ -2512,6 +2714,7 @@ function loadMediaSource(url, position, job, element = audioDirect, stream = nul
 }
 
 async function switchStream(alt = null) {
+  cancelAutoAdvance();
   const cur = curTrack();
   if (!cur) return;
   // Resolutions can supersede one another. Once the audio element itself is
@@ -2616,7 +2819,7 @@ async function switchStream(alt = null) {
       if (replaced && previous && currentStream === previous) syncLyrics(activeAudio.currentTime || 0, true);
     }
     endMediaOperation(job);
-    if (active()) scheduleNextAudio();
+    if (active()) refreshWarmup();
   }
 }
 
@@ -2648,7 +2851,7 @@ $$('#mobPlayQualSeg [data-mpq]').forEach(b => { b.onclick = () => setMobPlayQual
 // Audio Source Switcher
 let mobAltSrcSeq = 0;
 async function openMobSwitchSourceModal() {
-  reconnectSong = null;
+  cancelAutoAdvance();
   const cur = curTrack();
   if (!cur) { toast('请先播放一首歌曲'); return; }
   if ($('#playerMoreModal')) $('#playerMoreModal').hidden = true;
@@ -2755,7 +2958,8 @@ function upcomingTracks() {
 // only if the actual recording (including the provider's IDs) survived.
 function sameQueueRecording(a,b) {
   return a===b || !!(a && b && trackKey(a)===trackKey(b) &&
-    (a.id || a.qqMid || a.neteaseId || a.kugouHash || a.rid || a.miguContentId || a.qqSongId) &&
+    (a.id || a.qqMid || a.neteaseId || a.kugouHash || a.rid || a.miguContentId || a.qqSongId ||
+      (a.song_name && a.singers && a.album===b.album && !a._alts?.length && !b._alts?.length)) &&
     ['source','id','qqMid','qqSongId','neteaseId','kugouHash','kugou320Hash','kugouSqHash',
      'rid','miguContentId','miguCopyrightId','duration_sec','duration','is_preview','localUri']
       .every(k=>a[k]===b[k]));
@@ -2778,16 +2982,33 @@ async function requestPrefix(slot, url) {
   if (status?.bytes && status.ttlMs>=0) slot.expires=Date.now()+status.ttlMs;
   return status;
 }
+// On WKWebView let the media stack prefetch the nearest two URLs. WebKit
+// decides the byte count. Never start another player or change audio focus.
+function warmIOSMedia(slot) {
+  if (slot.iosMedia || window.Capacitor?.getPlatform?.()!=='ios' ||
+      !/^https?:\/\//i.test(slot.ticket?.prefixUrl) ||
+      !audioPlan().slice(0,2).includes(slot.track) || slot.controller.signal.aborted) return;
+  const media=slot.iosMedia=new Audio();
+  media.preload='auto';
+  media.src=slot.ticket.prefixUrl;
+  slot.controller.signal.addEventListener('abort',()=>{
+    media.removeAttribute('src');
+    media.load();
+    slot.iosMedia=null;
+  },{once:true});
+}
 function warmPrefix(slot) {
+  if (!Native?.warmAudioPrefix) { warmIOSMedia(slot); return; }
   if (slot.stream) {
     // A format fallback or cross-platform winner needs its own bytes. This
     // also runs on resume if validation completed during a seek or pause.
     const url=slot.stream.effectiveUrl || slot.stream.url;
-    if ((!slot.ticket.prefixId || (url!==slot.ticket.prefixUrl && url!==slot.prefix.url)) && /^https?:\/\//i.test(url)) {
+    const directMatch=slot.stream.url===slot.ticket.prefixUrl && !slot.prefix?.url;
+    if ((!slot.ticket.prefixId || (!directMatch && url!==slot.ticket.prefixUrl && url!==slot.prefix?.url)) && /^https?:\/\//i.test(url)) {
       slot.dropPrefix?.();
       slot.expires=0;
       slot.ticket.prefixUrl=url;
-      requestPrefix(slot,url).catch(()=>{});
+      requestPrefix(slot,url).then(status=>{ if (status) slot.prefix=status; }).catch(()=>{});
       slot.stream.prefixId=slot.ticket.prefixId;
     }
     return;
@@ -2796,11 +3017,15 @@ function warmPrefix(slot) {
   if (!url || slot.ticket.prefixId || !Native?.warmAudioPrefix || !Native.openAudioRoute) return;
   // The bridge resolves on the first usable chunk, not on completion of the
   // whole speculative read. On older clients the result has no byte count.
-  requestPrefix(slot,url).then(status=>{
-    if (!status || !nextAddresses.includes(slot) || slot.controller.signal.aborted) return;
-    slot.prefix=status;
+  const validate=status=>{
+    if (!nextAddresses.includes(slot) || slot.controller.signal.aborted || slot.ticket.prefixUrl!==url) return;
+    slot.prefix=status || {bytes:0};
     validatePrepared(slot);
-  }).catch(()=>{});
+  };
+  // A slow Range response, an older bridge or a rejected speculative read
+  // must not block the normal resolver from checking other encodings.
+  const timer=setTimeout(validate,650);
+  requestPrefix(slot,url).then(validate,()=>validate()).finally(()=>clearTimeout(timer));
 }
 function validatePrepared(slot) {
   if (!slot.prefix || slot.resolution || !canWarmAudio()) return;
@@ -2821,6 +3046,13 @@ function validatePrepared(slot) {
   }).catch(error=>{
     slot.failed=true;
     slot.error=error;
+    // Transient failures must not occupy a slot for the full URL lifetime.
+    // Retry at most once per selection; foreground taps always get a fresh lookup.
+    if (nextAddresses.includes(slot) && !retriedWarmTracks.has(slot.track) && error.code!=='RESTRICTED') {
+      retriedWarmTracks.add(slot.track);
+      slot.retryAt=Date.now()+3500;
+      setTimeout(()=>{ if (nextAddresses.includes(slot) && slot.failed) scheduleNextAudio(); },3600);
+    }
     return null;
   });
 }
@@ -2832,18 +3064,20 @@ function discardNextAudio() {
 }
 // On Android the player can continue with the screen off. The page's normal
 // artwork policy is visibility-based and must not evict this audio window.
-let waitingForPlay = null, warmupDeferred = false;
+let waitingForPlay = null, warmupDeferred = false, retriedWarmTracks = new WeakSet();
 function canWarmQueue() {
-  if (!document.hidden) return AttuneTimeline.canPrefetch();
+  if (!Native?.warmAudioPrefix) return AttuneTimeline.canPrefetch();
   const net=navigator.connection;
-  return !!Native?.warmAudioPrefix && !activeAudio.paused && navigator.onLine!==false &&
-    !net?.saveData && !['slow-2g','2g'].includes(net?.effectiveType) &&
-    !matchMedia('(prefers-reduced-data: reduce)').matches;
+  // WebView's effectiveType is a moving RTT estimate. On a newly connected
+  // VPN it can say "2g" even on Wi-Fi. Continue the bounded native window,
+  // while honoring explicit data-saving preferences.
+  return (!document.hidden || !activeAudio.paused) && navigator.onLine!==false &&
+    !net?.saveData && !matchMedia('(prefers-reduced-data: reduce)').matches;
 }
 function canWarmAudio() {
   if (mediaOperation || stallTimer || !canWarmQueue()) return false;
   if (!currentStream) return waitingForPlay && waitingForPlay===curTrack() && Native?.warmAudioPrefix;
-  return !activeAudio.paused && !activeAudio.ended && activeAudio.readyState >= 3;
+  return !activeAudio.paused && !activeAudio.ended && activeAudio.readyState >= 2;
 }
 function scheduleNextAudio() {
   if (nextAudioTimer || (!currentStream && !waitingForPlay)) return;
@@ -2864,7 +3098,9 @@ function prepareNextAddress() {
   if (warmupDeferred) return;
   const planned = audioPlan();
   nextAddresses = nextAddresses.filter(slot=>{
-    if (planned.includes(slot.track) && freshAddress(slot,0,true)) return true;
+    if (planned.includes(slot.track) && freshAddress(slot,0,true)) {
+      if (!slot.failed || !slot.retryAt || Date.now()<slot.retryAt) return true;
+    }
     slot.controller.abort();
     return false;
   });
@@ -2877,12 +3113,12 @@ function prepareNextAddress() {
   if (nextAddresses.filter(slot=>!slot.settled).length >= ADDRESS_CONCURRENCY) return;
   for (const track of planned) {
     if (track.localUri || track.is_preview || nextAddresses.some(slot=>sameQueueRecording(track,slot.track)) ||
-        store.downloads.some(d=>d.localUri && d.id && d.id===track.id && d.source===track.source)) continue;
+        deviceDownloadFor(track)) continue;
     const slot = {track,tier:mobPlayQual,started:Date.now(),controller:new AbortController()};
     nextAddresses.push(slot);
     prepareSlot(slot);
     // Stagger outstanding lookups. A quick reply advances the queue early.
-    if (nextAddresses.length<planned.length) nextAudioTimer = setTimeout(prepareNextAddress,70);
+    if (nextAddresses.length<planned.length) nextAudioTimer=setTimeout(prepareNextAddress,Native?.warmAudioPrefix ? 25 : 70);
     break;
   }
 }
@@ -2902,13 +3138,13 @@ async function prepareSlot(slot) {
         slot.settled=true;
         validatePrepared(slot);
         scheduleNextAudio();
-      },650);
+      },350);
       try { await slot.ticket.result; } finally { clearTimeout(hedge); }
       // The resolver owns this slot now. A late primary may not overwrite
       // the selected alternative, even if it returns a valid address.
       if (slot.resolution) return;
     } else await slot.ticket?.result;
-    if (!slot.ticket?.prefixUrl && nextAddresses.includes(slot) && canWarmAudio()) {
+    if (!Native?.warmAudioPrefix && !slot.ticket?.prefixUrl && nextAddresses.includes(slot) && canWarmAudio()) {
       const previous = slot.ticket;
       slot.ticket = null;
       slot.ticket = await E.prepareAlternateAddress(track,tier,signal,previous);
@@ -2919,9 +3155,9 @@ async function prepareSlot(slot) {
   slot.failed = !slot.ticket?.prefixUrl;
   if (!nextAddresses.includes(slot)) return;
   if (slot.failed && Native?.warmAudioPrefix && Native.openAudioRoute) {
-    // The cheap first candidate can miss a viable encoding. Give the normal
-    // resolver time to find it before the user reaches this queue entry.
-    slot.ticket={};
+    // Delegate ID-less imports to the same matching pipeline as foreground
+    // playback. No unjoinable secondary search before that pipeline.
+    slot.ticket=slot.ticket || {};
     slot.prefix={bytes:0};
     slot.failed=false;
   }
@@ -2955,6 +3191,7 @@ function takeNextAudio(track, signal) {
   return ticket;
 }
 function resetUpcoming() {
+  cancelAutoAdvance();
   upcomingDraw = null;
   discardNextAudio();
   scheduleNextAudio();
@@ -2964,11 +3201,15 @@ function refreshWarmup() {
   if (!canWarmAudio()) {
     stopMetadataWarmup();
     if (navigator.onLine===false || navigator.connection?.saveData ||
-        matchMedia('(prefers-reduced-data: reduce)').matches) discardNextAudio();
+        matchMedia('(prefers-reduced-data: reduce)').matches) {
+      releaseStandby();
+      discardNextAudio();
+    }
     else warmupDeferred=true;
     return;
   }
   scheduleNextAudio();
+  prepareStandby();
   warmMobileQueue();
 }
 document.addEventListener('visibilitychange', refreshWarmup);
@@ -3030,8 +3271,113 @@ async function upgradeCachedAudio(track, local, signal) {
   return local;
 }
 
-async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
+// One failure chain spans same-song recovery and automatic skips only.
+// A manual selection starts a fresh chain, even for the same queue index.
+let advanceTimer=0, failureChain=null, networkRevision=0;
+
+// The active song gets one alternate address. Resolve it after the next
+// tracks have had first use of the connection. Never start a second player,
+// and leave all format, version and preview checks to the regular resolver.
+let standby=null;
+function releaseStandby() {
+  if (!standby) return;
+  clearTimeout(standby.timer);
+  standby.controller.abort();
+  standby=null;
+}
+function prepareStandby() {
+  const stream=currentStream;
+  if (!Native?.warmAudioPrefix || !stream?.recording?.id || stream.local ||
+      activeAudio.paused || !canWarmQueue() || !E.prepareAlternateAddress) return;
+  if (standby?.stream===stream && Date.now()-standby.started<NEXT_AUDIO_TTL-5000) return;
+  releaseStandby();
+  const selected=selectedSource || curTrack(), tier=mobPlayQual;
+  const slot=standby={stream,controller:new AbortController(),started:Date.now()};
+  slot.timer=setTimeout(async()=>{
+    if (standby!==slot || currentStream!==stream || !canWarmAudio()) {
+      if (slot===standby) releaseStandby();
+      return;
+    }
+    try {
+      const ticket=await E.prepareAlternateAddress(selected,tier,slot.controller.signal,
+        {key:stream.recording.source,id:stream.recording.id});
+      if (slot===standby && ticket?.id && ticket.id!==stream.recording.id) slot.ticket=ticket;
+    } catch { /* An alternate is optional. */ }
+  },600);
+}
+function takeStandby(stream) {
+  const slot=standby;
+  if (!slot?.ticket || slot.stream!==stream || slot.ticket.quality!==mobPlayQual ||
+      Date.now()-slot.started>=NEXT_AUDIO_TTL) return null;
+  standby=null;
+  return {...slot.ticket,release:()=>slot.controller.abort()};
+}
+function cancelAutoAdvance() {
+  clearTimeout(advanceTimer);
+  advanceTimer=0;
+  reconnectSong=null;
+}
+function pauseListening() {
+  interruptedOnPause=null;
+  cancelAutoAdvance();
+  clearStallWatch();
+  if (mediaOperation && !mediaOperation.commit) {
+    mediaOperation.abort();
+    endMediaOperation(mediaOperation);
+    if (!currentStream) {
+      activeAudio.removeAttribute('src');
+      activeAudio.load();
+    }
+  }
+  activeAudio.pause();
+  interruptedOnPause=null;
+  syncPlayButtons(false);
+}
+function playbackFailed(reason, position, networkError=false) {
+  const request=playReq, track=curTrack(), list=queue;
+  const chain=failureChain;
+  const offline=navigator.onLine===false;
+  if (!track || !chain) return;
+  chain.tried.add(qIdx);
+  chain.network=networkError ? chain.network+1 : 0;
+  if ((offline || networkError) && $('#mobAltSrcModal').hidden)
+    reconnectSong={request,track,position,offline,until:Date.now()+60000};
+  // Even a WebView claiming to be online can have no working route. Stop
+  // after two transport failures or five different unplayable queue rows.
+  let next=upcomingQueueIndex(repeatMode==='one');
+  if (shuffleOn && next>=0 && chain.tried.has(next))
+    next=upcomingDraw.indices.find(i=>!chain.tried.has(i)) ?? -1;
+  const canAdvance=!offline && chain.network<2 && chain.tried.size<5 &&
+    next>=0 && !chain.tried.has(next) && $('#mobAltSrcModal').hidden;
+  const message=canAdvance ? reason+'，即将播放下一首' :
+    !offline && chain.network>=2 ? '连续连接失败，网络恢复后重试本曲' :
+    !offline && chain.tried.size>1 ? '连续多首无法播放，已暂停' : reason;
+  reportPlayback(message,position);
+  syncPlayButtons(false);
+  if (!canAdvance) return;
+  const target=list[next];
+  advanceTimer=setTimeout(()=>{
+    advanceTimer=0;
+    if (request!==playReq || list!==queue || track!==curTrack() || target!==queue[next] ||
+        mediaOperation || currentStream || !$('#mobAltSrcModal').hidden) return;
+    if (navigator.onLine===false) {
+      reconnectSong={request,track,position,offline:true,until:Date.now()+60000};
+      reportPlayback('已离线，联网后将重试本曲',position);
+      return;
+    }
+    toast('当前歌曲暂不可用，播放下一首');
+    playAt(next,true,0,null,chain);
+  },networkError ? 700 : 450);
+}
+
+async function playAt(idx, autoPlay = true, position = 0, failedStream = null, chain = null) {
   if (idx < 0 || idx >= queue.length) return;
+  cancelAutoAdvance();
+  const backup=failedStream && takeStandby(currentStream);
+  releaseStandby();
+  failureChain=chain || {tried:new Set(),network:0,changed:false};
+  if (!chain) retriedWarmTracks=new WeakSet();
+  const revision=networkRevision;
   const pendingDraw = shuffleOn && upcomingDraw?.list===queue && upcomingDraw.index===qIdx &&
     upcomingDraw.size===queue.length && upcomingDraw.indices[0]===idx ? upcomingDraw.indices.slice(1) : null;
   upcomingDraw = null;
@@ -3087,16 +3433,15 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
   try {
     // A recording previously downloaded to this device remains playable
     // without a connection. Never promote an arbitrary URI from a shared list.
-    const saved = !t.localUri && !failedStream && store.downloads.find(d => d.localUri &&
-      (d.id && d.id===t.id && d.source===t.source) &&
-      d.song_name === t.song_name && d.singers === t.singers);
+    const saved = !t.localUri && !failedStream && deviceDownloadFor(t);
     const local = localStream(saved || t);
     if (!local && navigator.onLine === false) throw Object.assign(new Error('网络未连接'),{code:'NETWORK'});
-    ticket = !failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null;
+    ticket=backup || (!failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null);
+    if (backup) job.signal.addEventListener('abort',ticket.release,{once:true});
     if (!active()) return;
     if (!local && ticket?.join) stream = await ticket.join();
     if (!active()) return;
-    if (!stream) stream = local && saved ? await upgradeCachedAudio(t,local,job.signal) : local || await E.resolvePlayable(t, {
+    if (!stream) stream = local && saved ? await upgradeCachedAudio(t,local,job.signal) : local || await E.resolvePlayable(failedStream?.manual || t, {
       quality: mobPlayQual, signal: job.signal, ticket,
       // Allow renewal of an expired prepared link and NetEase's second URL,
       // but never retry the same recording after a confirmed short response.
@@ -3131,10 +3476,20 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
       toast('音频已就绪，请点播放');
       return;
     }
-    if (stream && (!stream.local || !t.localUri) && !failedStream) {
+    if (!failedStream && !stream && navigator.onLine!==false && Native?.networkStatus) {
+      // A VPN can reconnect without a WebView network or resume event.
+      await Promise.race([checkPlaybackRoute(),new Promise(done=>setTimeout(done,150))]);
+      if (!active()) return;
+    }
+    if (!failedStream && !stream && navigator.onLine!==false && $('#mobAltSrcModal').hidden &&
+        revision!==networkRevision && !failureChain.changed) {
+      failureChain.changed=true;
+      return playAt(idx,true,position,null,failureChain);
+    }
+    if (stream && (!stream.local || !t.localUri) && !failedStream && navigator.onLine!==false && $('#mobAltSrcModal').hidden) {
       const clipped = error.code === 'PREVIEW';
       toast(clipped ? '当前来源只有片段，正在查找同一首歌' : '音频未就绪，正在重试同一首歌');
-      return playAt(idx, true, position, {...stream,clipped});
+      return playAt(idx, true, position, {...stream,clipped}, failureChain);
     }
     currentStream = null;
     audioDirect.removeAttribute('src');
@@ -3142,17 +3497,14 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
     syncMobPlayQualUI();
     const offline = navigator.onLine === false;
     const reason = t.localUri ? '无法读取本地文件' : offline ? '已离线，联网后将重试本曲' :
-      error.code === 'PREVIEW' || failedStream?.clipped ? '仅找到片段，已停在本曲' :
+      error.code === 'PREVIEW' || failedStream?.clipped ? '仅找到试听片段' :
       error.code === 'RESTRICTED' ? '平台限制访问，可尝试其他来源' :
       error.code === 'NETWORK' ? '音源' + (error.reason || '连接失败') :
       error.code === 'BAD_AUDIO' ? '音源返回的内容无法播放' :
-      error.code === 'NO_MATCH' ? '暂未匹配到可播的同版录音' :
+      error.code === 'NO_MATCH' ? '暂未找到可用音源' :
       /^(播放超时|音频加载|音频地址|解码失败|网络连接|音源仅返回)/.test(error.message) ? error.message :
       '本曲加载失败，请重试';
-    if (!t.localUri && (offline || error.code==='NETWORK' || error.code==='LOAD_TIMEOUT'))
-      reconnectSong = {request:reqId,track:t,position,until:Date.now()+60000};
-    reportPlayback(reason, position);
-    syncPlayButtons(false);
+    playbackFailed(reason,position,!t.localUri && (offline || ['NETWORK','LOAD_TIMEOUT',2].includes(error.code)));
     return;
   } finally {
     if (reqId===playReq) pendingRecording=null;
@@ -3165,6 +3517,11 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null) {
 function finishPlaybackStart(request, t, stream, recovering) {
   if (request !== playReq || t !== curTrack() || !stream || stream !== currentStream) return;
   deferredPlaybackStart = null;
+  // A decoder may emit playing immediately before a stall or short end.
+  // Wait for actual progress before forgiving a streak of broken sources.
+  failureChain.startedAt=activeAudio.currentTime || 0;
+  failureChain.route=networkRevision;
+  prepareStandby();
   // A storage or metadata error must never cause a second play or clear src.
   reportPlayback();
   syncMobPlayQualUI();
@@ -3205,14 +3562,62 @@ function retryOnConnection() {
   if (!pending || navigator.onLine===false) return;
   setTimeout(()=>{
     if (pending!==reconnectSong || navigator.onLine===false) return;
-    reconnectSong = null;
-    if (pending.request!==playReq || pending.track!==curTrack() || document.hidden ||
-        currentStream || mediaOperation || pending.until<Date.now()) return;
+    if (pending.request!==playReq || pending.track!==curTrack() || currentStream ||
+        mediaOperation || pending.until<Date.now()) {
+      reconnectSong=null;
+      return;
+    }
+    // Android can continue an existing session under the lock screen.
+    // Other WebViews may require a visible page before restarting audio.
+    if (document.hidden && !Native?.openAudioRoute) {
+      pending.foreground=true;
+      return;
+    }
     playAt(qIdx,true,pending.position);
   },250);
 }
+// A VPN switch may leave navigator.onLine unchanged. On Android, compare
+// the system route rather than invalidating useful audio on every RTT update.
+let lastRoute='', routeCheck=0;
+async function checkPlaybackRoute(event) {
+  const revision=++routeCheck;
+  const online=event?.type==='online';
+  let route=navigator.connection?.type || '';
+  if (Native?.networkStatus) {
+    try {
+      const state=await Native.networkStatus();
+      if (revision!==routeCheck) return;
+      if (state?.transport) route=[state.networkId,state.transport,!!state.vpn].join('/');
+    } catch { /* Older clients only expose navigator.connection. */ }
+  }
+  if (revision!==routeCheck || navigator.onLine===false) return;
+  const changed=!!(route && lastRoute && route!==lastRoute);
+  if (route) lastRoute=route;
+  if (!changed && !online) return;
+  networkRevision++;
+  releaseStandby();
+  retriedWarmTracks=new WeakSet();
+  // A validated prefix can still be consumed. Discard only speculative
+  // failures, missing bytes and work bound to a vanished connection.
+  nextAddresses=nextAddresses.filter(slot=>{
+    if (slot.stream && slot.prefix?.bytes && freshAddress(slot)) return true;
+    slot.controller.abort();
+    return false;
+  });
+  refreshWarmup();
+  retryOnConnection();
+}
 window.addEventListener('online',retryOnConnection);
-navigator.connection?.addEventListener?.('change',retryOnConnection);
+window.addEventListener('online',checkPlaybackRoute);
+navigator.connection?.addEventListener?.('change',checkPlaybackRoute);
+function resumePlaybackRoute() {
+  if (document.hidden) return;
+  if (reconnectSong?.foreground || reconnectSong?.offline) retryOnConnection();
+  checkPlaybackRoute();
+}
+document.addEventListener('resume',resumePlaybackRoute);
+document.addEventListener('visibilitychange',resumePlaybackRoute);
+checkPlaybackRoute();
 function mobilePlaybackTime() {
   return !currentStream && retryPosition > 0 ? retryPosition : activeAudio.currentTime || 0;
 }
@@ -3352,6 +3757,11 @@ function syncPlayButtons(playing) {
 }
 
 function togglePlayPause() {
+  if (advanceTimer) {
+    pauseListening();
+    reportPlayback('已暂停自动切歌',retryPosition);
+    return;
+  }
   const cur = curTrack();
   if (!cur) {
     const list = chartCache[activeChart] || chartCache.taste || chartCache.hot || [];
@@ -3386,7 +3796,7 @@ function togglePlayPause() {
         recoverInterruptedTrack();
       }
     });
-  } else activeAudio.pause();
+  } else pauseListening();
 }
 
 function animateSwipeTransition(dir, cb) {
@@ -3422,7 +3832,7 @@ function updateMediaSession(t) {
       artwork: t.cover_url ? [{ src: t.cover_url, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
-    navigator.mediaSession.setActionHandler('pause', () => { reconnectSong = null; activeAudio.pause(); });
+    navigator.mediaSession.setActionHandler('pause', pauseListening);
     navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
     navigator.mediaSession.setActionHandler('nexttrack', () => playNext(false));
   } catch {}
@@ -3487,7 +3897,7 @@ function bindListenSwipe(view,index) {
       pageMotion?.cancel();
     }
     drag.dx=dx; drag.dy=dy;
-    drag.to=index+(dx<0?1:-1);
+    drag.to=listenNeighbor(index,dx);
     if (!quietMotion.matches && !frame) frame=requestAnimationFrame(follow);
   });
   view.addEventListener('pointerup',e=>{
@@ -3498,7 +3908,7 @@ function bindListenSwipe(view,index) {
     const dx=e.clientX-x, dy=e.clientY-y, ax=Math.abs(dx), ay=Math.abs(dy);
     const threshold=e.timeStamp-stamp<180 ? 30 : Math.min(78,innerWidth*.19);
     if (axis==='x') {
-      const target=index+(dx<0?1:-1);
+      const target=listenNeighbor(index,dx);
       const commit=ax>=threshold && ax>ay*1.25;
       if (queuePanel) { if (commit && dx<0) closeQueueSheet(); }
       else if (slide) settleSlide(commit && slide.to===target);
@@ -3558,11 +3968,13 @@ function displayPlayerArt(mode) {
   artButton.dataset.art = recordDeck.dataset.art;
   artButton.title = vinyl ? '切换为静态封面' : '切换为黑胶唱片';
   artButton.setAttribute('aria-label', artButton.title);
-  artButton.hidden = false;
+  artButton.querySelector('span').textContent = artButton.title;
 }
 displayPlayerArt(localStorage.getItem('attune_mob_player_art'));
 artButton.onclick = () => {
   displayPlayerArt(recordDeck.dataset.art === 'vinyl' ? 'cover' : 'vinyl');
+  $('#playerMoreModal').hidden=true;
+  $('#plMoreMenuBtn').focus({preventScroll:true});
   localStorage.setItem('attune_mob_player_art', recordDeck.dataset.art);
 };
 function syncRecordVisibility() {
@@ -3602,7 +4014,7 @@ $('#pmoreSleepBtn').onclick = () => {
   if (sleepMinutes > 0) {
     $('#pmoreSleepBtn').textContent = `睡眠定时：${sleepMinutes} 分钟`;
     sleepTimerId = setTimeout(() => {
-      activeAudio.pause();
+      pauseListening();
       sleepMinutes = 0;
       $('#pmoreSleepBtn').textContent = '睡眠定时：关闭';
     }, sleepMinutes * 60000);
@@ -3626,15 +4038,22 @@ function recoverInterruptedTrack(clipped = false) {
   if (!curTrack() || !currentStream || mediaOperation) return;
   clearStallWatch();
   const position = activeAudio.currentTime || 0;
-  if (recoveredOnce || currentStream.local || selectedSource) {
+  if ((recoveredOnce && failureChain?.route===networkRevision) || !$('#mobAltSrcModal').hidden ||
+      curTrack().localUri || navigator.onLine===false) {
+    const networkError=!clipped && !currentStream.local;
     activeAudio.pause();
-    syncPlayButtons(false);
-    reportPlayback('播放中断，已保留进度', position);
-    toast('播放中断，已停在当前曲目，请重试或切换音源');
+    currentStream=null;
+    activeAudio.removeAttribute('src');
+    activeAudio.load();
+    syncMobPlayQualUI();
+    playbackFailed(navigator.onLine===false ? '已离线，联网后将重试本曲' :
+      clipped ? '仅找到试听片段' : '播放中断，已保留进度',position,networkError);
     return;
   }
+  // A manually chosen source can also expire. Resolve alternatives against
+  // that recording so a live version never turns into a studio recording.
   toast('播放中断，正在从原位置继续');
-  return playAt(qIdx, true, position, clipped ? {...currentStream,clipped:true} : currentStream);
+  return playAt(qIdx,true,position,{...currentStream,clipped,manual:selectedSource},failureChain);
 }
 function watchBuffering() {
   if (stallTimer || mediaOperation || !currentStream || activeAudio.paused || activeAudio.ended) return;
@@ -3642,19 +4061,24 @@ function watchBuffering() {
   // A transient stall (including a seek) is not a queue change. Retain
   // prepared bytes and restart scheduling once the decoder catches up.
   warmupDeferred=true;
-  const stream = currentStream, position = activeAudio.currentTime;
-  stallTimer = setTimeout(() => {
-    stallTimer = 0;
-    if (currentStream !== stream || mediaOperation || activeAudio.paused || activeAudio.ended || seeking) return;
-    if (Math.abs(activeAudio.currentTime - position) < .1) recoverInterruptedTrack();
+  const stream=currentStream, position=activeAudio.currentTime;
+  checkPlaybackRoute();
+  // A stalled download is harmless while buffered frames keep playing.
+  // An actual stall needs a short grace period for native Range recovery.
+  stallTimer=setTimeout(()=>{
+    stallTimer=0;
+    if (currentStream!==stream || mediaOperation || activeAudio.paused || activeAudio.ended) return;
+    if (seeking || activeAudio.seeking) return watchBuffering();
+    if (Math.abs(activeAudio.currentTime-position)<.1) recoverInterruptedTrack();
+    else if (activeAudio.readyState<3) watchBuffering();
     else refreshWarmup();
-  }, 8000);
+  }, standby?.ticket ? 1900 : 2500);
 }
 audioDirect.addEventListener('waiting', watchBuffering);
 audioDirect.addEventListener('stalled', watchBuffering);
 audioDirect.addEventListener('error', () => {
   if (audioDirect.error && !mediaOperation && currentStream && !audioDirect.ended &&
-      (!audioDirect.paused || lastPlayingState)) recoverInterruptedTrack();
+      (!audioDirect.paused || lastPlayingState || interruptedOnPause===currentStream)) recoverInterruptedTrack();
 });
 audioDirect.addEventListener('play', () => { lastDurationTickAt = Date.now(); syncPlayButtons(true); });
 audioDirect.addEventListener('playing', () => {
@@ -3662,8 +4086,16 @@ audioDirect.addEventListener('playing', () => {
   if (currentStream) reportPlayback();
   clearStallWatch(); lastDurationTickAt = Date.now(); syncPlayButtons(true);
   scheduleNextAudio();
+  if (!mediaOperation) prepareStandby();
 });
-audioDirect.addEventListener('pause', () => { clearStallWatch(); lastDurationTickAt = 0; syncPlayButtons(false); });
+audioDirect.addEventListener('pause', () => {
+  // A decoder failure may set paused before delivering the error event.
+  // Recover that stream, but never resume after a user-initiated pause.
+  interruptedOnPause=audioDirect.error && lastPlayingState && !mediaOperation ? currentStream : null;
+  clearStallWatch();
+  lastDurationTickAt=0;
+  syncPlayButtons(false);
+});
 audioDirect.addEventListener('ended', () => {
   // Discard queued events from an old src and short/error responses; neither
   // indicates that the listener has finished the newly selected song.
@@ -3702,6 +4134,15 @@ audioDirect.addEventListener('timeupdate', () => {
   }
   // Reserve a few seconds for decoder startup, accounting for slow playback.
   // A loop or a burst of timeupdate events must not repeatedly renew URLs.
+  if (currentStream && !mediaOperation && !audioDirect.paused) {
+    if (failureChain && (recoveredOnce || failureChain.tried.size) &&
+        audioDirect.currentTime-failureChain.startedAt>=5) {
+      failureChain.tried.clear();
+      failureChain.network=0;
+      recoveredOnce=false;
+    }
+    if (!standby || Date.now()-standby.started>=NEXT_AUDIO_TTL-5000) prepareStandby();
+  }
   const remaining = audioDirect.duration - audioDirect.currentTime;
   const nearingEnd = remaining>0 && remaining<=25;
   if (nextAddresses.length && !nextAudioTimer && (nearingEnd ? refreshedAddressFor!==playReq :
@@ -3852,6 +4293,8 @@ function showEmptyQueue() {
   syncMobPlayQualUI();
 }
 $('#queueClearBtn').onclick = () => {
+  cancelAutoAdvance();
+  releaseStandby();
   upcomingDraw = null;
   waitingForPlay = null;
   discardNextAudio();
@@ -4053,7 +4496,7 @@ function warmMobileQueue() {
   const quiet=waitingForPlay && waitingForPlay===list[index];
   const current=()=>list===queue && index===qIdx && request===playReq &&
     (quiet || !activeAudio.paused) && canWarmQueue();
-  const ready=()=>current() && !mediaOperation && !stallTimer && (quiet || activeAudio.readyState>=3);
+  const ready=()=>current() && !mediaOperation && !stallTimer && (quiet || activeAudio.readyState>=2);
   metadataTimer = setTimeout(()=>{
     if (!ready()) return;
     const t=currentStream?.recording || selectedSource || preparedRecording(list[index]);
@@ -4068,7 +4511,7 @@ function warmMobileQueue() {
     function advanceLyrics() {
       if (!ready() || !valid()) return;
       while (lyrics.length && mobileLyrics.get(mobileLyricKey(lyrics[0]))) lyrics.shift();
-      if (lyrics.length && warmingLyrics.size<3) {
+      while (lyrics.length && warmingLyrics.size<3) {
         const task=requestMobileLyrics(lyrics.shift());
         warmingLyrics.add(task);
         task.catch(()=>{}).finally(()=>warmingLyrics.delete(task));
@@ -4591,22 +5034,49 @@ let qrStream = null;
 
 function buildLocalSyncPayload() {
   return {
-    playlists: store.playlists || [],
-    history: store.history || [],
-    user_comments: mobMyJournal || [],
+    playlists: store.playlists.map(p=>({...p,tracks:(p.tracks||[]).map(E.portableTrack).filter(Boolean)})),
+    history: store.history.map(E.portableTrack).filter(Boolean),
+    user_comments: mobMyJournal.map(c=>c.trackSnapshot ? {...c,trackSnapshot:E.portableTrack(c.trackSnapshot)} : c),
   };
 }
 
 function applyMergedSync(merged, label) {
   // Preserve additions made while waiting for the desktop or web service.
   merged = E.mergeSyncData(buildLocalSyncPayload(), merged);
-  store.playlists = merged.playlists || store.playlists;
-  store.history = merged.history || store.history;
+  const updated={...store,playlists:merged.playlists,history:merged.history};
+  if (!saveJSON('attune_mob_store_v1',updated)) throw Error('本机存储不足，原有歌单已保留');
+  store=updated;
+  // Don't rebuild the live queue or cancel audio when a sync completes.
+  // Only invalidate speculative results for entries whose lookup IDs changed.
+  const pending=new Map();
+  for (const p of store.playlists) for (const track of p.tracks) {
+    const key=trackKey(track);
+    pending.set(key,E.preferIdentified(pending.get(key),track));
+  }
+  const repaired=new Set();
+  queue.forEach((track,index)=>{
+    const other=pending.get(trackKey(track));
+    if (!other || index===qIdx || track.localUri) return;
+    const replacement=E.preferIdentified(track,other);
+    if (replacement!==track) {
+      queue[index]={...replacement};
+      repaired.add(track);
+    }
+  });
+  if (repaired.size) {
+    nextAddresses=nextAddresses.filter(slot=>{
+      if (!repaired.has(slot.track)) return true;
+      slot.controller.abort();
+      return false;
+    });
+    persistQueueSnapshot();
+    scheduleNextAudio();
+  }
   if (Array.isArray(merged.user_comments)) {
     mobMyJournal = merged.user_comments;
     saveMobMyJournal();
   }
-  saveStore(); syncFavUI(); updateMineHeroStats();
+  syncFavUI(); updateMineHeroStats();
   if (activeTab === 'library') renderLibrary();
   const msg = `${label}成功！已合并 ${store.playlists.length} 个歌单、${favPlaylist().tracks.length} 首收藏、${mobMyJournal.length} 条我的评论。`;
   if ($('#syncNote')) $('#syncNote').textContent = msg;
@@ -5060,7 +5530,7 @@ $('#syncForm').addEventListener('submit', async (e) => {
 });
 
 $('#mobExportJsonBtn').onclick = () => {
-  const payload = JSON.stringify({ updated_at: Date.now(), playlists: store.playlists, history: store.history, user_comments: mobMyJournal }, null, 2);
+  const payload = JSON.stringify({ updated_at: Date.now(), ...buildLocalSyncPayload() }, null, 2);
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'attune-backup.json';
@@ -5355,7 +5825,7 @@ async function bootAttuneMobile() {
   if (savedQ?.cleared && !savedQ.tracks?.length) {
     showEmptyQueue();
   } else if (savedQ && Array.isArray(savedQ.tracks) && savedQ.tracks.length > 0) {
-    queue = savedQ.tracks.map(E.mobileRecording);
+    queue = savedQ.tracks.map(restoreMobileTrack).filter(Boolean);
     const idx = Math.min(queue.length - 1, Math.max(0, Number(savedQ.idx) || 0));
     playAt(idx, launch.enabled(), launch.position(queue[idx]));
   } else {

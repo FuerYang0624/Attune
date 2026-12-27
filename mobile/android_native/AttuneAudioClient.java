@@ -232,7 +232,7 @@ final class AttuneAudioClient extends BridgeWebViewClient {
                 type = path.endsWith(".flac") ? "audio/flac" : path.endsWith(".m4a") || path.endsWith(".mp4") ?
                         "audio/mp4" : path.endsWith(".wav") ? "audio/wav" : "audio/mpeg";
             }
-            BufferedInputStream input = new BufferedInputStream(c.getInputStream());
+            BufferedInputStream input = new BufferedInputStream(AudioPrefixCache.foreground(c));
             type = readFormat(route, input, type, headers, code);
             InputStream data = new FilterInputStream(input) {
                 @Override public void close() throws IOException {

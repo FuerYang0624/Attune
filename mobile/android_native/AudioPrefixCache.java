@@ -15,7 +15,10 @@ import java.util.regex.Pattern;
 
 /** WebView-local sliding window. Never keep media on disk or send bytes across the JS bridge. */
 final class AudioPrefixCache {
-    static final int LIMIT = 3 * 1024 * 1024;
+    // Five queued prefixes share at most a quarter of the normal app heap
+    // on 128+ MiB devices. No largeHeap requirement or persistent audio files.
+    static final int LIMIT = (int)Math.min(8L * 1024 * 1024,
+            Math.max(3L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 20));
     private static final int SMALL_RANGE = 256 * 1024;
     private static final int MIN = 32 * 1024;
     // Retain a deeper queue for consecutive skips without competing with
@@ -248,6 +251,35 @@ final class AudioPrefixCache {
         }
     }
 
+    // The first track and seeks often have no warm prefix. Attach the same
+    // validated range reader to that existing response, without another GET.
+    static InputStream foreground(HttpURLConnection c) throws IOException {
+        InputStream raw = c.getInputStream();
+        long start = 0, total = AttuneAudioClient.contentLength(c), end = total - 1;
+        String encoding = c.getContentEncoding();
+        if (encoding != null && !"identity".equalsIgnoreCase(encoding)) return raw;
+        if (c.getResponseCode() == 206) {
+            Matcher range = RANGE.matcher(String.valueOf(c.getHeaderField("Content-Range")));
+            if (!range.matches()) return raw;
+            try {
+                start = Long.parseLong(range.group(1));
+                end = Long.parseLong(range.group(2));
+                if (total >= 0 && total != end - start + 1) return raw;
+                total = Long.parseLong(range.group(3));
+            } catch (NumberFormatException malformed) { return raw; }
+        }
+        if (end < start || total <= end || total <= 0 || end-start < 4096) return raw;
+        String tag = c.getHeaderField("ETag");
+        boolean strong = tag != null && tag.startsWith("\"");
+        Prefix metadata = new Prefix(new byte[0], 0, total, c.getURL().toString(), c.getContentType(),
+                strong ? "ETag" : "Last-Modified", strong ? tag : c.getHeaderField("Last-Modified"), 0, false);
+        Tail tail = new Tail(metadata, end);
+        tail.next = start;
+        tail.segmentEnd = end;
+        tail.in = raw;
+        return tail;
+    }
+
     private static final class Tail extends InputStream {
         private final Prefix prefix;
         private final long end;
@@ -255,13 +287,18 @@ final class AudioPrefixCache {
         private long next, segmentEnd;
         private HttpURLConnection connection;
         private InputStream in;
-        private boolean closed;
+        private volatile boolean closed;
+        private boolean resumed;
+        private int overlapUsed;
         Tail(Prefix prefix, long end) {
             this.prefix = prefix;
             this.end = end;
             next = prefix.size;
             overlap = new byte[prefix.validator == null ? 4096 : 0];
-            System.arraycopy(prefix.bytes, prefix.size-overlap.length, overlap, 0, overlap.length);
+            if (prefix.size >= overlap.length) {
+                System.arraycopy(prefix.bytes, prefix.size-overlap.length, overlap, 0, overlap.length);
+                overlapUsed = overlap.length;
+            }
         }
 
         private InputStream stream() throws IOException {
@@ -304,16 +341,30 @@ final class AudioPrefixCache {
         @Override public int read(byte[] b, int off, int len) throws IOException {
             if (len==0) return 0;
             if (next>end) return -1;
-            InputStream current = stream();
-            int n = current.read(b, off, (int)Math.min(len, segmentEnd-next+1));
-            if (n<=0) throw new IOException("Short media range");
+            int n;
+            while (true) {
+                InputStream current = stream();
+                try {
+                    n = current.read(b, off, (int)Math.min(len, segmentEnd-next+1));
+                    if (n <= 0) throw new IOException("Short media range");
+                    break;
+                } catch (IOException interrupted) {
+                    // Wi-Fi to cellular can invalidate an already-open TCP
+                    // connection. Reconnect once at the last delivered byte.
+                    // Refuse a new entity or an uncheckable partial overlap.
+                    if (closed || resumed || overlapUsed < overlap.length ||
+                            Thread.currentThread().isInterrupted()) throw interrupted;
+                    resumed = true;
+                    try { releaseSegment(); } catch (IOException ignored) {}
+                }
+            }
             next+=n;
-            // Retain only the bytes needed to validate the next capped range.
-            long unread = segmentEnd + 1 - next;
-            if (segmentEnd < end && unread < overlap.length) {
-                int used = overlap.length - (int)unread;
-                int copied = Math.min(n,used);
-                System.arraycopy(b,off+n-copied,overlap,used-copied,copied);
+            if (overlap.length > 0) {
+                int copied = Math.min(n,overlap.length);
+                int keep = Math.min(overlapUsed,overlap.length-copied);
+                System.arraycopy(overlap,overlapUsed-keep,overlap,0,keep);
+                System.arraycopy(b,off+n-copied,overlap,keep,copied);
+                overlapUsed = keep+copied;
             }
             if (next>segmentEnd && next<=end) releaseSegment();
             return n;

@@ -57,8 +57,8 @@ async function phoneQueue() {
     return new Promise(()=>{});
   };
   warmMobileQueue();
-  for(let i=0;i<100 && lyrics.length<2;i++) await flush();
-  check(lyrics.join(',')==='queue-1,queue-2' && !calls.length,'a stalled first lyric does not block the second or promote background reviews');
+  for(let i=0;i<100 && lyrics.length<3;i++) await flush();
+  check(lyrics.join(',')==='queue-1,queue-2,queue-3' && !calls.length,'three lyric requests run before background reviews, with no fourth lane');
   for(let i=0;i<200 && !mobileComments.peek(mobileCommentKey(queue[2]));i++) await flush();
   check(calls.join(',')==='queue-0,queue-1,queue-2','slow current provider and artwork do not delay either successor');
   stopMetadataWarmup();

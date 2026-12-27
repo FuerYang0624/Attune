@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=40000">
-<link rel="stylesheet" href="./liked-comments.css?v=40000">
+  <link rel="stylesheet" href="./review-like.css?v=40001">
+<link rel="stylesheet" href="./liked-comments.css?v=40001">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
@@ -58,6 +58,10 @@
           <button type="button" data-dsec="rec" class="active" aria-pressed="true">推荐</button>
           <button type="button" data-dsec="songs" data-sscope="songs" aria-pressed="false">歌曲</button>
           <button type="button" data-dsec="plaza" data-sscope="playlists" aria-pressed="false">歌单</button>
+          <button type="button" id="plazaSizeBtn" aria-label="切换为大封面" aria-controls="mobPublicPlazaGrid" hidden>
+            <svg class="sf grid-large" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+            <svg class="sf grid-small" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="4" stroke-linecap="round" d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1"/></svg>
+          </button>
         </nav>
         <form class="soda-search-pill" id="searchForm" autocomplete="off" role="search">
           <input id="searchInput" type="search" placeholder="歌曲或歌手" aria-label="搜索歌曲或歌手" enterkeyhint="search" autocomplete="off">
@@ -66,6 +70,7 @@
           </button>
           <button type="submit" class="search-submit" aria-label="搜索"><svg class="sf" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></button>
         </form>
+        <span id="discoverPull" role="status" hidden></span>
       </header>
       <!-- Discover Home Area (Shown when not actively viewing search results) -->
       <div id="discoverHomeArea">
@@ -169,12 +174,11 @@
     <!-- ================================================================== -->
     <main class="tab-view active" id="viewPlayer">
       <div class="soda-player-shell" id="playerSwipeStage">
-        <!-- Cover style, navigation and playback tools -->
+        <!-- Return to the last browsing view, navigation and playback tools -->
         <header class="sp-topbar">
           <div class="sp-top-left">
-            <button type="button" class="sp-top-ico" id="playerArtBtn" aria-controls="npArtBox" hidden>
-              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.3"/><circle cx="12" cy="12" r="3.3"/><path d="M5.7 11.8A6.4 6.4 0 0 1 11.8 5.7m6.5 6.5a6.4 6.4 0 0 1-6.1 6.1"/></svg>
-              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.6" cy="8.6" r="1.6"/><path d="m3.5 17 4.4-4a2 2 0 0 1 2.7 0l1.6 1.5 3.1-3.1a2 2 0 0 1 2.8 0l2.9 3"/></svg>
+            <button type="button" class="sp-top-ico" id="playerCollapseBtn" aria-label="收起播放器" title="收起播放器">
+              <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 8 8 8-8"/></svg>
             </button>
           </div>
           <nav class="listen-pages" aria-label="播放页面"></nav>
@@ -189,13 +193,8 @@
         </header>
 
         <!-- Gestures are confined to the player. Buttons and scrubbing keep their native behavior. -->
-        <div class="sp-stage-card" id="spStageCard" aria-label="左滑看歌词，再左滑看评论。上滑下一首，下滑上一首">
+        <div class="sp-stage-card" id="spStageCard" aria-label="右滑看歌词，左滑看评论。上滑下一首，下滑上一首">
           <div class="sp-cover-wrap">
-            <div id="playbackNotice" hidden>
-              <strong id="playbackReason" role="status"></strong>
-              <button type="button" id="playbackRetry">重试</button>
-              <button type="button" id="playbackSource">换源</button>
-            </div>
             <div class="sp-cover-box" id="recordDeck" data-art="vinyl">
               <div id="npArtBox" role="button" tabindex="0" aria-label="展开全屏歌词">
                 <img src="./radios/night_drive.jpg" alt="">
@@ -224,6 +223,11 @@
                 <circle cx="111" cy="9" r="5.5" fill="url(#pivot)"/><circle cx="111" cy="9" r="3.8" fill="#26272b"/>
                 <circle cx="111" cy="9" r="2.9" fill="url(#pivot)"/>
               </svg>
+            </div>
+            <div id="playbackNotice" hidden>
+              <strong id="playbackReason" role="status" aria-atomic="true"></strong>
+              <button type="button" id="playbackRetry">重试</button>
+              <button type="button" id="playbackSource">换源</button>
             </div>
           </div>
           <div class="sp-live-lyrics" id="npLiveLrc" role="button" tabindex="0" aria-label="展开全屏歌词" data-state="waiting">
@@ -447,7 +451,7 @@
   <section class="full-overlay dark-glass" id="fullCommentsOverlay" aria-label="评论" hidden>
     <div class="fo-inner">
       <header class="fc-top">
-        <button type="button" class="fo-icon-btn" id="fcCloseBtn" aria-label="返回歌词">
+        <button type="button" class="fo-icon-btn" id="fcCloseBtn" aria-label="返回播放">
           <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
         <div class="fc-head-txt">
@@ -517,7 +521,7 @@
         </button>
         <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
           <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v-.3"/></svg>
-          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.0.0</small>
+          <span>更新与关于</span><small id="prefVersion" data-ver-text>v4.0.1</small>
         </button>
       </nav>
       <section class="phone-palette" data-settings-page="appearance" aria-labelledby="phoneThemeHeading" hidden>
@@ -690,7 +694,7 @@
       <div data-settings-page="about" hidden>
         <div class="about-heading">
           <img data-app-icon src="./icon.png" alt="" width="68" height="68">
-          <strong>Attune · 知音</strong><small data-ver-text>v4.0.0</small>
+          <strong>Attune · 知音</strong><small data-ver-text>v4.0.1</small>
         </div>
         <div class="set-row update-row">
           <div>
@@ -881,6 +885,11 @@
         <button type="button" class="pmore-btn" id="pmoreSwitchSrcBtn">切换音源</button>
         <button type="button" class="pmore-btn" id="pmoreSleepBtn">睡眠定时：关闭</button>
         <button type="button" class="pmore-btn" id="pmoreCopySongBtn">复制歌名与歌手</button>
+        <button type="button" class="pmore-btn" id="playerArtBtn" aria-controls="npArtBox">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.3"/><circle cx="12" cy="12" r="3.3"/><path d="M5.7 11.8A6.4 6.4 0 0 1 11.8 5.7m6.5 6.5a6.4 6.4 0 0 1-6.1 6.1"/></svg>
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.6" cy="8.6" r="1.6"/><path d="m3.5 17 4.4-4a2 2 0 0 1 2.7 0l1.6 1.5 3.1-3.1a2 2 0 0 1 2.8 0l2.9 3"/></svg>
+          <span>切换为静态封面</span>
+        </button>
       </div>
     </div>
   </div>
@@ -1055,7 +1064,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.0.0</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v4.0.1</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1158,11 +1167,11 @@
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=40000"></script>
-  <script src="./source-icons.js?v=40000"></script>
-  <script src="./like-store.js?v=40000"></script>
-<script src="./liked-comments.js?v=40000"></script>
-<script src="./review-like.js?v=40000"></script>
+  <script src="./launch.js?v=40001"></script>
+  <script src="./source-icons.js?v=40001"></script>
+  <script src="./like-store.js?v=40001"></script>
+<script src="./liked-comments.js?v=40001"></script>
+<script src="./review-like.js?v=40001"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
   <script src="./app.js"></script>

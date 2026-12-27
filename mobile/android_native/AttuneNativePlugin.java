@@ -703,8 +703,10 @@ public class AttuneNativePlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 23) {
             try {
                 ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-                NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                android.net.Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
                 if (caps != null) {
+                    result.put("networkId", Long.toString(active.getNetworkHandle()));
                     result.put("transport", caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" :
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "移动数据" :
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "以太网" : "系统网络");
@@ -975,18 +977,34 @@ public class AttuneNativePlugin extends Plugin {
         return out;
     }
 
+    // Scope to the visible Activity. No CPU wake lock or background service.
+    @PluginMethod
+    public void setLyricsAwake(PluginCall call) {
+        final android.app.Activity activity = getActivity();
+        if (activity == null) { call.reject("Activity unavailable"); return; }
+        final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        activity.runOnUiThread(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                final int flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                if (enabled) activity.getWindow().addFlags(flag);
+                else activity.getWindow().clearFlags(flag);
+            }
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void getAppInfo(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.0.0");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.0.1");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "4.0.0");
-            ret.put("versionCode", 40000);
+            ret.put("versionName", "4.0.1");
+            ret.put("versionCode", 40001);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1008,7 +1026,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.0.0");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.0.1");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

@@ -141,6 +141,142 @@ async function recovery(){
   await tick(100);
   check(list.children.length===5,'no stale page after replacing playlist');
 }
+async function interrupted() {
+  const rawTimer=window.setTimeout;
+  const wait=ms=>new Promise(done=>rawTimer(done,ms));
+  // Exercise the real retry handlers without spending seconds on every stall.
+  const short={450:20,700:30,600:12,1900:40,2500:50};
+  window.setTimeout=(fn,ms,...args)=>rawTimer(fn,short[ms] ?? ms,...args);
+  const until=async (ready,why)=>{
+    for(let tries=0;tries<100;tries++){if(ready())return;await wait(10);}
+    throw Error(why);
+  };
+  let online=true,src='',seconds=0,paused=true;
+  const a=audioDirect;
+  Object.defineProperties(a,{
+    src:{get:()=>src,set:v=>{src=v;}},paused:{get:()=>paused},duration:{value:200},
+    currentTime:{get:()=>seconds,set:v=>{seconds=v;}},readyState:{get:()=>src?4:0},ended:{value:false}
+  });
+  Object.defineProperty(navigator,'onLine',{get:()=>online,configurable:true});
+  const net={effectiveType:'2g',saveData:true};
+  Object.defineProperty(navigator,'connection',{value:net,configurable:true});
+  a.removeAttribute=n=>{if(n==='src')src='';};
+  a.load=()=>{seconds=0;if(src)queueMicrotask(()=>a.dispatchEvent(new Event('loadedmetadata')));};
+  a.pause=()=>{paused=true;a.dispatchEvent(new Event('pause'));};
+  a.play=async()=>{paused=false;a.dispatchEvent(new Event('playing'));};
+  let mode='missing', route=1;
+  const calls=[];
+  const rows=Array.from({length:9},(_,i)=>({song_name:'R'+i,singers:'Lab',source:'qq',
+    id:'qq:'+i,qqMid:String(i),duration_sec:200}));
+  E.fetchNetEaseLyrics=async()=>({lrc:''});
+  E.fetchAllComments=async()=>({comments:[]});
+  E.prepareAlternateAddress=async(t,quality)=>({id:'other',quality,alternate:{...t},result:Promise.resolve({})});
+  Native.networkStatus=async()=>({networkId:route,transport:'Wi-Fi',vpn:route===2});
+  await checkPlaybackRoute();
+  E.resolvePlayable=async(t,opts)=>{
+    calls.push({id:t.id,opts});
+    if(mode==='handover'){
+      route++;mode='ok';
+      throw Object.assign(Error('network'),{code:'NETWORK'});
+    }
+    if(mode==='missing' || mode==='network' || mode==='one' && t.id==='qq:0')
+      throw Object.assign(Error('failure'),{code:mode==='network'?'NETWORK':'NO_MATCH'});
+    return {url:'mock:'+calls.length,recording:t,quality:'high',sourceLabel:'Test'};
+  };
+  queue=rows.slice(0,3);
+  await playAt(0);
+  await until(()=>calls.length===3 && !advanceTimer,'loop guard');
+  check(calls.map(c=>c.id).join()==='qq:0,qq:1,qq:2' && paused,'no repeat after all rows fail');
+  queue=rows;
+  calls.length=0;
+  await playAt(0);
+  await until(()=>calls.length===5 && !advanceTimer,'five-item guard');
+  check(qIdx===4 && paused,'do not sweep the entire library');
+  calls.length=0;
+  mode='network';
+  await playAt(0);
+  await until(()=>calls.length===2 && !advanceTimer,'network guard');
+  check(qIdx===1 && paused,'two consecutive network failures stop automatic advance');
+  online=false;
+  await playAt(0);
+  await wait(75);
+  check(calls.length===2 && !advanceTimer && qIdx===0,'offline keeps queue position');
+  online=true;
+  mode='one';
+  await playAt(0);
+  togglePlayPause();
+  await wait(65);
+  check(paused && qIdx===0 && !advanceTimer,'explicit pause wins');
+  await playAt(0);
+  await playAt(5);
+  await wait(65);
+  check(!paused && qIdx===5,'manual selection wins');
+  await playAt(0);
+  await until(()=>qIdx===1 && !paused,'skip unavailable song');
+  check($('#playbackNotice').hidden,'skip clears previous failure');
+  mode='handover';
+  const prev=calls.length;
+  await playAt(3);
+  check(calls.length===prev+2 && !paused && qIdx===3,'VPN changed while resolving: retry same track once');
+  net.saveData=false;
+  queue=[rows[3]];
+  await playAt(0);
+  await until(()=>standby?.ticket,'preparing backup even under a misleading WebView RTT');
+  let before=calls.length;
+  seconds=40;
+  a.dispatchEvent(new Event('stalled'));
+  seconds=41;
+  await wait(90);
+  check(calls.length===before,'a moving clock never triggers recovery');
+  selectedSource={...curTrack()};
+  const manual=selectedSource;
+  a.dispatchEvent(new Event('waiting'));
+  await until(()=>calls.length>before && !mediaOperation,'resume stalled recording');
+  check(!paused && seconds===41 && calls.at(-1).opts.ticket?.id==='other' &&
+    calls.at(-1).opts.excludeIds.includes(manual.id),'use standby to resume manual recording at current position');
+  before=calls.length;
+  route++;
+  await checkPlaybackRoute();
+  seconds=43;
+  a.dispatchEvent(new Event('waiting'));
+  await until(()=>calls.length>before && !mediaOperation,'new route gets its own recovery opportunity');
+  check(!paused && seconds===43 && qIdx===0,'second route preserves position');
+  seconds=53;
+  a.dispatchEvent(new Event('timeupdate'));
+  check(!recoveredOnce,'actual progress clears one-shot recovery guard');
+  before=calls.length;
+  Object.defineProperty(a,'error',{configurable:true,value:{code:2}});
+  a.pause(); // Android can queue this event immediately before an error.
+  a.dispatchEvent(new Event('error'));
+  delete a.error;
+  await until(()=>calls.length>before && !mediaOperation,'recover after decoder pause + error');
+  check(!paused && seconds===53,'keep progress after transport error');
+  before=calls.length;
+  a.dispatchEvent(new Event('waiting'));
+  togglePlayPause();
+  await wait(90);
+  check(paused && calls.length===before && !stallTimer,'no unexpected playback after pause');
+  let hidden=true;
+  Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true});
+  online=false;
+  await playAt(0,true,49);
+  online=true;
+  window.dispatchEvent(new Event('online'));
+  await until(()=>!paused && seconds===49,'native lock-screen reconnect keeps position');
+  const routeMethod=Native.openAudioRoute;
+  Native.openAudioRoute=null;
+  online=false;
+  await playAt(0,true,52);
+  online=true;
+  window.dispatchEvent(new Event('online'));
+  await until(()=>reconnectSong?.foreground,'visibility-limited browser defers resume');
+  check(paused && retryPosition===52,'hidden browser retains the pending intent');
+  hidden=false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await until(()=>!paused && seconds===52,'browser resumes only in foreground');
+  Native.openAudioRoute=routeMethod;
+}
+
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking']});
   try {
@@ -150,6 +286,9 @@ async function recovery(){
     await page.addInitScript(bridge);
     await page.reload();
     await page.evaluate(recovery);
+    await page.reload();
+    await page.evaluate(interrupted);
+    console.log('PASS unavailable-song skips, outage guard, pause, route changes, standby and decoder stalls');
     console.log('PASS imported recordings, failure reasons, quiet launch, concurrent warmup, reconnect and 500-row list');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

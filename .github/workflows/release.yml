@@ -291,22 +291,10 @@ jobs:
       - name: Build Standalone iOS Unsigned IPA via Capacitor + Xcode
         working-directory: mobile
         run: |
-          npm install
+          npm ci
           npx cap add ios
           npx cap sync ios
-          python3 - <<'PY'
-          import plistlib, pathlib, shutil
-          p = pathlib.Path("ios/App/App/Info.plist")
-          data = plistlib.loads(p.read_bytes())
-          data["NSAppTransportSecurity"] = {"NSAllowsArbitraryLoads": True}
-          data["UIBackgroundModes"] = ["audio"]
-          data["CFBundleDisplayName"] = "Attune"
-          p.write_bytes(plistlib.dumps(data))
-          # Replace iOS app icon with Attune icon
-          icon = pathlib.Path("www/icon.png")
-          for ic in pathlib.Path("ios/App/App/Assets.xcassets/AppIcon.appiconset").glob("*.png"):
-              shutil.copy(icon, ic)
-          PY
+          python3 prepare_ios.py
           if [ -d "ios/App/App.xcworkspace" ]; then
             xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
               -sdk iphoneos -derivedDataPath ios/build \

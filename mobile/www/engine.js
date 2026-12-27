@@ -13,6 +13,19 @@
   const UA_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
   // ---------------- Native CapacitorHttp / fetch unified helper ----------------
+  // QQ's legacy playlist servers default to GB2312 even for JSON. Capacitor
+  // decodes "text" as UTF-8 on both platforms, irreversibly dropping bytes.
+  // Request bytes only for these endpoints. application/json may already be
+  // parsed by Capacitor, while arraybuffer on Android/iOS arrives as Base64.
+  function playlistText(data) {
+    if (typeof data === 'string') {
+      if (/^\s*[\[{]/.test(data)) return data;
+      const binary = atob(data);
+      data = Uint8Array.from(binary, c => c.charCodeAt(0));
+    }
+    try { return new TextDecoder('utf-8', {fatal:true}).decode(data); }
+    catch { return new TextDecoder('gb18030', {fatal:true}).decode(data); }
+  }
   async function httpRequest(url, opts = {}) {
     if (opts.signal?.aborted) throw new DOMException('已取消','AbortError');
     const method = (opts.method || 'GET').toUpperCase();
@@ -26,20 +39,22 @@
         data: opts.body,
         connectTimeout: opts.timeout || 10000,
         readTimeout: opts.timeout || 14000,
-        responseType: opts.responseType || 'text',
+        responseType: opts.qqPlaza ? 'arraybuffer' : opts.responseType || 'text',
         ...(opts.publicLookup ? {disableRedirects:true,webFetchExtra:{credentials:'omit'}} : {}),
       });
       // Socket timeouts don't always cover DNS, redirects and bridge queues.
       // Give idempotent lookups an end-to-end bound, never replay a write.
       const res = method === 'GET' && opts.timeout ? await withBudget(task, opts.timeout, null) : await task;
       if (!res) throw new Error('timeout');
+      const bytes = opts.qqPlaza && res.status===200 && (typeof res.data==='string' ||
+        res.data instanceof ArrayBuffer || ArrayBuffer.isView(res.data));
       return {
         ok: res.status >= 200 && res.status < 300,
         status: res.status,
         url: res.url || url,
         headers: res.headers || {},
-        text: typeof res.data === 'string' ? res.data : JSON.stringify(res.data),
-        json: typeof res.data === 'object' && res.data !== null ? res.data : null,
+        text: bytes ? playlistText(res.data) : typeof res.data === 'string' ? res.data : JSON.stringify(res.data),
+        json: !bytes && typeof res.data === 'object' && res.data !== null ? res.data : null,
       };
     }
     const ctrl = new AbortController();
@@ -49,7 +64,7 @@
     try {
       const r = await fetch(url, { method, headers, body: opts.body, signal: ctrl.signal,
         ...(opts.publicLookup ? {credentials:'omit',redirect:'error'} : {redirect:'follow'}) });
-      const text = await r.text();
+      const text = opts.qqPlaza && r.ok ? playlistText(await r.arrayBuffer()) : await r.text();
       return { ok: r.ok, status: r.status, url: r.url || url, headers: {}, text, json: null };
     } finally {
       clearTimeout(tid);
@@ -1208,21 +1223,20 @@
     }
     async function qq() {
       const base = 'https://c.y.qq.com/';
-      const referer = 'https://y.qq.com/';
-      let rows;
-      if (!keyword) {
-        const tagUrl = base + 'splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&format=json&platform=yqq.json'
-          + '&categoryId=' + qqCat + '&sortId=5&sin=' + offset + '&ein=' + (offset + limit - 1);
-        const d = await get(tagUrl, referer).catch(() => null);
-        rows = d?.data?.list;
-      }
-      if (!rows?.length) {
-        const url = base + 'soso/fcgi-bin/client_music_search_songlist?remoteplace=txt.yqq.playlist&format=json'
-          + '&searchid=1&flag_qc=0&page_no=' + (pg - 1) + '&num_per_page=' + limit
-          + '&query=' + (encoded || encodeURIComponent('华语精选'));
-        rows = (await get(url, referer))?.data?.list;
-      }
-      return (rows || []).filter(p => p?.dissid).map(p => card('qq', p.dissid, p.dissname,
+      const read = async path => {
+        const d = await httpJson(base + path + '&inCharset=utf8&outCharset=utf-8', {
+          qqPlaza:true, headers:{Referer:'https://y.qq.com/'}, timeout:3800,
+        });
+        return requireRows(d?.data?.list).filter(p => p?.dissid && plain(p.dissname) &&
+          !/\uFFFD/.test([p.dissname,p.creator?.name].join('')));
+      };
+      const tags = () => read('splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&format=json&platform=yqq.json'
+        + '&categoryId=' + qqCat + '&sortId=5&sin=' + offset + '&ein=' + (offset + limit - 1));
+      const search = () => read('soso/fcgi-bin/client_music_search_songlist?remoteplace=txt.yqq.playlist&format=json'
+        + '&searchid=1&flag_qc=0&page_no=' + (pg - 1) + '&num_per_page=' + limit
+        + '&query=' + (encoded || encodeURIComponent('华语精选')));
+      const rows = keyword ? await search() : await firstBatch(tags,search,400);
+      return rows.map(p => card('qq', p.dissid, p.dissname,
         p.imgurl || p.logo || p.picurl, p.song_count, p.creator?.name));
     }
     async function kugou() {
@@ -1433,27 +1447,41 @@
     return { name: cleanHtml(pl.name), cover: String(pl.coverImgUrl || '').replace(/^http:/, 'https:'), tracks };
   }
 
+  function qqListId(url) {
+    // Do not accidentally use a share author's uid, songid or tracking id.
+    const id = value => value.match(/\/(?:playlist|songlist|taoge)\/(\d{6,14})(?!\d)/i)?.[1] ||
+      value.match(/[?&#](?:disstid|dissid|playlistid|id)=(\d{6,14})(?!\d)/i)?.[1];
+    const plain = id(url);
+    if (plain) return plain;
+    try { return id(decodeURIComponent(url)); } catch { return ''; }
+  }
+
   async function fetchQQPlaylist(disstid) {
     // Official QQ musicu.fcg uniform_get_Dissinfo with FULL 30-step dynamic pagination (imports 300–500+ tracks completely!)
     const fetchPage = async (begin, num = 60, withMeta = false) => {
-      const res = await httpRequest('https://u.y.qq.com/cgi-bin/musicu.fcg', {
-        method: 'POST', ua: UA_DESKTOP,
-        headers: { Referer: 'https://y.qq.com/', 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          req_0: {
-            module: 'music.srfDissInfo.aiDissInfo', method: 'uniform_get_Dissinfo',
-            param: {
-              disstid: Number(disstid),
-              userinfo: withMeta ? 1 : 0, tag: withMeta ? 1 : 0, orderlist: 1,
-              song_begin: begin, song_num: num, onlysonglist: withMeta ? 0 : 1, ctx: 1,
-            },
+      const endpoint = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
+      const body = JSON.stringify({
+        req_0: {
+          module: 'music.srfDissInfo.aiDissInfo', method: 'uniform_get_Dissinfo',
+          param: {
+            disstid: Number(disstid),
+            userinfo: withMeta ? 1 : 0, tag: withMeta ? 1 : 0, orderlist: 1,
+            song_begin: begin, song_num: num, onlysonglist: withMeta ? 0 : 1, ctx: 1,
           },
-        }),
-        timeout: 11000,
+        },
       });
-      if (!res.ok) return {};
-      const d = JSON.parse(res.text);
-      return (d && d.req_0 && d.req_0.data) || {};
+      // This method only reads public metadata. Some mobile networks reject
+      // JSON POSTs. Both forms use the same provider, playlist ID and offset.
+      const read = async post => {
+        const d = await withBudget(httpJson(post ? endpoint : endpoint+'?format=json&data='+encodeURIComponent(body), {
+          ua: UA_DESKTOP, timeout:5500, headers:{Referer:'https://y.qq.com/',
+            ...(post ? {'Content-Type':'application/json'} : {})},
+          ...(post ? {method:'POST',body} : {}),
+        }),5500,null);
+        const data = d?.req_0?.data;
+        return data?.songlist?.length ? [data] : [];
+      };
+      return (await firstBatch(()=>read(false),()=>read(true),900))[0] || {};
     };
 
     try {
@@ -1543,9 +1571,9 @@
     // Check if a shortlink redirected into NetEase / QQ / Kuwo!
     const neM = finalUrl.match(/music\.163\.com.*?(?:playlist\?.*?id=|playlist\/)(\d+)/i);
     if (neM) return fetchNetEasePlaylist(neM[1], 120);
-    const qqM = finalUrl.match(/(?:y\.qq\.com|qq\.com).*?(?:playlist\/|id=|disstid=)(\d{6,})/i)
-      || html.match(/disstid["']?\s*[:=]\s*["']?(\d{6,})/i);
-    if (qqM) return fetchQQPlaylist(qqM[1]);
+    const qqM = (/qq\.com/i.test(finalUrl) && qqListId(finalUrl)) ||
+      html.match(/(?:disstid|dissid)["']?\s*[:=]\s*["']?(\d{6,14})/i)?.[1];
+    if (qqM) return fetchQQPlaylist(qqM);
     const kwM = finalUrl.match(/kuwo\.cn.*?(?:playlist_detail\/|pid=)(\d+)/i);
     if (kwM) return fetchKuwoPlaylist(kwM[1]);
 
@@ -1730,8 +1758,8 @@
     }
     // 2. Direct QQ Music URL
     if (/qq\.com/i.test(url)) {
-      const m = url.match(/playlist\/(\d+)/) || url.match(/(?:id|disstid)=(\d{6,})/);
-      if (m) return fetchQQPlaylist(m[1]);
+      const id = qqListId(url);
+      if (id) return fetchQQPlaylist(id);
       return fetchWebPagePlaylist(url, 'QQ音乐');
     }
     // 3. Direct Kuwo URL
@@ -2132,24 +2160,35 @@
     ['KuwoMusicClient', ['kuwo','酷我']],
     ['MiguMusicClient', ['migu','咪咕']],
   ]);
+  const nativeSources = new Map([...desktopSources.values()].map(pair=>[pair[0],pair]));
+  const placeholderId = /^(?:null|none|undefined|unknown|nan|false|-1)$/i;
   function mobileRecording(track) {
     if (!track || track.localUri) return track;
-    const [prefix, suffix] = String(track.track_id || track.id || '').split(/:(.*)/s);
-    const client = track.source_id || prefix;
-    const pair = desktopSources.get(client);
+    // Old queue backups may only retain a namespaced track_id or id. Never
+    // treat a plain row index, title or an identifier from another source as one.
+    const ids = [track.track_id,track.id].filter(Boolean).map(id=>String(id).split(/:(.*)/s));
+    const client = [track.source_id,track.source,...ids.map(([key])=>key)].find(key=>desktopSources.has(key));
+    const existing = channelKey(track.source);
+    const pair = desktopSources.get(client) || nativeSources.get(existing) ||
+      ids.map(([key])=>nativeSources.get(channelKey(key))).find(Boolean);
     if (!pair) return track;
     const [source, sourceLabel] = pair;
-    const existing = channelKey(track.source);
     if (mainChannels.includes(existing) && (existing!==source || streamIdentity(track,existing))) return track;
-    const id = String(track.identifier || (prefix === client && suffix) || '').trim();
+    const explicit = String(track.identifier || '').trim();
+    const suffix = ids.find(([key,value])=>value && (key===client || channelKey(key)===source))?.[1];
+    const id = explicit && client && !placeholderId.test(explicit) ? explicit : String(suffix || '').trim();
+    if (!id || placeholderId.test(id) || /^0+$/.test(id)) return track;
     const numeric = /^\d{1,20}$/;
     const hash = /^[a-f0-9]{32}$/i;
     const row = {...track,source,sourceLabel};
     if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
-      if (numeric.test(id)) row.qqSongId=id;
+      // Some earlier QQ and Kuwo imports used the list position in id
+      // when the provider omitted its actual ID. Never promote those.
+      if (!client && numeric.test(id)) return track;
+      if (numeric.test(id)) { row.qqSongId=id; delete row.qqMid; }
       else row.qqMid=id;
     } else if (source==='netease_direct' && numeric.test(id)) row.neteaseId=id;
-    else if (source==='kuwo' && /^(?:MUSIC_)?\d{1,20}$/.test(id)) row.rid=id.replace(/^MUSIC_/,'');
+    else if (source==='kuwo' && track.source!=='kuwo_import' && /^(?:MUSIC_)?\d{1,20}$/.test(id)) row.rid=id.replace(/^MUSIC_/,'');
     else if (source==='kugou' && hash.test(id)) {
       row.kugouHash=id;
       const variants=track.kugou_variants;
@@ -2157,12 +2196,54 @@
         if (hash.test(variants.HQFileHash)) row.kugou320Hash=variants.HQFileHash;
         if (hash.test(variants.SQFileHash)) row.kugouSqHash=variants.SQFileHash;
       }
-    } else if (source==='migu' && numeric.test(id) && track.miguCopyrightId) row.miguContentId=id;
+    } else if (source==='migu' && client && numeric.test(id) && track.miguCopyrightId) row.miguContentId=id;
     else return track;
     return row;
   }
 
   // ---------------- 3-Way Cross-Device Sync + LAN Auto-Discovery & Continuity Handoff ----------------
+  // Only stable catalogue metadata travels between devices. A content URI,
+  // session token or "preview" result belongs to the device/request that
+  // obtained it. It must never disable a new lookup or become a playable URL.
+  const portableFields = ('id track_id source source_id sourceLabel source_label identifier ' +
+    'song_name singers album duration duration_sec ext file_size bitrate has_lyric lossless ' +
+    'neteaseId qqMid qqSongId kugouHash kugou320Hash kugouSqHash rid miguContentId miguCopyrightId played_at').split(' ');
+  function portableTrack(row) {
+    if (!row || typeof row !== 'object') return null;
+    const title=String(row.song_name||row.title||'').trim();
+    if (!title) return null;
+    const singers=String(row.singers||row.artist||'').trim() || '未知艺人';
+    const copy={};
+    for (const key of portableFields) {
+      const value=row[key];
+      if (['string','number','boolean'].includes(typeof value)) copy[key]=value;
+    }
+    for (const key of ['id','track_id','identifier']) {
+      if (/^(?:https?:|file:|content:|\/|[a-z]:[\\/])/i.test(copy[key])) delete copy[key];
+    }
+    const fallback=title.toLowerCase()+'::'+singers.split(/[/,]/)[0].trim().toLowerCase();
+    const cover=String(row.cover_url||row.cover||'');
+    const track={...copy,id:copy.id||copy.track_id||fallback,track_id:copy.track_id||copy.id||fallback,
+      song_name:title,singers,cover_url:/^https?:\/\//i.test(cover) ? cover : ''};
+    if (row.kugou_variants) {
+      track.kugou_variants={};
+      for (const key of ['FileHash','HQFileHash','SQFileHash']) {
+        const hash=row.kugou_variants[key];
+        if (/^[a-f0-9]{32}$/i.test(hash)) track.kugou_variants[key]=hash;
+      }
+    }
+    return mobileRecording(track);
+  }
+
+  // Keep the first entry's place in the playlist. A title-only record from
+  // a legacy backup should not hide a later copy with a working platform ID.
+  function preferIdentified(first, other) {
+    if (!first) return other;
+    const identified = t => mainChannels.some(key => streamIdentity(t,key));
+    if (identified(first) || !identified(other) || !sameRecording(first,other)) return first;
+    return {...other,cover_url:other.cover_url || first.cover_url};
+  }
+
   function normalizeJournalEntry(c) {
     if (!c || typeof c !== 'object' || !String(c.content || '').trim()) return null;
     const song = String(c.song_name || c.title || '').trim();
@@ -2173,6 +2254,7 @@
     const lSum = String(c.listenSummary || c.listen_summary || c.listen_started_str || tStr);
     return {
       ...c,
+      ...(c.trackSnapshot ? {trackSnapshot:portableTrack(c.trackSnapshot)} : {}),
       id: String(c.id || `mine:${ts}`),
       song_name: song,
       singers,
@@ -2200,14 +2282,10 @@
       return n>1e10 ? Math.floor(n/1000) : n;
     };
     const normalize = t => {
-      const title=String(t?.song_name||t?.title||'').trim();
-      if (!title) return null;
-      const singers=String(t.singers||t.artist||'').trim() || '未知艺人';
-      const key=title.toLowerCase()+'::'+singers.split(/[/,]/)[0].trim().toLowerCase();
-      const track={...t,id:t.id||t.track_id||key,track_id:t.track_id||t.id||key,
-        song_name:title,singers,cover_url:t.cover_url||t.cover||''};
-      for (const k of ['headers','cookies','download_url','_alts','lyric']) delete track[k];
-      return {key,track:mobileRecording(track)};
+      const track=portableTrack(t);
+      if (!track) return null;
+      const key=track.song_name.toLowerCase()+'::'+track.singers.split(/[/,]/)[0].trim().toLowerCase();
+      return {key,track};
     };
     const comments = new Map();
     for (const payload of [local,remote]) {
@@ -2220,22 +2298,25 @@
         const id=system?'favorites':String(p.id);
         if (!playlists.has(id)) {
           playlists.set(id,{...p,id,system,name:system?'我喜欢的音乐':p.name||'未命名歌单',tracks:[]});
-          tracks.set(id,new Set());
+          tracks.set(id,new Map());
         }
+        if (p.tracks != null && !Array.isArray(p.tracks)) throw Error('歌单格式异常，已停止写入');
+        const entries=playlists.get(id).tracks, positions=tracks.get(id);
         for (const row of p.tracks||[]) {
           const item=normalize(row);
-          if (item && !tracks.get(id).has(item.key)) {
-            tracks.get(id).add(item.key);
-            playlists.get(id).tracks.push(item.track);
-          }
+          if (!item) continue;
+          if (!positions.has(item.key)) positions.set(item.key,entries.length);
+          const pos=positions.get(item.key);
+          entries[pos]=preferIdentified(entries[pos],item.track);
         }
       }
       for (const row of payload.history||[]) {
         const item=normalize(row);
         if (!item) continue;
         const played_at=time(row.played_at);
-        if (!recent.has(item.key) || recent.get(item.key).played_at<played_at)
-          recent.set(item.key,{...item.track,played_at});
+        const old=recent.get(item.key);
+        const chosen=old && old.played_at<played_at ? preferIdentified(item.track,old) : preferIdentified(old,item.track);
+        recent.set(item.key,{...chosen,played_at:Math.max(old?.played_at||0,played_at)});
       }
       for (const raw of payload.user_comments||[]) {
         const entry=normalizeJournalEntry(raw);
@@ -2406,7 +2487,9 @@
     if (!res || !res.ok || !res.desktop_now_playing || !res.desktop_now_playing.track) {
       throw new Error('电脑端当前没有正在播放的歌曲');
     }
-    return { baseUrl: base, handoff: res.desktop_now_playing };
+    const track=portableTrack(res.desktop_now_playing.track);
+    if (!track) throw Error('电脑端没有提供歌曲信息');
+    return { baseUrl: base, handoff: {...res.desktop_now_playing,track} };
   }
 
   async function handoffPushToDesktop({ lanUrl, track, positionSec = 0 }) {
@@ -2414,7 +2497,7 @@
     const res = await lanJsonRequest(`${base}/api/sync/handoff`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'mobile', track, position_sec: positionSec, playing: true }),
+      body: JSON.stringify({ from: 'mobile', track:portableTrack(track), position_sec: positionSec, playing: true }),
       timeout: 6000,
     });
     if (!res || !res.ok) throw new Error('推送到电脑播放失败');
@@ -2585,14 +2668,16 @@
     return rankAlternatives(track, signal, hits, q);
   }
 
-  async function rankAlternatives(track, signal, hits, q) {
-    if (signal?.aborted) return [];
+  // Both manual and automatic changes draw from the same candidate set.
+  // The automatic path additionally verifies the recording before any lookup.
+  const SOURCE_CHOICES = 12;
+  function rankedCandidates(track, hits) {
     const raw = [];
-    if (track.qqMid) raw.push({ ...track, id: `qq:${track.qqMid}`, source: 'qq', sourceLabel: 'QQ音乐' });
-    if (track.neteaseId) raw.push({ ...track, id: `netease:${track.neteaseId}`, source: 'netease_direct', sourceLabel: '网易云' });
-    if (track.kugouHash) raw.push({ ...track, id: `kugou:${track.kugouHash}`, source: 'kugou', sourceLabel: '酷狗' });
-    if (track.rid) raw.push({ ...track, id: `kuwo:${track.rid}`, source: 'kuwo', sourceLabel: '酷我' });
-    raw.push(...hits.flatMap(h => h._alts || [h]));
+    for (const [source,sourceLabel] of nativeSources.values()) {
+      const id = streamIdentity(track,source);
+      if (id) raw.push({...track,id,source,sourceLabel});
+    }
+    raw.push(...(track._alts || []).map(mobileRecording), ...hits.flatMap(h => h._alts || [h]));
     const scored = [];
     const seen = new Set();
     for (const h of raw) {
@@ -2607,6 +2692,12 @@
       const { _resolvedSource, _alts, ...candidate } = h;
       scored.push({ ...candidate, versionTag: vTag, _sc: sc });
     }
+    return scored.sort((a,b)=>b._sc-a._sc);
+  }
+
+  async function rankAlternatives(track, signal, hits, q) {
+    if (signal?.aborted) return [];
+    const scored = rankedCandidates(track,hits);
     if (!scored.length && q) {
       const mgHits = await withBudget(searchMiguDirect(q, 3).catch(() => []), 3200, []);
       for (const h of mgHits) {
@@ -2615,7 +2706,7 @@
       }
     }
     scored.sort((a, b) => b._sc - a._sc);
-    return scored.slice(0, 12).map(({ _sc, ...rest }) => rest);
+    return scored.slice(0, SOURCE_CHOICES).map(({ _sc, ...rest }) => rest);
   }
 
   function withBudget(task, ms, fallback) {
@@ -2628,7 +2719,7 @@
   // silently resolve to a different service bundled in the merged row.
   const channels = {
     netease_direct: { field: 'neteaseId', read: (t,q,s,opts,link) => resolveNetEaseStream(t.neteaseId,q,s,opts.excludeUrls,t.duration_sec,link) },
-    qq: { field: 'qqMid', read: (t,q,s,opts,link) => resolveQQStream(t.qqMid,q,s,t.duration_sec,link,t.qqSongId) },
+    qq: { field: 'qqMid', read: (t,q,s,opts,link) => resolveQQStream(placeholderId.test(t.qqMid) ? '' : t.qqMid,q,s,t.duration_sec,link,t.qqSongId) },
     kugou: { field: 'kugouHash', read: (t,q,s,opts,link) => resolveKugouStream(t,q,s,link) },
     kuwo: { field: 'rid', read: (t,q,s,opts,link) => resolveKuwoStream(t.rid,opts.preferMp3,q,s,link) },
     migu: { field: 'miguContentId', read: (t,q,s,opts,link) => resolveMiguStream(t,q,s,link) },
@@ -2655,10 +2746,24 @@
     return ticket;
   }
   function sameRecording(track, other) {
+    if (!track || !other || other.is_preview || /试听|彩铃|铃声|片段|高潮版/.test(other.song_name)) return false;
+    const title = value => normClean(cleanHtml(value).normalize('NFKC')
+      .replace(/\s+(?:feat\.?|ft\.)\s+.*$/i,'')
+      .replace(/\s*[-–—·]?\s*(?:原版|正式版|录音室版|单曲版|studio version)$/i,''));
+    const name = title(track.song_name);
+    if (!name || name !== title(other.song_name) || versionTagOf(other) !== versionTagOf(track)) return false;
+    // Multiple different edits fall under the broad “改编/DJ” label. Never
+    // exchange e.g. a vocal and an instrumental or switch languages.
+    for (const re of [/伴奏|instrumental|karaoke/i,/remix|混音/i,/翻唱|cover/i,/acoustic|不插电/i,
+                      /粤语版|广东话版/i,/国语版|普通话版/i,/加速|sped up/i,/降调|慢速|slowed/i]) {
+      if (re.test(track.song_name) !== re.test(other.song_name)) return false;
+    }
+    const artists = text => cleanHtml(text).normalize('NFKC').split(/[\/,&、;]|\b(?:feat|ft)\.?\s+/i)
+      .map(normClean).filter(Boolean).map(s=>_ALIAS_LOOKUP.get(s) ?? s);
+    const lead = artists(track.singers)[0];
+    if (lead != null && lead !== '未知艺人' && !artists(other.singers).includes(lead)) return false;
     const a = trackSeconds(track), b = trackSeconds(other);
-    return !other.is_preview && normClean(other.song_name) === normClean(track.song_name) &&
-      artistsCompatible(other.singers,track.singers) && versionTagOf(other) === versionTagOf(track) &&
-      (!a || !b || Math.abs(a-b)<=10);
+    return !a || !b || Math.abs(a-b)<=Math.min(12,Math.max(4,a*.07));
   }
 
   // A shared playlist may contain only a title and artist. If the first ID
@@ -2669,7 +2774,8 @@
         track.singers==='未知艺人' || track.localUri || track.is_preview) return null;
     const select = rows => rows.filter(t=>sameRecording(track,t) &&
       streamIdentity(t,t.source) && streamIdentity(t,t.source)!==previous?.id);
-    let candidate = select(track._alts || [])[0];
+    track = mobileRecording(track);
+    let candidate = select((track._alts || []).map(mobileRecording))[0];
     if (!candidate) {
       const other = mainChannels.find(k=>streamIdentity(track,k) && k!==previous?.key);
       if (other) candidate = {...track,source:other};
@@ -2697,9 +2803,11 @@
     if (!Object.prototype.hasOwnProperty.call(channels, key)) return '';
     // Some shared QQ playlists store only a numeric song ID. Do not send
     // that value as a mid or invent a new recording from its list position.
-    if (key==='qq' && !t.qqMid && /^\d+$/.test(t.qqSongId)) return 'qq:id:'+t.qqSongId;
-    const id = t[channels[key].field];
-    return id ? key + ':' + id : '';
+    const id = String(t[channels[key].field] || '').trim();
+    if (key==='qq' && (!id || placeholderId.test(id)) && /^\d+$/.test(t.qqSongId) &&
+        !placeholderId.test(t.qqSongId)) return 'qq:id:'+t.qqSongId;
+    if (key==='migu' && !t.miguCopyrightId) return '';
+    return id && !placeholderId.test(id) && !/[\s:/?#]/.test(id) ? key + ':' + id : '';
   }
 
   // Imported lists can carry only "mm:ss", or no duration at all. Don't
@@ -2884,7 +2992,7 @@
         runNext();
         if (candidates.length > 1) {
           workers++;
-          const timer = setTimeout(runNext, 145);
+          const timer = setTimeout(runNext, 75);
           group.signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
         }
         group.signal.addEventListener('abort', () => resolve(null), {once:true});
@@ -2900,7 +3008,7 @@
       const primary = prepared ? ticket.key : channelKey(track.source);
       const keys = exact ? [channelKey(track.source)] : main.includes(primary)
         ? [primary,...main.filter(key=>key!==primary)] : main;
-      const known = exact ? [track] : [track, ...(track._alts || [])];
+      const known = exact ? [track] : [track, ...(track._alts || []).map(mobileRecording)];
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
       // Consume matches as each catalogue answers. A slow first match must
@@ -2908,8 +3016,9 @@
       // Reserve known ids up front, including the staggered second worker.
       const alternatives = () => new Promise(resolve => {
         if (!track.song_name || job.signal.aborted || !remaining()) return resolve(null);
-        const pending = [], queued = new Set();
-        let active = 0, complete = false, closed = false;
+        const pending = [], queued = new Set(), active = new Set();
+        const perProvider = new Map();
+        let complete = false, closed = false;
         const finish = result => {
           if (closed) return;
           closed = true;
@@ -2917,23 +3026,36 @@
         };
         job.signal.addEventListener('abort', () => finish(null), {once:true});
         function pump() {
-          while (!closed && pending.length && active < 2 && remaining()) {
-            const item = pending.shift();
-            active++;
-            tryTracks([item],[channelKey(item.source)]).then(stream => {
+          while (!closed && pending.length && active.size < 3 && remaining()) {
+            // A stalled platform may return multiple IDs for a single song.
+            // Leave a slot free so the next platform can start immediately.
+            const index = pending.findIndex(r=>!active.has(channelKey(r.source)));
+            if (index<0) break;
+            const [item] = pending.splice(index,1);
+            const key = channelKey(item.source);
+            active.add(key);
+            tryTracks([item],[key]).then(async stream => {
+              // Imported lists often have no IDs. Kuwo can answer before
+              // the selected platform even returns its catalogue. Give
+              // those other in-flight matches a brief chance to win.
+              if (stream && key==='kuwo' && !exact && !opts.download && primary!=='kuwo' && !closed)
+                await new Promise(done=>setTimeout(done, Math.min(160,remaining())));
               if (stream) finish(stream);
-            }).catch(()=>{}).finally(() => { active--; pump(); });
+            }).catch(()=>{}).finally(() => { active.delete(key); pump(); });
           }
-          if (!active && complete) finish(null);
+          if (!active.size && complete) finish(null);
         }
         function enqueue(rows) {
           if (closed || job.signal.aborted) return;
-          const newRows=rows.flatMap(r=>r._alts || [r]).filter(r=>sameRecording(track,r));
-          newRows.sort((a,b)=>studioVersionScore(b,track.song_name,track.singers,expected) -
-                              studioVersionScore(a,track.song_name,track.singers,expected));
+          const newRows=rankedCandidates(track,rows).filter(r=>sameRecording(track,r));
           for (const r of newRows) {
-            const id=streamIdentity(r,r.source);
-            if (!id || reserved.has(id) || queued.has(id) || queued.size>=6) continue;
+            // Retain later IDs even while the first one is pending. A small
+            // queue used to lose playable choices visible in the source menu.
+            // pump() still caps concurrency independently of this backlog.
+            const key=channelKey(r.source), id=streamIdentity(r,key);
+            const count=perProvider.get(key) || 0;
+            if (!id || reserved.has(id) || queued.has(id) || count>=SOURCE_CHOICES) continue;
+            perProvider.set(key,count+1);
             queued.add(id);
             pending.push(r);
           }
@@ -2956,7 +3078,7 @@
       } else {
         // A single unreachable provider is common on a cold cellular route.
         // Start catalogue matching before that provider's socket timeout.
-        const first = await withBudget(preferred, prepared && ticket.prefixId ? 260 : 160, undefined);
+        const first = await withBudget(preferred, prepared && ticket.prefixId ? 160 : 95, undefined);
         if (first) selected = first;
         else if (!job.signal.aborted && remaining() && (!fallback || opts.matchTier || wantsLossless)) {
           const secondary = alternatives();
@@ -3032,7 +3154,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.0.0') {
+  async function checkAppUpdate(currentVersion = '4.0.1') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -3157,7 +3279,8 @@
   }
 
   const exportedEngine = {
-    mobileRecording,
+    mobileRecording, portableTrack, preferIdentified,
+    sameRecording,
     checkConnectivity,
     neteaseCoverBatch,
     NETEASE_CHARTS,

@@ -75,7 +75,8 @@ async function verify(mobile) {
   check(sorted(requests)===sorted(targets), 'selected queue metadata only');
   check(requests.slice(0,2).join()==='L4,L5','both queued lyrics precede artwork and background reviews');
   check(requests.filter(s=>s.startsWith('C')).slice(0,2).join() === (mobile?'C3,C4':'C4,C5'),'comment priority');
-  check(peak<=2,'short metadata requests overlap at most one artwork fetch');
+  check(mobile ? peak===3 && requests.slice(0,3).join()==='L4,L5,L6' : peak<=2,
+    'mobile overlaps three lyrics, desktop keeps two metadata lanes');
   check(!playback && sorted(streams)===(mobile?'':'4'), 'no autoplay/download or extra stream lookups');
   const warmed=tracks[4];
   await Promise.all([lyrics(warmed),comments(warmed)]);
