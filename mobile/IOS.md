@@ -1,10 +1,25 @@
 # 知音 · iPhone 和 iPad
 
-支持 iOS / iPadOS 15.4 及以上。完整应用装好就能独立使用。GitHub 上的 IPA 未签名，直接点文件无法安装。
+**[打开知音完整版安装入口](https://fueryang0624.github.io/Attune/ios/)**　·　iOS / iPadOS 15.4 及以上
 
-## 用免费 Apple 账号安装
+**已装 SideStore**　在 iPhone 或 iPad 上用 Safari 打开上面的链接，点「用 SideStore 安装」，在工具里确认。用电脑打开时，用手机相机扫描页面上的二维码。
 
-**已装 SideStore 或 AltStore Classic**　复制下面的地址，在工具里打开「Sources → ＋」，粘贴并添加。找到「知音 · Attune」里的「知音」，确认安装。
+**第一次用 SideStore**　准备一台 Windows、Mac 或 Linux 电脑、一根数据线、Wi‑Fi 和自己的 Apple 账号。装好后可以断开电脑。GitHub 上的 IPA 未签名，直接点文件无法安装。
+
+<details>
+<summary><strong>首次设置步骤（中文）</strong></summary>
+
+1. 按 [SideStore 官方准备说明](https://docs.sidestore.io/docs/installation/prerequisites)选择电脑系统，安装 iloader。在手机上按同一页的说明配置 SideStore 的本机 VPN，只使用官方提供的配置。
+2. 用数据线连接手机和电脑。打开 iloader，用自己的 Apple 账号登录，选中手机并点「Install SideStore (Stable)」。
+3. 手机上进入「设置 → 通用 → VPN 与设备管理」，核对开发者是自己的账号后再信任。iOS 16 起还需要在「隐私与安全性」里开启开发者模式，按系统提示重启。
+4. 连接 Wi‑Fi，打开 SideStore 的本机 VPN。按[官方安装步骤](https://docs.sidestore.io/docs/installation/install)选择对应系统版本。如果用 WireGuard，在 SideStore 的 Settings → User Customizations 开启 EMProxy (WireGuard) Server 并重启应用。
+5. 在 SideStore 登录刚才的账号。进入 My Apps，点 SideStore 旁的剩余天数，确认能刷新。回到[知音安装入口](https://fueryang0624.github.io/Attune/ios/)，点「用 SideStore 安装」。
+
+</details>
+
+## 添加安装源
+
+想在工具里查看新版，点安装入口的「添加安装源」。用 AltStore Classic 时，先展开页面下方的「AltStore Classic 和 Xcode」。如果链接没唤起工具，复制下面的地址，在工具里打开「Sources → ＋」，粘贴并添加。找到「知音 · Attune」里的「知音」，确认安装。
 
 ~~~text
 https://raw.githubusercontent.com/FuerYang0624/Attune/main/ios.json
@@ -14,9 +29,9 @@ https://raw.githubusercontent.com/FuerYang0624/Attune/main/ios.json
 
 <img src="ios-source.png" width="184" height="184" alt="用 SideStore 添加知音安装源">
 
-**还没装工具**　跟着 [SideStore 准备工作](https://docs.sidestore.io/docs/installation/prerequisites)和[安装步骤](https://docs.sidestore.io/docs/installation/install)操作一次。准备一台 Windows、Mac 或 Linux 电脑、一根数据线、Wi‑Fi 和自己的 Apple 账号。完成后回到这里添加安装源。
+## 续签和更新
 
-- **安装和续签**　SideStore 使用本机 VPN 与设备通信。操作时连接 Wi‑Fi 并启用该配置，听歌时知音不用它。免费签名有效期 [7 天](https://developer.apple.com/cn/help/account/basics/about-your-developer-account/)，请在到期前打开 SideStore 检查剩余天数，必要时点「Refresh All」。配对失效时可能需要[重新连接电脑](https://docs.sidestore.io/docs/advanced/pairing-file)。
+- **安装和续签**　SideStore 使用本机 VPN 与设备通信。操作时连接 Wi‑Fi 并启用该配置，听歌时知音不用它。免费签名有效期 [7 天](https://developer.apple.com/cn/help/account/basics/about-your-developer-account/)，请在到期前打开 SideStore 检查剩余天数，必要时点剩余天数或「Refresh All」。配对失效时可能需要[重新连接电脑](https://docs.sidestore.io/docs/advanced/pairing-file)。
 - **更新知音**　到原安装工具里更新，保留原账号和应用数据。用 [AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) 的用户还需要能连接运行 AltServer 的电脑。
 - **安装包**　安装源只指向本项目的 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/latest)。核对名称和来源，不要把 Apple 密码、验证码或设备配对文件发送给任何人。
 

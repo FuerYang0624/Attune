@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.3.6**. See [installation](../README_EN.md), [iPhone and iPad setup](../mobile/IOS.md) and the [mobile guide](../mobile/MOBILE_GUIDE.md).
+This guide covers **Attune 4.3.6**. See [installation](../README_EN.md), [iPhone and iPad installation](https://fueryang0624.github.io/Attune/ios/) and the [mobile guide](../mobile/MOBILE_GUIDE.md).
 
 On desktop, choose iPhone / iPad or Android in the sync panel for installation help. Use the pairing tab for your private LAN code. Playing a song from search inserts it into the current queue. Play All replaces the queue. Explicit Play Next requests take priority over shuffle and repeat.
 

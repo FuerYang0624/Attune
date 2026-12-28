@@ -4,7 +4,7 @@
 
 本手册适用于 **Attune 4.3.6 正式版**。安装包与首次启动说明见[项目首页](../README.md)。
 
-手机端可从电脑的「多端同步」选择 iPhone / iPad 或 Android。装好后切回「配对电脑」扫码同步。iOS 可用 [SideStore、AltStore Classic 或 Xcode](../mobile/IOS.md) 安装和更新。
+手机端可从电脑的「多端同步」选择 iPhone / iPad 或 Android。装好后切回「配对电脑」扫码同步。iPhone 和 iPad 也可用 Safari 打开[安装入口](https://fueryang0624.github.io/Attune/ios/)。首次使用请参阅 [SideStore、AltStore Classic 和 Xcode 安装说明](../mobile/IOS.md)。
 
 在电脑搜索结果里单击一首歌，只插播这一首，后续搜索结果不会覆盖原来的队列。手动指定的「下一首播放」优先于单曲循环和随机播放。要替换整个队列，请点「播放全部」。
 

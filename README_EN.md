@@ -13,7 +13,7 @@ Current release **4.3.6**. The [Android field test APK](https://github.com/FuerY
 | --- | --- | --- |
 | macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
 | Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
-| iPhone and iPad, iOS / iPadOS 15.4+ | [Setup](mobile/IOS.md) · [Copy source URL](https://raw.githubusercontent.com/FuerYang0624/Attune/main/ios.json) · [Xcode project](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip) | Add the source in SideStore or AltStore Classic. SideStore supports initial setup on Windows, macOS or Linux. Free personal signing expires after seven days. |
+| iPhone and iPad, iOS / iPadOS 15.4+ | [Install on device](https://fueryang0624.github.io/Attune/ios/) · [First-time setup](mobile/IOS.md) · [Xcode project](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip) | Open the link in Safari and confirm in SideStore or AltStore Classic. Set up SideStore once on Windows, macOS or Linux. Refresh the app before its seven-day signature expires. |
 | Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) | Open the APK on your device. |
 | Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
 

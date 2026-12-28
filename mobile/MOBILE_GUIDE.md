@@ -1,6 +1,6 @@
 # Attune · 知音移动端指南
 
-知音 4.3.6 支持独立安装。请选择 [iPhone 与 iPad 安装指南](IOS.md) 或 [Android 安装包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk)。装好就可以在手机上搜歌，只有配对同步时才需要电脑。
+知音 4.3.6 支持独立安装。请选择 [iPhone 与 iPad 安装入口](https://fueryang0624.github.io/Attune/ios/) 或 [Android 安装包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk)。装好就可以在手机上搜歌，只有配对同步时才需要电脑。
 
 ## 1. 连接电脑曲库
 
@@ -10,7 +10,7 @@
 
 ## 2. iOS 与 Android 独立应用
 
-iPhone 和 iPad 可通过 [SideStore 或 AltStore Classic](IOS.md) 安装。首次配置 SideStore 可用 Windows、Mac 或 Linux，已有工具可直接添加知音安装源。免费签名 7 天有效。已有音频可从「我的 → 本地」导入。
+iPhone 和 iPad 可通过 [SideStore 或 AltStore Classic](IOS.md) 安装。首次配置 SideStore 可用 Windows、Mac 或 Linux，已有工具可在 Safari 打开安装入口，选择安装或添加知音安装源。免费签名 7 天有效。已有音频可从「我的 → 本地」导入。
 
 Android [常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
 
