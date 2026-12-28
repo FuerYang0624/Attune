@@ -2,7 +2,9 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.3.5**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 4.3.6**. See [installation](../README_EN.md), [iPhone and iPad setup](../mobile/IOS.md) and the [mobile guide](../mobile/MOBILE_GUIDE.md).
+
+On desktop, choose iPhone / iPad or Android in the sync panel for installation help. Use the pairing tab for your private LAN code. Playing a song from search inserts it into the current queue. Play All replaces the queue. Explicit Play Next requests take priority over shuffle and repeat.
 
 ## Start with your music
 
@@ -17,7 +19,7 @@ This guide covers **Attune 4.3.5**. See the [project home](../README_EN.md) for 
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
 
-Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Swipe between those tabs, or pull down at the top to refresh. Switch between songs (歌曲) and playlists (歌单) while searching. On the player, swipe left for lyrics and right for comments. The screen stays on while you read lyrics. Tap Discover in the bottom bar to explore. Settings are in My Library.
+Use the tabs at the bottom of the iOS or Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Swipe between those tabs, or pull down at the top to refresh. Switch between songs (歌曲) and playlists (歌单) while searching. On the player, swipe left for lyrics and right for comments. The screen stays on while you read lyrics. Tap Discover in the bottom bar to explore. Settings are in My Library.
 
 In Discover or My Library, tap the song title at the bottom to return to the player. The player has Previous, Play/Pause and Next controls. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. Tap the subtitles icon and grant overlay permission to display lyrics above other apps. The car layout is available under My Library → Settings → Playback and downloads (我的 → 设置 → 播放与下载).
 
@@ -54,12 +56,13 @@ Scroll over the volume slider or seek bar to change volume by 3% or skip five se
 
 ### Checking for updates
 
-Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的 → 设置 → 更新与关于 → 检查更新 on Android. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
+Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的 → 设置 → 更新与关于 → 检查更新 on Android and iOS. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
 
 In the update prompt, × dismisses the reminder for now. 跳过此版本 skips just this release. A manual check can still bring it back. If a check fails, retry later or visit [Releases](https://github.com/FuerYang0624/Attune/releases/latest).
 
 - Save your work before confirming an automatic update on macOS or Windows. The app restarts to finish installation.
 - On Linux, the updater extracts a fresh copy under `~/Downloads`. The packaged app tries to launch the new copy. If it stays on the old version, quit it and run `Attune` from the new folder.
+- On iPhone and iPad, follow the [iOS guide](../mobile/IOS.md). Reuse your team and bundle identifier when running the new project in Xcode.
 - On Android, confirm the APK in the system installer. If you use the browser to access a desktop library, update the computer running Attune.
 
 ## Appearance and effects

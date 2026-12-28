@@ -62,7 +62,7 @@ async function testQueue() {
   playAtIndex = i => { selected=playQueue[i]; };
   playNext();
   check(selected===playQueue[1],'play next ignored explicit selection');
-  queuedNext=null; plannedShuffle=[];
+  delete playQueue[1]._queuedNext; plannedShuffle=[];
   const random = Math.random;
   Math.random=()=>0.75;
   const ahead=upcomingTracks().slice();

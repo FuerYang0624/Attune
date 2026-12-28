@@ -481,7 +481,6 @@ let repeatMode = localStorage.getItem('soundtrack_repeat') || 'all'; // 'all' | 
 if (!['all', 'one', 'off'].includes(repeatMode)) repeatMode = 'all';
 let shuffleHistory = [];
 let plannedShuffle = [];
-let queuedNext = null;
 let playRequestId = 0;
 let consecutiveErrors = 0;
 let lastVolume = 0.78;
@@ -1925,7 +1924,7 @@ function switchPrefsTab(tab) {
   $(map[tab]).classList.add('active');
   $('#prefsModal .modal-body').scrollTop = 0;
   if (!window.AttuneSettings?.open) window.AttuneSettings?.cookies(tab === 'cookies');
-  if (tab === 'sync') loadSyncPanel();
+  if (tab === 'sync') { showPhoneConnection('pair'); loadSyncPanel(); }
 }
 
 $('#prefsBtn').onclick = () => {
@@ -2090,6 +2089,50 @@ let cachedLanUrl = '';
 let autoCloudSyncEnabled = false;
 let autoCloudSyncTimer = null;
 
+function drawConnectionCode(box,address) {
+  const code=window.qrcode(0,'M');
+  code.addData(address,'Byte');
+  code.make();
+  box.innerHTML=code.createSvgTag({cellSize:4,scalable:true});
+}
+
+// Installation and pairing never share a URL or a QR box. A delayed LAN
+// response cannot replace public instructions with a private address.
+function showPhoneConnection(mode) {
+  for (const button of $$('[data-phone-view]')) {
+    const selected=button.dataset.phoneView===mode;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
+  const install=$('#phoneInstall');
+  install.hidden=mode==='pair';
+  $('#phonePair').hidden=!install.hidden;
+  if (install.hidden) return;
+  const ios=mode==='ios';
+  const url=ios ? 'https://github.com/FuerYang0624/Attune/blob/main/mobile/IOS.md' :
+    'https://github.com/FuerYang0624/Attune/releases/latest/download/Attune-Android.apk';
+  $('#phoneIOSGuide').hidden=!ios;
+  $('#phoneInstallTitle').textContent=ios ? '在 Mac 上安装 iPhone / iPad 版' : '用手机浏览器扫码下载 APK';
+  $('#phoneInstallHint').textContent=ios
+    ? '扫码查看安装步骤。在 Mac 上下载工程，用 Xcode 签名并运行。装好后手机可独立使用，连接电脑时再选「配对电脑」。'
+    : '下载完成后打开安装包。安装后切回「配对电脑」，用知音里的扫一扫连接曲库。';
+  const copy=$('#copyMobileInstall');
+  copy.dataset.url=url;
+  copy.textContent=ios ? '复制安装说明链接' : '复制 APK 链接';
+  const box=$('#phoneInstallQR');
+  box.setAttribute('aria-label',ios ? 'iOS 安装说明二维码' : 'Android 安装包二维码');
+  try { drawConnectionCode(box,url); }
+  catch { box.textContent='请复制链接'; }
+}
+for (const button of $$('[data-phone-view]'))
+  button.onclick=()=>showPhoneConnection(button.dataset.phoneView);
+$('#copyMobileInstall').onclick=async event=>{
+  const url=event.currentTarget.dataset.url;
+  if (!url) return;
+  try { await navigator.clipboard.writeText(url); toast('已复制链接'); }
+  catch { toast(url); }
+};
+
 function renderLanPairing(lan) {
   const box = $('#lanQrBox');
   const info = $('#lanConnectInfo');
@@ -2108,11 +2151,7 @@ function renderLanPairing(lan) {
     return;
   }
   try {
-    const code = window.qrcode(0, 'M');
-    code.addData(cachedLanUrl, 'Byte');
-    code.make();
-    // The locally bundled encoder adds a four-module quiet zone.
-    box.innerHTML = code.createSvgTag({ cellSize: 4, scalable: true });
+    drawConnectionCode(box,cachedLanUrl);
     info.textContent = '两台设备连接同一网络后，在手机「我的」中打开扫一扫。也可使用自动发现或输入下方地址。';
   } catch {
     box.textContent = '请手动连接';
@@ -7510,13 +7549,33 @@ function queuedTrack(track, origin, source = track) {
 function selectDesktopTrack(list,index,contextId) {
   const row=list[index];
   if (!row) return false;
+  if (contextId?.startsWith('search:') && sameDesktopItem(currentTrack(),row) &&
+      mediaTrack===currentTrack() && audio.getAttribute('src') && !audio.error && !audio.ended) {
+    songSelection.cancel();
+    if (audio.paused && !pendingSwitch) $('#playBtn').click();
+    return true;
+  }
   const commit=result=>{
+    const track={...row,...result};
+    // A search is an interruption, not a new radio station. Only the
+    // explicit Play All action subscribes the queue to later result pages.
+    if (contextId?.startsWith('search:')) {
+      if (!currentTrack()) {
+        isRoamMode=false;
+        startQueueFromList([track],0,'search');
+      } else {
+        const item=insertDesktopTrack(track,false,contextId,row);
+        consecutiveErrors=0;
+        playAtIndex(playQueue.indexOf(item));
+      }
+      return;
+    }
     const next=list.slice();
-    next[index]={...row,...result};
+    next[index]=track;
     isRoamMode=false;
     startQueueFromList(next,index,contextId);
   };
-  if (row.is_local) {commit(row);return true;}
+  if (row.is_local) {songSelection.cancel();commit(row);return true;}
   return songSelection.choose(row,signal=>desktopChecks.select(row,signal),commit);
 }
 async function checkDesktopTrack(row,signal,background=false) {
@@ -7538,7 +7597,6 @@ function startQueueFromList(list, index, contextId = null, position = 0, origina
   playQueue = list.map(t => queuedTrack(t, queueOrigin, originalTrack || t));
   shuffleHistory = [];
   plannedShuffle = [];
-  queuedNext = null;
   consecutiveErrors = 0;
   playAtIndex(index,position);
 }
@@ -7692,22 +7750,52 @@ async function locateCurrentPlayingInMain() {
 }
 if ($('#locatePlayingBtn')) $('#locatePlayingBtn').onclick = locateCurrentPlayingInMain;
 
+function sameDesktopItem(a,b) {
+  if (!a || !b) return false;
+  if (a===b) return true;
+  if (a.is_local || b.is_local) return !!(a.is_local && b.is_local &&
+    (a.local_path || a.track_id) && (a.local_path || a.track_id)===(b.local_path || b.track_id));
+  if (a.source_id!==b.source_id || !a.song_name || trackDlKey(a)!==trackDlKey(b)) return false;
+  if (a.identifier && b.identifier) return a.identifier===b.identifier;
+  return !!a.track_id && a.track_id===b.track_id;
+}
+
+function insertDesktopTrack(track,pin,context,source=track) {
+  // Moving a previous entry would invalidate a resolver's active index,
+  // history and the list's original ordering. Reuse a future duplicate only.
+  const after=queueIndex+1;
+  const existing=playQueue.findIndex((t,i)=>i>=after && sameDesktopItem(t,source));
+  const item=queuedTrack(track,queueSource(context,source),source);
+  if (existing>=0) {
+    const duplicate=playQueue.splice(existing,1)[0];
+    shuffleHistory=shuffleHistory.map(t=>t===duplicate ? item : t);
+  }
+  if (pin) item._queuedNext=true;
+  else delete item._queuedNext;
+  playQueue.splice(after,0,item);
+  plannedShuffle=[];
+  return item;
+}
+
 function enqueueNext(track) {
-  if (!playQueue.length || queueIndex < 0) {
-    startQueueFromList([track], 0, null);
-    toast(`开始播放《${track.song_name}》`);
+  if (!currentTrack()) {
+    songSelection.cancel();
+    queueContextId=null;
+    queueOrigin=queueSource(null,track);
+    playQueue=[queuedTrack(track,queueOrigin)];
+    queueIndex=0;
+    shuffleHistory=[];
+    plannedShuffle=[];
+    isRoamMode=false;
+    updateNowPlayingUI(currentTrack());
+    renderQueue();
+    syncRowHighlights();
+    saveSessionState();
+    toast('已加入待播队列');
     return;
   }
-  const existingIdx = playQueue.findIndex(t => track.track_id ? t.track_id === track.track_id :
-    recordingKey(t) === recordingKey(track));
-  if (existingIdx === queueIndex) { toast(`正在播放《${track.song_name}》`); return; }
-  if (existingIdx > -1) {
-    playQueue.splice(existingIdx, 1);
-    if (existingIdx < queueIndex) queueIndex--;
-  }
-  queuedNext = queuedTrack(track, queueSource(null, track));
-  playQueue.splice(queueIndex + 1, 0, queuedNext);
-  plannedShuffle = [];
+  if (sameDesktopItem(currentTrack(),track)) {toast(`正在播放《${track.song_name}》`);return;}
+  insertDesktopTrack(track,true,null);
   schedulePrefetchNext();
   renderQueue();
   saveSessionState();
@@ -7784,7 +7872,7 @@ function renderQueue() {
     li.querySelector('.q-rm').onclick = (e) => {
       e.stopPropagation();
       if (playQueue.length === 1) { $('#clearQueueBtn').click(); return; }
-      if (queuedNext === t) queuedNext = null;
+      shuffleHistory = shuffleHistory.filter(item=>item!==t);
       playQueue.splice(i, 1);
       plannedShuffle = plannedShuffle.filter(item => item !== t);
       if (i < queueIndex) queueIndex--;
@@ -7806,7 +7894,7 @@ $('#clearQueueBtn').onclick = () => {
   prunePreparedAudio([]);
   playQueue = []; queueIndex = -1; queueContextId = null; queueOrigin = null; isRoamMode = false;
   plannedShuffle = [];
-  queuedNext = null;
+  shuffleHistory = [];
   audio.pause(); audio.removeAttribute('src');
   $('#player').dataset.empty = 'true';
   renderPlayingSource(null);
@@ -7837,7 +7925,9 @@ function upcomingTracks() {
     })
       .filter(Boolean);
   }
-  if (queuedNext && playQueue[queueIndex + 1] === queuedNext) plannedShuffle[0] = queuedNext;
+  const pinned=[];
+  for (let i=queueIndex+1;playQueue[i]?._queuedNext && pinned.length<QUEUE_LOOKAHEAD;i++) pinned.push(playQueue[i]);
+  if (pinned.length) plannedShuffle=[...pinned,...plannedShuffle.filter(t=>!pinned.includes(t))].slice(0,QUEUE_LOOKAHEAD);
   while (plannedShuffle.length < Math.min(QUEUE_LOOKAHEAD,n-1)) {
     const excluded = [queueIndex, ...plannedShuffle.map(t => playQueue.indexOf(t))].sort((a,b)=>a-b);
     let i = Math.floor(Math.random() * (n-excluded.length));
@@ -7854,7 +7944,7 @@ function playNext(isAuto = false) {
     return;
   }
   if (!playQueue.length) return;
-  if (isAuto && repeatMode === 'one') {
+  if (isAuto && repeatMode === 'one' && !playQueue[queueIndex+1]?._queuedNext) {
     audio.currentTime = 0;
     audio.play().catch(() => {});
     return;
@@ -7870,7 +7960,7 @@ function playNext(isAuto = false) {
 
   let nextIdx;
   if (shuffleOn) {
-    if (queueIndex >= 0) shuffleHistory.push(queueIndex);
+    if (queueIndex >= 0) shuffleHistory.push(currentTrack());
     if (shuffleHistory.length > 80) shuffleHistory.shift();
     nextIdx = queueIndex < 0 ? 0 : playQueue.indexOf(upcomingTracks()[0]);
   } else if (repeatMode === 'off' && isAuto) {
@@ -7888,7 +7978,7 @@ function playPrev() {
   if (playQueue.length === 1 && !audio.getAttribute('src')) { playAtIndex(0); return; }
   if (audio.currentTime > 4 && playQueue.length === 1) { audio.currentTime = 0; return; }
   if (shuffleOn && shuffleHistory.length) {
-    const prevIdx = shuffleHistory.pop();
+    const prevIdx = playQueue.indexOf(shuffleHistory.pop());
     if (prevIdx >= 0 && prevIdx < playQueue.length) { playAtIndex(prevIdx); return; }
   }
   playAtIndex((queueIndex - 1 + playQueue.length) % playQueue.length);
@@ -8541,8 +8631,8 @@ async function playAtIndex(idx,position = 0) {
   if (rc) rc.hidden = true;
 
   plannedShuffle = shuffleOn && plannedShuffle[0] === playQueue[idx] ? plannedShuffle.slice(1) : [];
-  queuedNext = null;
   queueIndex = idx;
+  delete playQueue[idx]._queuedNext;
   lyricOffset = 0;
   cancelStreamChange();
   if (!audio.paused) audio.pause();

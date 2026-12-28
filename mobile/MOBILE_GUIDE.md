@@ -1,16 +1,18 @@
 # Attune · 知音移动端指南
 
-本指南适用于知音 4.3.5。Android 独立应用可直接跳到[安装与播放](#2-android-独立应用)。用手机浏览电脑曲库时，请先完成下面的连接。
+知音 4.3.6 支持独立安装。请选择 [iPhone 与 iPad 安装指南](IOS.md) 或 [Android 安装包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk)。装好就可以在手机上搜歌，只有配对同步时才需要电脑。
 
 ## 1. 连接电脑曲库
 
 让设备处在同一可信网络中，保持电脑端运行。点电脑左下角的滑杆图标，从「偏好设置 → 设备与云同步」查看局域网地址，使用手机浏览器打开。源码用户可以在项目根目录运行 `python run.py --lan`。局域网服务仅适合可信网络，请勿映射到公网。
 
-iPhone 和 iPad 可以通过 Safari 的分享菜单添加到主屏幕。Android 浏览器也可以创建主屏幕快捷方式。网页功能受浏览器和网络环境限制。下文的播放界面指独立手机应用。
+在桌面端「多端同步」里选择「配对电脑」后扫码。另两个入口提供 iPhone / iPad 安装说明和 Android 安装包。
 
-## 2. Android 独立应用
+## 2. iOS 与 Android 独立应用
 
-[常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
+iPhone 和 iPad 请在 Mac 上解压 [Xcode 工程](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip)，按照[签名安装步骤](IOS.md)运行。已有音频可从「我的 → 本地」导入。
+
+Android [常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
 
 底部有「发现」「播放」「我的」三个入口。在「发现」或「我的」点底部曲名可回到播放页，播放页底部可切歌、播放或暂停。设置在「我的」里。点「播放与下载」「桌面歌词」「网络与自检」「外观与图标」「多端同步」或「更新与关于」进入对应页面。返回时先回设置目录。
 
@@ -18,7 +20,7 @@ iPhone 和 iPad 可以通过 Safari 的分享菜单添加到主屏幕。Android 
 
 打开公开歌单或「我的」里的长列表，输入歌名、歌手或专辑即可在当前列表里筛选，点曲名只插播这一首，结束后继续原来的队列。点封面会同时打开播放器。想换整张列表，请点「播放全部」或「连播」。公开歌单可点搜索框右侧的刷新按钮重新读取。显示「部分可用」时，收藏只会保存已经加载的歌曲。
 
-在「我的 → 设置 → 外观与图标 → 应用图标」选择图标，Android 会同步更新桌面入口。部分桌面会延迟刷新，若设置中提示同步失败，可点「重试同步」。浏览器版只更换应用内图标。
+在「我的 → 设置 → 外观与图标 → 应用图标」选择图标，Android 会同步更新桌面入口。部分桌面会延迟刷新，若设置中提示同步失败，可点「重试同步」。iOS 版的此项设置只更换应用内图标。
 
 在搜索、推荐或歌单里，点歌曲右边的队列图标即可设为「下一首播放」。推荐封面右上角的「…」也有这个选项。连续设置多首时，最后指定的那首先播。单曲循环和随机播放也会优先播这几首。
 
@@ -67,7 +69,7 @@ Android 播放时可在系统媒体面板查看歌名、封面和进度，或控
 
 ### 用独立测试包检查移动网络连播
 
-1. 打开「我的 → 移动网络连播测试」。在同一 Wi-Fi 下扫描电脑端的同步二维码，或输入短码。选一张至少有两首未下载曲目的歌单。4.3.5 电脑端会排除已知的同名下载，未核对时手机会提示。
+1. 打开「我的 → 移动网络连播测试」。在同一 Wi-Fi 下扫描电脑端的同步二维码，或输入短码。选一张至少有两首未下载曲目的歌单。4.3.6 电脑端会排除已知的同名下载，未核对时手机会提示。
 2. 关闭电脑，关闭手机 Wi-Fi 和 VPN，打开移动数据。选择起点和首数，点「清除测试缓存并连播」。这只会清理独立测试包的临时音频缓存。
 3. 等待自然播完。中途拖动进度、切歌或切换网络会影响验证。结果保存在手机里，可手动复制，不含曲名和链接。
 
@@ -153,17 +155,11 @@ npm run build:android
 
 调试版与发布版共用 [Android 构建准备脚本](prepare_android.py) 注入原生插件、配置权限和桌面图标，需要 Python 3.9 或更高版本。调试包与正式包签名不同，不能相互覆盖。正式签名步骤见[构建工作流](../.github/workflows/release.yml)。
 
-## 3. iOS Xcode 侧载（个人免费 Apple ID 可用）
-```bash
-cd mobile
-npm ci
-npx cap add ios
-npx cap sync ios
-python3 prepare_ios.py
-npx cap open ios   # 在 Xcode 中连接 iPhone 选择自己的 Apple ID 直接运行安装
-```
+## 3. 从源码构建 iOS 版
 
-每次重新同步 iOS 项目后运行一次 `python3 prepare_ios.py`，写入版本、相机与局域网权限说明，并注册歌词常亮功能。iOS 使用相同的移动页面，音频预读量由 WebKit 控制。
+个人安装请直接下载[已打包的 Xcode 工程](IOS.md)，无需安装 Node.js、CocoaPods 或 Python。以下步骤只供修改源代码时使用。
+
+在安装了完整 Xcode 的 Mac 上从干净的源码目录运行 `bash mobile/build_ios.sh`。脚本生成使用 Swift Package Manager 的工程，构建未签名设备包，并在 iPhone 和 iPad 模拟器上检查播放。输出位于 `mobile/dist_ios/`。若已有自定义的 `mobile/ios/` 工程，请保留原目录，在单独的检出目录构建。
 
 ## 4. 连接电脑与备份
 

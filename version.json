@@ -3,7 +3,7 @@
   "tag": "v4.3.6",
   "released_at": "2026-12-28",
   "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v4.3.6",
-  "notes": "新增 iPhone、iPad 的 Xcode 安装工程和独立更新指引。改进移动设备的播放与队列操作，电脑同步页可以直接查看手机安装方式。",
+  "notes": "iPhone 和 iPad 支持本地导入、整曲缓存和后五首预读。电脑上点一首搜索结果不再替换队列，「下一首播放」优先于随机和单曲循环。多端同步页新增手机安装入口。",
   "apk_urls": [
     "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk"
   ],

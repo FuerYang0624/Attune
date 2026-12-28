@@ -1700,7 +1700,12 @@
 
       <!-- Tab 3: Tri-Engine Cross-Device Cloud Sync & Instant LAN Pairing / Handoff -->
       <div class="prefs-pane" id="ppSync">
-        <div class="lan-pair-hero">
+        <div class="seg-tabs phone-purpose" role="group" aria-label="手机安装与配对">
+          <button type="button" class="seg-tab active" data-phone-view="pair" aria-controls="phonePair" aria-pressed="true">配对电脑</button>
+          <button type="button" class="seg-tab" data-phone-view="ios" aria-controls="phoneInstall" aria-pressed="false">iPhone / iPad</button>
+          <button type="button" class="seg-tab" data-phone-view="android" aria-controls="phoneInstall" aria-pressed="false">Android</button>
+        </div>
+        <div class="lan-pair-hero" id="phonePair">
           <div class="lan-qr-card" id="lanQrBox" aria-label="局域网配对二维码"></div>
           <div class="lan-pair-meta">
             <div class="lan-pair-badges">
@@ -1713,6 +1718,18 @@
               <code class="lan-url-chip" id="lanUrlChip">http://127.0.0.1:5050</code>
               <button type="button" class="btn-accent btn-xs" id="copyLanUrlBtn">复制局域网地址</button>
               <button type="button" class="btn-subtle btn-xs" id="refreshLanBtn">刷新状态</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lan-pair-hero" id="phoneInstall" hidden>
+          <div class="lan-qr-card" id="phoneInstallQR" role="img" aria-label="手机安装二维码"></div>
+          <div class="lan-pair-meta">
+            <strong id="phoneInstallTitle"></strong>
+            <p id="phoneInstallHint"></p>
+            <div class="lan-pair-actions">
+              <button class="btn-accent btn-xs" id="copyMobileInstall" type="button">复制链接</button>
+              <a class="btn-subtle btn-xs" id="phoneIOSGuide" href="https://github.com/FuerYang0624/Attune/releases/latest/download/Attune-iOS-Xcode.zip" target="_blank" rel="noopener noreferrer">下载 Xcode 工程</a>
             </div>
           </div>
         </div>

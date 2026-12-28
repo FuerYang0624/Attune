@@ -260,9 +260,12 @@
       case 'prefsPeek': send({kind:'peek'}); break;
       case 'wallpaperUploadBtn': document.getElementById('wallpaperFileInput').click(); break;
       case 'importBackupBtn': document.getElementById('backupFileInput').click(); break;
+      case 'copyMobileInstall':
       case 'copyLanUrlBtn': {
-        const address = document.getElementById('lanUrlChip').textContent;
-        if (navigator.clipboard) navigator.clipboard.writeText(address).then(()=>notify('已复制局域网地址')).catch(()=>notify(address));
+        const install=el.id==='copyMobileInstall';
+        const address = install ? el.dataset.url : document.getElementById('lanUrlChip').textContent;
+        if (!address) break;
+        if (navigator.clipboard) navigator.clipboard.writeText(address).then(()=>notify(install?'已复制链接':'已复制局域网地址')).catch(()=>notify(address));
         else notify(address);
         break;
       }

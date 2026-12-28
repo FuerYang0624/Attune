@@ -1,20 +1,21 @@
 <div align="center">
   <img src="desktop/macos/icons/attune_moon_ru.png" width="76" height="76" alt="Attune icon">
   <h1>Attune · 知音</h1>
-  <p>A free music player for macOS, Windows, Linux and Android. No ads or Attune account required.</p>
+  <p>A free music player for macOS, Windows, Linux, iOS, iPadOS and Android. No ads or Attune account required.</p>
   <p><a href="README.md">简体中文</a> · <a href="docs/GUIDE_EN.md">User guide</a> · <a href="https://github.com/FuerYang0624/Attune/issues">Issues</a></p>
 </div>
 
 ## Download
 
-Current release **4.3.5**. The [Android field test APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android-FieldTest.apk) uses separate app storage and can run alongside the stable app.
+Current release **4.3.6**. The [Android field test APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk) uses separate app storage and can run alongside the stable app.
 
-| Platform | [Version 4.3.5](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.5) | Installation |
+| Platform | [Version 4.3.6](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.6) | Installation |
 | --- | --- | --- |
-| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
-| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android.apk) | Open the APK on your device. |
-| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
+| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
+| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
+| iPhone and iPad, iOS / iPadOS 15.4+ | [Xcode project](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip) · [Unsigned IPA](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Unsigned.ipa) | On a Mac, open App.xcodeproj, choose your signing team and run on your device. The IPA requires signing. [Installation guide](mobile/IOS.md) |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) | Open the APK on your device. |
+| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
 
 ## What it does
 
