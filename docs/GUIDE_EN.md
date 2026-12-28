@@ -62,7 +62,7 @@ In the update prompt, × dismisses the reminder for now. 跳过此版本 skips j
 
 - Save your work before confirming an automatic update on macOS or Windows. The app restarts to finish installation.
 - On Linux, the updater extracts a fresh copy under `~/Downloads`. The packaged app tries to launch the new copy. If it stays on the old version, quit it and run `Attune` from the new folder.
-- On iPhone and iPad, follow the [iOS guide](../mobile/IOS.md). Reuse your team and bundle identifier when running the new project in Xcode.
+- On iPhone and iPad, follow the [iOS guide](../mobile/IOS.md). Update in the tool you used to install Attune. If you use Xcode, keep the original team and bundle identifier.
 - On Android, confirm the APK in the system installer. If you use the browser to access a desktop library, update the computer running Attune.
 
 ## Appearance and effects

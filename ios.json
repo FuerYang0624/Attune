@@ -1,0 +1,47 @@
+{
+  "name": "知音 · Attune",
+  "identifier": "io.github.fueryang0624.attune.source",
+  "sourceURL": "https://raw.githubusercontent.com/FuerYang0624/Attune/main/ios.json",
+  "iconURL": "https://raw.githubusercontent.com/FuerYang0624/Attune/v4.3.6/mobile/www/icons/attune_moon_ru.png",
+  "website": "https://github.com/FuerYang0624/Attune",
+  "subtitle": "知音 iPhone 与 iPad 安装源",
+  "tintColor": "#17685D",
+  "apps": [
+    {
+      "name": "知音",
+      "bundleIdentifier": "io.github.fueryang0624.attune",
+      "developerName": "FuerYang0624",
+      "subtitle": "随身听歌，同步电脑歌单",
+      "localizedDescription": "从「文件」导入音乐，整理歌单，查看歌词。同步电脑歌单后，可以关掉电脑独立使用。在线内容需要有权访问的音源。",
+      "iconURL": "https://raw.githubusercontent.com/FuerYang0624/Attune/v4.3.6/mobile/www/icons/attune_moon_ru.png",
+      "tintColor": "#17685D",
+      "category": "entertainment",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "扫描电脑上的二维码以同步曲库。",
+          "NSLocalNetworkUsageDescription": "连接同一 Wi-Fi 下的知音电脑端，同步歌单和播放进度。",
+          "NSPhotoLibraryUsageDescription": "从相册选取同步二维码。"
+        }
+      },
+      "versions": [
+        {
+          "version": "4.3.6",
+          "buildVersion": "40306",
+          "date": "2026-12-28T06:05:13Z",
+          "localizedDescription": "iPhone 和 iPad 支持本地导入、整曲缓存和后五首预读。电脑上点一首搜索结果不再替换队列，「下一首播放」优先于随机和单曲循环。多端同步页新增手机安装入口。",
+          "downloadURL": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Unsigned.ipa",
+          "size": 61527778,
+          "sha256": "ec9ff039cf804beb8c547f340da0b4853cbad5646465577279c16f419e0e9d1b",
+          "minOSVersion": "15.4"
+        }
+      ],
+      "version": "4.3.6",
+      "versionDate": "2026-12-28T06:05:13Z",
+      "versionDescription": "iPhone 和 iPad 支持本地导入、整曲缓存和后五首预读。电脑上点一首搜索结果不再替换队列，「下一首播放」优先于随机和单曲循环。多端同步页新增手机安装入口。",
+      "downloadURL": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Unsigned.ipa",
+      "size": 61527778
+    }
+  ],
+  "news": []
+}

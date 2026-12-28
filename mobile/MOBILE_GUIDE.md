@@ -10,7 +10,7 @@
 
 ## 2. iOS 与 Android 独立应用
 
-iPhone 和 iPad 请在 Mac 上解压 [Xcode 工程](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip)，按照[签名安装步骤](IOS.md)运行。已有音频可从「我的 → 本地」导入。
+iPhone 和 iPad 可通过 [SideStore 或 AltStore Classic](IOS.md) 安装。首次配置 SideStore 可用 Windows、Mac 或 Linux，已有工具可直接添加知音安装源。免费签名 7 天有效。已有音频可从「我的 → 本地」导入。
 
 Android [常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
 
@@ -157,9 +157,11 @@ npm run build:android
 
 ## 3. 从源码构建 iOS 版
 
-个人安装请直接下载[已打包的 Xcode 工程](IOS.md)，无需安装 Node.js、CocoaPods 或 Python。以下步骤只供修改源代码时使用。
+个人安装请看[免费安装指南](IOS.md)，无需安装 Node.js、CocoaPods 或 Python。以下步骤只供修改源代码时使用。
 
 在安装了完整 Xcode 的 Mac 上从干净的源码目录运行 `bash mobile/build_ios.sh`。脚本生成使用 Swift Package Manager 的工程，构建未签名设备包，并在 iPhone 和 iPad 模拟器上检查播放。输出位于 `mobile/dist_ios/`。若已有自定义的 `mobile/ios/` 工程，请保留原目录，在单独的检出目录构建。
+
+维护者发布正式版后，在仓库根目录执行 `python3 scripts/ios_source.py --write`，核对 `ios.json` 并随主分支提交。执行 `python3 scripts/ios_source.py` 可检查安装源与公开 IPA 的版本、大小、权限和校验值是否一致。
 
 ## 4. 连接电脑与备份
 
