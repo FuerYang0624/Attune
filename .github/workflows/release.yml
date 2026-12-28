@@ -281,10 +281,10 @@ jobs:
 
   build-ios:
     if: github.event_name != 'workflow_dispatch' || !inputs.android_only
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions:
       contents: read
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

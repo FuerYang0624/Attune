@@ -1,6 +1,7 @@
 """Verify the shipping IPA, then run a separate copy of its Xcode project offline."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -58,8 +59,14 @@ def sim(*args, timeout=80):
 def simulator_models():
     devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
     version = lambda key: tuple(int(v) for v in re.findall(r"\d+", key))
+    runtimes = [system for system in devices if ".iOS-" in system]
+    # Prefer the newest runtime of this Xcode's SDK generation. The image may
+    # also ship much newer devices supported only by an alternate Xcode.
+    sdk = subprocess.check_output(["xcrun","--sdk","iphonesimulator","--show-sdk-version"], text=True)
+    systems = sorted(runtimes, key=lambda s: (version(s)[:1] == version(sdk)[:1], version(s)), reverse=True)
+    print("Installed iOS runtimes", systems, "SDK", sdk.strip())
     for family in ["iPhone", "iPad"]:
-        for system in sorted((s for s in devices if ".iOS-" in s), key=version, reverse=True):
+        for system in systems:
             available = [d for d in devices[system] if d["name"].startswith(family) and d["isAvailable"] and d["state"] == "Shutdown"]
             if available:
                 yield family, system, available[0]
@@ -72,10 +79,16 @@ def run(app, output):
     output.mkdir(exist_ok=True, parents=True)
     for family, runtime, device in simulator_models():
         print("Testing", device["name"], flush=True)
-        udid = sim("create", "Attune QA " + family, device["deviceTypeIdentifier"], runtime)
+        hosted = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.environ.get("GITHUB_ACTIONS") == "true"
+        # Only CI machines are disposable. Leave existing developer simulators alone.
+        udid = device["udid"] if hosted else sim("create", "Attune QA " + family, device["deviceTypeIdentifier"], runtime)
         try:
             sim("boot", udid)
-            sim("bootstatus", udid, "-b", timeout=300)
+            try:
+                sim("bootstatus", udid, "-b", timeout=660)
+            except subprocess.TimeoutExpired as exc:
+                print("Boot progress", str(exc.output)[-700:])
+                raise
             sim("install", udid, app)
             data = Path(sim("get_app_container", udid, APP_ID, "data"))
             folder = data / "Documents/Music"
@@ -115,7 +128,7 @@ def run(app, output):
                 try:
                     sim("shutdown", udid)
                 finally:
-                    sim("delete", udid)
+                    if not hosted: sim("delete", udid)
 
 
 if __name__ == "__main__":
