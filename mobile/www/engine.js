@@ -861,6 +861,19 @@
     });
   }
 
+  async function audioPrefixResponse(url, signal) {
+    const ios=global.Capacitor?.getPlatform?.()==='ios' && global.Capacitor.Plugins?.AttuneLyrics;
+    if (ios?.readAudioPrefix && /^https?:\/\//i.test(url)) {
+      const part=await withBudget(ios.readAudioPrefix({url}),1800,null);
+      if (!part || signal.aborted) throw new Error('audio header timeout');
+      if (part.status!==200 && part.status!==206) return {ok:false,status:part.status};
+      const bytes=Uint8Array.from(atob(part.bytes),c=>c.charCodeAt(0));
+      return new Response(bytes,{status:part.status,headers:{'Content-Type':part.contentType||'',
+        'Content-Length':part.size||'','Content-Range':part.range||''}});
+    }
+    return fetch(url,{headers:{Range:'bytes=0-4095'},signal});
+  }
+
   async function readAudioHeader(url, ticket) {
     const native = global.Capacitor && global.Capacitor.Plugins && (global.Capacitor.Plugins.AttuneNative || global.Capacitor.Plugins.LyraNative);
     if (native && typeof native.probeAudioUrl === 'function') {
@@ -878,12 +891,12 @@
         return r;
       } catch { return {unverified:true}; }
     }
-    // Web/iOS without the native probe. Read just the header, never buffer a
+    // iOS and the browser share the format parser. Read only the header, never buffer a
     // full download when the host ignores Range. CORS failures stay unverified.
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 1800);
     try {
-      const response = await fetch(url, { headers: { Range:'bytes=0-4095' }, signal:ctrl.signal });
+      const response = await audioPrefixResponse(url,ctrl.signal);
       if (!response.ok) {
         ticket?.failed?.([401,403,429].includes(response.status) ? '平台限制访问' : '无效音频');
         return false;

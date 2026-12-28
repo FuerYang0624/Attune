@@ -122,6 +122,23 @@ const {launchApp}=require('./check_lyrics.cjs');
       check(high.quality==='high' && high.bitrate===320 && !high.estimated && cd.quality==='lossless' &&
         hd.quality==='hires' && cd.pcmTag!==hd.pcmTag && cd.prefixTag && cd.prefixTag!==hd.prefixTag,
         'mobile decoder evidence for three tiers');
+      // The native iOS bridge transfers only a prefix back to the same parser.
+      // An ignored Range must not result in a second, whole-body WebView GET.
+      const webRead=window.fetch;
+      let prefixes=0,extraReads=0;
+      window.Capacitor.getPlatform=()=>'ios';
+      window.Capacitor.Plugins.AttuneLyrics={async readAudioPrefix({url}){
+        prefixes++;
+        const bytes=new Uint8Array(await (await webRead(url)).arrayBuffer());
+        return {bytes:btoa(String.fromCharCode(...bytes)),status:200,size:'7800000',contentType:'audio/mpeg'};
+      }};
+      window.fetch=async()=>{extraReads++;throw Error('unbounded read');};
+      const ios=await lock({...item,neteaseId:'735',id:'netease_direct:735'},'high');
+      check(prefixes===1 && !extraReads && ios.bitrate===320 && !ios.estimated,
+        'iOS must rank on the same header without requesting a whole track');
+      window.fetch=webRead;
+      delete window.Capacitor.getPlatform;
+      delete window.Capacitor.Plugins.AttuneLyrics;
       const kg=await lock({...song,source:'kugou',kugouHash:'base',kugou320Hash:'hq',kugouSqHash:'sq'},'high');
       const sq=await lock(kg.recording,'lossless');
       check(sq.recording.id===kg.recording.id && sq.prefixTag===cd.prefixTag,'same recording variants survive a re-resolution');

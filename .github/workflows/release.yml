@@ -281,7 +281,9 @@ jobs:
 
   build-ios:
     if: github.event_name != 'workflow_dispatch' || !inputs.android_only
-    runs-on: macos-latest
+    # Cross-compile the device app for arm64. Use the Intel simulator pool
+    # independently of the macOS desktop build and its Arm runner availability.
+    runs-on: macos-15-intel
     permissions:
       contents: read
     timeout-minutes: 45
@@ -292,6 +294,8 @@ jobs:
           node-version: '20'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - name: Check bounded iOS audio reads on a local HTTP fixture
+        run: python3 scripts/check_ios_transport.py
       - name: Build unpacked Xcode project and check iPhone and iPad playback
         run: bash mobile/build_ios.sh
       - uses: actions/upload-artifact@v4

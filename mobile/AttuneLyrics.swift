@@ -10,6 +10,7 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getAudioState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openInstallGuide", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "importMusic", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readAudioPrefix", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listMusic", returnType: CAPPluginReturnPromise)
     ]
 
@@ -25,6 +26,22 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc public func readAudioPrefix(_ call: CAPPluginCall) {
+        let url = call.getString("url") ?? ""
+        Task {
+            do {
+                let (response, data) = try await IOSAudioPrefix.read(url)
+                call.resolve(["status": response.statusCode, "bytes": data.base64EncodedString(),
+                              "contentType": response.mimeType ?? "",
+                              "range": response.value(forHTTPHeaderField: "Content-Range") ?? "",
+                              "size": String(response.expectedContentLength)])
+            } catch {
+                // Media playback can still succeed when a host rejects probes.
+                call.reject("音频头暂时无法读取")
+            }
+        }
+    }
 
     @objc public func configurePlayback(_ call: CAPPluginCall) {
         let mix = call.getBool("mix") ?? true

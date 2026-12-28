@@ -2971,14 +2971,14 @@ function indexIOSMusic(items) {
 }
 
 async function refreshIOSMusic(pick=false) {
-  if (!IOS?.listMusic || iosImporting) return iosScan;
-  if (iosScan && !pick) return iosScan;
+  if (!IOS?.listMusic || iosImporting) return iosScan?.catch(()=>{});
+  if (iosScan && !pick) return iosScan.catch(()=>{});
   const status=$('#iosLibraryStatus'), button=$('#iosImport');
   const hint='可多选，副本保存在「知音 → Music」';
   iosImporting=pick;
   button.disabled=pick;
   status.textContent=pick ? '请选择本机或 iCloud 云盘上的音频' : '正在读取本机音乐…';
-  const pending=pick ? IOS.importMusic() : IOS.listMusic();
+  const pending=Promise.resolve().then(()=>pick ? IOS.importMusic() : IOS.listMusic());
   iosScan=pending;
   try {
     const result=await pending;
