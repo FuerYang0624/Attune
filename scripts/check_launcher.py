@@ -94,9 +94,9 @@ with TemporaryDirectory() as folder:
     main = Path(folder)
     gradle = main / "build.gradle"
     gradle.write_text('    versionCode 1\n    versionName "1.0"\n')
-    set_version(gradle, "4.3.5")
-    set_version(gradle, "4.3.5")
-    assert gradle.read_text() == '    versionCode 40305\n    versionName "4.3.5"\n'
+    set_version(gradle, "4.3.6")
+    set_version(gradle, "4.3.6")
+    assert gradle.read_text() == '    versionCode 40306\n    versionName "4.3.6"\n'
     manifest = main / "AndroidManifest.xml"
     manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
         <activity android:name=".MainActivity">

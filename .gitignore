@@ -35,3 +35,4 @@ mobile/dist_android/
 *.jks
 *.keystore
 keystore.properties
+mobile/dist_ios/

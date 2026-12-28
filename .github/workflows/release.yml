@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       stage_release:
-        description: 'Build Windows, Linux and Android and tag release/vX.Y.Z after checks. Pair with a locally verified Mac DMG.'
+        description: 'Build Windows, Linux, Android and iOS and tag release/vX.Y.Z after checks. Pair with a locally verified Mac DMG.'
         type: boolean
         default: false
       android_only:
@@ -16,9 +16,9 @@ on:
         default: false
         type: boolean
       build_ios:
-        description: 'Also attempt unsigned iOS IPA build (optional)'
+        description: 'Use only for iOS preflight. Full and staged releases always test iOS.'
         required: false
-        default: 'false'
+        default: 'true'
         type: string
 
 permissions:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   build-macos:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.stage_release)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.stage_release && inputs.build_ios != 'only')
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -53,7 +53,7 @@ jobs:
           path: dist/Attune-macOS-*.dmg
 
   build-windows:
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && (inputs.stage_release || inputs.build_ios != 'only'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +72,7 @@ jobs:
             dist_release/Attune-Windows-x64.zip
 
   build-linux:
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && (inputs.stage_release || inputs.build_ios != 'only'))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +95,7 @@ jobs:
           path: dist_release/Attune-Linux-*.tar.gz
 
   build-android:
+    if: github.event_name != 'workflow_dispatch' || inputs.android_only || inputs.stage_release || inputs.build_ios != 'only'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -279,44 +280,40 @@ jobs:
           path: mobile/dist_android/Attune-Android.apk
 
   build-ios:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_ios == 'true'
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     runs-on: macos-latest
-    timeout-minutes: 30
-    continue-on-error: true
+    permissions:
+      contents: read
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Build Standalone iOS Unsigned IPA via Capacitor + Xcode
-        working-directory: mobile
-        run: |
-          npm ci
-          npx cap add ios
-          npx cap sync ios
-          python3 prepare_ios.py
-          if [ -d "ios/App/App.xcworkspace" ]; then
-            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
-              -sdk iphoneos -derivedDataPath ios/build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          else
-            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-              -sdk iphoneos -derivedDataPath ios/build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          fi
-          mkdir -p dist_ios/Payload
-          cp -R ios/build/Build/Products/Release-iphoneos/App.app dist_ios/Payload/Attune.app
-          (cd dist_ios && zip -qry Attune-iOS-Unsigned.ipa Payload)
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Build unpacked Xcode project and check iPhone and iPad playback
+        run: bash mobile/build_ios.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Attune-iOS-QA
+          path: mobile/dist_ios/qa/
+          if-no-files-found: ignore
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         with:
           name: Attune-iOS-IPA
-          path: mobile/dist_ios/Attune-iOS-Unsigned.ipa
+          if-no-files-found: error
+          path: |
+            mobile/dist_ios/Attune-iOS-Unsigned.ipa
+            mobile/dist_ios/Attune-iOS-Xcode.zip
 
   # Only this explicit manual mode prepares a tag without publishing. The
   # workflow token avoids recursively triggering a second set of builds.
   stage-release:
     if: github.event_name == 'workflow_dispatch' && inputs.stage_release && !inputs.android_only
-    needs: [build-windows, build-linux, build-android]
+    needs: [build-windows, build-linux, build-android, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -332,7 +329,7 @@ jobs:
           git push origin "$GITHUB_SHA:refs/tags/$tag"
 
   publish-release:
-    needs: [build-macos, build-windows, build-linux, build-android]
+    needs: [build-macos, build-windows, build-linux, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -356,18 +353,6 @@ jobs:
             release-assets/Attune-Windows-x64.exe
             release-assets/Attune-Windows-x64.zip
             release-assets/Attune-Android.apk
+            release-assets/Attune-iOS-Unsigned.ipa
+            release-assets/Attune-iOS-Xcode.zip
             release-assets/Attune-Linux-*.tar.gz
-
-  publish-ios-release:
-    needs: [build-ios]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Attune-iOS-IPA
-          path: release-ios
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: "Attune · 知音 ${{ github.ref_name }}"
-          files: release-ios/Attune-iOS-*.ipa

@@ -17,6 +17,10 @@ for field, value in (("MARKETING_VERSION", version), ("CURRENT_PROJECT_VERSION",
     text, n = re.subn(rf"{field} = [^;]+;", f"{field} = {value};", text)
     if not n:
         raise ValueError(f"Missing Xcode setting {field}")
+# WKWebView uses native dialogs and modern media controls in this app.
+text, count = re.subn(r"IPHONEOS_DEPLOYMENT_TARGET = [^;]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.4;", text)
+if not count:
+    raise ValueError("Missing iOS deployment setting")
 pbx.write_text(text)
 
 plist = app / "Info.plist"
@@ -28,7 +32,10 @@ data.update({
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True,
                                "NSAllowsArbitraryLoadsInWebContent": True},
     "UIBackgroundModes": ["audio"],
-    "CFBundleDisplayName": "Attune",
+    "UIFileSharingEnabled": True,
+    "LSSupportsOpeningDocumentsInPlace": True,
+    "CFBundleDisplayName": "知音",
+    "UIRequiredDeviceCapabilities": ["arm64"],
 })
 plist.write_bytes(plistlib.dumps(data))
 for icon in (app / "Assets.xcassets/AppIcon.appiconset").glob("*.png"):
@@ -39,7 +46,8 @@ for icon in (app / "Assets.xcassets/AppIcon.appiconset").glob("*.png"):
 src = app / "AppDelegate.swift"
 marker = "// Attune generated lyrics plugin"
 code = src.read_text().split(marker)[0].rstrip()
-src.write_text(code + "\n\n" + marker + "\n" + (base / "AttuneLyrics.swift").read_text())
+src.write_text(code + "\n\n" + marker + "\n" + (base / "AttuneLyrics.swift").read_text()
+               + "\n" + (base / "IOSLibrary.swift").read_text())
 cfg = app / "capacitor.config.json"
 config = json.loads(cfg.read_text())
 classes = config.setdefault("packageClassList", [])

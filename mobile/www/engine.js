@@ -4331,10 +4331,11 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.5') {
+  async function checkAppUpdate(currentVersion = '4.3.6') {
     const repo = 'FuerYang0624/Attune';
-    const isAndroid = /android/i.test(navigator.userAgent || '');
-    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+    const platform = global.Capacitor?.getPlatform?.();
+    const isIOS = platform === 'ios' || /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+    const isAndroid = !isIOS && (platform === 'android' || /android/i.test(navigator.userAgent || ''));
     const releaseBase = `https://github.com/${repo}/releases`;
     let latestTag = '', latestVersion = '', releaseUrl = `${releaseBase}/latest`, notes = '';
     let downloadUrls = [];
@@ -4371,7 +4372,8 @@
           const nm = String(a.name || '').toLowerCase();
           if (isAndroid && nm === 'attune-android.apk' && (!a.state || a.state === 'uploaded') && a.browser_download_url) {
             list.push(a.browser_download_url);
-          } else if (isIOS && nm.endsWith('.ipa') && a.browser_download_url) {
+          } else if (isIOS && ['attune-ios-xcode.zip','attune-ios-unsigned.ipa'].includes(nm) &&
+                     (!a.state || a.state === 'uploaded') && a.browser_download_url) {
             list.push(a.browser_download_url);
           }
         }
@@ -4386,7 +4388,7 @@
 
     if (manifest?.version && !manifest.draft && !manifest.prerelease &&
         (!latestVersion || latestVersion === String(manifest.version).replace(/^v/i,''))) {
-      const list = isAndroid ? manifest.apk_urls : (isIOS ? manifest.ipa_urls : []);
+      const list = isAndroid ? manifest.apk_urls : (isIOS ? [manifest.ios_project_url, manifest.ios_unsigned_url] : []);
       consider(manifest.version, manifest.tag, manifest.release_url, manifest.notes, list);
       const summary = String(manifest.notes || '').trim();
       if (summary && latestVersion === String(manifest.version).replace(/^v/i,'')) notes = summary;
@@ -4401,6 +4403,10 @@
         downloadUrls = [direct];
       }
     }
+    // iPadOS can advertise a desktop Safari user agent. Never send an iOS
+    // user to an Android installer or suggest installing an unsigned IPA.
+    if (isIOS) downloadUrls = ['Attune-iOS-Xcode.zip','Attune-iOS-Unsigned.ipa']
+      .map(name=>`${releaseBase}/download/${latestTag}/${name}`).filter(url=>downloadUrls.includes(url));
     const downloadUrl = downloadUrls[0] || releaseUrl;
     return {
       ok: true,

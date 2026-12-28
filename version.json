@@ -1,23 +1,26 @@
 {
-  "version": "4.3.5",
-  "tag": "v4.3.5",
+  "version": "4.3.6",
+  "tag": "v4.3.6",
   "released_at": "2026-12-28",
-  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v4.3.5",
-  "notes": "手机点歌名只插播这一首，点封面才打开播放器。支持下一首播放、左滑移出歌单和撤销。手机与桌面自动核验可播版本，优化同步歌单的独立解析。安卓支持与其他应用同时播放，安卓和 Mac 在检测到录音时暂停，结束后继续。",
+  "release_url": "https://github.com/FuerYang0624/Attune/releases/tag/v4.3.6",
+  "notes": "新增 iPhone、iPad 的 Xcode 安装工程和独立更新指引。改进移动设备的播放与队列操作，电脑同步页可以直接查看手机安装方式。",
   "apk_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android.apk"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk"
   ],
   "macos_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-macOS-arm64.dmg",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-macOS-arm64.dmg"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg"
   ],
   "windows_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Windows-x64.zip",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Windows-x64.zip"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.zip",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.zip"
   ],
   "linux_urls": [
-    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Linux-x86_64.tar.gz",
-    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Linux-x86_64.tar.gz"
+    "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz",
+    "https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz"
   ],
-  "windows_exe_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Windows-x64.exe"
+  "windows_exe_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.exe",
+  "ios_project_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip",
+  "ios_unsigned_url": "https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Unsigned.ipa",
+  "ios_guide_url": "https://github.com/FuerYang0624/Attune/blob/v4.3.6/mobile/IOS.md"
 }

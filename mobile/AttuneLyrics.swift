@@ -7,10 +7,14 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setLyricsAwake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "configurePlayback", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getAudioState", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "getAudioState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openInstallGuide", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "importMusic", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listMusic", returnType: CAPPluginReturnPromise)
     ]
 
     private var interrupted = false
+    fileprivate var importCall: CAPPluginCall?
 
     public override func load() {
         super.load()

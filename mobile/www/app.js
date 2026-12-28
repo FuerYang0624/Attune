@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.5
+   Attune · 知音 Mobile Controller v4.3.6
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.5';
+let APP_VERSION = '4.3.6';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -33,6 +33,11 @@ const esc = (s) => String(s || '')
 const E = window.AttuneEngine || window.LyraEngine;
 const songSelection=window.AttunePlayback.selector();
 const Native = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.AttuneNative || window.Capacitor.Plugins.LyraNative)) || null;
+const IOS = window.Capacitor?.getPlatform?.()==='ios' ? window.Capacitor.Plugins?.AttuneLyrics : null;
+// Container paths can change on every install. Keep the temporary URL map
+// in memory and persist only opaque local keys, never a path from a playlist.
+let iosFiles = new Map(), iosScan = null, iosImporting = false;
+const iosLocal = t => typeof t?.localUri==='string' && t.localUri.startsWith('attune-ios:');
 const audioDirect = window.AttuneSharedAudio?.($('#audioDirect'),Native) || $('#audioDirect');
 const activeAudio = audioDirect;
 const launch = AttuneLaunch(activeAudio, () => currentStream && !mediaOperation?.commit ? curTrack() : null,
@@ -106,6 +111,11 @@ function deviceDownloadFor(track,allowEquivalent=false) {
   return store.downloads.find(d=>d.localUri && sameSavedRecording(track,E.portableTrack(d)) && localStream(d));
 }
 function restoreMobileTrack(row) {
+  if (IOS && iosLocal(row)) {
+    const record=store.downloads.find(d=>d.localUri===row.localUri);
+    if (record) return {...record};
+    return null; // Don't send deleted local files to a catalogue by name.
+  }
   if (row?.localUri && store.downloads.some(d=>d.localUri===row.localUri && trackKey(row)===trackKey(d))) return row;
   const clean=E.portableTrack(row);
   // Legacy sync snapshots predate the local marker. Their portable
@@ -449,7 +459,7 @@ function scanVisibleArt() {
 }
 function requestMissingCover(img,track) {
   const id=String(track?.neteaseId || '');
-  if (!img || track.cover_url) return;
+  if (!img || track.cover_url || iosLocal(track)) return;
   if (!/^\d{1,15}$/.test(id)) {
     if (visibleArt && coverKey(track)) {
       coverTracks.set(img,track);
@@ -1403,6 +1413,7 @@ async function loadMobDlSources(t, seq) {
 
 function downloadMobileTrack(t, btnEl = null) {
   if (!t) { toast('请先选择一首歌曲'); return; }
+  if (iosLocal(t)) { toast('已保存在本机的「知音 → Music」'); return; }
   const already = isDownloaded(t);
   if (!mobDlAskQuality && !already) {
     executeMobileDownload(t, btnEl, mobDlQuality, false);
@@ -1472,7 +1483,8 @@ async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality, ex
       const a = document.createElement('a');
       a.href = stream.url; a.download = filename; a.target = '_blank'; a.rel = 'noopener';
       document.body.appendChild(a); a.click(); a.remove();
-      toast(`已调起下载《${t.song_name}》`);
+      toast(IOS ? '如已保存，请到「我的 → 本地」导入文件' : `已调起下载《${t.song_name}》`);
+      return; // A browser handoff doesn't mean a playable file was saved.
     }
     const {codec, quality: actual, bitDepth, sampleRate, channels, bitrate, estimated, verifiedLossless} = measured;
     const downloadSpec = {codec, quality:actual, bitDepth, sampleRate, channels, bitrate, estimated, verifiedLossless};
@@ -1653,7 +1665,7 @@ function createRow(t, opts = {}) {
   li.dataset.tk = trackKey(t);
   const done = opts.downloaded?.has(li.dataset.tk) ?? isDownloaded(t);
   const covHtml = mobCoverImage(t.cover_url,true);
-  const srcBadge = opts.verified ? '已核验' : AttunePlayback.directoryOnly(t) ? '待匹配' : cleanMobSourceBadge(t);
+  const srcBadge = iosLocal(t) ? '' : opts.verified ? '已核验' : AttunePlayback.directoryOnly(t) ? '待匹配' : cleanMobSourceBadge(t);
   const subParts = [t.singers, t.album && t.album !== '单曲' ? t.album : '', t.duration && t.duration !== '—' ? t.duration : ''].filter(Boolean);
   li.innerHTML = `
     ${opts.rank ? `<span class="track-rank${opts.rank <= 3 ? ' podium' : ''}" aria-label="第 ${opts.rank} 名">${String(opts.rank).padStart(2, '0')}</span>` : ''}
@@ -2872,7 +2884,7 @@ function updateMineHeroStats() {
   const customCnt = store.playlists.filter(p => !p.system).length;
   const dlCnt = store.downloads.length;
   if ($('#mineSummaryStats')) {
-    $('#mineSummaryStats').textContent = `${favCnt} 首收藏 · ${customCnt + 1} 个歌单 · ${dlCnt} 首下载`;
+    $('#mineSummaryStats').textContent = `${favCnt} 首收藏 · ${customCnt + 1} 个歌单 · ${dlCnt} 首${IOS ? '本地' : '下载'}`;
   }
   const mosaic = $('#mineMosaic');
   if (mosaic) {
@@ -2932,6 +2944,69 @@ $('#openAnalyticsCard').onclick = openListeningAnalytics;
 $('#analyticsCloseBtn').onclick = () => { $('#analyticsModal').hidden = true; };
 $('#analyticsBg').onclick = () => { $('#analyticsModal').hidden = true; };
 
+function indexIOSMusic(items) {
+  const files=new Map(), tracks=[];
+  for (const item of items) {
+    if (!/^[a-f0-9]{64}$/.test(item?.key) || !item.title || !(item.seconds>0)) continue;
+    try {
+      const ref=new URL(item.file);
+      if (ref.protocol!=='file:' || ref.host || ref.search || ref.hash ||
+          !/\/Documents\/Music\/[^/\\]+\.(mp3|m4a|aac|wav|flac|aif|aiff|caf)$/i.test(decodeURIComponent(ref.pathname))) continue;
+      const localUri='attune-ios:'+item.key;
+      if (files.has(localUri)) continue;
+      files.set(localUri,window.Capacitor.convertFileSrc(ref.href));
+      tracks.push({id:'ios-'+item.key,localUri,source:'local',sourceLabel:'本地',
+        song_name:item.title,singers:item.artist||'本地音乐',album:item.album||'',duration_sec:item.seconds});
+    } catch { /* Skip invalid documents without dropping the other files. */ }
+  }
+  iosFiles=files;
+  const changed=JSON.stringify(store.downloads)!==JSON.stringify(tracks);
+  store.downloads=tracks;
+  if (changed) {
+    saveStore();
+    updateMineHeroStats();
+    syncDlUI();
+    if (activeTab==='library' && activeLibTab==='downloads') renderLibrary();
+  }
+}
+
+async function refreshIOSMusic(pick=false) {
+  if (!IOS?.listMusic || iosImporting) return iosScan;
+  if (iosScan && !pick) return iosScan;
+  const status=$('#iosLibraryStatus'), button=$('#iosImport');
+  const hint='可多选，副本保存在「知音 → Music」';
+  iosImporting=pick;
+  button.disabled=pick;
+  status.textContent=pick ? '请选择本机或 iCloud 云盘上的音频' : '正在读取本机音乐…';
+  const pending=pick ? IOS.importMusic() : IOS.listMusic();
+  iosScan=pending;
+  try {
+    const result=await pending;
+    if (iosScan!==pending) return;
+    if (result.cancelled) { status.textContent=hint; return; }
+    if (!Array.isArray(result.tracks)) throw new Error('未能读取本机音乐');
+    indexIOSMusic(result.tracks);
+    const skipped=result.skipped ? ` · 跳过 ${result.skipped} 个重复或无法读取的文件` : '';
+    status.textContent=pick ? `已导入 ${result.added} 首${skipped}` : hint;
+  } catch {
+    status.textContent='无法读取文件，请检查本机空间或稍后重试';
+  } finally {
+    if (iosScan===pending) { iosScan=null; iosImporting=button.disabled=false; }
+  }
+}
+if (IOS) {
+  $('#iosHelp').hidden=false;
+  $('#iosInstallGuide').onclick=()=>openIOSGuide(APP_VERSION);
+  $('.mix-setting small').textContent='系统通知音频中断时暂停，允许恢复后继续。';
+  if (IOS.listMusic && IOS.importMusic) {
+    $('#libTabs [data-lib="downloads"]').textContent='本地';
+    $('#iosImport').onclick=()=>refreshIOSMusic(true);
+    document.addEventListener('visibilitychange',()=>{
+      if (!document.hidden && activeTab==='library' && activeLibTab==='downloads') refreshIOSMusic();
+    });
+  }
+}
+
 function switchLibTab(tab) {
   const order = $$('#libTabs [data-lib]').map(b=>b.dataset.lib);
   const previous = activeLibTab;
@@ -2940,6 +3015,7 @@ function switchLibTab(tab) {
   openedCustomPlId = '';
   $$('#libTabs [data-lib]').forEach(b => b.classList.toggle('active', b.dataset.lib === activeLibTab));
   renderLibrary();
+  if (activeLibTab==='downloads' && IOS) refreshIOSMusic();
   if (activeLibTab==='playlists') $('#viewLibrary').scrollTop=playlistScroll;
   else if (previous!==activeLibTab) $('#viewLibrary').scrollTop=0;
   const panel = activeLibTab==='playlists' ? '#libPlaylistsView' : activeLibTab==='journal' ? '#commentLibrary' : '#libTracksView';
@@ -2954,6 +3030,7 @@ function renderLibrary() {
   const trView = $('#libTracksView');
   const ul = $('#libTrackList');
   stopTrackList(ul);
+  $('#iosLibrary').hidden=activeLibTab!=='downloads' || !IOS?.importMusic;
   $('#libTrackFindRow').hidden=true;
   $('#libTrackFind').oninput=null;
   const jBox = $('#commentLibrary');
@@ -3070,7 +3147,7 @@ function renderLibrary() {
     tracks = favPlaylist().tracks || [];
   } else if (activeLibTab === 'downloads') {
     $('#libBackToPlsBtn').hidden = true;
-    $('#libActiveTitle').textContent = '已下载到本地';
+    $('#libActiveTitle').textContent = IOS?.listMusic ? '本地音乐' : '已下载到本地';
     tracks = store.downloads || [];
   } else if (activeLibTab === 'history') {
     $('#libBackToPlsBtn').hidden = true;
@@ -4141,7 +4218,7 @@ async function selectPhoneTrack(list,idx,open=false,beforeOpen) {
     else playAt(insertAfterCurrent(t,false),true,0,null,null,stream);
     show();
   };
-  if (t.localUri || deviceDownloadFor(t)) {commit(null);return true;}
+  if (t.localUri || deviceDownloadFor(t)) {songSelection.cancel();commit(null);return true;}
   return songSelection.choose(t,signal=>phoneChecks.select(t,signal),commit);
 }
 async function checkPhoneTrack(t,signal,background=false) {
@@ -4175,6 +4252,10 @@ function localStream(track) {
   // paths received in a playlist or through device sync through the bridge.
   const saved = store.downloads.find(d => d.localUri === uri && trackKey(track) === trackKey(d));
   if (!saved) return null;
+  if (IOS) {
+    const url=iosFiles.get(uri);
+    return url ? {url,sourceLabel:'本地',quality:'unknown',local:true} : null;
+  }
   if (!/^content:\/\/media\/[^/]+\/downloads\/\d+$/.test(uri) &&
       !/^file:\/\/\/storage\/[^/]+\/(?:\d+\/)?(?:Download\/Attune|Android\/data\/io\.github\.fueryang0624\.attune\/files\/Download)\/[^/]+$/.test(uri)) return null;
   const spec = {...saved.downloadSpec};
@@ -4421,6 +4502,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     const row=failureChain.manual || t;
     const saved = !t.localUri && !failedStream?.local && deviceDownloadFor(row,rescue);
     const local = localStream(saved || t);
+    if (iosLocal(t) && !local) throw new Error('找不到本地文件');
     const reusable=!failedStream && recentAudio.some(r=>r.tier===mobPlayQual &&
       (sameQueueRecording(row,r.track) || sameSavedRecording(row,r.stream.recording)));
     if (!stream && !local && (rescue || reusable)) {
@@ -5658,6 +5740,7 @@ function mobileLyricKey(track,force=false) {
   return key;
 }
 function requestMobileLyrics(track,force=false) {
+  if (iosLocal(track) && !force) return Promise.resolve({lrc:'',tlyric:''});
   const key = mobileLyricKey(track,force);
   return mobileLyrics.read(key,()=>E.fetchNetEaseLyrics({...track}),force);
 }
@@ -5668,6 +5751,7 @@ function mobileCommentKey(track) {
 // second pair of searches. Only completed responses enter the longer cache.
 const pendingComments = new Map();
 function requestMobileComments(track,force=false,low=false,onPartial) {
+  if (iosLocal(track) && !force) return Promise.resolve({hot:[],latest:[],by_platform:{}});
   const key = mobileCommentKey(track);
   const task = mobileComments.read(key,()=>{
     const state = {background:low};
@@ -5745,7 +5829,7 @@ function warmMobileQueue() {
     }
     commentTimer=setTimeout(advance,300);
     if (next.length) metadataTimer=setTimeout(()=>{
-      if (ready() && valid()) mobileMetadata.schedule([list[index],...next],0,{current:valid,artworkOnly:true});
+      if (ready() && valid()) mobileMetadata.schedule([list[index],...next].filter(track=>!iosLocal(track)),0,{current:valid,artworkOnly:true});
     },500);
   },45);
 }
@@ -7184,8 +7268,16 @@ if (Native && typeof Native.addListener === 'function') {
   Native.addListener('apkDownloadProgress', renderApkProgress);
 }
 
+async function openIOSGuide(version) {
+  if (!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)) return;
+  if (!IOS?.openInstallGuide) return openExternal(AttuneUpdates.release(version));
+  try { await IOS.openInstallGuide({version}); }
+  catch { toast('请在 GitHub 发布页查看 iOS 安装说明'); }
+}
+
 async function startAndroidInAppUpdate() {
   if (apkUpdating) return;
+  if (IOS && latestUpdateVer) return openIOSGuide(latestUpdateVer);
   const urls = latestUpdateUrls.length ? latestUpdateUrls : (latestUpdateUrl ? [latestUpdateUrl] : []);
   if (!urls.length) { toast('未获取到更新地址'); return; }
   if (!/android/i.test(navigator.userAgent) || typeof Native?.installApkUpdate!=='function') {
@@ -7260,12 +7352,12 @@ const mobileUpdates=AttuneUpdates.create({
     latestUpdateUrl=android ? release.replace('/tag/','/download/')+'/Attune-Android.apk' : release;
     latestUpdateUrls=[latestUpdateUrl];
     status.textContent='发现新版本 v'+version+' · 当前 v'+current;
-    button.textContent=android ? '安装 v'+version : '查看新版';
+    button.textContent=android ? '安装 v'+version : IOS ? '更新说明' : '查看新版';
     return {
       current,version,notes:info.notes,
-      installLabel:android ? '下载并安装' : '查看发布页',
+      installLabel:android ? '下载并安装' : IOS ? '查看 iOS 更新步骤' : '查看发布页',
       hint:android ? '下载并验证后自动打开系统安装器。首次更新可能需要允许知音安装应用。' :
-        '可查看官方更新说明。iPhone 和 iPad 需要已签名的 iOS 安装包。',
+        IOS ? '在 Mac 下载新版工程，用原来的 Team 和应用标识覆盖安装，无需先卸载。' : '可查看官方更新说明。iPhone 和 iPad 需要已签名的 iOS 安装包。',
       install:startAndroidInAppUpdate,
     };
   },
@@ -7437,6 +7529,14 @@ async function bootAttuneMobile() {
 
   // Restore last listening session onto the Center Player immediately, or preload Daily Taste!
   const savedQ = loadJSON('attune_mob_last_queue_v1', null);
+  if (IOS?.listMusic) {
+    // Don't delay online startup or overwrite a selection made during a scan.
+    const scan=refreshIOSMusic();
+    if (savedQ?.tracks?.some(iosLocal) || (!savedQ && store.history?.some(iosLocal))) {
+      await scan;
+      if (playReq || queue.length) return;
+    }
+  }
   if (savedQ?.cleared && !savedQ.tracks?.length) {
     showEmptyQueue();
   } else if (savedQ && Array.isArray(savedQ.tracks) && savedQ.tracks.length > 0) {
@@ -7445,7 +7545,10 @@ async function bootAttuneMobile() {
       if (t && row._queuedNext===true) t._queuedNext=true;
       return t;
     }).filter(Boolean);
-    const idx = Math.min(queue.length - 1, Math.max(0, Number(savedQ.idx) || 0));
+    if (!queue.length) { showEmptyQueue(); return; }
+    const previous=savedQ.tracks[savedQ.idx];
+    const sameFile=iosLocal(previous) ? queue.findIndex(t=>t.localUri===previous.localUri) : -1;
+    const idx = sameFile>=0 ? sameFile : Math.min(queue.length - 1, Math.max(0, Number(savedQ.idx) || 0));
     playAt(idx, launch.enabled(), launch.position(queue[idx]));
   } else {
     await fillFirstQueue(launch.enabled());

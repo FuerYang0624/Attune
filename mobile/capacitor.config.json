@@ -14,7 +14,7 @@
     "androidScheme": "http"
   },
   "ios": {
-    "contentInset": "automatic",
+    "contentInset": "never",
     "backgroundColor": "#1C1C1E"
   },
   "android": {

@@ -168,3 +168,11 @@ body[data-active-tab=player] #tabbar .stb-play-ring {
 @media (max-width:300px) {
   .phone-swatches {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.ios-library:not([hidden]) {
+  margin:0 0 14px; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
+}
+.ios-library button {display:flex; align-items:center; gap:6px; min-height:44px; font-size:14px}
+.ios-library .sf {width:18px; height:18px}
+.ios-library small {line-height:1.5; text-wrap:pretty}
+#iosInstallGuide {flex-shrink:0; min-height:44px}
