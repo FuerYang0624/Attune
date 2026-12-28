@@ -71,6 +71,10 @@ async function catalogue() {
     if (stream) check(stream.recording===tracks[index],'wrong stream passed to player');
     opened=index;queue=tracks.map(t=>({...t}));qIdx=index;
   };
+  playAt=(i,auto,pos,failed,chain,stream)=>{
+    check(stream.recording.song_name===queue[i].song_name,'wrong selection');
+    opened=qIdx=i;
+  };
   scheduleNextAudio=()=>{};
   const meta={platform:'migu',id:'migu:41',title:'分页样本'};
   const pending=openPublicPlaylist(meta);
@@ -82,11 +86,14 @@ async function catalogue() {
   check(opened!==2 && releaseAudio,'hold original queue during resolution');
   releaseAudio();
   await flush();
-  check(opened===2 && queue.length===50,'start before all pages finish');
-  const playing=queue[2];
+  check(opened===0 && queue.length===1 && queue[0].song_name==='测试 2' && $('#plDetailSheet').classList.contains('open'),
+    'single tap keeps the sheet and queues just the selection');
+  $('#plDetailPlayAllBtn').click();
+  check(opened===0 && queue.length===50,'explicit Play All starts before all pages finish');
+  const playing=queue[0];
   releasePage();
   await pending;
-  check(queue.length===117 && queue[2]===playing && queue.every((t,i)=>t.song_name==='测试 '+i),
+  check(queue.length===117 && queue[0]===playing && queue.every((t,i)=>t.song_name==='测试 '+i),
     'preserve current track and all offsets on slow second page');
   check(requested.join()==='1,2,3','fetch each page once');
   await publicTracks(meta);
@@ -121,7 +128,8 @@ async function catalogue() {
   await flush();
   releaseAudio();
   await flush();
-  check(opened===13 && queue.length===21,'play matched row at original position with the original queue');
+  check(opened===1 && queue.length===2 && queue[0].id==='other' && queue[1].song_name==='岛屿 13' && input.value==='歌手13 样例',
+    'filtered song inserts at the playhead without expanding the search into a new queue');
   await openPublicPlaylist(card);
   check(!input.value && detailRequests===3,'incomplete pages are retried and a new list opens unfiltered');
   closePlDetailSheet();

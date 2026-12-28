@@ -184,7 +184,7 @@ async function checkSwipes(p) {
       await back();
       assert.equal(await visible('#dsecRec'),true);
       assert.equal(await p.locator('#discoverMore,#discoverMoreBtn,#dsecQuote,#dsecYears,#dsecMoments').count(),0);
-      assert.equal(await p.locator('#discoveryPicks button').count(),3);
+      assert.equal(await p.locator('#discoveryPicks .pick-card').count(),3);
       assert.equal(await p.locator('#chartList li').count(),22);
       assert.equal(await p.locator('#chartList li .t-name').first().textContent(),'山海 3');
       assert.equal(await p.evaluate(()=>Boolean(window.AttuneYears || window.AttuneMoments)),false);

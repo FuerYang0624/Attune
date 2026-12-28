@@ -1992,6 +1992,95 @@ private enum PlaybackOutput {
     }
 }
 
+// Listen to Core Audio's input-activity flag. We do not open an input
+// device, inspect samples, or keep process names. All HAL work is serialized
+// off the UI thread and runs on changes rather than continuously polling.
+private final class AudioInputMonitor {
+    private let worker = DispatchQueue(label: "Attune.InputActivity", qos: .utility)
+    private let system = AudioObjectID(kAudioObjectSystemObject)
+    private var processes = Set<AudioObjectID>()
+    private var running = false
+    private var lastValue: Bool?
+    private let changed: (Bool) -> Void
+
+    private lazy var change: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+        self?.refresh()
+    }
+
+    init(changed: @escaping (Bool) -> Void) { self.changed = changed }
+
+    private func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain)
+    }
+
+    func start() {
+        worker.async { [self] in
+            if !running {
+                running = true
+                var list = address(kAudioHardwarePropertyProcessObjectList)
+                AudioObjectAddPropertyListenerBlock(system, &list, worker, change)
+            }
+            // Also publish the initial state when WebKit reloads.
+            lastValue = nil
+            refresh()
+        }
+    }
+
+    private func refresh() {
+        guard running else { return }
+        var list = address(kAudioHardwarePropertyProcessObjectList)
+        var bytes: UInt32 = 0
+        let stride = MemoryLayout<AudioObjectID>.stride
+        guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &bytes) == noErr else { return }
+        var ids = [AudioObjectID](repeating: 0, count: max(1, Int(bytes)/stride))
+        let result = ids.withUnsafeMutableBytes {
+            AudioObjectGetPropertyData(system, &list, 0, nil, &bytes, $0.baseAddress!)
+        }
+        guard result == noErr else { return }
+        let current = Set(ids.prefix(Int(bytes)/stride))
+        var input = address(kAudioProcessPropertyIsRunningInput)
+        for id in processes.subtracting(current) {
+            AudioObjectRemovePropertyListenerBlock(id, &input, worker, change)
+            processes.remove(id)
+        }
+        for id in current.subtracting(processes) {
+            if AudioObjectAddPropertyListenerBlock(id, &input, worker, change) == noErr {
+                processes.insert(id)
+            }
+        }
+        var active = false
+        var complete = true
+        for id in current {
+            var value: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(id, &input, 0, nil, &size, &value) != noErr {
+                complete = false
+            } else if value != 0 {
+                active = true
+                break
+            }
+        }
+        // A process disappearing during enumeration is not proof that its
+        // recording finished. Wait for the next updated list.
+        guard (active || complete), lastValue != active else { return }
+        lastValue = active
+        changed(active)
+    }
+
+    func stop() {
+        worker.async { [self] in
+            guard running else { return }
+            running = false
+            var list = address(kAudioHardwarePropertyProcessObjectList)
+            AudioObjectRemovePropertyListenerBlock(system, &list, worker, change)
+            var input = address(kAudioProcessPropertyIsRunningInput)
+            for id in processes { AudioObjectRemovePropertyListenerBlock(id, &input, worker, change) }
+            processes.removeAll()
+        }
+    }
+}
+
 @MainActor
 final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private var mainWindow: NSWindow!
@@ -2033,6 +2122,11 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var lastArtworkURL: String = ""
     private var cachedArtwork: MPMediaItemArtwork?
     private var isQuitting = false
+    private lazy var inputMonitor = AudioInputMonitor { [weak self] active in
+        DispatchQueue.main.async { [weak self] in
+            self?.evalJS("window.__attuneInputChanged?.(\(active ? "true" : "false"))")
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         PrefKey.migrateLegacyDefaultsIfNeeded()
@@ -2080,6 +2174,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationWillTerminate(_ notification: Notification) {
         isQuitting = true
+        inputMonitor.stop()
         lyricsPanel?.finishDrag()
         if isMiniMode { saveMiniOrigin() }
         if let proc = managedBackend, proc.isRunning { proc.terminate() }
@@ -3114,6 +3209,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             loadBootSplashHTML()
             Task { @MainActor in await ensureBackendAndLoad() }
         case "ready":
+            if message.webView === webView { inputMonitor.start() }
             if let theme = body["theme"] as? String { applyWindowTheme(theme) }
             syncLyricsStateEverywhere()
         case "theme":

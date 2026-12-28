@@ -22,8 +22,7 @@
 }
 @keyframes check-stream { to { transform:rotate(360deg); } }
 
-#checkMoreAudio[hidden] { display:none; }
-.search-meta-row :is(#checkAudio,#checkMoreAudio) {
+.search-meta-row #checkAudio {
   min-height:36px; padding:0 12px; flex:none; border-radius:18px;
   font-size:13px; font-weight:550; color:var(--muted); background:var(--surface-2);
 }
@@ -34,3 +33,8 @@
 }
 #checkAudio:disabled { opacity:.48; }
 #searchToolbar:has(#checkAudio) { flex-wrap:wrap; height:auto; }
+
+#chartList .t-tag.probe-tag.verified,.t-tag.probe-tag.verified,.tag.src-plat.verified {
+  display:inline-block;color:var(--accent);background:var(--accent-soft);
+}
+.t-tag.probe-tag[hidden],.tag.src-plat[hidden] {display:none}

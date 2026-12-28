@@ -7,14 +7,14 @@
 
 ## Download
 
-This is the **4.3.4**. The [Android field test APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Android-FieldTest.apk) uses separate app storage and can run alongside the stable app.
+Current release **4.3.5**. The [Android field test APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android-FieldTest.apk) uses separate app storage and can run alongside the stable app.
 
-| Platform | [Version 4.3.4](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.4) | Installation |
+| Platform | [Version 4.3.5](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.5) | Installation |
 | --- | --- | --- |
-| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
-| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Android.apk) | Open the APK on your device. |
-| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.4/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
+| macOS 15 or later, Apple silicon | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-macOS-arm64.dmg) | Drag Attune to Applications. This build is not notarized. See [Apple’s instructions](https://support.apple.com/102445) if prompted. |
+| Windows 10 / 11, x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Windows-x64.exe) | Run the executable. The ZIP is for the updater. |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Android.apk) | Open the APK on your device. |
+| Linux, x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.5/Attune-Linux-x86_64.tar.gz) | Extract the archive and run `./Attune/Attune`. |
 
 ## What it does
 

@@ -256,14 +256,21 @@ final class AttuneAudioClient extends BridgeWebViewClient {
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
         String route = req.getUrl().toString();
         if (!route.startsWith(base)) return super.shouldInterceptRequest(view, req);
-        Route entry;
-        synchronized (this) { entry = routes.get(route); }
-        if (entry == null || !"GET".equals(req.getMethod()) || req.isForMainFrame()) return empty(404);
-        String source = entry.source;
+        if (!"GET".equals(req.getMethod()) || req.isForMainFrame()) return empty(404);
         String range = null;
         for (Map.Entry<String,String> header : req.getRequestHeaders().entrySet()) {
             if ("Range".equalsIgnoreCase(header.getKey())) range = header.getValue();
         }
+        return openRange(route, range);
+    }
+
+    // The native and WebView decoders share opaque handles, validated ranges,
+    // request headers, format inspection and the exact same disk cache.
+    WebResourceResponse openRange(String route, String range) {
+        Route entry;
+        synchronized (this) { entry = routes.get(route); }
+        if (entry == null) return empty(404);
+        String source = entry.source;
         if (range != null && !range.matches("bytes=[0-9]{0,18}-[0-9]{0,18}")) return empty(416);
         if (TEST.equals(source)) return sample(range);
         AudioPrefixCache.Prefix prefix = entry.cacheOnly ? prefixes.find(entry.ticket, source)

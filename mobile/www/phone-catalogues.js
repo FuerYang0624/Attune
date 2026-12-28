@@ -135,9 +135,19 @@
       const duration=r.duration_ms ? r.duration_ms/1000 : r.duration || r.seconds;
       const album=r.album?.title || r.album?.name || r.album_name || (typeof r.album==='string' ? r.album : '');
       const cover=r.album?.images?.[0]?.url || r.album_image || r.image || r.pic || r.cover;
-      // A distributor result is a search hint only. Never treat an arbitrary
-      // link or ID in it as a grant to a different provider's media.
-      append(id,title,artist,duration,album,cover,key==='jamendo' && r.audio);
+      // A 5SING recording is identified by its type AND its numeric ID.
+      // The media offer itself is obtained separately from the first party.
+      let hint;
+      if (key==='fivesing' && /^[1-9]\d{0,14}$/.test(r.songId) && /^(?:yc|fc|bz)$/.test(r.typeEname) &&
+          !r.isPaid && !r.isVip && !r.isPreview && r.canPlay!==false) hint={type:r.typeEname};
+      // Some directory plug-ins also return a first-party catalogue number.
+      // Only pass the number to a separate metadata check, never a URL.
+      const provider=String(r.source || r.platform || r.type || '').toLowerCase();
+      if (['gdstudio','tunehub','yinyueku',...forms].includes(key) &&
+          (provider==='netease' || !provider && ['gdstudio','tunehub'].includes(key)) &&
+          /^[1-9]\d{0,14}$/.test(r.id) && !r.is_preview && !r.is_trial)
+        hint={netease:String(r.id)};
+      append(key==='fivesing' ? r.songId || id : id,title,artist,duration,album,cover,key==='jamendo' && r.audio,hint);
     }
   }
   async function search(key,term,page,request,listing,append) {

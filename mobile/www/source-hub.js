@@ -69,9 +69,9 @@
   const extra=global.AttunePhoneCatalogues;
   // These platforms can supply an address on individual rows. Membership
   // alone never makes a song playable (or grants a paid subscription).
-  const direct=[...open,'soda','itunes','opengameart',...(extra?.keys || []).filter(k=>k==='lizhi' || k==='jamendo')];
+  const direct=[...open,'soda','itunes','opengameart','ximalaya',...(extra?.keys || []).filter(k=>k==='lizhi' || k==='jamendo' || k==='fivesing')];
   const directories = [
-    'apple','qianqian','streetvoice','bilibili','joox','ximalaya','qingting','jiosaavn',
+    'apple','qianqian','streetvoice','bilibili','joox','qingting','jiosaavn',
     'deezer','moov','bodian','soundcloud','youtube','buguyy','mitu',
     'sgogo','fivesong','leedodo',
     ...(extra?.keys || []).filter(k=>!direct.includes(k)),
@@ -93,6 +93,8 @@
   const verified = new Map();
   let networkEpoch=0;
   const allowed = {
+    fivesing: /^https:\/\/(?:[a-z0-9-]+\.)+(?:kugou\.com|5sing\.com|kgimg\.com)\/[^?#\s]+\.(?:mp3|m4a|flac|ogg|wav)$/i,
+    ximalaya: /^https:\/\/(?:[a-z0-9-]+\.)+(?:ximalaya\.com|xmcdn\.com)\/[^?#\s]+\.(?:mp3|m4a|aac)$/i,
     soda: /^https:\/\/(?:[a-z0-9-]+\.)+(?:douyinvod\.com|qishui\.com|bytevcloudcdn\.com)\/[^?#\s]+$/i,
     opengameart: /^https:\/\/opengameart\.org\/sites\/default\/files\/[^?#]+\.(?:ogg|oga|mp3|flac|m4a|wav)$/i,
     itunes: /^https:\/\/(?:traffic\.megaphone\.fm|traffic\.libsyn\.com|traffic\.libsynpro\.com|media\.blubrry\.com|dts\.podtrac\.com|www\.buzzsprout\.com|audio\.simplecast\.com|chrt\.fm|episodes\.castos\.com|cdn\.simplecast\.com|pdst\.fm|podcasts\.files\.bbci\.co\.uk)\/[^?#]+\.(?:mp3|m4a|ogg)$/i,
@@ -103,19 +105,24 @@
     ccmixter: /^https:\/\/ccmixter\.org\/content\/[\w.-]+\/[^/?#]+\.(?:mp3|ogg|flac|m4a|wav)$/i,
     wikimedia: /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[^/?#]+\.(?:mp3|ogg|oga|flac|wav)$/i,
   };
-  function register(key,id,raw) {
+  function safeAddress(key,id,raw) {
     if (!raw || !allowed[key] || !/^[\w-]+$/.test(id)) return false;
     let uri;
     try {uri=new URL(raw);} catch {return false;}
     if (uri.username || uri.password || !allowed[key].test(uri.origin+uri.pathname)) return false;
-    if (verified.size>=1200) verified.delete(verified.keys().next().value);
-    let query=key==='soda' || key==='itunes' ? uri.search : '';
+    let query=['soda','itunes','fivesing','ximalaya'].includes(key) ? uri.search : '';
     if (key==='jamendo') {
       const fmt=uri.searchParams.get('format');
       if (!/^\d+$/.test(id) || uri.searchParams.get('trackid')!==id || !['mp31','mp32','ogg','flac'].includes(fmt)) return false;
       query='?trackid='+id+'&format='+fmt;
     }
-    verified.set(key+':'+id,{url:uri.origin+uri.pathname+query,expires:Date.now()+300000});
+    return uri.origin+uri.pathname+query;
+  }
+  function register(key,id,raw) {
+    const url=safeAddress(key,id,raw);
+    if (!url) return false;
+    if (verified.size>=1200) verified.delete(verified.keys().next().value);
+    verified.set(key+':'+id,{url,expires:Date.now()+300000});
     return true;
   }
   function grant(key,id) {
@@ -138,12 +145,37 @@
         track.can_play===false || track.hasCopyright===false) return '';
     return track.play_url || track.audio_url || '';
   }
+  // Mirrors the desktop clients' public recording detail lookups. These
+  // short-lived hints are scoped to this device and to one network epoch.
+  async function resolveOffer(key,id,entry,request,signal) {
+    const endpoint=key==='fivesing'
+      ? 'https://mobileapi.5sing.kugou.com/song/getSongUrl?songid='+entry.number+'&songtype='+entry.type
+      : 'https://m.ximalaya.com/tracks/'+id+'.json';
+    const response=await request(endpoint,{publicLookup:true,signal,timeout:2900});
+    if (!response.ok || response.url && response.url!==endpoint || signal?.aborted ||
+        grant(key,id)!==entry || (response.text || '').length>600000) return '';
+    const data=response.json || JSON.parse(response.text);
+    const info=key==='fivesing' ? data?.data : data;
+    if (!info || data.success===false || (data.ret!=null && ![0,200].includes(Number(data.ret))) ||
+        info.is_paid || info.isPaid || info.is_pay || info.isPay || info.isVip || info.is_vip ||
+        info.is_preview || info.isPreview || info.isTrial || info.is_trial || info.encrypted ||
+        info.canPlay===false || info.can_play===false || info.hasCopyright===false) return '';
+    if (info.songId && String(info.songId)!==entry.number || info.trackId && String(info.trackId)!==id) return '';
+    const urls=key==='fivesing' ? ['sq','hq','lq'].flatMap(t=>[info[t+'url'],info[t+'url_backup']]) :
+      [info.play_path_64,info.play_path,info.play_path_32];
+    const accepted=[...new Set(urls.map(raw=>safeAddress(key,id,raw)).filter(Boolean))];
+    if (!accepted.length) return '';
+    entry.urls=accepted;
+    entry.url=accepted[0];
+    return entry.url;
+  }
   // Re-open only metadata pages linked by the current phone search. An
   // imported slug or a URL in a playlist must never initiate an arbitrary GET.
   async function obtain(key,row,request,signal) {
     const id=row[key+'Id'], entry=grant(key,id);
     if (!entry || signal?.aborted) return '';
     if (entry.url) return entry.url;
+    if (key==='fivesing' || key==='ximalaya') return resolveOffer(key,id,entry,request,signal);
     if (key!=='opengameart') return '';
     const resource='https://opengameart.org/content/'+id;
     const result=await request(resource,{publicLookup:true,timeout:2900,signal});
@@ -163,23 +195,28 @@
     .replace(/&quot;/g,'"').replace(/&#(?:39|x27);/ig,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>')
     .replace(/\s+/g,' ').trim().slice(0,300);
   const names=items=>Array.isArray(items) ? items.map(item=>text(item?.name || item?.artist_name || item)).filter(Boolean).join(' / ') : text(items);
-  function searchItem(key,id,title,artist,seconds,album,cover,media) {
+  function searchItem(key,id,title,artist,seconds,album,cover,media,hint) {
     const source=byKey.get(key);
     title=text(title);
     id=String(id || '').trim();
     if (!source || !title || !id || id.length>180 || /^(?:[a-z]+:|\/)/i.test(id) || title.includes('\uFFFD')) return null;
     const duration=Math.max(0,Math.round(Number(seconds) || 0));
     const coverUrl=String(cover || '').replace(/^\/\//,'https://').replace(/^http:/,'https:');
+    const number=id;
+    const five=key==='fivesing' && /^(yc|fc|bz)$/.test(hint?.type) && /^[1-9]\d{0,14}$/.test(id);
+    if (five) id=hint.type+'-'+id;
     const track_id=source.id+':'+id;
-    const detail=key==='opengameart' && /^[\w-]{1,160}$/.test(id);
+    const detail=five || key==='ximalaya' && hint?.free && /^[1-9]\d{0,14}$/.test(id)
+      || key==='opengameart' && /^[\w-]{1,160}$/.test(id);
     if (detail) {
       if (verified.size>=1200) verified.delete(verified.keys().next().value);
-      if (!grant(key,id)) verified.set(key+':'+id,{expires:Date.now()+300000});
+      if (!grant(key,id)) verified.set(key+':'+id,{number,type:hint?.type,expires:Date.now()+300000});
     }
     return {id:track_id,track_id,identifier:id,source:key,source_id:source.id,sourceLabel:source.label,
       song_name:title,singers:names(artist) || '未知艺人',album:text(album),
       duration_sec:duration,duration:duration ? Math.floor(duration/60)+':'+String(duration%60).padStart(2,'0') : '',
       cover_url:/^https:\/\//i.test(coverUrl) ? coverUrl : '',
+      ...(hint?.netease ? {_checkNetease:hint.netease} : {}),
       ...(detail || register(key,id,media) ? {[key+'Id']:id} : {catalog_only:true})};
   }
 
@@ -345,7 +382,11 @@
       }
       case 'ximalaya': {
         const d=await load('https://www.ximalaya.com/revision/search?core=track&kw='+q+'&page='+page+'&pageSize='+n);
-        for (const r of d.data?.result?.response?.docs || []) add(item(r.id,r.title,r.nickname,r.duration,r.album_title,r.cover_path));
+        for (const r of d.data?.result?.response?.docs || []) {
+          const free=(r.is_paid===false || r.is_paid===0 || r.isPaid===false || r.is_free===true) &&
+            !r.is_vip && !r.is_preview && r.can_play!==false;
+          add(item(r.id || r.trackId,r.title || r.trackName,r.nickname,r.duration,r.album_title,r.cover_path,null,{free}));
+        }
         break;
       }
       case 'qingting': {
@@ -406,5 +447,6 @@
   }
 
   global.AttuneHub={catalogue,byKey,native,core,open,direct,directories,address,search,
+    offers:(key,row)=>grant(key,row[key+'Id'])?.urls?.slice() || [],
     needsGrant,states,begin,obtain,preciseJson,hasOffer:(key,id)=>!!grant(key,id),clear:()=>{++networkEpoch;++revision;states.clear();verified.clear();}};
 })(window);

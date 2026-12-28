@@ -11,7 +11,9 @@
   stroke-width:1.7;
 }
 .subpage-overlay .set-row .pref-name + small {padding-inline-start:29px}
-#mobileAudioSettings .launch-setting {cursor:pointer;touch-action:manipulation}
+#mobileAudioSettings .launch-setting,
+#mobileAudioSettings .mix-setting {cursor:pointer;touch-action:manipulation;flex-wrap:nowrap}
+#mobileAudioSettings .mix-setting > span {flex:1;min-width:0}
 #mobileAudioSettings .launch-setting + .set-row {border-top:1px solid var(--line)}
 #settingsOverlay #mobileAudioSettings .seg-mini button,
 #settingsOverlay #mobDeskLrcCard .seg-mini button,

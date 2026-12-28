@@ -69,6 +69,27 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
     private static final ExecutorService IO_POOL = Executors.newCachedThreadPool();
 
     private FloatingLyrics lyricsOverlay;
+    private SharedAudioPlayer sharedPlayer;
+    private AudioUseMonitor audioUse;
+
+    @PluginMethod
+    public void sharedPlayback(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 23 || sharedPlayer == null ||
+                !(getBridge().getWebViewClient() instanceof AttuneAudioClient)) {
+            call.unavailable("当前设备使用系统播放器");
+            return;
+        }
+        sharedPlayer.command((AttuneAudioClient) getBridge().getWebViewClient(), call.getData());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getAudioState(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("active", audioUse != null && audioUse.active());
+        result.put("shared", sharedPlayer != null);
+        call.resolve(result);
+    }
 
     @PluginMethod
     public void setLauncherIcon(PluginCall call) {
@@ -94,6 +115,14 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
     public void load() {
         super.load();
         AttuneBackgroundService.attach(this);
+        if (Build.VERSION.SDK_INT >= 23) {
+            sharedPlayer = new SharedAudioPlayer(getContext(), event -> notifyListeners("sharedAudioState", event));
+        }
+        audioUse = new AudioUseMonitor(getContext(), active -> {
+            JSObject event = new JSObject();
+            event.put("active", active);
+            notifyListeners("recordingChanged", event);
+        }, () -> onMediaCommand("pause", 0));
     }
 
     @Override
@@ -1114,12 +1143,12 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.3.4");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.3.5");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "4.3.4");
-            ret.put("versionCode", 40304);
+            ret.put("versionName", "4.3.5");
+            ret.put("versionCode", 40305);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1141,7 +1170,7 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.3.4");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.3.5");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -1354,6 +1383,8 @@ public class AttuneNativePlugin extends Plugin implements AttuneBackgroundServic
     @Override
     protected void handleOnDestroy() {
         pendingUpdate.set(null);
+        if (audioUse != null) audioUse.close();
+        if (Build.VERSION.SDK_INT >= 23 && sharedPlayer != null) sharedPlayer.destroy();
         if (AttuneBackgroundService.detach(this)) {
             getContext().stopService(new Intent(getContext(), AttuneBackgroundService.class));
         }

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v4.3.4
+   Attune · 知音 Mobile Controller v4.3.5
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '4.3.4';
+let APP_VERSION = '4.3.5';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -33,7 +33,7 @@ const esc = (s) => String(s || '')
 const E = window.AttuneEngine || window.LyraEngine;
 const songSelection=window.AttunePlayback.selector();
 const Native = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.AttuneNative || window.Capacitor.Plugins.LyraNative)) || null;
-const audioDirect = $('#audioDirect');
+const audioDirect = window.AttuneSharedAudio?.($('#audioDirect'),Native) || $('#audioDirect');
 const activeAudio = audioDirect;
 const launch = AttuneLaunch(activeAudio, () => currentStream && !mediaOperation?.commit ? curTrack() : null,
   Boolean(Native || window.Capacitor?.isNativePlatform?.()));
@@ -45,7 +45,8 @@ const ICON_PAUSE_MINI = `<svg viewBox="0 0 24 24" width="17" height="17"><rect x
 const ICON_HEART      = `<svg class="sf" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>`;
 const ICON_DL         = `<svg class="sf" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.2-4.2M12 15l4.2-4.2M5 19h14"/></svg>`;
 const ICON_DL_DONE    = `<svg class="sf" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>`;
-const ICON_PLUS       = `<svg class="sf" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
+const ICON_QUEUE_NEXT = '<svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h17M3 11h8M3 17h6M15 10l7 5-7 5z"/></svg>';
+const ICON_SONG_MENU = '<svg class="sf" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="4" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="20" cy="12" r="1.2"/></svg>';
 const ICON_NOTE       = `<svg class="sf" viewBox="0 0 24 24"><path d="M9 18V6l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
 const ICON_LOCK       = `<svg class="sf" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>`;
 const ICON_UNLOCK     = `<svg class="sf" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.4-2"/></svg>`;
@@ -139,13 +140,21 @@ async function syncVersionBadges() {
 
 // ---------------- Toast ----------------
 let toastTid = null;
-function toast(msg) {
+function toast(msg,undo) {
   const el = $('#toast');
   if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTid);
-  toastTid = setTimeout(() => el.classList.remove('show'), 2300);
+  const dismiss=()=>{el.classList.remove('show');el.replaceChildren();};
+  if (undo) {
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.textContent='撤销';
+    btn.onclick=()=>{clearTimeout(toastTid);dismiss();undo();};
+    el.append(btn);
+  }
+  toastTid = setTimeout(dismiss,undo ? 5200 : 2300);
 }
 
 // ---------------- App State ----------------
@@ -856,8 +865,9 @@ let playerOrigin='discover';
 $('#playerCollapseBtn').onclick=()=>switchTab(playerOrigin);
 function switchTab(tab) {
   if (tab!==activeTab) {
+    closePlaylistSwipe();
     songSelection.cancel();
-    if (activeTab==='discover' && phoneChecks.active) {phoneChecks.cancel();renderSearchList();}
+    if (activeTab==='discover' && phoneChecks.active) {phoneChecks.reset();renderSearchList();}
   }
   if (!tabOrder.includes(tab)) tab = 'player';
   const previous = activeTab;
@@ -1196,6 +1206,7 @@ $('#fcCloseBtn').onclick = closeFullComments;
 
 let lastBackPressAt = 0;
 function unwindPage() {
+  if (closePlaylistSwipe()) return true;
   if ($('#hubSheet').open) { $('#hubSheet').close(); return true; }
   if ($('#releasePrompt')?.hasAttribute('open')) { mobileUpdates.close(); return true; }
   if (!$('#qrScanOverlay').hidden) { closeQrScanner(); return true; }
@@ -1493,8 +1504,12 @@ function syncDlUI() {
   const downloaded=new Set(store.downloads.map(trackKey));
   $$('.t-row').forEach(row => {
     const done = downloaded.has(row.dataset.tk);
-    const btn = row.querySelector('.dl');
-    if (btn && btn.classList.contains('done')!==done) { btn.classList.toggle('done', done); btn.innerHTML = done ? ICON_DL_DONE : ICON_DL; }
+    if (done && !row.querySelector('.t-tag.ll')) {
+      const label=document.createElement('span');
+      label.className='t-tag ll';
+      label.textContent='本地';
+      row.querySelector('.t-sub')?.prepend(label);
+    }
   });
 }
 
@@ -1552,7 +1567,7 @@ function searchableTracks(ul, input, tracks, play, key) {
       ul.innerHTML='<li class="empty-box">列表中没有匹配的歌曲</li>';
       return;
     }
-    showTrackList(ul,hits.map(i=>tracks[i]),i=>play(hits[i]));
+    showTrackList(ul,hits.map(i=>tracks[i]),(i,open)=>play(hits[i],open));
   }
   input.oninput=paint;
   input.onkeydown=event=>{ if (!event.isComposing && event.key==='Enter') input.blur(); };
@@ -1584,7 +1599,7 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
     while (index<until) {
       const i=index++, t=tracks[i], key=signature(t);
       let row=keep.get(key);
-      const opts={downloaded,verified:phoneChecks.active,onPlay:()=>play(i)};
+      const opts={downloaded,probe:true,verified:phoneChecks.active,onPlay:open=>play(i,open)};
       if (row) {
         keep.delete(key);
         bindTrackActions(row,t,opts);
@@ -1600,11 +1615,12 @@ function showTrackList(ul,tracks,play,ranked=false,streaming=false) {
   }
   function append() {
     const frag = document.createDocumentFragment();
-    const until = Math.min(index+limit,tracks.length);
+    const until = Math.min(index===0 ? Math.max(limit,ul.restoreThrough || 0) : index+limit,tracks.length);
     while (index<until) {
       const i=index++;
       const rank = ranked ? Number(tracks[i].rank) || i+1 : 0;
-      const row=createRow(tracks[i],{downloaded,rank,verified:streaming && phoneChecks.active,onPlay:()=>play(i)});
+      const row=createRow(tracks[i],{downloaded,rank,probe:true,verified:streaming && phoneChecks.active,onPlay:open=>play(i,open)});
+      if (ul.id==='libTrackList' && editingPlaylist()) attachPlaylistSwipe(row,tracks[i],editingPlaylist());
       if (streaming) row.resultKey=signature(tracks[i]);
       frag.appendChild(row);
     }
@@ -1641,27 +1657,38 @@ function createRow(t, opts = {}) {
   const subParts = [t.singers, t.album && t.album !== '单曲' ? t.album : '', t.duration && t.duration !== '—' ? t.duration : ''].filter(Boolean);
   li.innerHTML = `
     ${opts.rank ? `<span class="track-rank${opts.rank <= 3 ? ' podium' : ''}" aria-label="第 ${opts.rank} 名">${String(opts.rank).padStart(2, '0')}</span>` : ''}
-    <div class="t-cov sleeve" style="${sleeveStyle(t.song_name)}">${covHtml}</div>
-    <div class="t-main">
+    <button type="button" class="t-cov sleeve" aria-label="播放并打开播放器 · ${esc(t.song_name)}" style="${sleeveStyle(t.song_name)}">${covHtml}</button>
+    <div class="t-main" role="button" tabindex="0" aria-label="播放 ${esc(t.song_name)}">
       <div class="t-name">${esc(t.song_name)}</div>
       <div class="t-sub">
-        ${t.localUri ? '<span class="t-tag ll">本地</span>' : ''}
-        ${srcBadge ? `<span class="t-tag">${esc(srcBadge)}</span>` : ''}
+        ${t.localUri || done ? '<span class="t-tag ll">本地</span>' : ''}
+        <span class="t-tag probe-tag" ${srcBadge ? '' : 'hidden'}>${esc(srcBadge)}</span>
         ${esc(subParts.join(' · '))}
       </div>
     </div>
     <div class="t-acts">
-      <button type="button" class="t-ibtn dl ${done ? 'done' : ''}" aria-label="下载">${done ? ICON_DL_DONE : ICON_DL}</button>
-      <button type="button" class="t-ibtn addpl" aria-label="收藏到歌单">${ICON_PLUS}</button>
+      <button type="button" class="t-ibtn play-next" aria-label="下一首播放" title="下一首播放">${ICON_QUEUE_NEXT}</button>
+      <button type="button" class="t-ibtn addpl" aria-label="更多操作，收藏或下载" title="更多操作">${ICON_SONG_MENU}</button>
     </div>`;
   if (!t.cover_url) requestMissingCover(li.querySelector('.t-cov img'),t);
   bindTrackActions(li,t,opts);
   return li;
 }
 function bindTrackActions(li,t,opts) {
-  li.onclick = () => opts.onPlay && opts.onPlay();
-  const dlBtn = li.querySelector('.dl');
-  dlBtn.onclick = (e) => { e.stopPropagation(); downloadMobileTrack(t, dlBtn); };
+  if (opts.probe && !t.is_preview && !t.localUri) {
+    const tag=li.querySelector('.probe-tag');
+    const original=AttunePlayback.directoryOnly(t) ? '待匹配' : cleanMobSourceBadge(t);
+    phoneChecks.watch(li,t,label=>{
+      if (tag.textContent!==(label || original || '')) tag.textContent=label || original || '';
+      tag.hidden=!tag.textContent;
+      tag.classList.toggle('verified',!!label);
+    });
+  }
+  li.onclick = e => opts.onPlay?.(!!e.target.closest('.t-cov'));
+  li.querySelector('.t-main').onkeydown = e => {
+    if (e.key==='Enter' || e.key===' ') { e.preventDefault(); e.currentTarget.click(); }
+  };
+  li.querySelector('.play-next').onclick = e => { e.stopPropagation(); queueNext(t); };
   li.querySelector('.addpl').onclick = (e) => { e.stopPropagation(); openAddToPlModal(t); };
 }
 
@@ -1674,20 +1701,130 @@ function syncFavUI() {
   }
 }
 
-function toggleFavorite(t) {
-  if (!t) return;
-  const fp = favPlaylist();
-  const k = trackKey(t);
-  const idx = fp.tracks.findIndex(x => trackKey(x) === k);
-  if (idx >= 0) {
-    fp.tracks.splice(idx, 1);
-    toast(`已取消喜欢《${t.song_name}》`);
+function editingPlaylist() {
+  return activeLibTab==='favorites' ? favPlaylist() :
+    activeLibTab==='playlists' && openedCustomPlId ? store.playlists.find(p=>p.id===openedCustomPlId) : null;
+}
+function membershipKey(id,t) {
+  return JSON.stringify([id,t.song_name,t.singers].map(x=>String(x||'').normalize('NFKC').toLowerCase().trim()));
+}
+function playlistIndex(p,t) {
+  const i=p.tracks.indexOf(t);
+  return i>=0 ? i : p.tracks.findIndex(song=>trackKey(song)===trackKey(t));
+}
+// Keep the removal on this phone when a union sync brings back the old
+// desktop snapshot. Do not transmit deletion markers or remove local files.
+function changeMembership(id,t,add,at=0,quiet=false) {
+  const p=store.playlists.find(item=>item.id===id);
+  if (!p || !t) return;
+  const i=playlistIndex(p,t);
+  if ((i>=0)===add) return;
+  if (!add && editingPlaylist()===p) songSelection.cancel();
+  const removed=p.tracks[i], prior=p.tracks;
+  const hidden=new Set(store.hiddenPlaylistRows || []);
+  const key=membershipKey(id,t);
+  const tracks=prior.slice();
+  if (add) {
+    tracks.splice(Math.min(at,tracks.length),0,{...t,_alts:undefined,_queuedNext:undefined});
+    hidden.delete(key);
   } else {
-    fp.tracks.unshift({ ...t, _alts: undefined });
-    toast(`已加入「我喜欢的音乐」`);
+    tracks.splice(i,1);
+    if (!tracks.some(x=>membershipKey(id,x)===key)) hidden.add(key);
   }
-  saveStore(); syncFavUI(); updateMineHeroStats();
-  if (activeTab === 'library') renderLibrary();
+  const updated={...store,hiddenPlaylistRows:[...hidden],
+    playlists:store.playlists.map(list=>list===p ? {...p,tracks} : list)};
+  if (!saveJSON('attune_mob_store_v1',updated)) { toast('本机存储不足，歌单未修改'); return; }
+  store=updated;
+  syncFavUI();
+  updateMineHeroStats();
+  if (activeTab==='library') {
+    const view=$('#viewLibrary'), ul=$('#libTrackList');
+    const top=view.scrollTop;
+    // Restore the materialized portion before setting scrollTop. Otherwise
+    // editing item 140 in a long list would jump back to the first 32 rows.
+    ul.restoreThrough=ul.querySelectorAll('.t-row').length;
+    try { renderLibrary(); view.scrollTop=top; }
+    finally { delete ul.restoreThrough; }
+  }
+  if (quiet) return;
+  if (add) toast(id==='favorites' ? '已加入我喜欢的音乐' : '已加入「'+p.name+'」');
+  else toast(id==='favorites' ? '已取消喜欢' : '已移出歌单',()=>changeMembership(id,removed,true,i,true));
+}
+function toggleFavorite(t) {
+  if (t) changeMembership('favorites',t,!isFav(t));
+}
+
+let openSwipeRow=null;
+function closePlaylistSwipe() {
+  if (!openSwipeRow) return false;
+  openSwipeRow.classList.remove('revealed');
+  openSwipeRow.querySelector('.remove-song').disabled=true;
+  openSwipeRow=null;
+  return true;
+}
+document.addEventListener('pointerdown',e=>{
+  if (openSwipeRow && !openSwipeRow.contains(e.target)) closePlaylistSwipe();
+},{capture:true,passive:true});
+function attachPlaylistSwipe(row,track,pl) {
+  const action=document.createElement('button');
+  action.type='button';
+  action.className='remove-song';
+  action.textContent=pl.id==='favorites' ? '取消喜欢' : '移出歌单';
+  action.disabled=true;
+  row.classList.add('editable');
+  row.appendChild(action);
+  let drag,ignoreUntil=0;
+  const width=100;
+  function finish(reveal) {
+    row.classList.remove('swiping');
+    row.style.removeProperty('--drag-x');
+    if (reveal) {
+      if (openSwipeRow!==row) closePlaylistSwipe();
+      openSwipeRow=row;
+      row.classList.add('revealed');
+      action.disabled=false;
+    } else if (openSwipeRow===row) closePlaylistSwipe();
+    drag=null;
+  }
+  row.addEventListener('touchstart',e=>{
+    const touch=e.touches[0];
+    if (e.touches.length!==1 || !touch || touch.clientX<20 || touch.clientX>innerWidth-20) return;
+    if (openSwipeRow!==row) closePlaylistSwipe();
+    drag={x:touch.clientX,y:touch.clientY,start:openSwipeRow===row ? -width : 0};
+  },{passive:true});
+  row.addEventListener('touchmove',e=>{
+    if (!drag) return;
+    if (e.touches.length!==1) return finish(false);
+    const dx=e.touches[0].clientX-drag.x, dy=e.touches[0].clientY-drag.y;
+    if (!drag.locked) {
+      if (Math.max(Math.abs(dx),Math.abs(dy))<8) return;
+      if (Math.abs(dx)<Math.abs(dy)*1.35 || (!drag.start && dx>0)) { drag=null;return; }
+      drag.locked=true;
+      row.classList.add('swiping');
+    }
+    if (e.cancelable) e.preventDefault();
+    drag.offset=Math.min(0,Math.max(-width,drag.start+dx));
+    row.style.setProperty('--drag-x',drag.offset+'px');
+  },{passive:false});
+  row.addEventListener('touchend',e=>{
+    if (!drag?.locked) { drag=null;return; }
+    if (e.cancelable) e.preventDefault();
+    ignoreUntil=performance.now()+300;
+    finish(drag.offset < -width*.45);
+  },{passive:false});
+  row.addEventListener('touchcancel',()=>finish(false),{passive:true});
+  row.addEventListener('click',e=>{
+    if (e.target===action) return;
+    if (openSwipeRow===row || performance.now()<ignoreUntil) {
+      e.preventDefault();e.stopImmediatePropagation();
+      closePlaylistSwipe();
+    }
+  },true);
+  action.onclick=e=>{
+    e.stopPropagation();
+    closePlaylistSwipe();
+    changeMembership(pl.id,track,false);
+  };
 }
 
 // ---------------- ENTRY 1: 发现 (Recommendations, Song charts, Playlists, More) ----------------
@@ -1790,7 +1927,7 @@ function bindDiscoverGestures() {
     reset();
     suppressClickUntil=0;
     if (!available() || e.touches.length!==1 || window.getSelection()?.isCollapsed===false ||
-        e.target.closest('.h-pills,.hist-strip,form,a,input,button:not(#discoveryPicks button,.pl-plaza-card,.t-ibtn)')) return;
+        e.target.closest('.h-pills,.hist-strip,form,a,input,button:not(#discoveryPicks button,.pl-plaza-card,.t-ibtn,.t-cov)')) return;
     const {clientX:x,clientY:y}=e.touches[0];
     if (x<20 || x>innerWidth-20) return;
     drag={x,y,stamp:e.timeStamp,top:view.scrollTop<=1,section:discoverSection};
@@ -1926,7 +2063,7 @@ function renderChartTracks(list) {
   // Give the first three songs their own covers. Keep the real order and
   // playback indices, even when selecting from the list below the covers.
   const lead = activeChart === 'taste' && list?.length >= 6 ? 3 : 0;
-  const play = idx => selectPhoneTrack(list,idx);
+  const play = (idx,open) => selectPhoneTrack(list,idx,open);
   picks.hidden = !lead;
   picks.replaceChildren();
   for (let i=0; i<lead; i++) {
@@ -1934,10 +2071,18 @@ function renderChartTracks(list) {
     btn.type='button';
     btn.setAttribute('aria-label', '播放 ' + t.song_name + ' · ' + t.singers);
     btn.innerHTML=`<span class="sleeve" style="${sleeveStyle(t.song_name)}">${mobCoverImage(t.cover_url)}
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.8v12.4l10-6.2z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/></svg>
       </span><strong>${esc(t.song_name)}</strong><small>${esc(t.singers || '')}</small>`;
-    btn.onclick=()=>play(i);
-    picks.append(btn);
+    btn.onclick=e=>play(i,!!e.target.closest('.sleeve'));
+    const card=document.createElement('div'), menu=document.createElement('button');
+    card.className='pick-card';
+    menu.type='button';
+    menu.className='pick-more';
+    menu.setAttribute('aria-label',t.song_name+' · 更多操作');
+    menu.innerHTML=ICON_SONG_MENU;
+    menu.onclick=()=>openAddToPlModal(t);
+    card.append(btn,menu);
+    picks.append(card);
+    phoneChecks.watch(card,t,label=>{card.classList.toggle('playable',!!label);});
     if (!t.cover_url) requestMissingCover(btn.querySelector('img'),t);
   }
   $('#discoverPlayAllBtn').disabled = !list?.length;
@@ -1947,7 +2092,7 @@ function renderChartTracks(list) {
     return;
   }
   // Mount the first screen immediately and extend the list near its end.
-  showTrackList(ul,list.slice(lead,100),i=>play(i+lead),activeChart!=='taste');
+  showTrackList(ul,list.slice(lead,100),(i,open)=>play(i+lead,open),activeChart!=='taste');
 }
 
 $$('#chartTabs [data-chart]').forEach(b => { b.onclick = () => { lastSongChart = b.dataset.chart; showChart(); }; });
@@ -1955,7 +2100,7 @@ if ($('#chartRefreshBtn')) $('#chartRefreshBtn').onclick = () => loadChart(activ
 if ($('#discoverPlayAllBtn')) {
   $('#discoverPlayAllBtn').onclick = () => {
     const list = chartCache[activeChart] || [];
-    if (list.length) { startQueue(list, 0, true); switchTab('player'); }
+    if (list.length) startQueue(list, 0, true);
   };
 }
 
@@ -2190,12 +2335,12 @@ async function openPublicPlaylist(meta) {
     const amount=partial && total>tracks.length ? tracks.length+' / '+total : tracks.length;
     $('#plDetailSub').textContent=label+' · '+amount+' 首'+(first ? ' · 正在补全' : partial ? ' · 部分可用' : '');
     refresh.disabled=first;
-    searchableTracks(ul,find,tracks,i=>playPublicList(state,i,true),String(request));
+    searchableTracks(ul,find,tracks,(i,open)=>playPublicList(state,i,true,open),String(request));
     if (top>0) ul.scrollTop=top;
   }
   try {
     const {tracks,partial,total}=await publicPlaylist(meta,rows=>display(rows,true));
-    // Someone who taps the first row immediately should get the rest of
+    // Someone who taps Play All immediately should get the rest of
     // this playlist too, without interrupting audio, a new queue or edits.
     if (state.started && state.started===queue && queue.length===state.tracks.length &&
         queue.length<tracks.length && queue.every((t,i)=>t.id===tracks[i].id && trackKey(t)===trackKey(tracks[i]))) {
@@ -2229,13 +2374,11 @@ async function openPublicPlaylist(meta) {
     if (request===detailRequest) retryRows(ul,'暂时无法打开歌单',()=>openPublicPlaylist(meta));
   }
 }
-function playPublicList(state,index,single=false) {
+function playPublicList(state,index,single=false,open=false) {
   if (!state?.tracks.length) return;
-  const opened=()=>{state.started=queue;closePlDetailSheet();};
-  if (single) return selectPhoneTrack(state.tracks,index,opened);
+  if (single) return selectPhoneTrack(state.tracks,index,open,closePlDetailSheet);
   startQueue(state.tracks,index,true);
-  opened();
-  switchTab('player');
+  state.started=queue;
 }
 
 function closePlDetailSheet() {
@@ -2406,6 +2549,8 @@ function grantAccess(value) {
     $('#hubNotice').textContent='格式不正确，请检查授权信息。';
     return;
   }
+  songSelection.cancel();
+  phoneChecks.reset();
   E.resetPhoneSearch();
   showAccess(false);
   for (const row of sourceHub.catalogue) updateDirectory(row.key);
@@ -2497,6 +2642,7 @@ async function federatedSearch(q,mode,onBatch,page=1) {
 
 const phoneChecks=AttunePlayback.checks({
   rows:phoneSearchRows,resolve:checkPhoneTrack,render:renderSearchList,tier:()=>mobPlayQual,
+  ready:()=>!mediaOperation && !stallTimer && (activeAudio.paused || activeAudio.readyState>=3),
 });
 function getVisibleSearch() {
   return phoneChecks.visible(phoneSearchRows());
@@ -2530,13 +2676,13 @@ function renderSearchList() {
     ul.firstChild.textContent=phoneChecks.active ? phoneChecks.empty() : onlyLossless && searchRaw.length ? '暂未找到标注无损的版本，点「仅无损」查看全部' : '未找到匹配歌曲，可切换到「歌单」试试';
     return;
   }
-  showTrackList(ul,list,i=>selectPhoneTrack(list,i),false,true);
+  showTrackList(ul,list,(i,open)=>selectPhoneTrack(list,i,open),false,true);
 }
 $('#togglePreviewBtn').onclick = () => { previewChoice=showPreviews=!showPreviews; renderSearchList(); };
 $('#searchLossless').onclick = () => { phoneChecks.reset();onlyLossless=!onlyLossless;renderSearchList(); };
 $('#searchPlayAllBtn').onclick = () => {
   const list = getVisibleSearch();
-  if (list.length) { startQueue(list, 0, true); switchTab('player'); }
+  if (list.length) startQueue(list, 0, true);
 };
 
 function searchLibrary(query, mode='all') {
@@ -2802,6 +2948,7 @@ function switchLibTab(tab) {
 $$('#libTabs [data-lib]').forEach(b => { b.onclick = () => switchLibTab(b.dataset.lib); });
 
 function renderLibrary() {
+  closePlaylistSwipe();
   $$('#libTabs [data-lib]').forEach(b => b.classList.toggle('active', b.dataset.lib === activeLibTab));
   const plView = $('#libPlaylistsView');
   const trView = $('#libTracksView');
@@ -2940,10 +3087,10 @@ function renderLibrary() {
     $('#libPlayAllBtn').onclick = () => toast('列表暂无歌曲');
     return;
   }
-  const play=idx=>selectPhoneTrack(tracks,idx);
-  if (tracks.length>8) searchableTracks(ul,$('#libTrackFind'),tracks,play,activeLibTab+':'+openedCustomPlId);
+  const play=(idx,open)=>selectPhoneTrack(tracks,idx,open);
+  if (tracks.length>8 || $('#libTrackFind').value) searchableTracks(ul,$('#libTrackFind'),tracks,play,activeLibTab+':'+openedCustomPlId);
   else showTrackList(ul,tracks,play);
-  $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); switchTab('player'); };
+  $('#libPlayAllBtn').onclick = () => { startQueue(tracks, 0, true); };
 }
 
 function returnToPlaylists() {
@@ -3063,29 +3210,27 @@ $('#importPlForm').addEventListener('submit', async (e) => {
 function openAddToPlModal(t) {
   if (!t) return;
   pendingAddTrack = t;
-  $('#addToPlTitle').textContent = `收藏《${t.song_name}》`;
+  $('#addToPlTitle').textContent = t.song_name;
+  const dismiss=()=>{ pendingAddTrack=null; $('#addToPlModal').hidden=true; };
+  $('#pickNext').onclick=()=>{dismiss();queueNext(t);};
+  $('#pickDownload').disabled=!!t.localUri || isDownloaded(t);
+  $('#pickDownload').lastChild.textContent=$('#pickDownload').disabled ? '已下载' : '下载';
+  $('#pickDownload').onclick=()=>{dismiss();downloadMobileTrack(t);};
   const box = $('#addToPlList');
-  box.innerHTML = store.playlists.map(p => `
-    <button type="button" class="pick-pl-item" data-pick-pl="${esc(p.id)}">
-      <span>${esc(p.name)}</span>
-      <small class="muted-sm">${(p.tracks || []).length} 首</small>
-    </button>`).join('');
-  box.querySelectorAll('[data-pick-pl]').forEach(btn => {
-    btn.onclick = () => {
-      const pl = store.playlists.find(x => x.id === btn.dataset.pickPl);
-      if (pl && pendingAddTrack) {
-        if (!pl.tracks.some(x => trackKey(x) === trackKey(pendingAddTrack))) {
-          pl.tracks.unshift({ ...pendingAddTrack, _alts: undefined });
-          saveStore(); syncFavUI(); updateMineHeroStats();
-          toast(`已收藏至「${pl.name}」`);
-        } else {
-          toast(`已在「${pl.name}」中`);
-        }
-      }
-      pendingAddTrack = null;
-      $('#addToPlModal').hidden = true;
-    };
-  });
+  box.replaceChildren();
+  for (const p of store.playlists) {
+    const has=playlistIndex(p,t)>=0;
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.dataset.pickPl=p.id;
+    btn.className='pick-pl-item'+(has ? ' added' : '');
+    const label=document.createElement('span'),hint=document.createElement('small');
+    label.textContent=p.name;
+    hint.textContent=has ? (p.id==='favorites' ? '取消喜欢' : '移出歌单') : (p.id==='favorites' ? '喜欢' : '加入歌单');
+    btn.append(label,hint);
+    btn.onclick=()=>{ dismiss(); changeMembership(p.id,t,!has); };
+    box.appendChild(btn);
+  }
   $('#addToPlModal').hidden = false;
 }
 $('#addToPlCloseBtn').onclick = () => { pendingAddTrack = null; $('#addToPlModal').hidden = true; };
@@ -3180,6 +3325,7 @@ function endMediaOperation(job) {
 // A successful metadata event does not guarantee that playback will start.
 // Some WebViews leave the play promise pending indefinitely after a disconnect.
 function playWithDeadline(job) {
+  if (inputPause.active) return Promise.reject(new DOMException('录音中','NotAllowedError'));
   return new Promise((resolve, reject) => {
     const finish = (error) => {
       clearTimeout(timer);
@@ -3296,6 +3442,7 @@ function loadMediaSource(url, position, job, element = audioDirect, stream = nul
     job.signal.addEventListener('abort', failed, { once: true });
     element.addEventListener('error', failed);
     element.addEventListener('loadedmetadata', ready);
+    element.setDownloadURI?.(stream?.local ? stream.nativeUri : '');
     element.src = url;
     element.playbackRate = element === audioDirect ? playSpeed : 1;
     element.load();
@@ -3424,7 +3571,7 @@ function setMobPlayQual(tier) {
   if (tier !== mobPlayQual) { discardNextAudio(); scheduleNextAudio(); }
   mobPlayQual = tier;
   songSelection.cancel();
-  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();}
+  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();} else phoneChecks.reset();
   localStorage.setItem('attune_mob_play_qual', tier);
   syncMobPlayQualUI();
   $('#mobPlayQualModal').hidden = true;
@@ -3531,6 +3678,9 @@ const ADDRESS_CONCURRENCY = 3;
 let upcomingDraw = null;
 function drawUpcoming(committed = []) {
   const indices = committed.slice();
+  // A user request precedes both the random draw and single-track repeat.
+  for (let i=qIdx+1;queue[i]?._queuedNext && indices.length<AUDIO_WINDOW;i++)
+    if (!indices.includes(i)) indices.push(i);
   while (indices.length < Math.min(AUDIO_WINDOW, queue.length-1)) {
     const blocked = [qIdx,...indices].sort((a,b)=>a-b);
     let n = Math.floor(Math.random() * (queue.length - blocked.length));
@@ -3540,7 +3690,7 @@ function drawUpcoming(committed = []) {
   return {list:queue, index:qIdx, size:queue.length, indices};
 }
 function upcomingQueueIndex(manual = false) {
-  if (queue.length < 2 || qIdx < 0 || (!manual && repeatMode === 'one')) return -1;
+  if (queue.length < 2 || qIdx < 0 || (!manual && repeatMode === 'one' && !queue[qIdx+1]?._queuedNext)) return -1;
   if (shuffleOn) {
     if (upcomingDraw?.list !== queue || upcomingDraw.index !== qIdx || upcomingDraw.size !== queue.length)
       upcomingDraw = drawUpcoming();
@@ -3736,7 +3886,9 @@ function validatePrepared(slot) {
   const {track,tier,ticket,controller:{signal}}=slot;
   ticket.desktopTried=!!desktopCandidate(track);
   const options={quality:tier,signal,ticket};
-  slot.resolution=resolveWithDesktop(track,options,opts=>E.resolvePlayable(track,opts)).then(stream=>{
+  const checked=nextAddresses.includes(slot) && tier===mobPlayQual && phoneChecks.take(track);
+  slot.resolution=(checked ? Promise.resolve(checked) :
+    resolveWithDesktop(track,options,opts=>E.resolvePlayable(track,opts))).then(stream=>{
     if (signal.aborted || !stream?.url) return null;
     const same=[stream.url,stream.effectiveUrl].includes(ticket.prefixUrl) ||
       !!slot.prefix?.url && slot.prefix.url===stream.effectiveUrl;
@@ -3948,20 +4100,51 @@ function persistQueueSnapshot() {
 // Resolve the selected item while keeping the current queue, playback and
 // lock-screen controls intact. Pass the winning stream once, outside the
 // persisted queue. A second tap or a route change revokes the first intent.
-async function selectPhoneTrack(list,idx,opened) {
+function insertAfterCurrent(track,queued) {
+  const index=qIdx+1;
+  // Never change indices at or behind the playhead while an address or
+  // failure-recovery operation is in flight. Move a future duplicate once.
+  const later=queue.findIndex((t,i)=>i>=index && sameQueueRecording(t,track));
+  const item=later<0 ? {...E.mobileRecording(track)} : queue.splice(later,1)[0];
+  if (queued) item._queuedNext=true;
+  else delete item._queuedNext;
+  queue.splice(index,0,item);
+  upcomingDraw=null;
+  return index;
+}
+function queueNext(track) {
+  if (!track) return;
+  if (!curTrack()) {
+    startQueue([track],0,false);
+    return toast('已加入待播清单');
+  }
+  insertAfterCurrent(track,true);
+  persistQueueSnapshot();
+  if ($('#queueSheet').classList.contains('open')) renderQueueList();
+  scheduleNextAudio();
+  warmMobileQueue();
+  toast('已设为下一首');
+}
+async function selectPhoneTrack(list,idx,open=false,beforeOpen) {
   const t=list[idx];
   if (!t) return false;
+  const show=()=>{ if (open) { beforeOpen?.(); switchTab('player'); } };
+  if (sameQueueRecording(curTrack(),t) && currentStream && !activeAudio.error && !activeAudio.ended) {
+    songSelection.cancel();
+    if (activeAudio.paused && !mediaOperation) togglePlayPause();
+    show();
+    return true;
+  }
   const commit=stream=>{
-    const index=list[idx]===t ? idx : list.indexOf(t);
-    if (index<0) return;
-    startQueue(list,index,true,0,stream);
-    opened?.();
-    switchTab('player');
+    if (list[idx]!==t && !list.includes(t)) return;
+    if (!curTrack()) startQueue([t],0,true,0,stream);
+    else playAt(insertAfterCurrent(t,false),true,0,null,null,stream);
+    show();
   };
   if (t.localUri || deviceDownloadFor(t)) {commit(null);return true;}
-  return songSelection.choose(t,signal=>phoneChecks.take(t) || checkPhoneTrack(t,signal),commit);
+  return songSelection.choose(t,signal=>phoneChecks.select(t,signal),commit);
 }
-async function checkPhoneTrack(t,signal) {
+async function checkPhoneTrack(t,signal,background=false) {
   const local=localStream(deviceDownloadFor(t) || t);
   if (local) return local;
   const quality=mobPlayQual;
@@ -3972,13 +4155,16 @@ async function checkPhoneTrack(t,signal) {
   if (offline) throw Object.assign(Error('offline'),{code:'NETWORK'});
   const prepared=nextAddresses.find(slot=>slot.tier===quality && slot.stream &&
     freshAddress(slot) && sameQueueRecording(slot.track,t));
-  const options={quality,signal};
+  const options={quality,signal,background,skipDesktop:background};
   const stream=prepared?.stream || await resolveWithDesktop(t,options,opts=>E.resolvePlayable(t,opts));
-  if (stream?.unverified) await E.confirmMedia(stream,t,signal);
+  if (stream?.unverified) {
+    await E.confirmMedia(stream,t._syncTitle ? stream.recording || t : t,signal);
+    return {...stream,unverified:false};
+  }
   return stream;
 }
 function startQueue(list, idx = 0, autoPlay = true, position = 0, selectedStream = null) {
-  queue = (list || []).map(t => ({ ...E.mobileRecording(t) }));
+  queue = (list || []).map(t => ({ ...E.mobileRecording(t),_queuedNext:undefined }));
   playAt(idx, autoPlay, position, null, null, selectedStream);
 }
 
@@ -3993,7 +4179,7 @@ function localStream(track) {
       !/^file:\/\/\/storage\/[^/]+\/(?:\d+\/)?(?:Download\/Attune|Android\/data\/io\.github\.fueryang0624\.attune\/files\/Download)\/[^/]+$/.test(uri)) return null;
   const spec = {...saved.downloadSpec};
   if (!spec.verifiedLossless && ['hires', 'lossless'].includes(spec.quality)) spec.quality = 'unknown';
-  return { ...spec, url: window.Capacitor.convertFileSrc(uri), sourceLabel: '本地', local: true };
+  return { ...spec, url: window.Capacitor.convertFileSrc(uri), nativeUri: uri, sourceLabel: '本地', local: true };
 }
 
 // An implicit download match can be an older MP3. For premium preferences
@@ -4069,6 +4255,7 @@ function cancelAutoAdvance() {
   reconnectSong=null;
 }
 function pauseListening() {
+  inputPause.cancel();
   songSelection.cancel();
   handoffRevision++;
   interruptedOnPause=null;
@@ -4173,6 +4360,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
   mediaOperation?.abort();
   endMediaOperation(mediaOperation);
   qIdx = idx;
+  delete queue[idx]._queuedNext;
   if (pendingDraw) upcomingDraw = drawUpcoming(pendingDraw);
   AttuneComparison.reset();
   $('#mobAltSrcModal').hidden = true;
@@ -4243,6 +4431,8 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
     ticket=backup || (!stream && !failedStream && nextAddresses.length ? takeNextAudio(t,job.signal) : null);
     if (backup) job.signal.addEventListener('abort',ticket.release,{once:true});
     if (!active()) return;
+    if (!stream && !local && !ticket && !failedStream && !rescue && !failureChain.manual)
+      stream=phoneChecks.take(row);
     if (!stream && !local && ticket?.join) {
       try { stream=await ticket.join(); }
       catch (error) {
@@ -4292,7 +4482,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
       // accounting until play() actually succeeds for this queue selection.
       deferredPlaybackStart = {request:reqId, track:t, recovering:!!failedStream && position > 0};
       syncPlayButtons(false);
-      toast('音频已就绪，请点播放');
+      toast(inputPause.active ? '录音中，结束后可点播放' : '音频已就绪，请点播放');
       return;
     }
     if (!failedStream && !stream && navigator.onLine!==false && Native?.networkStatus) {
@@ -4428,7 +4618,7 @@ async function checkPlaybackRoute(event) {
   if (!changed && !online) return;
   const changedTo=++networkRevision;
   songSelection.cancel();
-  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();}
+  if (phoneChecks.active) {phoneChecks.reset();renderSearchList();} else phoneChecks.reset();
   E.resetPhoneSearch();
   deskLink=null;
   refreshSourcePairing();
@@ -4668,6 +4858,12 @@ function syncPlayButtons(playing) {
 }
 
 function togglePlayPause() {
+  if (inputPause.active) {
+    const pending=inputPause.pending;
+    inputPause.cancel();
+    toast(pending ? '已取消录音后继续播放' : '录音中，暂不播放');
+    return;
+  }
   songSelection.cancel();
   handoffRevision++;
   if (advanceTimer) {
@@ -4727,7 +4923,7 @@ function animateSwipeTransition(dir, cb) {
 
 function playNext(isAuto = false) {
   if (!queue.length) return;
-  if (isAuto && repeatMode === 'one') { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
+  if (isAuto && repeatMode === 'one' && !queue[qIdx+1]?._queuedNext) { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
   const next = upcomingQueueIndex(!isAuto);
   if (next >= 0) playAt(next,true);
   else if (queue.length===1 && (!isAuto || repeatMode==='all')) playAt(0,true);
@@ -4739,7 +4935,30 @@ function playPrev(forcePrevious = false) {
   playAt((qIdx - 1 + queue.length) % queue.length, true);
 }
 
+const inputPause=AttunePlayback.recording({
+  media:()=>activeAudio,
+  identity:()=>playReq,
+  resume:()=>{if (activeAudio.src && !advanceTimer && !mediaOperation) togglePlayPause();}
+});
+const inputBridge=Native?.getAudioState ? Native : window.Capacitor?.Plugins?.AttuneLyrics;
+if (inputBridge?.addListener && (inputBridge.getAudioState || inputBridge.configurePlayback)) {
+  let revision=0;
+  const refresh=async()=>{
+    const before=revision;
+    try {
+      const state=await inputBridge.getAudioState?.();
+      if (state && revision===before) inputPause.change(state);
+    } catch {}
+  };
+  Promise.resolve(inputBridge.addListener('recordingChanged',event=>{
+    revision++;
+    inputPause.change(event);
+  })).then(refresh).catch(()=>{});
+  if (inputBridge.configurePlayback) Promise.resolve(inputBridge.addListener('outputDisconnected',pauseListening)).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{if (!document.hidden) refresh();});
+}
 function handleMediaControl({action,positionMs}) {
+  if (action==='pause' || action==='stop') inputPause.cancel();
   if (!curTrack()) return;
   if (action==='pause' || action==='stop') {
     pauseListening();
@@ -5059,7 +5278,7 @@ audioDirect.addEventListener('error', () => {
   if (audioDirect.error && !mediaOperation && currentStream && !audioDirect.ended &&
       (!audioDirect.paused || lastPlayingState || interruptedOnPause===currentStream)) recoverInterruptedTrack();
 });
-audioDirect.addEventListener('play', () => { lastDurationTickAt = Date.now(); syncPlayButtons(true); });
+audioDirect.addEventListener('play', () => { if (!inputPause.started()) return; lastDurationTickAt = Date.now(); syncPlayButtons(true); });
 audioDirect.addEventListener('playing', () => {
   if (audioDirect.paused) return;
   if (currentStream) reportPlayback();
@@ -5068,6 +5287,7 @@ audioDirect.addEventListener('playing', () => {
   if (!mediaOperation) prepareStandby();
 });
 audioDirect.addEventListener('pause', () => {
+  inputPause.paused();
   // A decoder failure may set paused before delivering the error event.
   // Recover that stream, but never resume after a user-initiated pause.
   interruptedOnPause=audioDirect.error && lastPlayingState && !mediaOperation ? currentStream : null;
@@ -5282,6 +5502,7 @@ function showEmptyQueue() {
   syncMobPlayQualUI();
 }
 $('#queueClearBtn').onclick = () => {
+  songSelection.cancel();
   cancelAutoAdvance();
   releaseStandby();
   upcomingDraw = null;
@@ -6048,7 +6269,11 @@ function applyMergedSync(merged, label) {
   merged = E.mergeSyncData(buildLocalSyncPayload(), merged);
   // Keep sync metadata intact for round trips and deduplication. The
   // playback hint is local only and portableTrack strips it on export.
-  for (const p of merged.playlists) for (const row of p.tracks) row._syncTitle=true;
+  const hidden=new Set(store.hiddenPlaylistRows || []);
+  for (const p of merged.playlists) {
+    p.tracks=p.tracks.filter(row=>!hidden.has(membershipKey(p.id,row)));
+    for (const row of p.tracks) row._syncTitle=true;
+  }
   for (const row of merged.history) row._syncTitle=true;
   const updated={...store,playlists:merged.playlists,history:merged.history};
   if (!saveJSON('attune_mob_store_v1',updated)) throw Error('本机存储不足，原有歌单已保留');
@@ -6070,7 +6295,7 @@ function applyMergedSync(merged, label) {
     if (!match) return;
     const replacement=E.preferIdentified(track,match);
     if (replacement!==track || !track._syncTitle) {
-      queue[index]={...replacement,_syncTitle:true};
+      queue[index]={...replacement,_syncTitle:true,_queuedNext:track._queuedNext};
       repaired.add(track);
     }
   });
@@ -7215,7 +7440,11 @@ async function bootAttuneMobile() {
   if (savedQ?.cleared && !savedQ.tracks?.length) {
     showEmptyQueue();
   } else if (savedQ && Array.isArray(savedQ.tracks) && savedQ.tracks.length > 0) {
-    queue = savedQ.tracks.map(restoreMobileTrack).filter(Boolean);
+    queue = savedQ.tracks.map(row=>{
+      const t=restoreMobileTrack(row);
+      if (t && row._queuedNext===true) t._queuedNext=true;
+      return t;
+    }).filter(Boolean);
     const idx = Math.min(queue.length - 1, Math.max(0, Number(savedQ.idx) || 0));
     playAt(idx, launch.enabled(), launch.position(queue[idx]));
   } else {

@@ -250,6 +250,47 @@ public class AudioPrefixTest {
         return client.shouldInterceptRequest(null,new WebResourceRequest(route,range));
     }
 
+    static void verifyNative(RouteDataSource source, int pos, int count) throws IOException {
+        byte[] buf = new byte[8197];
+        for (int end = pos + count; pos < end;) {
+            int n = source.readAt(pos, buf, 5, Math.min(buf.length - 5, end - pos));
+            assert n > 0 && n <= end - pos : "unexpected native read size";
+            assert Arrays.equals(buf, 5, 5+n, bytes, pos, pos+n) : "wrong seek at " + pos;
+            pos += n;
+        }
+    }
+
+    static void checkNativeDecoder() throws Exception {
+        String route = client.register(base+"cold-aac", false, null);
+        RouteDataSource source = new RouteDataSource(client, route);
+        try (source) {
+            assert source.getSize() == bytes.length;
+            // Android AAC extraction jumps forward by ~2 KB, then back to
+            // the preceding frame. This must cost one HTTP request.
+            for (int pos = 1024; pos < 540000; pos += 2063) {
+                verifyNative(source, pos, 32);
+                verifyNative(source, pos-147, 310);
+            }
+            verifyNative(source, 524283, 600);
+            // Separate the prefix writer's fixed request from open-ended decoder requests.
+            assert requests.equals(List.of("cold-aac:bytes=0-"+(limit-1),"cold-aac:bytes=0-")) : requests;
+            verifyNative(source, bytes.length-707, 707);
+            assert source.readAt(bytes.length, new byte[1], 0, 1) == -1;
+            verifyNative(source, 7, 300000);
+            assert requests.subList(2,requests.size()).equals(List.of(
+                "cold-aac:bytes="+(bytes.length-707)+"-", "cold-aac:bytes=7-")) : requests;
+        }
+        try { source.getSize(); throw new AssertionError("closed media source"); }
+        catch (IOException expected) {}
+        try (var small = new RouteDataSource(client,client.register(base+"coldcapped",false,null))) {
+            verifyNative(small,0,270000);
+            assert requests.subList(4,requests.size()).equals(List.of(
+                "coldcapped:bytes=0-"+(limit-1), "coldcapped:bytes=0-",
+                "coldcapped:bytes=98302-", "coldcapped:bytes=196604-")) : requests;
+        }
+        requests.clear();
+    }
+
     public static void main(String[] args) throws Exception {
         for (int i=0; i<bytes.length; i++) bytes[i]=(byte)(i*17 + i/131);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
@@ -369,6 +410,7 @@ public class AudioPrefixTest {
             dir.mkdirs();
             File orphan = new File(dir,"stream-abandoned.tmp");
             assert orphan.createNewFile();
+            checkNativeDecoder();
             checkRecovery();
             checkParallel();
             assert !orphan.exists() : "orphan from previous process survived";

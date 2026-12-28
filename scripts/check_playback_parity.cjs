@@ -259,12 +259,19 @@ async function batchTest(phone) {
   }
   const view=phone ? getVisibleSearch : getFilteredSearchResults;
   const checks=phone ? phoneChecks : desktopChecks;
-  await $('#checkAudio').onclick();
-  await flush();
-  check(view().length===5 && requests===8 && max===2,'probe batch failed '+[view().length,requests,max]);
-  check(!$('#checkMoreAudio').hidden && view().every(t=>t.sequence%3!==0),'wrong visible items');
-  await $('#checkMoreAudio').onclick();
-  check(requests===11 && view().length===7 && $('#checkMoreAudio').hidden,'batch continuation');
+  // Mount the list in an actual viewport. Tests skip boot/network calls.
+  const ul=$(phone?'#searchList':'#results');
+  document.body.append(ul);
+  ul.style.cssText='display:block;position:fixed;inset:0;height:100vh;overflow:auto;z-index:1000';
+  async function until(condition) {
+    for (let i=0;i<250;i++) { if (condition()) return; await flush(); }
+    throw Error('background timeout '+[requests,max,view().length,checks.message()]);
+  }
+  await until(()=>requests>=2 && ul.querySelector('.verified'));
+  check(!checks.active && view().length===11 && max===2,'auto checks must preserve the unfiltered list');
+  $('#checkAudio').click();
+  await until(()=>requests===11 && view().length===7 && !concurrency);
+  check(max===2 && view().every(t=>t.sequence%3!==0),'wrong foreground list or concurrency');
   const t=view()[0];
   const promoted={...t,track_id:'promoted',id:'promoted',_alts:[t]};
   check(checks.visible([promoted]).length===1 && !checks.visible([{...promoted,duration_sec:100}]).length,
@@ -272,14 +279,18 @@ async function batchTest(phone) {
   check(checks.take(t)?.token==='probe'+t.sequence && !checks.take(t),'one-use stream');
   $('#checkAudio').click();
   check(view().length===11 && !checks.active,'restore list');
-  const old=$('#checkAudio').onclick();
+  const saved=requests;
   checks.reset();
-  await old;
+  await until(()=>requests>saved);
+  checks.reset();
+  await flush();
   check(!checks.take(t) && view().length===11,'late probe repopulated a new page');
   const fail=async()=>{throw Object.assign(Error('offline'),{code:'NETWORK'});};
   if (phone) E.resolvePlayable=fail; else resolveStream=fail;
-  await $('#checkAudio').onclick();
-  check(checks.message()==='网络暂不可用' && !view().length,'network miss incorrectly reported as an unavailable track');
+  $('#checkAudio').click();
+  await until(()=>checks.message()==='网络暂不可用');
+  check(!view().length,'network miss incorrectly reported as an unavailable track');
+  ul.hidden=true;
   checks.reset();
 }
 
@@ -346,7 +357,7 @@ async function selection(phone) {
     await desktop.evaluate(batchTest,false);
     await desktop.evaluate(selection,false);
     assert.deepEqual(errors,[]);
-    console.log('PASS',type.name(),'paged QQ catalogue to validated audio, 57 sync identities to fixture audio, 3 conditional offers, batches, cancellation, one-use streams');
+    console.log('PASS',type.name(),'paged QQ catalogue to validated audio, 57 sync identities to fixture audio, 3 conditional offers, viewport checks, cancellation, one-use streams');
   } finally {await browser.close();}
   }
 })().catch(e=>{console.error(e);process.exitCode=1;});

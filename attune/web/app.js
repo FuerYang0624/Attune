@@ -329,6 +329,7 @@ window.__attuneNativeAction = window.__lyraNativeAction = (action, payload = {})
     if (!currentTrack() || !audio.getAttribute('src')) $('#playBtn').click();
     else if (audio.paused) { if (audioCtx?.state === 'suspended') audioCtx.resume(); audio.play().catch(() => {}); }
   } else if (action === 'pause') {
+    inputPause.cancel();
     if (!audio.paused) audio.pause();
   } else if (action === 'seekTo' && typeof payload.time === 'number' && isFinite(audio.duration)) {
     audio.currentTime = Math.max(0, Math.min(audio.duration, payload.time));
@@ -3841,7 +3842,7 @@ function rerenderSearchResults() {
   searchKbdIndex = -1;
   list.forEach((t, idx) => {
     ul.appendChild(createTrackRow(t, {
-      verified:desktopChecks.active,
+      probe:true,verified:desktopChecks.active,
       onPlay: () => { selectDesktopTrack(list, idx, `search:${activeSearchId}`); },
     }));
   });
@@ -5730,6 +5731,18 @@ function createTrackRow(t, opts = {}) {
       ${actionsHtml}`;
   }
 
+  if (opts.probe) {
+    const cell=li.querySelector('.r-src');
+    const tag=cell.querySelector('.src-plat') || document.createElement('span');
+    tag.className='tag src-plat';
+    if (!tag.parentElement) cell.prepend(tag);
+    const original=AttunePlayback.directoryOnly(t) ? '待匹配' : cleanPlatformShort(t)?.replace(/音乐$/, '');
+    desktopChecks.watch(li,t,label=>{
+      if (tag.textContent!==(label || original || '')) tag.textContent=label || original || '';
+      tag.hidden=!tag.textContent;
+      tag.classList.toggle('verified',!!label);
+    });
+  }
   const rCoverEl = li.querySelector('.r-cover');
   rCoverEl.onclick = (e) => {
     e.stopPropagation();
@@ -7504,18 +7517,18 @@ function selectDesktopTrack(list,index,contextId) {
     startQueueFromList(next,index,contextId);
   };
   if (row.is_local) {commit(row);return true;}
-  return songSelection.choose(row,signal=>desktopChecks.take(row) || checkDesktopTrack(row,signal),commit);
+  return songSelection.choose(row,signal=>desktopChecks.select(row,signal),commit);
 }
-async function checkDesktopTrack(row,signal) {
+async function checkDesktopTrack(row,signal,background=false) {
   if (row.is_local) return row;
   // Another search plug-in can finish while the first resolver is still
   // running. Recheck any new token once, without replaying the old list.
   const count=row._merged_sources?.length || 0;
   const tier=playQuality;
-  try {return await resolveStream(row,tier,false,!!row._manualSource,false,true);}
+  try {return await resolveStream(row,tier,false,!!row._manualSource,background,true,signal);}
   catch (error) {
     if (signal.aborted || row._manualSource || !(row._merged_sources?.length>count)) throw error;
-    return resolveStream(row,tier,false,false,false,true);
+    return resolveStream(row,tier,false,false,background,true,signal);
   }
 }
 
@@ -7836,7 +7849,7 @@ function upcomingTracks() {
 
 function playNext(isAuto = false) {
   if (isAuto && sleepMode === 'track') {
-    clearSleepTimer(); audio.pause();
+    clearSleepTimer(); inputPause.cancel(); audio.pause();
     toast('已播完当前曲目并按定时暂停');
     return;
   }
@@ -8260,12 +8273,15 @@ function canUseToken(track, tier) {
     (track.requested_quality === tier && Date.now() - track._resolvedAt < 15 * 60000);
 }
 
-function resolveStream(track, tier, force = false, exact = false, low = false, checkAudio = false) {
+function resolveStream(track, tier, force = false, exact = false, low = false, checkAudio = false, signal = null) {
   const key = JSON.stringify([track.track_id, recordingKey(track), track.token, tier, force, exact, checkAudio,
     track._merged_sources?.map(t=>t.token).filter(Boolean)]);
   if (resolvingStreams.has(key)) return resolvingStreams.get(key);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const abort=()=>controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  const timeout = setTimeout(abort, 10000);
   const task = fetch('/api/resolve', {
     priority: low ? 'low' : 'high',
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
@@ -8273,7 +8289,11 @@ function resolveStream(track, tier, force = false, exact = false, low = false, c
   }).then(r => r.json()).then(result => {
     if (!result?.token) throw new Error(result?.error || '无法解析音源');
     return { ...result, _resolvedAt: Date.now(), _manualSource: false };
-  }).finally(() => { clearTimeout(timeout); resolvingStreams.delete(key); });
+  }).finally(() => {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort',abort);
+    resolvingStreams.delete(key);
+  });
   resolvingStreams.set(key, task);
   return task;
 }
@@ -8374,7 +8394,7 @@ async function setPlayQuality(tier, reloadCurrent = true) {
   if (!PLAY_QUAL_LABELS[tier]) return;
   playQuality = tier;
   songSelection.cancel();
-  if (desktopChecks.active) {desktopChecks.reset();rerenderSearchResults();}
+  if (desktopChecks.active) {desktopChecks.reset();rerenderSearchResults();} else desktopChecks.reset();
   localStorage.setItem('attune_play_quality', tier);
   syncPlayQualityUI();
   closeAllMenus();
@@ -8743,7 +8763,7 @@ function updateMediaSession(t) {
       artwork: csrc ? [{ src: new URL(csrc, location.origin).href, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => audio.play());
-    navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+    navigator.mediaSession.setActionHandler('pause', () => {inputPause.cancel(); audio.pause();});
     navigator.mediaSession.setActionHandler('previoustrack', () => { consecutiveErrors = 0; playPrev(); });
     navigator.mediaSession.setActionHandler('nexttrack', () => { consecutiveErrors = 0; playNext(false); });
     navigator.mediaSession.setActionHandler('seekto', (d) => {
@@ -8760,7 +8780,23 @@ function syncRowHighlights() {
   if (id) $$(`:is(.row,.cg-card)[data-tid="${CSS.escape(id)}"]`).forEach(r => r.classList.add('playing'));
 }
 
+const inputPause=AttunePlayback.recording({
+  media:()=>audio, identity:()=>playRequestId,
+  resume:()=>{
+    if (mediaTrack!==currentTrack() || !audio.getAttribute('src') || pendingSwitch) return;
+    if (audioCtx?.state==='suspended') audioCtx.resume().catch(()=>{});
+    audio.play().catch(()=>{});
+  },
+});
+window.__attuneInputChanged=active=>inputPause.change({active});
+
 $('#playBtn').onclick = () => {
+  const pending=inputPause.pending;
+  inputPause.cancel();
+  if (inputPause.active) {
+    toast(pending ? '已取消录音后继续播放' : '录音中，暂不播放');
+    return;
+  }
   songSelection.cancel();
   if (!currentTrack()) {
     if (playQueue.length) playAtIndex(0);
@@ -8848,6 +8884,7 @@ $('#npArtist').onclick = () => {
 };
 
 listenAudio('playing', () => {
+  if (inputPause.active) {audio.pause();return;}
   consecutiveErrors = 0;
   // A scene can be selected while paused, before the first analyser exists.
   if (!srcNode || audioCtx?.state !== 'running' || !!spectrumTap !== !!wantsSpectrum()) prepareAudioOutput();
@@ -8863,8 +8900,8 @@ window.addEventListener('offline', stopQueuePrefetch);
 window.addEventListener('pagehide', stopQueuePrefetch);
 listenAudio('waiting', stopQueuePrefetch);
 listenAudio('seeking', stopQueuePrefetch);
-listenAudio('play', () => { syncPlayIcon(true); });
-listenAudio('pause', () => { stopQueuePrefetch(); syncPlayIcon(false); });
+listenAudio('play', () => { if (inputPause.started()) syncPlayIcon(true); });
+listenAudio('pause', () => { inputPause.paused(); stopQueuePrefetch(); syncPlayIcon(false); });
 listenAudio('seeked', () => {
   if (!mediaTrack || mediaTrack !== currentTrack() || pendingSwitch) return;
   schedulePrefetchNext();
@@ -9139,7 +9176,7 @@ function setSleepTimer(val) {
     sleepEndAt = Date.now() + mins * 60 * 1000;
     const tick = () => {
       const remMs = sleepEndAt - Date.now();
-      if (remMs <= 0) { clearSleepTimer(); audio.pause(); toast('睡眠定时已到，已暂停播放'); return; }
+      if (remMs <= 0) { clearSleepTimer(); inputPause.cancel(); audio.pause(); toast('睡眠定时已到，已暂停播放'); return; }
       const remMin = Math.ceil(remMs / 60000);
       $('#sleepStatusText').textContent = `将在约 ${remMin} 分钟后暂停播放`;
       syncSleepQuickUI(`${remMin}m`);

@@ -33,6 +33,9 @@ STUBS = {
         }
     """,
     "android.webkit.WebResourceResponse": """
+        public int getStatusCode(){return status;}
+        public java.util.Map<String,String> getResponseHeaders(){return headers;}
+        public java.io.InputStream getData(){return data;}
         public int status;
         public java.io.InputStream data;
         public java.util.Map<String,String> headers;
@@ -49,7 +52,15 @@ with TemporaryDirectory() as folder:
     for name, code in STUBS.items():
         package, cls = name.rsplit(".", 1)
         (tmp / (cls + ".java")).write_text(f"package {package}; public class {cls} {{ {code} }}")
+    (tmp / "TargetApi.java").write_text("package android.annotation; public @interface TargetApi {int value();}")
+    (tmp / "MediaDataSource.java").write_text("""
+        package android.media;
+        public abstract class MediaDataSource implements java.io.Closeable {
+            public abstract long getSize() throws java.io.IOException;
+            public abstract int readAt(long pos, byte[] data, int off, int size) throws java.io.IOException;
+        }
+    """)
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", tmp, *tmp.glob("*.java"),
-                    NATIVE / "AttuneAudioClient.java", NATIVE / "AudioPrefixCache.java",
+                    NATIVE / "AttuneAudioClient.java", NATIVE / "AudioPrefixCache.java", NATIVE / "RouteDataSource.java",
                     ROOT / "scripts/AudioPrefixTest.java"], check=True)
     subprocess.run(["java", "-ea", "-Xmx64m", f"-Djava.io.tmpdir={tmp}", "-cp", tmp, PACKAGE + ".AudioPrefixTest"], check=True, timeout=35)

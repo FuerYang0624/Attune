@@ -92,103 +92,236 @@
     }
     return {choose,cancel};
   }
-  // Explicit, small batches keep open sockets available for the currently
-  // playing song. A verified stream is short lived, scoped to this query and
-  // quality, and can be consumed once by the player. Never persist a URL.
-  function checks({rows,resolve,render,tier}) {
-    const button=document.getElementById('checkAudio');
-    const more=document.getElementById('checkMoreAudio');
-    const results=new Map(), tried=new Set();
-    let active=false, control, frame=0, completed=0, networkFailures=0;
-    const key=t=>JSON.stringify([t.track_id || t.id,t.song_name,t.singers,t.duration_sec]);
-    // A late provider may become the displayed artist/ID of a merged
-    // row. Retain the check only if the original recording is still in it.
-    const checked=t=>{
-      const entry=results.get(key(t));
-      if (entry) return entry;
-      for (const alt of t._alts || t._merged_sources || []) {
-        const match=results.get(key(alt));
-        if (match && fitsDuration(t,alt)) return match;
+  // System input notifications carry only a boolean. Keep a resume ticket
+  // for the exact player and track that were audible when input started.
+  function recording({media, identity, resume, delay=380}) {
+    let active=false, ticket=null, timer=0, recent=null, manual=false;
+    const snapshot=()=>({audio:media(),key:identity(),time:Date.now()});
+    const current=t=>t && t.key!=null && t.audio===media() && t.key===identity() && !t.audio.ended && !t.audio.error;
+    function cancel() {
+      manual=true;
+      recent=ticket=null;
+      clearTimeout(timer);
+    }
+    function paused() {
+      // On iOS AVAudioSession may pause WebKit just before it reports
+      // an interruption. Only a very recent, non-user pause can count.
+      if (!active && !manual && !media().ended) recent=snapshot();
+    }
+    function started() {
+      if (active) {
+        media().pause();
+        return false;
       }
-    };
-    const candidates=()=>rows().filter(t=>!t.is_preview && !tried.has(key(t)) && !checked(t));
+      manual=false;
+      recent=ticket=null;
+      clearTimeout(timer);
+      return true;
+    }
+    function change(event={}) {
+      if (typeof event.active!=='boolean') return;
+      if (event.active) {
+        clearTimeout(timer);
+        if (active) return;
+        active=true;
+        const audio=media();
+        if (!audio.paused && !audio.ended) {
+          ticket=snapshot();
+          audio.pause();
+        } else if (event.interrupted && current(recent) && Date.now()-recent.time<900) {
+          ticket=recent;
+        }
+        recent=null;
+        return;
+      }
+      if (!active) return;
+      active=false;
+      if (event.canResume===false || !current(ticket)) {cancel();return;}
+      timer=setTimeout(()=>{
+        const prior=ticket;
+        ticket=null;
+        if (!active && current(prior) && prior.audio.paused) resume();
+      },delay);
+    }
+    return {change,cancel,paused,started,get active(){return active;},get pending(){return !!ticket;}};
+  }
+  // Bound speculation to visible rows and a small scroll margin. Neither
+  // a late provider nor a finished probe is allowed to select or reorder a song.
+  function checks({rows,resolve,render,tier,ready=()=>true}) {
+    const button=document.getElementById('checkAudio');
+    const observed=new Map(), visibleNodes=new Set();
+    const results=new Map(), pending=new Map(), failures=new Map(), addresses=new Map();
+    let active=false, timer=0, frame=0, generation=0, paused=false;
+    const key=t=>JSON.stringify([t.source_id || t.source,t.track_id || t.id,t.song_name,t.singers,
+      t.album,t.duration_sec,t.localUri,t._syncTitle,t._manualSource]);
+    const alternatives=t=>t._alts || t._merged_sources || [];
+    const attempt=t=>JSON.stringify([key(t),t.token,alternatives(t).map(a=>[key(a),a.token])]);
+    const failure=t=>failures.get(attempt(t));
+    function checked(t) {
+      for (const row of [t,...alternatives(t)]) {
+        const entry=results.get(key(row));
+        if (entry && entry.tier===tier() && fitsDuration(t,row)) return entry;
+      }
+    }
     const visible=list=>active ? list.filter(checked) : list;
     const update=()=>{
       button.setAttribute('aria-pressed',String(active));
-      button.textContent=active ? '返回全部' : '检查可播';
+      button.textContent=active ? '返回全部' : '只看可播';
       button.disabled=!active && !rows().some(t=>!t.is_preview);
-      more.hidden=!active || !!control || !candidates().length;
     };
+    const candidates=()=>rows().filter(t=>!t.is_preview && !checked(t) && !failure(t));
+    const offline=()=>navigator.onLine===false || rows().filter(t=>!t.is_preview).every(t=>failure(t)?.network);
     const message=()=>{
       const count=visible(rows()).length;
-      if (control) return '核验中 · '+count+' 首可播';
+      if (candidates().length) return '核验中 · '+count+' 首可播';
       if (count) return '已核验 '+count+' 首';
-      return completed && networkFailures===completed ? '网络暂不可用' : '暂未匹配';
+      return offline() ? '网络暂不可用' : '暂未匹配';
     };
-    const empty=()=>control ? '正在检查音频和时长…' :
-      completed && networkFailures===completed ? '请检查网络连接，或播放已完整缓存的歌曲' :
-      candidates().length ? '本批未找到完整版本，可以再查一批' : '没有匹配到完整版本，返回全部可查看其他录音';
-    const cancel=()=>{
-      control?.abort();
-      control=null;
-      cancelAnimationFrame(frame);
-      frame=0;
+    const empty=()=>candidates().length ? '正在检查音频和时长…' : offline()
+      ? '请检查网络连接，或播放已完整缓存的歌曲' : '没有匹配到完整版本，返回全部可查看其他录音';
+    const notify=()=>{
+      if (active && !frame) frame=requestAnimationFrame(()=>{frame=0;render();});
     };
-    const reset=()=>{
-      cancel();
-      active=false;
-      results.clear();
-      tried.clear();
-      completed=networkFailures=0;
-      update();
-    };
-    const take=t=>{
-      const entry=checked(t);
-      if (!entry?.stream || entry.until<Date.now() || entry.tier!==tier()) return null;
-      const stream=entry.stream;
-      entry.stream=null;
-      return stream;
-    };
-    const refresh=()=>{
-      update();
-      if (!frame) frame=requestAnimationFrame(()=>{frame=0;render();});
-    };
-    async function batch() {
-      if (control) return;
-      const pool=candidates().slice(0,8);
-      if (!pool.length) return;
-      active=true;
-      const run=control=new AbortController();
-      const quality=tier();
-      refresh();
-      async function worker() {
-        while (pool.length && run===control) {
-          const item=pool.shift(), k=key(item);
-          if (tried.has(k)) continue;
-          tried.add(k);
-          try {
-            const stream=await resolve(item,run.signal);
-            if (run!==control) return;
-            if (!stream || stream.is_preview || stream.catalog_only) continue;
-            results.set(k,{stream,tier:quality,until:Date.now()+30000});
-            refresh();
-          } catch (error) {
-            if (run===control && (error?.code==='NETWORK' || navigator.onLine===false ||
-                error?.name==='AbortError' || error?.name==='TypeError')) networkFailures++;
-          } finally {
-            if (run===control) completed++;
-            else if (!control && active) tried.delete(k);
-          }
-        }
-      }
-      await Promise.all([worker(),worker()]);
-      if (run!==control) return;
-      control=null;
-      refresh();
+    function schedule(ms=240) {
+      if (!paused && !document.hidden && !timer) timer=setTimeout(pump,ms);
     }
-    button.onclick=()=>{if (active) {reset();render();} else return batch();};
-    more.onclick=batch;
-    return {visible,take,update,reset,cancel,message,empty,get active(){return active;}};
+    function repaint() {
+      for (const [node,{item,paint}] of observed) {
+        if (!node.isConnected) {
+          observer?.unobserve(node);
+          observed.delete(node);
+          visibleNodes.delete(node);
+        } else paint(checked(item)?.label || '');
+      }
+    }
+    const observer=global.IntersectionObserver && new IntersectionObserver(entries=>{
+      for (const {target,isIntersecting} of entries) {
+        if (isIntersecting && observed.has(target)) visibleNodes.add(target);
+        else visibleNodes.delete(target);
+      }
+      schedule();
+    },{rootMargin:'96px 0px'});
+    function watch(node,item,paint=()=>{}) {
+      observed.set(node,{item,paint});
+      paint(checked(item)?.label || '');
+      if (observer) observer.observe(node);
+      else visibleNodes.add(node);
+      paused=false;
+      schedule();
+    }
+    function remember(map,id,value) {
+      map.set(id,value);
+      if (map.size<=256) return;
+      // A long live result set must not evict its own first rows and
+      // repeatedly check them. Pin only lightweight verdicts for this list.
+      const identity=map===results ? key : attempt;
+      const inUse=new Set([...visibleNodes].map(node=>observed.get(node)?.item).filter(Boolean).map(identity));
+      if (active) for (const row of rows()) inUse.add(identity(row));
+      for (const old of map.keys()) {
+        if (map.size<=256) break;
+        if (!inUse.has(old)) map.delete(old);
+      }
+    }
+    function probe(item) {
+      const id=key(item), version=attempt(item), quality=tier(), run=generation;
+      const controller=new AbortController();
+      const job={controller,promoted:false};
+      pending.set(id,job);
+      const timeout=setTimeout(()=>controller.abort(),15000);
+      job.task=Promise.resolve().then(()=>resolve(item,controller.signal,true)).then(stream=>{
+        if (run!==generation || controller.signal.aborted || quality!==tier()) return;
+        if (!stream || stream.is_preview || stream.catalog_only || stream.unverified) return;
+        const lossless=stream.verified_lossless || stream.verifiedLossless;
+        const label=lossless ? ((stream.quality_tier || stream.quality)==='hires' ? 'Hi-Res' : '无损') : '可播';
+        remember(results,id,{id,label,tier:quality});
+        const now=Date.now();
+        for (const [ref,value] of addresses) if (value.until<=now) addresses.delete(ref);
+        if (addresses.size>=64) addresses.delete(addresses.keys().next().value);
+        addresses.set(id,{stream,until:now+30000});
+        return stream;
+      }).catch(error=>{
+        job.error=error;
+      }).finally(()=>{
+        clearTimeout(timeout);
+        if (pending.get(id)!==job) return;
+        pending.delete(id);
+        if (run!==generation) return;
+        if (!checked(item) && !(controller.signal.aborted && job.promoted)) {
+          const network=controller.signal.aborted || job.error?.code==='NETWORK' || navigator.onLine===false ||
+            ['AbortError','TypeError'].includes(job.error?.name);
+          remember(failures,version,{network});
+        }
+        repaint();
+        notify();
+        schedule(35);
+      });
+    }
+    function pump() {
+      timer=0;
+      if (paused || document.hidden) return;
+      repaint();
+      if (!ready()) { if (visibleNodes.size || active) schedule(550); return; }
+      const pool=[...visibleNodes].map(node=>observed.get(node)?.item).filter(Boolean);
+      if (active) pool.push(...candidates());
+      for (const t of pool) {
+        if (pending.size>=2) break;
+        if (t.is_preview || pending.has(key(t)) || checked(t) || failure(t)) continue;
+        probe(t);
+      }
+    }
+    function cancel() {
+      paused=true;
+      clearTimeout(timer); timer=0;
+      cancelAnimationFrame(frame); frame=0;
+      generation++;
+      for (const {controller,promoted} of pending.values()) if (!promoted) controller.abort();
+      pending.clear();
+    }
+    function reset() {
+      cancel();
+      active=paused=false;
+      results.clear();
+      addresses.clear();
+      failures.clear();
+      repaint();
+      update();
+      schedule();
+    }
+    function take(t) {
+      const verdict=checked(t);
+      if (!verdict) return null;
+      const entry=addresses.get(verdict.id);
+      addresses.delete(verdict.id);
+      return entry && entry.until>Date.now() ? entry.stream : null;
+    }
+    async function select(t,signal) {
+      if (signal.aborted) throw new DOMException('已取消','AbortError');
+      const cached=take(t);
+      if (cached) return cached;
+      const running=pending.get(key(t));
+      if (running && !running.controller.signal.aborted) {
+        running.promoted=true;
+        const abort=()=>running.controller.abort();
+        signal.addEventListener('abort',abort,{once:true});
+        try {
+          const stream=await running.task;
+          if (!signal.aborted && stream) return take(t) || stream;
+        } finally {signal.removeEventListener('abort',abort);}
+      }
+      if (signal.aborted) throw new DOMException('已取消','AbortError');
+      // A failed speculative check must never blacklist an explicit tap.
+      return resolve(t,signal,false);
+    }
+    button.onclick=()=>{
+      active=!active;
+      paused=false;
+      render();
+      if (active) schedule(0);
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if (!document.hidden) { paused=false;schedule(); }
+    });
+    return {watch,visible,take,select,update,reset,cancel,message,empty,get active(){return active;}};
   }
-  global.AttunePlayback=Object.freeze({compare,leadArtist,fitsDuration,directoryOnly,selector,checks});
+  global.AttunePlayback=Object.freeze({compare,leadArtist,fitsDuration,directoryOnly,selector,checks,recording});
 })(window);

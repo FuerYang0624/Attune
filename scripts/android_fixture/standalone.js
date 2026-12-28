@@ -2,13 +2,14 @@
 // running AudioOrigin.java. No media replies are intercepted in JavaScript.
 // The only stubbed boundary is the search, address and playlist metadata.
 // The probe, disk cache, Range reader, decoder and audio events are native.
-async function runStandalone(loopback='') {
+async function runStandalone(loopback='',single=false) {
   if (loopback && !/^http:\/\/10\.0\.2\.2:\d+$/.test(loopback)) throw Error('Invalid desktop fixture');
   if (typeof Native?.openAudioRoute!=='function' || window.Capacitor.getPlatform()!=='android') throw Error('Android only');
   if (store.downloads.length || desktopSession() || queue.length || nextAddresses.length) throw Error('Fresh profile required');
   const cap=window.Capacitor, origin='http://127.0.0.1:37893/', base='http://fixture.local:5050';
   const titles=['试音北岸','试音西站','试音南湖'];
   const metrics=window.standaloneMetrics={starts:[],ends:[],failures:[],waits:[],queries:[],probes:[],time:0};
+  metrics.shared=[];
   const testTracks=titles.map((song_name,i)=>({song_name,singers:'旧署名',duration_sec:30,
     is_preview:true,track_id:'SodaMusicClient:'+(711+i),source_id:'SodaMusicClient',
     token:'expired',download_url:'file:///unavailable',localUri:'file:///unavailable',neteaseId:'33'}));
@@ -76,6 +77,7 @@ async function runStandalone(loopback='') {
   shuffleOn=false;
   let last;
   audioDirect.addEventListener('playing',()=>{
+    metrics.shared.push(!!activeAudio.shared);
     metrics.starts.push([qIdx,Math.round(audioDirect.currentTime*1000),audioDirect.duration,Math.round(performance.now()-last)]);
   },true);
   audioDirect.addEventListener('waiting',()=>{
@@ -91,6 +93,18 @@ async function runStandalone(loopback='') {
   switchLibTab('playlists');
   $('[data-open-pl="'+playlist.id+'"] .spr-info').click();
   last=performance.now();
-  $('#libPlayAllBtn').click();
+  if (single) {
+    const rows=$$('#libTrackList .t-row');
+    rows[0].querySelector('.t-name').click();
+    for (let n=0;n<100&&!metrics.starts.length;n++) await new Promise(done=>setTimeout(done,100));
+    if (!metrics.starts.length || activeTab!=='library' || queue.length!==1)
+      throw Error('A single tap must start only the requested item and stay on the list');
+    // Last requested is immediately next. Queue both from the same screen
+    // while the first track continues without a restart.
+    rows[2].querySelector('.play-next').click();
+    rows[1].querySelector('.play-next').click();
+    if (qIdx!==0 || queue.length!==3 || queue.some((t,i)=>t.song_name!==titles[i]))
+      throw Error('Explicit next order changed');
+  } else $('#libPlayAllBtn').click();
   return [list.length,AttuneHub.native.size,metrics.manualSearchMs,store.downloads.length,!!desktopSession()];
 }
