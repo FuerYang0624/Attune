@@ -69,7 +69,11 @@ def simulator_models():
         for system in systems:
             available = [d for d in devices[system] if d["name"].startswith(family) and d["isAvailable"] and d["state"] == "Shutdown"]
             if available:
-                yield family, system, available[0]
+                # The smaller devices also catch touch targets that only fit
+                # on a Pro Max or the largest iPad in landscape.
+                device = next((d for d in available if any(x in d["name"] for x in
+                               ("mini", "SE (3rd", "16e", "17e"))), available[0])
+                yield family, system, device
                 break
         else:
             raise RuntimeError("No unused " + family + " simulator runtime on the build machine")
@@ -89,6 +93,7 @@ def run(app, output):
             except subprocess.TimeoutExpired as exc:
                 print("Boot progress", str(exc.output)[-700:])
                 raise
+            print("Booted", family, runtime)
             sim("install", udid, app)
             data = Path(sim("get_app_container", udid, APP_ID, "data"))
             folder = data / "Documents/Music"
@@ -100,7 +105,7 @@ def run(app, output):
             (folder / "empty.wav").touch()
             (folder / "not-a-track.txt").write_text("ignored")
             (folder / "link.wav").symlink_to(folder / "01 清晨 #1.wav")
-            sim("launch", udid, APP_ID)
+            print("Launched", sim("launch", udid, APP_ID))
             path = data / "tmp/attune-ci.json"
             last = ""
             start = time.monotonic()
@@ -120,6 +125,8 @@ def run(app, output):
                         break
                 time.sleep(0.2)
             else:
+                print(sim("spawn", udid, "log", "show", "--last", "2m", "--style", "compact",
+                          "--predicate", 'process == "App" AND messageType == error')[-2000:])
                 raise TimeoutError("Last iOS test step: " + last)
         finally:
             try:

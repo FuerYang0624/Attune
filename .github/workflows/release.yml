@@ -281,7 +281,7 @@ jobs:
 
   build-ios:
     if: github.event_name != 'workflow_dispatch' || !inputs.android_only
-    runs-on: macos-15
+    runs-on: macos-latest
     permissions:
       contents: read
     timeout-minutes: 45
