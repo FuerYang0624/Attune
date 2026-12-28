@@ -6,6 +6,7 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AttuneLyrics"
     public let jsName = "AttuneLyrics"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setLauncherIcon", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setLyricsAwake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "configurePlayback", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getAudioState", returnType: CAPPluginReturnPromise),
@@ -43,6 +44,40 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     deinit {
         route.cancel()
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc public func setLauncherIcon(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"),
+              let primary = Bundle.main.object(forInfoDictionaryKey: "AttunePrimaryIcon") as? String else {
+            call.reject("未识别图标")
+            return
+        }
+        let checkOnly = call.getBool("checkOnly") ?? false
+        DispatchQueue.main.async {
+            let app = UIApplication.shared
+            let name: String? = id == primary ? nil : id
+            if name != nil {
+                let installed = ["CFBundleIcons", "CFBundleIcons~ipad"].contains { key in
+                    let icons = Bundle.main.object(forInfoDictionaryKey: key) as? [String:Any]
+                    let variants = icons?["CFBundleAlternateIcons"] as? [String:Any]
+                    return variants?[id] != nil
+                }
+                guard installed else { call.reject("未识别图标"); return }
+            }
+            if app.alternateIconName == name {
+                call.resolve(["changed": false, "matches": true])
+                return
+            }
+            guard app.supportsAlternateIcons else { call.resolve(["unavailable": true]); return }
+            // iOS shows a system alert on changes. Restore the in-app artwork
+            // silently and let the user decide whether to apply it on launch.
+            guard !checkOnly else { call.resolve(["matches": false]); return }
+            guard app.applicationState == .active else { call.reject("请回到前台切换"); return }
+            app.setAlternateIconName(name) { error in
+                if error != nil { call.reject("暂时无法更换主屏幕图标") }
+                else { call.resolve(["changed": true, "matches": true]) }
+            }
+        }
     }
 
     @objc public func queueAudio(_ call: CAPPluginCall) {

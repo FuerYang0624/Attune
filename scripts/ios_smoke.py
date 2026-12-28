@@ -27,6 +27,11 @@ def verify(app):
             or info["CFBundleVersion"] != str(sum(int(s)*100**i for i, s in enumerate(reversed(manifest["version"].split(".")))))
             or "audio" not in info["UIBackgroundModes"] or not info["UIFileSharingEnabled"]):
         raise ValueError("IPA target or version mismatch")
+    variants = {p.stem for p in (ROOT / "mobile/www/icons").glob("attune_moon_*.png")}
+    variants.remove(info["AttunePrimaryIcon"])
+    for key in ["CFBundleIcons", "CFBundleIcons~ipad"]:
+        if set(info.get(key, {}).get("CFBundleAlternateIcons", {})) != variants:
+            raise ValueError("Missing launcher icons in " + key)
     if "AttuneLyrics" not in json.loads((app / "capacitor.config.json").read_text())["packageClassList"]:
         raise ValueError("Missing plugin")
     for framework in ["Capacitor", "Cordova"]:

@@ -11,6 +11,7 @@ export COPYFILE_DISABLE=1
 npm ci --no-audit --no-fund
 node_modules/.bin/cap add ios --packagemanager SPM
 node_modules/.bin/cap sync ios
+swift ../desktop/macos/generate_icons.swift .. --ios-assets="$root/ios/App/App/Assets.xcassets"
 python3 prepare_ios.py
 python3 package_ios.py
 unzip -q dist_ios/Attune-iOS-Xcode.zip -d "$work"

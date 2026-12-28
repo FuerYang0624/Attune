@@ -67,6 +67,7 @@ async function desktopFlow() {
 function fakeIOS() {
   Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1'});
   window.iosItems=[];
+  window.iconCalls=[];
   window.guideVersion=null;
   window.cacheCalls=[];
   const sample=(key,title)=>({file:'file:///private/var/test/Documents/Music/'+encodeURIComponent(title)+'.wav',
@@ -75,6 +76,7 @@ function fakeIOS() {
     isNativePlatform:()=>true,getPlatform:()=>'ios',
     convertFileSrc:url=>url.replace('file:///','capacitor://localhost/_capacitor_file_/'),
     Plugins:{AttuneLyrics:{
+      setLauncherIcon:async op=>{window.iconCalls.push(op);return op.checkOnly?{matches:false}:{changed:true};},
       configurePlayback:async()=>{},setLyricsAwake:async()=>{},getAudioState:async()=>({active:false}),
       addListener:()=>({remove(){}}),
       queueAudio:async args=>{
@@ -99,6 +101,12 @@ async function mobileFlow(){
   await bootAttuneMobile();
   $('#stbMine').click();$('#libTabs [data-lib="downloads"]').click();await flush();
   check(!$('#iosLibrary').hidden && !$('#iosHelp').hidden,'missing iOS actions');
+  check(iconCalls.length===1 && iconCalls[0].checkOnly && !$('#mobIconRetry').hidden,'iOS startup must not prompt');
+  $('#mobIconRetry').click();await flush();
+  check(!iconCalls[1].checkOnly && $('#mobIconRetry').hidden,'explicit restore of launcher icon');
+  const icons=$$('#mobIconGrid input');
+  icons[1].click();await flush();icons[0].click();await flush();
+  check(iconCalls[2].id===icons[1].value && iconCalls[3].id===icons[0].value,'iOS alternate and primary icon');
   $('#iosImport').click();await flush();
   check(store.downloads.length===2 && $$('#libTrackList .t-row').length===2,'import list or filtering');
   const [a,b]=store.downloads;

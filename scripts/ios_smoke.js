@@ -34,6 +34,11 @@
       await wait('bridge',()=>window.Capacitor?.getPlatform?.()==='ios' &&
         window.Capacitor.Plugins.AttuneLyrics?.listMusic && el('#stbMine'));
       const bridge=window.Capacitor.Plugins.AttuneLyrics;
+      const variants=window.ATTUNE_ICONS;
+      if (variants.length<2) throw new Error('icon catalogue');
+      const initial=await bridge.setLauncherIcon({id:variants[0].id,checkOnly:true});
+      if (!initial.matches || initial.changed) throw new Error('unexpected launcher change');
+      await bridge.setLauncherIcon({id:variants[1].id,checkOnly:true});
       const result=await bridge.listMusic();
       if (result.tracks.length!==2) throw new Error('local tracks '+result.tracks.length);
       await bridge.configurePlayback({mix:true});

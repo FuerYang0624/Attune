@@ -552,15 +552,16 @@ function setupMobIcons() {
   }
 
   const status = $('#mobIconStatus'), retry = $('#mobIconRetry');
-  const hasLauncher = typeof Native?.setLauncherIcon === 'function' && window.Capacitor?.getPlatform?.() !== 'ios';
+  const launcher = window.Capacitor?.getPlatform?.() === 'ios' ? IOS : Native;
+  const hasLauncher = typeof launcher?.setLauncherIcon === 'function';
   const launcherLabel = '同步到手机桌面';
   if (hasLauncher) status.textContent = launcherLabel;
-  // Coalesce taps while Android is processing an update. The last choice must
+  // Coalesce taps while the launcher is processing an update. The last choice must
   // survive a task restart even if a particular launcher refreshes slowly.
   let queuedIcon, syncing = false;
-  async function updateLauncher(id) {
+  async function updateLauncher(id, checkOnly = false) {
     if (!hasLauncher) return;
-    queuedIcon = id;
+    queuedIcon = checkOnly ? {id, checkOnly} : {id};
     if (syncing) return;
     syncing = true;
     retry.hidden = true;
@@ -569,11 +570,19 @@ function setupMobIcons() {
       const next = queuedIcon;
       queuedIcon = null;
       try {
-        const result = await Native.setLauncherIcon({id:next});
-        if (!queuedIcon) status.textContent = result?.changed ? '桌面图标已切换，可能稍后显示' : launcherLabel;
+        const result = await launcher.setLauncherIcon(next);
+        if (queuedIcon) continue;
+        retry.hidden = true;
+        if (result?.unavailable) status.textContent = '仅在应用内显示';
+        else if (result?.matches === false) {
+          status.textContent = '主屏幕图标和应用内不同';
+          retry.textContent = '同步到主屏幕';
+          retry.hidden = false;
+        } else status.textContent = result?.changed ? '桌面图标已切换，可能稍后显示' : launcherLabel;
       } catch {
         if (!queuedIcon) {
           status.textContent = '应用内已更新，桌面同步失败';
+          retry.textContent = '重试同步';
           retry.hidden = false;
         }
       }
@@ -590,8 +599,8 @@ function setupMobIcons() {
     $('#mobIconArchiveStatus').textContent = icon.tier === 'archive' ? `已选 · ${icon.name}` : `${archive.length} 款`;
     $$('#mobIconGrid input').forEach(input => { input.checked = input.value === icon.id; });
     if (persist || (id && id !== icon.id)) localStorage.setItem(key, icon.id);
-    // Apply preferences saved by older versions which had no launcher API.
-    if (id) updateLauncher(icon.id);
+    // Avoid an unsolicited iOS confirmation on cold launch and upgrades.
+    if (id || IOS) updateLauncher(icon.id, !!IOS && !persist);
   }
   retry.onclick = () => updateLauncher($('#mobIconGrid input:checked').value);
   $('#mobIconGrid').onchange = e => applyIcon(e.target.value, true);

@@ -21,7 +21,19 @@ for field, value in (("MARKETING_VERSION", version), ("CURRENT_PROJECT_VERSION",
 text, count = re.subn(r"IPHONEOS_DEPLOYMENT_TARGET = [^;]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.4;", text)
 if not count:
     raise ValueError("Missing iOS deployment setting")
-pbx.write_text(text)
+catalog = (base / "www/icons/catalog.js").read_text().split("window.ATTUNE_ICONS = ", 1)[1]
+icons = [row["id"] for row in json.loads(catalog.strip().removesuffix(";"))]
+if len(set(icons)) != len(icons) or not all(re.fullmatch(r"attune_moon_[a-z]+", icon) for icon in icons):
+    raise ValueError("Invalid icon catalogue")
+assets = app / "Assets.xcassets"
+if any(not (assets / (name + ".appiconset") / "Contents.json").exists() for name in icons[1:]):
+    raise ValueError("Run the iOS asset compiler before prepare_ios.py")
+key = "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES"
+text = re.sub(rf"(?m)^\s*{key} = [^;]+;\n", "\n", text)
+primary = "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"
+if primary not in text:
+    raise ValueError("Missing AppIcon setting")
+pbx.write_text(text.replace(primary, primary + f'\n\t\t\t\t{key} = "{" ".join(icons[1:])}";'))
 
 plist = app / "Info.plist"
 data = plistlib.loads(plist.read_bytes())
@@ -35,6 +47,7 @@ data.update({
     "UIFileSharingEnabled": True,
     "LSSupportsOpeningDocumentsInPlace": True,
     "CFBundleDisplayName": "知音",
+    "AttunePrimaryIcon": icons[0],
     "UIRequiredDeviceCapabilities": ["arm64"],
 })
 plist.write_bytes(plistlib.dumps(data))

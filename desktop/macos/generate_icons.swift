@@ -27,7 +27,7 @@ func resized(_ img: CGImage, to px: Int) -> CGImage {
 
 struct Icon: Decodable { let id, name, tier: String }
 
-let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first(where: { $0 != "--export" }) ?? FileManager.default.currentDirectoryPath)
+let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("--") }) ?? FileManager.default.currentDirectoryPath)
 let fm = FileManager.default
 let mac = root.appendingPathComponent("desktop/macos")
 let dock = mac.appendingPathComponent("icons")
@@ -134,6 +134,34 @@ func exportDefault(_ full: CGImage, _ app: CGImage) throws {
     }
     ico.append(payload)
     try ico.write(to: root.appendingPathComponent("desktop/windows/icon.ico"))
+}
+
+// Build an independent Xcode catalogue from the same full-resolution masters.
+// Do not regenerate Android, desktop or web files during an iOS build.
+if let target = CommandLine.arguments.first(where: { $0.hasPrefix("--ios-assets=") }) {
+    let assets = URL(fileURLWithPath: String(target.dropFirst("--ios-assets=".count)))
+    let template = assets.appendingPathComponent("AppIcon.appiconset/Contents.json")
+    let manifest = try Data(contentsOf: template)
+    let json = try JSONSerialization.jsonObject(with: manifest) as? [String:Any]
+    guard let images = json?["images"] as? [[String:Any]], images.count == 1,
+          let name = images[0]["filename"] as? String, images[0]["size"] as? String == "1024x1024" else {
+        fatalError("Expected a single universal 1024-point app icon")
+    }
+    for icon in collection.dropFirst() {
+        try autoreleasepool {
+            let folder = assets.appendingPathComponent(icon.id + ".appiconset")
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let source = try Data(contentsOf: artworkURL(for: icon))
+            guard let art = NSImage(data: source), art.size.width == art.size.height else {
+                fatalError("Missing iOS artwork for \(icon.id)")
+            }
+            try manifest.write(to: folder.appendingPathComponent("Contents.json"))
+            let master = renderMaster(art, dockFace: false)
+            try png(resized(master, to: 1024)).write(to: folder.appendingPathComponent(name))
+        }
+    }
+    print("Packaged \(collection.count) iPhone and iPad icons")
+    exit(0)
 }
 
 for (index, icon) in collection.enumerated() {
