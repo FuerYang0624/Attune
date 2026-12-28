@@ -21,7 +21,7 @@
       media:audio?.readyState,error:audio?.error?.code,time:audio?.currentTime,lastError,...values});
   };
   window.addEventListener('error',e=>{lastError=String(e.message || '').slice(0,170);});
-  async function wait(label,test,attempts=200) {
+  async function wait(label,test,attempts=450) {
     for (let i=0;i<attempts;i++) {
       record(label);
       if (await test()) return;

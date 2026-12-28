@@ -286,7 +286,7 @@ jobs:
     runs-on: macos-15-intel
     permissions:
       contents: read
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -55,7 +55,7 @@ def instrument(project):
   <script src="./ios_smoke.js"></script>""", 1))
 
 
-def sim(*args, timeout=80):
+def sim(*args, timeout=180):
     return subprocess.check_output(["xcrun", "simctl", *map(str, args)], text=True, timeout=timeout).strip()
 
 
@@ -139,7 +139,10 @@ def run_devices(app, output, server):
                 print("Boot progress", str(exc.output)[-700:])
                 raise
             print("Booted", family, runtime)
-            sim("install", udid, app)
+            # Hosted simulator services can take a few minutes to finish
+            # provisioning applications after SpringBoard reports readiness.
+            sim("install", udid, app, timeout=360)
+            print("Installed on", family, flush=True)
             data = Path(sim("get_app_container", udid, APP_ID, "data"))
             folder = data / "Documents/Music"
             folder.mkdir(exist_ok=True, parents=True)
@@ -151,11 +154,11 @@ def run_devices(app, output, server):
             (folder / "not-a-track.txt").write_text("ignored")
             (folder / "link.wav").symlink_to(folder / "01 清晨 #1.wav")
             server.seen, server.extra = set(), False
-            print("Launched", sim("launch", udid, APP_ID))
+            print("Launched", sim("launch", udid, APP_ID, timeout=300), flush=True)
             path = data / "tmp/attune-ci.json"
             last = ""
             start = time.monotonic()
-            while time.monotonic()-start < 150:
+            while time.monotonic()-start < 360:
                 if path.exists():
                     result = json.loads(path.read_text())
                     step = result["step"]
@@ -165,7 +168,8 @@ def run_devices(app, output, server):
                         if step in ("library", "advance", "cached"):
                             sim("io", udid, "screenshot", output / (family+"-"+step+".png"))
                     if step == "failed":
-                        raise RuntimeError("iOS playback test failed")
+                        (output / (family+"-error.json")).write_text(json.dumps(result, ensure_ascii=False))
+                        raise RuntimeError(f"iOS playback test failed: {result}")
                     if step == "passed" and result["standalone"] and len(result["ended"]) == 3:
                         if (result.get("bytes") != 9216044 or server.extra or
                                 server.seen != {"/save.wav", "/probe.wav", "/queue.wav"}):
