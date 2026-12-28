@@ -1,5 +1,6 @@
 // Registered by prepare_ios.py after capacitor sync.
 import AVFAudio
+import Network
 @objc(AttuneLyrics)
 public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AttuneLyrics"
@@ -11,21 +12,54 @@ public final class AttuneLyrics: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openInstallGuide", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "importMusic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readAudioPrefix", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveAudio", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "queueAudio", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listMusic", returnType: CAPPluginReturnPromise)
     ]
 
+    private let route = NWPathMonitor()
+    private var previousRoute = ""
     private var interrupted = false
     fileprivate var importCall: CAPPluginCall?
 
     public override func load() {
         super.load()
+        route.pathUpdateHandler = { [weak self] path in
+            guard let self = self else { return }
+            let kind = path.usesInterfaceType(.cellular) ? "cellular" : path.usesInterfaceType(.wifi) ? "wifi" : "other"
+            let next = path.status == .satisfied ? kind : "offline"
+            defer { self.previousRoute = next }
+            if !self.previousRoute.isEmpty && next != self.previousRoute && next != "offline" {
+                self.notifyListeners("routeChanged", data: ["transport": next])
+            }
+        }
+        route.start(queue: .main)
         NotificationCenter.default.addObserver(self, selector: #selector(interruption(_:)),
             name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
         NotificationCenter.default.addObserver(self, selector: #selector(routeChanged(_:)),
             name: AVAudioSession.routeChangeNotification, object: AVAudioSession.sharedInstance())
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        route.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc public func queueAudio(_ call: CAPPluginCall) {
+        let action: IOSAudioCache.Action
+        switch call.getString("action") {
+        case "warm": action = .warm
+        case "open": action = .open
+        case "inspect": action = .inspect
+        case "discard": action = .discard
+        default: call.reject("无效的缓存请求"); return
+        }
+        IOSAudioCache.shared.perform(action, address: call.getString("url") ?? "",
+            ticket: call.getString("ticket") ?? "", only: call.getBool("cacheOnly") ?? false,
+            resume: call.getBool("resume") ?? false, keep: call.getBool("keepComplete") ?? false) {
+            call.resolve($0)
+        }
+    }
 
     @objc public func readAudioPrefix(_ call: CAPPluginCall) {
         let url = call.getString("url") ?? ""

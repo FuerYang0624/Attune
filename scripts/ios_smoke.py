@@ -1,5 +1,8 @@
 """Verify the shipping IPA, then run a separate copy of its Xcode project offline."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
+import io
+import threading
 import json
 import os
 from pathlib import Path
@@ -64,6 +67,10 @@ def simulator_models():
     # also ship much newer devices supported only by an alternate Xcode.
     sdk = subprocess.check_output(["xcrun","--sdk","iphonesimulator","--show-sdk-version"], text=True)
     systems = sorted(runtimes, key=lambda s: (version(s)[:1] == version(sdk)[:1], version(s)), reverse=True)
+    # On an Intel host prefer the last pre-26 runtime when both are
+    # installed. The device build still uses the runner's current SDK.
+    if os.uname().machine == "x86_64":
+        systems.sort(key=lambda s: version(s)[:1] != (18,))
     print("Installed iOS runtimes", systems, "SDK", sdk.strip())
     for family in ["iPhone", "iPad"]:
         for system in systems:
@@ -79,7 +86,45 @@ def simulator_models():
             raise RuntimeError("No unused " + family + " simulator runtime on the build machine")
 
 
+class Fixture(BaseHTTPRequestHandler):
+    """One authorized synthetic file per operation. Never serve a second read."""
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = self.path
+        if path not in ("/probe.wav", "/save.wav", "/queue.wav") or path in self.server.seen:
+            self.server.extra = True
+            self.send_error(410)
+            return
+        self.server.seen.add(path)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as audio:
+            audio.setparams((2, 2, 96000, 0, "NONE", ""))
+            # 9,216,044 bytes in the upcoming file exceed the old 8 MiB limit.
+            audio.writeframes(bytes(4 * 96000 * (24 if path == "/queue.wav" else 3)))
+        data = buf.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # The 4 KB probe cancels without waiting for the entire body.
+
+
 def run(app, output):
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            os.environ["SIMCTL_CHILD_ATTUNE_QA_PORT"] = str(server.server_port)
+            run_devices(app, output, server)
+        finally:
+            server.shutdown()
+
+
+def run_devices(app, output, server):
     output.mkdir(exist_ok=True, parents=True)
     for family, runtime, device in simulator_models():
         print("Testing", device["name"], flush=True)
@@ -89,7 +134,7 @@ def run(app, output):
         try:
             sim("boot", udid)
             try:
-                sim("bootstatus", udid, "-b", timeout=660)
+                sim("bootstatus", udid, "-b", timeout=750)
             except subprocess.TimeoutExpired as exc:
                 print("Boot progress", str(exc.output)[-700:])
                 raise
@@ -105,22 +150,26 @@ def run(app, output):
             (folder / "empty.wav").touch()
             (folder / "not-a-track.txt").write_text("ignored")
             (folder / "link.wav").symlink_to(folder / "01 清晨 #1.wav")
+            server.seen, server.extra = set(), False
             print("Launched", sim("launch", udid, APP_ID))
             path = data / "tmp/attune-ci.json"
             last = ""
             start = time.monotonic()
-            while time.monotonic()-start < 85:
+            while time.monotonic()-start < 150:
                 if path.exists():
                     result = json.loads(path.read_text())
                     step = result["step"]
                     if last != step:
                         print(family, result, flush=True)
                         last = step
-                        if step in ("library", "advance"):
+                        if step in ("library", "advance", "cached"):
                             sim("io", udid, "screenshot", output / (family+"-"+step+".png"))
                     if step == "failed":
                         raise RuntimeError("iOS playback test failed")
-                    if step == "passed" and result["standalone"] and len(result["ended"]) == 2:
+                    if step == "passed" and result["standalone"] and len(result["ended"]) == 3:
+                        if (result.get("bytes") != 9216044 or server.extra or
+                                server.seen != {"/save.wav", "/probe.wav", "/queue.wav"}):
+                            raise RuntimeError("Missing, repeated or incomplete iOS transfer")
                         (output / (family+".json")).write_text(json.dumps(result, ensure_ascii=False))
                         break
                 time.sleep(0.2)

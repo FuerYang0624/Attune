@@ -34,6 +34,20 @@ const E = window.AttuneEngine || window.LyraEngine;
 const songSelection=window.AttunePlayback.selector();
 const Native = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.AttuneNative || window.Capacitor.Plugins.LyraNative)) || null;
 const IOS = window.Capacitor?.getPlatform?.()==='ios' ? window.Capacitor.Plugins?.AttuneLyrics : null;
+// Android can stream a growing file. iOS plays the remote URL while its
+// native download is in progress and uses a local route only after validation.
+const AudioCache=Native || (IOS?.queueAudio ? {
+  warmAudioPrefix:args=>IOS.queueAudio({...args,action:'warm'}),
+  audioPrefixStatus:args=>IOS.queueAudio({...args,action:'inspect'}),
+  discardAudioPrefix:args=>IOS.queueAudio({...args,action:'discard'}),
+  async openAudioRoute(args) {
+    const state=await IOS.queueAudio({...args,action:'open'});
+    const route={ticket:state.ticket};
+    if (fullyBuffered(state) && /^file:\/\/\/.*\/Library\/Caches\/AttunePlaybackV1\/[a-f0-9-]+\.[a-z0-9]+$/i.test(state.file))
+      route.url=window.Capacitor.convertFileSrc(state.file);
+    return route;
+  },
+} : null);
 // Container paths can change on every install. Keep the temporary URL map
 // in memory and persist only opaque local keys, never a path from a playlist.
 let iosFiles = new Map(), iosScan = null, iosImporting = false;
@@ -977,7 +991,7 @@ function showSettingsPage(page = '') {
     $('#prefQuality').textContent = MOB_PQ_LABELS[mobPlayQual] + ' · ' + playSpeed + '×';
     $('#prefTheme').textContent = $('.phone-swatches [aria-pressed=true]')?.textContent || '';
     $('#prefLyricsState').textContent = deskLrc.enabled ? (deskLrc.locked ? '已锁定' : '已开启') : '已关闭';
-    $('#prefNetworkHint').textContent = Native?.audioPrefixStatus ? '待播预读' : '连接检测';
+    $('#prefNetworkHint').textContent = AudioCache?.audioPrefixStatus ? '待播预读' : '连接检测';
   }
   settingsBody.scrollTop = page ? 0 : settingsScroll;
   const returnTo = !page && previous && settingsIndex.querySelector('[data-pref="' + previous + '"]');
@@ -1470,6 +1484,14 @@ async function executeMobileDownload(t, btnEl = null, quality = mobDlQuality, ex
     const safeTitle = `${t.song_name} - ${String(t.singers || '').replace(/\s*\/\s*/g, '、')}`.replace(/[\\/:*?"<>|]/g, ' ').trim();
     const filename = `${safeTitle}.${ext}`;
     let savedPath = `Downloads/Attune/${filename}`;
+    if (IOS?.saveAudio) {
+      const result=await IOS.saveAudio({url:stream.url,name:safeTitle,seconds:E.trackSeconds(stream.recording)||E.trackSeconds(t)||0});
+      // A scan that began before this download may not contain the new file.
+      if (iosScan) await iosScan.catch(()=>{});
+      await refreshIOSMusic();
+      toast(result.added ? '已保存到「我的 → 本地」' : '本地音乐里已有这首歌');
+      return;
+    }
     if (Native && typeof Native.downloadTrack === 'function') {
       const res = await Native.downloadTrack({ url: stream.url, filename, title: t.song_name });
       if (!res || !res.ok) throw new Error((res && res.error) || '直连下载失败');
@@ -3443,18 +3465,18 @@ async function observePlaybackFormat(url, stream, job) {
 // on the web or during app upgrades; never buffer a whole track as base64.
 async function openPlaybackStream(stream, position, job, startBeforeFormat = false) {
   const direct = stream.effectiveUrl || stream.url;
-  if (!stream.local && /^https?:\/\//i.test(direct) && Native?.openAudioRoute) {
+  if (!stream.local && /^https?:\/\//i.test(direct) && AudioCache?.openAudioRoute) {
     let timeout;
     try {
       const route = await Promise.race([
-        Native.openAudioRoute({url:direct, ticket:stream.prefixId, cacheOnly:!!stream.cacheOnly}),
+        AudioCache.openAudioRoute({url:direct, ticket:stream.prefixId, cacheOnly:!!stream.cacheOnly}),
         new Promise(resolve => { timeout=setTimeout(()=>resolve(null), 1200); }),
       ]);
       if (job.signal.aborted) throw new DOMException('已取消','AbortError');
+      if (route?.ticket) stream.prefixId=route.ticket;
       if (route?.url) {
-        if (route.ticket) stream.prefixId=route.ticket;
         await loadMediaSource(route.url,position,job,audioDirect,stream);
-        if (Native.audioRouteFormat && !job.signal.aborted) {
+        if (Native?.audioRouteFormat && !job.signal.aborted) {
           const format = observePlaybackFormat(route.url,stream,job);
           if (startBeforeFormat) job.format = format;
           else await format;
@@ -3808,16 +3830,16 @@ function sameQueueRecording(a,b) {
 // verifies identity, length and expiry before committing an offline route.
 let recentAudio=[];
 function keepActiveTicket(track,stream,tier=mobPlayQual) {
-  if (!track || !stream?.prefixId || !Native?.audioPrefixStatus) return;
+  if (!track || !stream?.prefixId || !AudioCache?.audioPrefixStatus) return;
   recentAudio=[{track,stream,tier},...recentAudio.filter(r=>r.stream.prefixId!==stream.prefixId)]
     .slice(0,AUDIO_WINDOW*2+2);
 }
 async function diskSnapshot(stream,resume=false) {
   const ticket=stream?.prefixId, url=stream?.effectiveUrl || stream?.url;
-  if (!ticket || !url || !Native?.audioPrefixStatus) return null;
+  if (!ticket || !url || !AudioCache?.audioPrefixStatus) return null;
   let timer;
   try {
-    return await Promise.race([Native.audioPrefixStatus({ticket,url,resume}),
+    return await Promise.race([AudioCache.audioPrefixStatus({ticket,url,resume}),
       new Promise(done=>{timer=setTimeout(()=>done(null),600);})]);
   } catch {return null;} finally {clearTimeout(timer);}
 }
@@ -3848,7 +3870,7 @@ async function findOfflineAudio(track,allowEquivalent=false,failed=null) {
 // Older bridges and failed partial writes still renew their signed URLs.
 let lastDiskCheck=0;
 async function checkDiskWindow() {
-  if (!Native?.audioPrefixStatus || Date.now()-lastDiskCheck<8000) return;
+  if (!AudioCache?.audioPrefixStatus || Date.now()-lastDiskCheck<8000) return;
   lastDiskCheck=Date.now();
   const resume=canWarmQueue();
   // The old socket may still be unwinding when Android reports the new
@@ -3865,11 +3887,11 @@ async function checkDiskWindow() {
       if (fullyBuffered(state)) {
         slot.complete=true;
         slot.expires=Date.now()+state.ttlMs;
-      } else if (resume && (state.finished || !state.bytes)) {
+      } else if (resume && !state.pending && (state.finished || !state.bytes)) {
         slot.disk=false;
         // A dropped on-disk ticket cannot be resumed. Renew the prefetch
         // once; bridge versions without byte reporting still use URL TTL.
-        if (state.bytes===0 && slot.prefix?.bytes && !retriedWarmTracks.has(slot.track)) {
+        if (state.bytes===0 && !state.pending && slot.prefix?.bytes && !retriedWarmTracks.has(slot.track)) {
           retriedWarmTracks.add(slot.track);
           slot.expires=Date.now();
           slot.failed=true;
@@ -3893,15 +3915,16 @@ async function requestPrefix(slot, url) {
     // completeness and expiry again when asked to serve it.
     const keepComplete=slot.stream?.prefixId===ticket && !slot.failed;
     if (keepComplete) keepActiveTicket(slot.track,slot.stream,slot.tier);
-    Native.discardAudioPrefix?.({ticket,keepComplete}).catch(()=>{});
+    AudioCache.discardAudioPrefix?.({ticket,keepComplete}).catch(()=>{});
   };
   signal.addEventListener('abort',cancel,{once:true});
   slot.dropPrefix=()=>{ signal.removeEventListener('abort',cancel); cancel(); };
   slot.ticket.prefixId=ticket;
-  const status=await Native.warmAudioPrefix({url,ticket});
+  const status=await AudioCache.warmAudioPrefix({url,ticket});
   if (signal.aborted || slot.ticket.prefixId!==ticket) return;
   // Very short lifetimes expire natively. Skip stale tickets on handoff,
   // but don't continuously refresh them during a long recording.
+  if (status?.pending) slot.disk=true;
   if (status?.bytes && status.ttlMs>=0) {
     slot.expires=Date.now()+status.ttlMs;
     slot.disk=typeof status.complete==='boolean' && status.totalBytes>0;
@@ -3925,7 +3948,7 @@ function warmIOSMedia(slot) {
   },{once:true});
 }
 function warmPrefix(slot) {
-  if (!Native?.warmAudioPrefix) { warmIOSMedia(slot); return; }
+  if (!AudioCache?.warmAudioPrefix) { warmIOSMedia(slot); return; }
   if (slot.stream) {
     // A format fallback or cross-platform winner needs its own bytes. This
     // also runs on resume if validation completed during a seek or pause.
@@ -3942,7 +3965,7 @@ function warmPrefix(slot) {
     return;
   }
   const url = slot.ticket.prefixUrl;
-  if (!url || slot.ticket.prefixId || !Native?.warmAudioPrefix || !Native.openAudioRoute) return;
+  if (!url || slot.ticket.prefixId || !AudioCache?.warmAudioPrefix || !AudioCache.openAudioRoute) return;
   // The bridge resolves on the first usable chunk, not on completion of the
   // whole speculative read. On older clients the result has no byte count.
   const validate=status=>{
@@ -4002,7 +4025,7 @@ function discardNextAudio() {
 // artwork policy is visibility-based and must not evict this audio window.
 let waitingForPlay = null, warmupDeferred = false, retriedWarmTracks = new WeakSet();
 function canWarmQueue() {
-  if (!Native?.warmAudioPrefix) return AttuneTimeline.canPrefetch();
+  if (!AudioCache?.warmAudioPrefix) return AttuneTimeline.canPrefetch();
   const net=navigator.connection;
   // WebView's effectiveType is a moving RTT estimate. On a newly connected
   // VPN it can say "2g" even on Wi-Fi. Continue the bounded native window,
@@ -4012,7 +4035,7 @@ function canWarmQueue() {
 }
 function canWarmAudio() {
   if (mediaOperation || stallTimer || !canWarmQueue()) return false;
-  if (!currentStream) return waitingForPlay && waitingForPlay===curTrack() && Native?.warmAudioPrefix;
+  if (!currentStream) return waitingForPlay && waitingForPlay===curTrack() && AudioCache?.warmAudioPrefix;
   return !activeAudio.paused && !activeAudio.ended && activeAudio.readyState >= 2;
 }
 function scheduleNextAudio() {
@@ -4057,7 +4080,7 @@ function prepareNextAddress() {
     nextAddresses.push(slot);
     prepareSlot(slot);
     // Stagger outstanding lookups. A quick reply advances the queue early.
-    if (nextAddresses.length<planned.length) nextAudioTimer=setTimeout(prepareNextAddress,Native?.warmAudioPrefix ? 25 : 70);
+    if (nextAddresses.length<planned.length) nextAudioTimer=setTimeout(prepareNextAddress,AudioCache?.warmAudioPrefix ? 25 : 70);
     break;
   }
 }
@@ -4065,7 +4088,7 @@ async function prepareSlot(slot) {
   const {track,tier,controller:{signal}} = slot;
   try {
     slot.ticket = E.prepareAddress(track,tier,signal);
-    if (slot.ticket && Native?.warmAudioPrefix && Native.openAudioRoute) {
+    if (slot.ticket && AudioCache?.warmAudioPrefix && AudioCache.openAudioRoute) {
       // Join the still-pending lookup. A slow primary must not defer the
       // search for another recording until its entire socket budget expires.
       const hedge = setTimeout(()=>{
@@ -4083,7 +4106,7 @@ async function prepareSlot(slot) {
       // the selected alternative, even if it returns a valid address.
       if (slot.resolution) return;
     } else await slot.ticket?.result;
-    if (!Native?.warmAudioPrefix && !slot.ticket?.prefixUrl && nextAddresses.includes(slot) && canWarmAudio()) {
+    if (!AudioCache?.warmAudioPrefix && !slot.ticket?.prefixUrl && nextAddresses.includes(slot) && canWarmAudio()) {
       const previous = slot.ticket;
       slot.ticket = null;
       slot.ticket = await E.prepareAlternateAddress(track,tier,signal,previous);
@@ -4093,7 +4116,7 @@ async function prepareSlot(slot) {
   slot.settled = true;
   slot.failed = !slot.ticket?.prefixUrl;
   if (!nextAddresses.includes(slot)) return;
-  if (slot.failed && Native?.warmAudioPrefix && Native.openAudioRoute) {
+  if (slot.failed && AudioCache?.warmAudioPrefix && AudioCache.openAudioRoute) {
     // Delegate ID-less imports to the same matching pipeline as foreground
     // playback. No unjoinable secondary search before that pipeline.
     slot.ticket=slot.ticket || {};
@@ -4304,7 +4327,7 @@ function releaseStandby() {
 }
 function prepareStandby() {
   const stream=currentStream;
-  if (!Native?.warmAudioPrefix || !stream?.recording?.id || stream.local ||
+  if (!AudioCache?.warmAudioPrefix || !stream?.recording?.id || stream.local ||
       activeAudio.paused || !canWarmQueue() || !E.prepareAlternateAddress) return;
   if (standby?.stream===stream && Date.now()-standby.started<NEXT_AUDIO_TTL-5000) return;
   releaseStandby();
@@ -4478,7 +4501,7 @@ async function playAt(idx, autoPlay = true, position = 0, failedStream = null, c
 
   if (!autoPlay) {
     syncPlayButtons(false);
-    if (Native?.warmAudioPrefix) {
+    if (AudioCache?.warmAudioPrefix) {
       waitingForPlay = t;
       scheduleNextAudio();
       warmMobileQueue();
@@ -4708,7 +4731,7 @@ async function checkPlaybackRoute(event) {
   retriedWarmTracks=new WeakSet();
   // A partial LAN stream cannot reach its old host on cellular. Keep
   // verified full files and force cache-only use after a network change.
-  const relays=nextAddresses.filter(s=>s.stream?.desktop);
+  const relays=nextAddresses.filter(s=>s.stream?.desktop || (IOS && s.stream?.prefixId));
   if (relays.length) await Promise.all(relays.map(async slot=>{
     const stream=slot.stream, state=await diskSnapshot(stream);
     if (stream===slot.stream && fullyBuffered(state)) {
@@ -4719,7 +4742,7 @@ async function checkPlaybackRoute(event) {
   }));
   if (changedTo!==networkRevision) return;
   nextAddresses=nextAddresses.filter(slot=>{
-    if (slot.stream && freshAddress(slot) && (slot.stream.desktop ? slot.stream.cacheOnly : slot.prefix?.bytes)) return true;
+    if (slot.stream && freshAddress(slot) && (slot.stream.desktop ? slot.stream.cacheOnly : slot.complete || slot.prefix?.bytes)) return true;
     slot.controller.abort();
     return false;
   });
@@ -4733,6 +4756,10 @@ async function checkPlaybackRoute(event) {
 }
 window.addEventListener('online',retryOnConnection);
 window.addEventListener('online',checkPlaybackRoute);
+// Moving from Wi-Fi to cellular does not always change navigator.onLine.
+if (IOS?.addListener) Promise.resolve(IOS.addListener('routeChanged',()=>{
+  checkPlaybackRoute({type:'online'});
+})).catch(()=>{});
 navigator.connection?.addEventListener?.('change',checkPlaybackRoute);
 function resumePlaybackRoute() {
   if (document.hidden) return;
@@ -7381,7 +7408,7 @@ let warmSnapshot=0;
 async function inspectQueueWarmth() {
   const card=$('#queueWarmCheck'), output=$('#queueWarmResult');
   const request=++warmSnapshot;
-  if (!Native?.audioPrefixStatus || !card.closest('details').open || document.hidden) return;
+  if (!AudioCache?.audioPrefixStatus || !card.closest('details').open || document.hidden) return;
   card.hidden=false;
   const planned=audioPlan(), play=playReq;
   output.textContent='正在读取本机缓存…';

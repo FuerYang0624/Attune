@@ -286,16 +286,18 @@ jobs:
     runs-on: macos-15-intel
     permissions:
       contents: read
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - name: Check bounded iOS audio reads on a local HTTP fixture
-        run: python3 scripts/check_ios_transport.py
+        run: |
+          python3 scripts/check_ios_transport.py
+          python3 scripts/check_ios_cache.py
       - name: Build unpacked Xcode project and check iPhone and iPad playback
         run: bash mobile/build_ios.sh
       - uses: actions/upload-artifact@v4

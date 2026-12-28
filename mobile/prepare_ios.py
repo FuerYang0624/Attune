@@ -48,7 +48,8 @@ marker = "// Attune generated lyrics plugin"
 code = src.read_text().split(marker)[0].rstrip()
 src.write_text(code + "\n\n" + marker + "\n" + (base / "AttuneLyrics.swift").read_text()
                + "\n" + (base / "IOSLibrary.swift").read_text()
-               + "\n" + (base / "IOSAudioPrefix.swift").read_text())
+               + "\n" + (base / "IOSAudioPrefix.swift").read_text()
+               + "\n" + (base / "IOSAudioCache.swift").read_text())
 cfg = app / "capacitor.config.json"
 config = json.loads(cfg.read_text())
 classes = config.setdefault("packageClassList", [])
