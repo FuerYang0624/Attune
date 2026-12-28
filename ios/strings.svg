@@ -1,0 +1,26 @@
+<svg viewBox="0 0 640 200" xmlns="http://www.w3.org/2000/svg" fill="none" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="s">
+   <stop stop-color="#34877d" stop-opacity="0"/>
+   <stop offset=".26" stop-color="#34877d" stop-opacity=".56"/>
+   <stop offset=".5" stop-color="#529889" stop-opacity=".2"/>
+   <stop offset=".78" stop-color="#bb9144" stop-opacity=".6"/>
+   <stop offset="1" stop-color="#bb9144" stop-opacity="0"/>
+  </linearGradient>
+ </defs>
+ <g stroke="url(#s)" stroke-width="1.05">
+  <path d="M -5 94 C 128 35, 158 210, 306 97 S 490 118, 645 70"/>
+  <path d="M -5 97 C 128 43, 158 201, 306 95 S 490 124, 645 72"/>
+  <path d="M -5 100 C 128 51, 158 192, 306 93 S 490 130, 645 74"/>
+  <path d="M -5 103 C 128 59, 158 183, 306 91 S 490 136, 645 76"/>
+  <path d="M -5 106 C 128 67, 158 174, 306 89 S 490 142, 645 78"/>
+  <path d="M -5 109 C 128 75, 158 165, 306 87 S 490 148, 645 80"/>
+  <path d="M -5 112 C 128 83, 158 156, 306 85 S 490 154, 645 82"/>
+  <path d="M -5 115 C 128 91, 158 147, 306 83 S 490 160, 645 84"/>
+  <path d="M -5 118 C 128 99, 158 138, 306 81 S 490 166, 645 86"/>
+  <path d="M -5 121 C 128 107, 158 129, 306 79 S 490 172, 645 88"/>
+  <path d="M -5 124 C 128 115, 158 120, 306 77 S 490 178, 645 90"/>
+  <path d="M -5 127 C 128 123, 158 111, 306 75 S 490 184, 645 92"/>
+  <path d="M -5 130 C 128 131, 158 102, 306 73 S 490 190, 645 94"/>
+ </g>
+</svg>
