@@ -124,8 +124,27 @@ def check_package(wait_for_health=None):
                     raise RuntimeError("Missing Windows WebView2 bindings")
                 # Exercise the actual Windows JPEG decoder without displaying a
                 # dialog or changing the runner's desktop wallpaper.
-                photos = Path(STATIC_DIR) / "photos"
-                original = min(photos.glob("*.jpg"), key=lambda p: p.stat().st_size).read_bytes()
+                # Offline installers contain previews only. Render a disposable
+                # full-resolution JPEG with GDI+ so the production dimension
+                # checks still apply, even on a machine with an empty cache.
+                from System.Drawing import Bitmap, Image
+                from System.Drawing.Imaging import ImageFormat
+
+                previews = Path(STATIC_DIR) / "photos" / "thumbs"
+                sample = next(previews.glob("*.jpg"), None)
+                if sample is None:
+                    raise RuntimeError("Missing offline wallpaper previews")
+                fixture = root / "wallpaper-test.jpg"
+                thumb = Image.FromFile(str(sample))
+                try:
+                    image = Bitmap(thumb, 1920, 1080)
+                    try:
+                        image.Save(str(fixture), ImageFormat.Jpeg)
+                    finally:
+                        image.Dispose()
+                finally:
+                    thumb.Dispose()
+                original = fixture.read_bytes()
                 if windows_wallpaper._jpeg_bytes(b64encode(original).decode("ascii")) != original:
                     raise RuntimeError("Windows wallpaper bridge changed JPEG bytes")
         finally:
