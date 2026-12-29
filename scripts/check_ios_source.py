@@ -18,15 +18,15 @@ class SourceTests(unittest.TestCase):
         self.ipa = Path(folder.name) / IPA
         self.info = {
             "CFBundleIdentifier": "io.github.fueryang0624.attune",
-            "CFBundleShortVersionString": "4.3.6", "CFBundleVersion": "40306",
+            "CFBundleShortVersionString": "4.3.7", "CFBundleVersion": "40307",
             "MinimumOSVersion": "15.4", "CFBundleDisplayName": "知音", "CFBundleExecutable": "App",
             "NSCameraUsageDescription": "A", "NSPhotoLibraryUsageDescription": "B",
             "NSLocalNetworkUsageDescription": "C",
         }
-        url = f"{HOME}/releases/download/v4.3.6/{IPA}"
-        self.manifest = dict(version="4.3.6", tag="v4.3.6", notes="Note", ios_unsigned_url=url)
+        url = f"{HOME}/releases/download/v4.3.7/{IPA}"
+        self.manifest = dict(version="4.3.7", tag="v4.3.7", notes="Note", ios_unsigned_url=url)
         self.asset = dict(name=IPA, state="uploaded", browser_download_url=url)
-        self.release = dict(tag_name="v4.3.6", draft=False, prerelease=False,
+        self.release = dict(tag_name="v4.3.7", draft=False, prerelease=False,
                             published_at="2026-12-28T06:05:13Z", assets=[self.asset])
         self.repack()
 
@@ -43,7 +43,7 @@ class SourceTests(unittest.TestCase):
         version, = app["versions"]
         self.assertEqual(app["appPermissions"]["privacy"]["NSLocalNetworkUsageDescription"], "C")
         self.assertEqual(version["minOSVersion"], "15.4")
-        self.assertEqual(version["buildVersion"], "40306")
+        self.assertEqual(version["buildVersion"], "40307")
         for field in ["size", "version", "downloadURL"]:
             self.assertEqual(app[field], version[field])
         self.assertEqual("sha256:" + version["sha256"], self.asset["digest"])

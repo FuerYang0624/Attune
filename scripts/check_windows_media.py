@@ -33,8 +33,8 @@ def check(ready):
         except ValueError:
             continue
         raise AssertionError(url)
-    kind = SimpleNamespace(Autoplay=9)
-    states = SimpleNamespace(Allow=1)
+    kind = SimpleNamespace(Autoplay=9, Microphone=1)
+    states = SimpleNamespace(Allow=1, Deny=2)
     api = SimpleNamespace(CoreWebView2PermissionKind=kind, CoreWebView2PermissionState=states)
     origin = "http://127.0.0.1:5050"
     with patch.dict(sys.modules, {"Microsoft.Web.WebView2.Core": api}):
@@ -51,6 +51,8 @@ def check(ready):
                 core.PermissionRequested.send(core, args)
                 if request == kind.Autoplay and url in [origin, origin + "/", origin + "/?desktop=1"]:
                     assert not args.SavesInProfile and args.State == states.Allow
+                elif request == kind.Microphone:
+                    assert not args.SavesInProfile and args.State == states.Deny
                 else:
                     assert args.SavesInProfile and args.State == 0
         assert state["allowed"] == 3

@@ -96,7 +96,8 @@ def _wait_for_health(port, timeout_sec):
             with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=0.8) as response:
                 data = json.loads(response.read(8192))
                 return (data.get("ok") and data.get("name") == APP_NAME
-                        and data.get("version") == __version__)
+                        and data.get("version") == __version__ and isinstance(data.get("sources"), int)
+                        and data["sources"] > 0)
         except (HTTPException, OSError, ValueError, AttributeError):
             time.sleep(0.15)
     return False
@@ -123,8 +124,11 @@ def _start_backend():
         port = int(os.environ.get("PORT", 5050))
     except ValueError:
         port = 5050
-    if not 0 < port <= 65535 or not _wait_for_health(port, 0.5):
-        port = _pick_port(host, port)
+    # A fresh installation normally has no listener. Avoid making a
+    # connection that must time out before starting our own server.
+    available = _pick_port(host, port)
+    if available == port or not 0 < port <= 65535 or not _wait_for_health(port, 0.5):
+        port = available
         os.environ.update(HOST=host, PORT=str(port))
         worker = threading.Thread(target=run_server, kwargs={"host": host, "port": port}, daemon=True)
         worker.start()

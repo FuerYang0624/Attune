@@ -3421,25 +3421,25 @@ html[data-theme="lavender_frost"] .t-btn.play{background:#1D1D1F;color:#FFFFFF}
 
 /* Theme surfaces. Keep a solid fallback beneath text on transparent backgrounds. */
 :root {
-  --scene-art:url("/static/photos/moraine.jpg");
+  --scene-art:url("/static/photos/thumbs/moraine.jpg");
   --panel-base:#f8f9fe;
 }
-html[data-theme=paper]{--accent:#945731;--accent-soft:#a36d3719;--accent-ring:#a36d3740;--scene-art:url("/static/photos/pale_woods.jpg");--panel-base:#fbf7ef}
-html[data-theme=mist_blue]{--scene-art:url("/static/photos/blue_pier.jpg");--panel-base:#edf5ff}
-html[data-theme=sakura_glass]{--scene-art:url("/static/photos/venice_beach.jpg");--panel-base:#fff2f6}
-html[data-theme=mint_dew]{--scene-art:url("/static/photos/turquoise_gorge.jpg");--panel-base:#edfcf7}
-html[data-theme=lavender_frost]{--scene-art:url("/static/photos/pale_woods.jpg");--panel-base:#f5f1ff}
-html[data-theme=dark]{--scene-art:url("/static/photos/manhattan.jpg");--panel-base:#1c1e28}
-html[data-theme=cosmos]{--scene-art:url("/static/photos/starlit_hill.jpg");--panel-base:#0e152b}
-html[data-theme=quantum]{--scene-art:url("/static/photos/iceland_aurora.jpg");--panel-base:#101a31}
-html[data-theme=cyber_neon]{--scene-art:url("/static/photos/shanghai.jpg");--panel-base:#17162f}
-html[data-theme=starlight_gold]{--scene-art:url("/static/photos/loutraki.jpg");--panel-base:#242332}
-html[data-theme=aurora]{--scene-art:url("/static/photos/iceland_aurora.jpg");--panel-base:#122338}
-html[data-theme=sunset]{--scene-art:url("/static/photos/golden_sea.jpg");--panel-base:#321d2d}
-html[data-theme=kyoto]{--scene-art:url("/static/photos/mist_pines.jpg");--panel-base:#122925}
-html[data-theme=vinyl_noir]{--scene-art:url("/static/photos/manhattan.jpg");--panel-base:#241f1a}
+html[data-theme=paper]{--accent:#945731;--accent-soft:#a36d3719;--accent-ring:#a36d3740;--scene-art:url("/static/photos/thumbs/pale_woods.jpg");--panel-base:#fbf7ef}
+html[data-theme=mist_blue]{--scene-art:url("/static/photos/thumbs/blue_pier.jpg");--panel-base:#edf5ff}
+html[data-theme=sakura_glass]{--scene-art:url("/static/photos/thumbs/venice_beach.jpg");--panel-base:#fff2f6}
+html[data-theme=mint_dew]{--scene-art:url("/static/photos/thumbs/turquoise_gorge.jpg");--panel-base:#edfcf7}
+html[data-theme=lavender_frost]{--scene-art:url("/static/photos/thumbs/pale_woods.jpg");--panel-base:#f5f1ff}
+html[data-theme=dark]{--scene-art:url("/static/photos/thumbs/manhattan.jpg");--panel-base:#1c1e28}
+html[data-theme=cosmos]{--scene-art:url("/static/photos/thumbs/starlit_hill.jpg");--panel-base:#0e152b}
+html[data-theme=quantum]{--scene-art:url("/static/photos/thumbs/iceland_aurora.jpg");--panel-base:#101a31}
+html[data-theme=cyber_neon]{--scene-art:url("/static/photos/thumbs/shanghai.jpg");--panel-base:#17162f}
+html[data-theme=starlight_gold]{--scene-art:url("/static/photos/thumbs/loutraki.jpg");--panel-base:#242332}
+html[data-theme=aurora]{--scene-art:url("/static/photos/thumbs/iceland_aurora.jpg");--panel-base:#122338}
+html[data-theme=sunset]{--scene-art:url("/static/photos/thumbs/golden_sea.jpg");--panel-base:#321d2d}
+html[data-theme=kyoto]{--scene-art:url("/static/photos/thumbs/mist_pines.jpg");--panel-base:#122925}
+html[data-theme=vinyl_noir]{--scene-art:url("/static/photos/thumbs/manhattan.jpg");--panel-base:#241f1a}
 @media (prefers-color-scheme:dark){
-  html[data-theme=system]{--panel-base:#1c1e28;--scene-art:url("/static/photos/manhattan.jpg")}
+  html[data-theme=system]{--panel-base:#1c1e28;--scene-art:url("/static/photos/thumbs/manhattan.jpg")}
 }
 html.has-wallpaper:not([data-polarity=light]),html[data-polarity=dark]{--panel-base:#171b27;--btn-ink:#101629!important}
 html[data-polarity=light]{--panel-base:#f8f9fe}

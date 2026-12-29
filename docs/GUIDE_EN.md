@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 4.3.6**. See [installation](../README_EN.md), [iPhone and iPad installation](https://fueryang0624.github.io/Attune/ios/) and the [mobile guide](../mobile/MOBILE_GUIDE.md).
+This guide covers **Attune 4.3.7**. See [installation](../README_EN.md), [iPhone and iPad installation](https://fueryang0624.github.io/Attune/ios/) and the [mobile guide](../mobile/MOBILE_GUIDE.md).
 
 On desktop, choose iPhone / iPad or Android in the sync panel for installation help. Use the pairing tab for your private LAN code. Playing a song from search inserts it into the current queue. Play All replaces the queue. Explicit Play Next requests take priority over shuffle and repeat.
 
@@ -43,6 +43,8 @@ Click the sliders at the bottom left of the desktop window to open Preferences (
 ### Resume playback and find the playing track
 
 Installed clients resume the previous track by default. First launch uses recommendations. Clearing the queue keeps playback stopped until you choose another song. To disable automatic playback, use 偏好设置 → 播放 on desktop or 我的 → 设置 → 播放与下载 on mobile. Web sessions start silently by default.
+
+Mac playback continues by default when other apps use a microphone. To pause for meetings or recordings, enable “其他应用使用麦克风时暂停” in Preferences → 播放与曲库. Attune observes the system input state without capturing audio. It resumes when the input stops. Press Play at any time to override the pause.
 
 The locate button prioritizes the original playlist and falls back to the queue when the source is ambiguous. Temporary imports restore a window of up to 60 tracks.
 
@@ -101,7 +103,7 @@ The standalone mobile app skips scenes and weather. The record stops spinning wh
 
 On desktop, open 偏好设置 → 壁纸与图库 → 打开图库 or select 本地图片 for a file on your computer. Switch to 玻璃 to see the wallpaper if you are using solid colors.
 
-The gallery includes [18 offline photos](../attune/web/photos/catalog.json) and an [index of 78 online images](../attune/web/photos/online.json). Search in Chinese or English. Choose Wallhaven, Bing daily wallpapers, Core Builds or KDE Plasma, or switch to the separate open collection. Scroll near the end to load more or use the button. Filter by source, orientation or 4K+, save favorites and preview or download JPEG and PNG originals. Online favorites store metadata and need a connection to open the full image.
+Installers include thumbnails of [18 featured photos](../attune/web/photos/catalog.json). Opening or applying a photo downloads and verifies the original. Cached pictures work offline. Your first use after upgrading may need a connection to restore a previously selected wallpaper. The gallery also has an [index of 78 online images](../attune/web/photos/online.json). Search in Chinese or English. Choose Wallhaven, Bing daily wallpapers, Core Builds or KDE Plasma, or switch to the separate open collection. Scroll near the end to load more or use the button. Filter by source, orientation or 4K+, save favorites and preview or download JPEG and PNG originals. Online favorites store metadata and need a connection to open the full image.
 
 - **设为应用壁纸** changes the app background. The native macOS and Windows apps also offer **设为电脑桌面**, which asks for confirmation before changing your system wallpaper.
 - **Online search** sends your query to the selected providers, which can include Wallhaven, Wikimedia Commons and Openverse. Some Chinese names are looked up on Wikidata to find the English name. Originals must measure at least 1920 × 1080 in either orientation, up to 40 megapixels and 12 MiB. The 4K+ filter requires at least 3840 × 2160.

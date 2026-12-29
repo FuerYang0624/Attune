@@ -31,12 +31,14 @@ VSVersionInfo(
 
 # The entry point lives two levels below the Python package. Runtime sys.path
 # changes cannot help PyInstaller's analysis discover attune.server.
+$WebStage = python desktop/stage_web.py
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $WebStage)) { throw "Cannot prepare desktop assets" }
 python -m PyInstaller --noconfirm --clean --windowed --onefile --noupx `
   --name "Attune" `
   --icon "$RepoRoot\desktop\windows\icon.ico" `
   --version-file "$VersionFile" `
   --paths "$RepoRoot" `
-  --add-data "$RepoRoot\attune\web;attune/web" `
+  --add-data "$WebStage;attune/web" `
   --hidden-import "attune.server" `
   --exclude-module "webview.platforms.qt" `
   --hidden-import "win32timezone" `

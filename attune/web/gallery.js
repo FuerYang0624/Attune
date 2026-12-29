@@ -750,7 +750,7 @@
       controls();
     } catch (e) {
       if (loading===ctrl) status.textContent=ctrl.signal.aborted ? '原图加载超时，请稍后重试。' :
-        e instanceof TypeError ? '原图暂时无法访问，请检查网络或试试内置图片。' : e.message;
+        e instanceof TypeError ? '原图暂时无法访问，请检查网络或选择已缓存的图片。' : e.message;
     } finally { clearTimeout(timer); }
   }
   function back() {
@@ -889,7 +889,7 @@
       el('h2').textContent='高清壁纸';
       dlg.showModal();
       info.textContent='正在打开图库…';
-      try { await bundled(); draw(true); } catch { info.textContent='内置图库加载失败，请重新打开。'; }
+      try { await bundled(); draw(true); } catch { info.textContent='精选目录加载失败，请重新打开。'; }
     }
   };
 })();

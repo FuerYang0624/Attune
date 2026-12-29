@@ -75,7 +75,7 @@ else {
   }
   document.querySelector('[data-ptab="desktopLyrics"]').hidden = true;
 }
-if ('serviceWorker' in navigator && !IS_NATIVE_MAC) {
+if ('serviceWorker' in navigator && !IS_NATIVE_MAC && new URLSearchParams(location.search).get('desktop')!=='1') {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
@@ -326,6 +326,7 @@ window.__attuneNativeAction = window.__lyraNativeAction = (action, payload = {})
   if (action === 'togglePlay') {
     $('#playBtn').click();
   } else if (action === 'play') {
+    overrideInputPause();
     if (!currentTrack() || !audio.getAttribute('src')) $('#playBtn').click();
     else if (audio.paused) { if (audioCtx?.state === 'suspended') audioCtx.resume(); audio.play().catch(() => {}); }
   } else if (action === 'pause') {
@@ -492,7 +493,7 @@ const preparedAudio = new Map();
 let pendingWarmups = [], activeWarmups = 0;
 let queueListDirty = false;
 const resolvingStreams = new Map();
-let switchRequestId = 0, altRequestId = 0, failedRequestId = -1;
+let switchRequestId = 0, altRequestId = 0, failedRequestId = -1, recoveringRequestId = -1;
 let pendingSwitch = null, mediaTrack = null;
 let isRoamMode = false;
 
@@ -633,6 +634,16 @@ $('#resumeChipBtn').onclick = () => {
   if (currentTrack()) playAtIndex(queueIndex,launch.position(currentTrack()));
 };
 
+async function startupData(url, timeout=5000) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  try {
+    const response=await fetch(url,{signal:controller.signal,cache:'no-store'});
+    if (!response.ok) throw Error('启动数据不可用');
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+
 async function init() {
   applyTheme(currentTheme, false);
   applyUiFont(currentUiFont, false);
@@ -662,8 +673,9 @@ async function init() {
   };
   try {
     const bootMode = activeRecMode;
-    const boot = await fetch(bootMode === 'balanced' ? '/api/bootstrap' :
-      '/api/bootstrap?mode=' + encodeURIComponent(bootMode)).then(r => r.json());
+    const boot = await startupData(bootMode === 'balanced' ? '/api/bootstrap' :
+      '/api/bootstrap?mode=' + encodeURIComponent(bootMode));
+    if (!Array.isArray(boot?.sources) || !boot.sources.length) throw Error('音源目录未就绪');
     allSources = boot.sources || [];
     categories = boot.categories || [];
     sourceMap = new Map(allSources.map(s => [s.id, s]));
@@ -687,7 +699,7 @@ async function init() {
       downloadedTrackKeys = new Set(boot.local_keys.filter(Boolean));
     }
     applyPolarity(uiPolarity, false);
-    if (builtinWallpapers.some(w => w.id === activeBuiltinWp)) applyBuiltinWallpaper(activeBuiltinWp, false);
+    if (builtinWallpapers.some(w => w.id === activeBuiltinWp)) void applyBuiltinWallpaper(activeBuiltinWp, false, true);
     else applyWallpaperUI(Boolean(boot.has_wallpaper), false);
     if (boot.taste) tasteProfile = boot.taste;
     if (boot.stats) renderStatsData(boot.stats);
@@ -720,16 +732,17 @@ async function init() {
     syncNetworkStatus();
   } catch {
     const [srcList, catList] = await Promise.all([
-      fetch('/api/sources').then(r => r.json()),
-      fetch('/api/categories').then(r => r.json()),
+      startupData('/api/sources',3000),
+      startupData('/api/categories',3000).catch(()=>[]),
     ]);
+    if (!Array.isArray(srcList) || !srcList.length) throw Error('音源目录未就绪');
     allSources = srcList;
-    categories = catList;
+    categories = Array.isArray(catList) ? catList : [];
     sourceMap = new Map(allSources.map(s => [s.id, s]));
-    if (!selectedSources.size) allSources.filter(s => s.default).forEach(s => selectedSources.add(s.id));
+    restoreSelectedSources();
     renderQuickChips();
     populateImportSources();
-    await refreshPlaylists();
+    refreshPlaylists().catch(()=>{});
     loadStats();
     loadDaily(0, false).then(startFirstPick);
     loadHotSearchChips();
@@ -744,7 +757,10 @@ async function init() {
         !document.querySelector('dialog[open],.modal-backdrop:not([hidden])')) $('#searchInput').focus();
   },120);
 
+  document.documentElement.dataset.playerReady='1';
+  window.dispatchEvent(new Event('attune-player-ready'));
   postNative({ type: 'ready', theme: nativeThemeName() });
+  if (document.documentElement.dataset.temporaryPreferences==='1') toast('本机设置暂时无法保存，本次仍可正常听歌');
 
 }
 
@@ -1311,23 +1327,49 @@ if ($('#glassSheenRange')) {
   };
 }
 
-function applyBuiltinWallpaper(wpId, notify = false) {
-  activeBuiltinWp = wpId || '';
-  localStorage.setItem('attune_builtin_wp', activeBuiltinWp);
+let wallpaperRevision = 0;
+const wallpaperHint = '原图按需下载，用过的壁纸可离线使用';
+
+async function applyBuiltinWallpaper(wpId, notify = false, restoring = false) {
+  if (!wpId) { applyWallpaperUI(false, false); return true; }
+  const item = builtinWallpapers.find(w => w.id === wpId);
   const el = $('#appWallpaper');
-  const item = builtinWallpapers.find(w => w.id === activeBuiltinWp);
-  if (item && el) {
-    el.style.backgroundImage = `url("${item.url}")`;
+  if (!item || !el) return false;
+  const revision = ++wallpaperRevision;
+  const status = $('#wallpaperStatusText');
+  const thumb = item.url.replace('/photos/', '/photos/thumbs/');
+  function show(url) {
+    el.style.backgroundImage = 'url("' + url + '")';
     document.documentElement.classList.add('has-wallpaper');
     if ($('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = false;
     if ($('#wallpaperTuneRow')) $('#wallpaperTuneRow').hidden = false;
-    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = `${item.name} · ${item.cat}`;
-    $$('.wp-thumb-card').forEach(c => c.classList.toggle('active', c.dataset.wpid === activeBuiltinWp));
-    if (notify) toast(`已启用壁纸：${item.name}`);
-  } else if (!wpId) {
-    $$('.wp-thumb-card').forEach(c => c.classList.remove('active'));
-    applyWallpaperUI(false, false);
   }
+  // Never make the first frame or the previous selection wait for a CDN.
+  if (restoring && thumb !== item.url) show(thumb);
+  if (restoring && $('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = false;
+  if (status) status.textContent = '正在加载原图 · ' + item.name;
+  const loaded = await new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+    image.fetchPriority = 'low';
+    image.src = item.url;
+  });
+  if (revision !== wallpaperRevision) return false;
+  if (!loaded) {
+    if (status) status.textContent = restoring
+      ? (thumb !== item.url ? '正在使用预览图，联网后可重试' : '联网后可重新加载已选壁纸')
+      : '原图暂时无法下载，已保留当前背景';
+    if (notify) toast('暂时无法下载原图，请稍后再试');
+    return false;
+  }
+  show(item.url);
+  activeBuiltinWp = item.id;
+  localStorage.setItem('attune_builtin_wp', item.id);
+  if (status) status.textContent = item.name + ' · ' + item.cat;
+  $$('.wp-thumb-card').forEach(c => c.classList.toggle('active', c.dataset.wpid === item.id));
+  if (notify) toast('已启用壁纸 · ' + item.name);
+  return true;
 }
 
 function renderBuiltinWallpapers() {
@@ -1349,7 +1391,7 @@ function renderBuiltinWallpapers() {
 $('#wpGalleryBtn').onclick = () => window.AttuneGallery.open();
 window.attuneApplyPhoto = async (blob, meta) => {
   if (meta.builtin && builtinWallpapers.some(w => w.id === meta.id)) {
-    applyBuiltinWallpaper(meta.id);
+    if (!await applyBuiltinWallpaper(meta.id)) throw Error('壁纸未应用，请重试');
   } else {
     const data = new FormData();
     data.append('file', blob, blob.type==='image/png' ? 'wallpaper.png' : 'wallpaper.jpg');
@@ -1432,6 +1474,7 @@ function applyWallpaperTuning() {
 }
 
 function applyWallpaperUI(active, bust = true) {
+  ++wallpaperRevision;
   hasCustomWallpaper = Boolean(active);
   const el = $('#appWallpaper');
   if (hasCustomWallpaper) {
@@ -1452,7 +1495,7 @@ function applyWallpaperUI(active, bust = true) {
     document.documentElement.classList.remove('has-wallpaper');
     if ($('#wallpaperClearBtn')) $('#wallpaperClearBtn').hidden = true;
     if ($('#wallpaperTuneRow')) $('#wallpaperTuneRow').hidden = true;
-    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = '内置风景、在线找图与收藏';
+    if ($('#wallpaperStatusText')) $('#wallpaperStatusText').textContent = wallpaperHint;
   }
 }
 
@@ -1475,8 +1518,8 @@ $('#wallpaperFileInput').addEventListener('change', async (e) => {
   }
 });
 $('#wallpaperClearBtn').onclick = async () => {
-  await fetch('/api/theme/wallpaper', { method: 'DELETE' }).catch(() => {});
   applyWallpaperUI(false, false);
+  await fetch('/api/theme/wallpaper', { method: 'DELETE' }).catch(() => {});
   toast('已清除自定义背景壁纸');
 };
 $('#wpBlurRange').oninput = () => {
@@ -3385,7 +3428,7 @@ function addSearchHistory(kw) {
   kw = kw.trim();
   if (!kw) return;
   searchHistory = [kw, ...searchHistory.filter(x => x !== kw)].slice(0, 12);
-  localStorage.setItem('soundtrack_search_hist', JSON.stringify(searchHistory));
+  try { localStorage.setItem('soundtrack_search_hist', JSON.stringify(searchHistory)); } catch {}
   renderSearchHistory();
 }
 
@@ -5665,6 +5708,38 @@ function chartBadgeCell(track, columns) {
     </div>`;
 }
 
+// WebView2 and WebKit share a small HTTP/1.1 connection pool for the
+// loopback origin. Keep sockets free for the stream, search and controls.
+const rowCovers = new Set();
+let activeRowCovers = 0;
+function loadVisibleCovers() {
+  for (const img of rowCovers) {
+    if (activeRowCovers >= 2) break;
+    rowCovers.delete(img);
+    if (!img.isConnected || !img.dataset.cover) continue;
+    rowCoverObserver.unobserve(img);
+    ++activeRowCovers;
+    function finished() {
+      img.removeEventListener('load', finished);
+      img.removeEventListener('error', finished);
+      --activeRowCovers;
+      loadVisibleCovers();
+    }
+    img.addEventListener('load', finished);
+    img.addEventListener('error', finished);
+    img.src = img.dataset.cover;
+    delete img.dataset.cover;
+  }
+}
+const rowCoverObserver = typeof IntersectionObserver === 'function'
+  ? new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (isIntersecting && target.isConnected && target.dataset.cover) rowCovers.add(target);
+        else rowCovers.delete(target);
+      }
+      loadVisibleCovers();
+    }, {rootMargin:'120px 0px'}) : null;
+
 function createTrackRow(t, opts = {}) {
   const mode = opts.mode || 'default';
   const li = document.createElement('li');
@@ -5676,7 +5751,7 @@ function createTrackRow(t, opts = {}) {
   const csrc = coverSrcFor(t);
   const grad = coverGradFor(`${t.song_name}${t.singers}`);
   const cover = csrc
-    ? `<img src="${csrc}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><span class="ph" style="display:none;--ph-grad:${grad}">${SVG.note}</span>`
+    ? `<img data-cover="${esc(csrc)}" fetchpriority="low" decoding="async" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><span class="ph" style="display:none;--ph-grad:${grad}">${SVG.note}</span>`
     : `<span class="ph" style="--ph-grad:${grad}">${SVG.note}</span>`;
   const isFav = favoriteIds.has(t.track_id);
   const primaryArtist = (t.singers || '').split('/')[0].split(',')[0].trim();
@@ -5770,6 +5845,11 @@ function createTrackRow(t, opts = {}) {
       ${actionsHtml}`;
   }
 
+  const image = li.querySelector('img[data-cover]');
+  if (image) {
+    if (rowCoverObserver) rowCoverObserver.observe(image);
+    else { image.loading = 'lazy'; image.src = image.dataset.cover; }
+  }
   if (opts.probe) {
     const cell=li.querySelector('.r-src');
     const tag=cell.querySelector('.src-plat') || document.createElement('span');
@@ -7556,6 +7636,7 @@ function selectDesktopTrack(list,index,contextId) {
     return true;
   }
   const commit=result=>{
+    overrideInputPause();
     const track={...row,...result};
     // A search is an interruption, not a new radio station. Only the
     // explicit Play All action subscribes the queue to later result pages.
@@ -7938,6 +8019,7 @@ function upcomingTracks() {
 }
 
 function playNext(isAuto = false) {
+  if (!isAuto) overrideInputPause();
   if (isAuto && sleepMode === 'track') {
     clearSleepTimer(); inputPause.cancel(); audio.pause();
     toast('已播完当前曲目并按定时暂停');
@@ -7974,6 +8056,7 @@ function playNext(isAuto = false) {
 }
 
 function playPrev() {
+  overrideInputPause();
   if (!playQueue.length) return;
   if (playQueue.length === 1 && !audio.getAttribute('src')) { playAtIndex(0); return; }
   if (audio.currentTime > 4 && playQueue.length === 1) { audio.currentTime = 0; return; }
@@ -8364,8 +8447,11 @@ function canUseToken(track, tier) {
 }
 
 function resolveStream(track, tier, force = false, exact = false, low = false, checkAudio = false, signal = null) {
-  const key = JSON.stringify([track.track_id, recordingKey(track), track.token, tier, force, exact, checkAudio,
-    track._merged_sources?.map(t=>t.token).filter(Boolean)]);
+  // A speculative check can be cancelled when its row disappears. It must
+  // never own another caller's playback request.
+  const failedStream = force && !exact && !!track._retryStream && recoveringRequestId === playRequestId && track === currentTrack();
+  const key = signal ? Symbol() : JSON.stringify([track.track_id, recordingKey(track), track.token,
+    tier, force, exact, checkAudio, failedStream, track._merged_sources?.map(t=>[t.track_id,t.token])]);
   if (resolvingStreams.has(key)) return resolvingStreams.get(key);
   const controller = new AbortController();
   const abort=()=>controller.abort();
@@ -8375,10 +8461,13 @@ function resolveStream(track, tier, force = false, exact = false, low = false, c
   const task = fetch('/api/resolve', {
     priority: low ? 'low' : 'high',
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-    body: JSON.stringify({ track_id: track.track_id, playlist_id: track._playlist_id || null, track, quality: tier, force_quality: force, exact_source: exact, check_audio: checkAudio }),
+    body: JSON.stringify({ track_id: track.track_id, playlist_id: track._playlist_id || null, track, quality: tier, force_quality: force, exact_source: exact, check_audio: checkAudio, failed_stream: failedStream }),
   }).then(r => r.json()).then(result => {
     if (!result?.token) throw new Error(result?.error || '无法解析音源');
     return { ...result, _resolvedAt: Date.now(), _manualSource: false };
+  }).catch(error => {
+    if (error?.name === 'AbortError' && !signal?.aborted) throw new Error('音源连接超时');
+    throw error;
   }).finally(() => {
     clearTimeout(timeout);
     signal?.removeEventListener('abort',abort);
@@ -8613,13 +8702,13 @@ async function ensureLiveToken(track, request) {
   }
 }
 
-async function playAtIndex(idx,position = 0) {
+async function playAtIndex(idx,position = 0, recovering = false) {
   songSelection.cancel();
   if (idx < 0 || idx >= playQueue.length) return;
   try { localStorage.removeItem('attune_queue_cleared'); } catch {}
   // Record negative quick-skip signal if user skipped previous track early (2s–18s)
   const prevTrack = currentTrack();
-  if (prevTrack && playTrackStartedAt > 0 && !playTrackCompleteSent && !audio.paused) {
+  if (!recovering && prevTrack && playTrackStartedAt > 0 && !playTrackCompleteSent && !audio.paused) {
     const playedSec = (Date.now() - playTrackStartedAt) / 1000;
     if (playedSec >= 2 && playedSec <= 18 && (!isFinite(audio.duration) || audio.currentTime < audio.duration * 0.25)) {
       sendTasteSignal('skip', prevTrack);
@@ -8630,14 +8719,17 @@ async function playAtIndex(idx,position = 0) {
   const rc = $('#resumeChipBtn');
   if (rc) rc.hidden = true;
 
-  plannedShuffle = shuffleOn && plannedShuffle[0] === playQueue[idx] ? plannedShuffle.slice(1) : [];
+  if (!recovering) {
+    plannedShuffle = shuffleOn && plannedShuffle[0] === playQueue[idx] ? plannedShuffle.slice(1) : [];
+    lyricOffset = 0;
+  }
   queueIndex = idx;
   delete playQueue[idx]._queuedNext;
-  lyricOffset = 0;
   cancelStreamChange();
   if (!audio.paused) audio.pause();
   releaseIdleAudioGraph();
   const myReq = playRequestId;
+  if (recovering) recoveringRequestId = myReq;
   const track = playQueue[idx];
   comparison.reset();
   firstDelivery = null;
@@ -8698,7 +8790,7 @@ async function playAtIndex(idx,position = 0) {
   audio.play().then(() => {
     if (myReq !== playRequestId) return;
     syncPlayIcon(true);
-    recordHistory(track);
+    if (!recovering || !position) recordHistory(track);
     schedulePrefetchNext();
   }).catch((err) => {
     if (myReq !== playRequestId) return;
@@ -8708,22 +8800,29 @@ async function playAtIndex(idx,position = 0) {
       toast('当前窗口需要点一下播放，歌曲已准备好');
       return;
     }
-    handlePlaybackFailure(track, '音频流加载失败');
+    handlePlaybackFailure(track, '音频流加载失败', true);
   });
 }
 
-function handlePlaybackFailure(track, reason) {
+function handlePlaybackFailure(track, reason, deliveryFailed = false) {
   if (failedRequestId === playRequestId || track !== currentTrack()) return;
   failedRequestId = playRequestId;
-  // Errors and truncated responses are not a natural end. Leave the queue on
-  // this item; the next play gesture must resolve a fresh link, not replay a
-  // broken token from the warm cache.
+  // Only retry a failed delivery, once. A deliberate pin, a resolution
+  // failure and an autoplay permission prompt must not start a retry loop.
+  const recover = deliveryFailed && mediaTrack === track && track.token &&
+    !track.is_local && !track._manualSource && !comparison.locked && !pendingSwitch &&
+    recoveringRequestId !== playRequestId && !inputPause.active;
+  const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
   if (!track.is_local) {
     track.needs_resolve = true;
     track._retryStream = true;
   }
   mediaTrack = null;
   audio.pause();
+  if (recover) {
+    void playAtIndex(queueIndex, position, true);
+    return;
+  }
   syncPlayIcon(false);
   toast(`《${track.song_name}》${reason || '播放中断'}，请点播放重试或切换音源`);
 }
@@ -8852,7 +8951,7 @@ function updateMediaSession(t) {
       album: t.album || t.source_label || 'Attune',
       artwork: csrc ? [{ src: new URL(csrc, location.origin).href, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
-    navigator.mediaSession.setActionHandler('play', () => audio.play());
+    navigator.mediaSession.setActionHandler('play', () => { overrideInputPause(); return audio.play(); });
     navigator.mediaSession.setActionHandler('pause', () => {inputPause.cancel(); audio.pause();});
     navigator.mediaSession.setActionHandler('previoustrack', () => { consecutiveErrors = 0; playPrev(); });
     navigator.mediaSession.setActionHandler('nexttrack', () => { consecutiveErrors = 0; playNext(false); });
@@ -8878,15 +8977,31 @@ const inputPause=AttunePlayback.recording({
     audio.play().catch(()=>{});
   },
 });
-window.__attuneInputChanged=active=>inputPause.change({active});
+function overrideInputPause() {
+  inputPause.cancel();
+  if (inputPause.active) inputPause.change({active:false,canResume:false});
+}
+const pauseForInput=$('#pauseForInput');
+window.__attuneInputPreference=()=>{
+  if (!IS_NATIVE_MAC || !pauseForInput) return;
+  $('#pauseForInputRow').hidden=false;
+  pauseForInput.checked=localStorage.getItem('attune_pause_for_input')==='1';
+  const notify=()=>postNative({type:'inputPreference',enabled:pauseForInput.checked});
+  pauseForInput.onchange=()=>{
+    try { localStorage.setItem('attune_pause_for_input',pauseForInput.checked ? '1' : '0'); } catch {}
+    if (!pauseForInput.checked) inputPause.change({active:false});
+    notify();
+  };
+  notify();
+};
+window.__attuneInputChanged=active=>{
+  if (!IS_NATIVE_MAC || !pauseForInput?.checked) return;
+  if (active && audio.paused && !inputPause.pending) return;
+  inputPause.change({active});
+};
 
 $('#playBtn').onclick = () => {
-  const pending=inputPause.pending;
-  inputPause.cancel();
-  if (inputPause.active) {
-    toast(pending ? '已取消录音后继续播放' : '录音中，暂不播放');
-    return;
-  }
+  overrideInputPause();
   songSelection.cancel();
   if (!currentTrack()) {
     if (playQueue.length) playAtIndex(0);
@@ -9000,7 +9115,7 @@ listenAudio('seeked', () => {
 });
 listenAudio('ended', () => {
   if (!audio.ended || pendingSwitch || !mediaTrack || mediaTrack !== currentTrack()) return;
-  if (audio.currentTime + 2 < audio.duration) return handlePlaybackFailure(mediaTrack, '音频提前中断');
+  if (audio.currentTime + 2 < audio.duration) return handlePlaybackFailure(mediaTrack, '音频提前中断', true);
   syncPlayIcon(false);
   playNext(true);
 });
@@ -9008,7 +9123,7 @@ listenAudio('error', () => {
   const cur = currentTrack();
   if (!cur || mediaTrack !== cur || !audio.getAttribute('src')) return;
   if (pendingSwitch) return finishStreamChange(false);
-  handlePlaybackFailure(cur, cur.ext === 'ape' ? '此设备无法解码 APE，请选择其他格式' : '音频流加载失败');
+  handlePlaybackFailure(cur, cur.ext === 'ape' ? '此设备无法解码 APE，请选择其他格式' : '音频流加载失败', true);
 });
 
 let lastPlayIconState = null;
@@ -9059,7 +9174,7 @@ async function playbackMetadataReady() {
   const cur = currentTrack();
   if (cur && !cur.is_local && !cur.is_preview && (cur.duration_sec || 0) >= 90 && isFinite(d) && d > 0 && d <= 61) {
     audio.pause();
-    handlePlaybackFailure(cur, '音源只返回了短片段');
+    handlePlaybackFailure(cur, '音源只返回了短片段', true);
     return;
   }
   if (!checked) readPlaybackFormat(cur);

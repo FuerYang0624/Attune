@@ -266,7 +266,8 @@ class WorkerTests(unittest.TestCase):
         def healthy(port, timeout):
             self.assertEqual(launcher.time.sleep.call_count, 2)
             self.assertEqual(port, 5057)
-            return timeout > 1
+            self.assertGreater(timeout, 1, "do not poll an unused port on cold launch")
+            return True
 
         self.replace(launcher, '_wait_for_health', side_effect=healthy)
         with patch.dict(os.environ, HOST='127.0.0.1', PORT='5057', ATTUNE_LINUX_UPDATE_PARENT='999'):

@@ -26,8 +26,17 @@ import Darwin
 // ============================================================================
 
 private let kDefaultRepoRoot = NSString(string: "~/Code/Attune").expandingTildeInPath
-private let kUserDataDir     = NSString(string: "~/.attune").expandingTildeInPath
-private let kDefaultPort     = 5050
+private let kUserDataDir = NSString(string: ProcessInfo.processInfo.environment["ATTUNE_DATA_DIR"] ?? "~/.attune").expandingTildeInPath
+// A local-only installer check must not attach its test listener to an
+// existing user's browser session, or persist anything in their WebKit store.
+private let kSmokePort: Int? = {
+    let env = ProcessInfo.processInfo.environment
+    guard env["ATTUNE_LOCAL_ONLY"] == "1", CommandLine.arguments.contains("--no-autoplay"),
+          let port = Int(env["ATTUNE_TEST_PORT"] ?? ""), (1024...65505).contains(port)
+    else { return nil }
+    return port
+}()
+private let kDefaultPort = kSmokePort ?? 5050
 private let kDefaultAppIconId = "attune_moon_ru"
 private let kSidebarWidth: CGFloat = 212
 private let kPlayerHeight: CGFloat = 72
@@ -2021,7 +2030,7 @@ private final class AudioInputMonitor {
                 var list = address(kAudioHardwarePropertyProcessObjectList)
                 AudioObjectAddPropertyListenerBlock(system, &list, worker, change)
             }
-            // Also publish the initial state when WebKit reloads.
+            // Re-establish a baseline when WebKit reloads.
             lastValue = nil
             refresh()
         }
@@ -2050,22 +2059,24 @@ private final class AudioInputMonitor {
             }
         }
         var active = false
-        var complete = true
+        var processID = address(kAudioProcessPropertyPID)
         for id in current {
+            var pid: pid_t = 0
+            var pidSize = UInt32(MemoryLayout<pid_t>.size)
+            guard AudioObjectGetPropertyData(id, &processID, 0, nil, &pidSize, &pid) == noErr,
+                  pid > 0, pid != getpid() else { continue }
             var value: UInt32 = 0
             var size = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(id, &input, 0, nil, &size, &value) != noErr {
-                complete = false
-            } else if value != 0 {
+            if AudioObjectGetPropertyData(id, &input, 0, nil, &size, &value) == noErr && value != 0 {
                 active = true
                 break
             }
         }
-        // A process disappearing during enumeration is not proof that its
-        // recording finished. Wait for the next updated list.
-        guard (active || complete), lastValue != active else { return }
+        // An input that was already active before launch (e.g. a virtual
+        // device) cannot interrupt playback. Only report a subsequent edge.
+        let previous = lastValue
         lastValue = active
-        changed(active)
+        if let previous, previous != active { changed(active) }
     }
 
     func stop() {
@@ -2122,8 +2133,10 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var lastArtworkURL: String = ""
     private var cachedArtwork: MPMediaItemArtwork?
     private var isQuitting = false
+    private var observesInput = false
     private lazy var inputMonitor = AudioInputMonitor { [weak self] active in
         DispatchQueue.main.async { [weak self] in
+            guard self?.observesInput == true else { return }
             self?.evalJS("window.__attuneInputChanged?.(\(active ? "true" : "false"))")
         }
     }
@@ -2152,13 +2165,9 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             object: nil
         )
 
-        loadBootSplashHTML()
+        startPlayer()
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-
-        Task { @MainActor in
-            await ensureBackendAndLoad()
-        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -2174,7 +2183,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationWillTerminate(_ notification: Notification) {
         isQuitting = true
-        inputMonitor.stop()
+        if observesInput { inputMonitor.stop() }
         lyricsPanel?.finishDrag()
         if isMiniMode { saveMiniOrigin() }
         if let proc = managedBackend, proc.isRunning { proc.terminate() }
@@ -2267,7 +2276,7 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         container.addSubview(playerVibrancy)
 
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = kSmokePort == nil ? .default() : .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "attune")
         config.userContentController.add(self, name: "attune_preferences")
@@ -2620,78 +2629,139 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     // MARK: - Backend Engine Lifecycle
 
-    private func loadBootSplashHTML() {
-        let darkThemes: Set<String> = ["solid_dark", "dark", "cosmos", "quantum", "aurora", "sunset", "kyoto", "vinyl_noir", "cyber_neon", "starlight_gold", "lagoon", "iris"]
-        let isDark = darkThemes.contains(currentThemeSetting) || (currentThemeSetting == "system" && systemPrefersDark())
-        let lightMap: [String: String] = [
-            "jade_tide": "#E5F4EE", "silk_dawn": "#FFF2E7", "paper": "#FAF7F2", "mist_blue": "#F0F6FF", "sakura_glass": "#FFF4F7",
-            "mint_dew": "#EFFAF6", "lavender_frost": "#F5F3FF",
-        ]
-        let bg = currentThemeSetting == "solid_dark" ? "#101011" : (isDark ? "#1C1C1E" : (lightMap[currentThemeSetting] ?? "#FFFFFF"))
-        let fg = isDark ? "#F2F2F7" : "#1D1D1F"
-        let sub = isDark ? "#8E8E93" : "#6E6E73"
-        let html = """
-        <!DOCTYPE html><html><head><meta charset="utf-8"><style>
-        html,body{margin:0;height:100%;background:\(bg);color:\(fg);
-        font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang SC',sans-serif;
-        display:grid;place-items:center;-webkit-font-smoothing:antialiased;user-select:none}
-        .box{display:flex;flex-direction:column;align-items:center;gap:12px}
-        .dot{width:24px;height:24px;border:2px solid rgba(128,128,128,.22);border-top-color:#5E5CE6;
-        border-radius:50%;animation:sp .7s linear infinite}
-        @keyframes sp{to{transform:rotate(360deg)}}
-        h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.2px}
-        p{margin:0;font-size:12.5px;color:\(sub)}
-        </style></head><body><div class="box">
-        <div class="dot"></div><h1>Attune · 知音</h1><p>Attune: music that understands you. 正在唤醒本地音源…</p>
-        </div></body></html>
-        """
-        webView.loadHTMLString(html, baseURL: nil)
+    // Keep recovery outside WebKit. Even a terminated renderer or a broken
+    // script must leave a usable window, including on a first installation.
+    private var bootPanel: NSView?
+    private var bootGeneration = 0
+    private var bootNavigation: WKNavigation?
+    private var bootTimer: Task<Void, Never>?
+    private var bootFailures = 0
+    private var lastRecovery: TimeInterval = 0
+    private var waitingForService = false
+    private var backendInstance = ""
+    private lazy var loopback: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.connectionProxyDictionary = [:]
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    private func showBootPanel(_ message: String, failed: Bool = false, canOpen: Bool = false) {
+        guard let container = mainWindow.contentView else { return }
+        bootPanel?.removeFromSuperview()
+        let panel = NSVisualEffectView(frame: container.bounds)
+        panel.material = .windowBackground
+        panel.blendingMode = .behindWindow
+        panel.state = .active
+        panel.autoresizingMask = [.width, .height]
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        let title = NSTextField(labelWithString: failed ? "知音未能打开" : "知音")
+        title.font = .systemFont(ofSize: 22, weight: .semibold)
+        let detail = NSTextField(wrappingLabelWithString: message)
+        detail.font = .systemFont(ofSize: 14)
+        detail.textColor = .secondaryLabelColor
+        detail.alignment = .center
+        detail.preferredMaxLayoutWidth = 440
+        let controls = NSStackView()
+        controls.orientation = .horizontal
+        controls.spacing = 12
+        if failed {
+            if isMiniMode { setMiniPlayerMode(false) }
+            controls.addArrangedSubview(NSButton(title: "查看日志", target: self, action: #selector(showBootLog)))
+            if canOpen {
+                controls.addArrangedSubview(NSButton(title: "在浏览器打开", target: self, action: #selector(openLocalPlayer)))
+            }
+            let retry = NSButton(title: "重新加载", target: self, action: #selector(menuReloadWeb))
+            retry.keyEquivalent = "\r"
+            controls.addArrangedSubview(retry)
+            NSLog("Attune launch failed: %@", message)
+        } else {
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            controls.addArrangedSubview(spinner)
+        }
+        let stack = NSStackView(views: [icon, title, detail, controls])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 13
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(stack)
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 76),
+            icon.heightAnchor.constraint(equalToConstant: 76),
+            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
+            stack.centerXAnchor.constraint(equalTo: panel.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: panel.centerYAnchor)
+        ])
+        container.addSubview(panel)
+        bootPanel = panel
     }
 
-    private func loadBootErrorHTML(reason: String) {
-        let logTail = readBackendLogTail()
-        let escReason = reason
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        let escLog = logTail
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        let html = """
-        <!DOCTYPE html><html><head><meta charset="utf-8"><style>
-        html,body{margin:0;height:100%;background:#1C1C1E;color:#F2F2F7;
-        font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang SC',sans-serif;
-        display:grid;place-items:center;padding:24px;box-sizing:border-box}
-        .card{max-width:520px;width:100%;background:rgba(44,44,50,.76);border:1px solid rgba(255,255,255,.12);
-        border-radius:18px;padding:22px 24px;box-shadow:0 18px 48px rgba(0,0,0,.4)}
-        h1{margin:0 0 8px;font-size:18px}
-        p{margin:0 0 12px;font-size:13px;line-height:1.6;color:rgba(255,255,255,.78)}
-        pre{margin:0 0 16px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.38);
-        font-size:11px;line-height:1.45;color:#FCA5A5;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-        button{background:#5E5CE6;color:#fff;border:none;border-radius:10px;padding:9px 18px;
-        font-size:13px;font-weight:600;cursor:pointer}
-        button:hover{filter:brightness(1.08)}
-        </style></head><body><div class="card">
-        <h1>Attune · 知音 后端启动遇到问题</h1>
-        <p>\(escReason)</p>
-        \(escLog.isEmpty ? "" : "<pre>\(escLog)</pre>")
-        <button onclick="window.webkit && window.webkit.messageHandlers.attune.postMessage({type:'retryBoot'})">重试启动</button>
-        </div></body></html>
-        """
-        webView.loadHTMLString(html, baseURL: nil)
+    @objc private func showBootLog() {
+        let log = URL(fileURLWithPath: kUserDataDir).appendingPathComponent("attune_native.log")
+        NSWorkspace.shared.activateFileViewerSelecting([log])
     }
 
-    private func readBackendLogTail() -> String {
-        let logPath = "\(kUserDataDir)/attune_native.log"
-        guard let txt = try? String(contentsOfFile: logPath, encoding: .utf8) else { return "" }
-        let lines = txt.split(separator: "\n", omittingEmptySubsequences: true)
-        return lines.suffix(10).joined(separator: "\n")
+    @objc private func openLocalPlayer() {
+        Task { @MainActor in
+            if await isBackendHealthy(), let url = URL(string: baseURLString + "/") {
+                NSWorkspace.shared.open(url)
+            } else {
+                menuReloadWeb()
+            }
+        }
     }
 
-    private func isPortAvailable(_ port: Int) -> Bool {
+    private func resetBoot() {
+        bootGeneration += 1
+        bootTimer?.cancel()
+        bootTimer = nil
+        bootNavigation = nil
+        waitingForService = false
+    }
+
+    private func playerReady() {
+        resetBoot()
+        bootPanel?.removeFromSuperview()
+        bootPanel = nil
+        NSLog("Attune player ready on port %d", activePort)
+    }
+
+    private func recoverPage(_ message: String) {
+        guard !isQuitting, !waitingForService else { return }
+        resetBoot()
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastRecovery > 60 { bootFailures = 0 }
+        lastRecovery = now
+        bootFailures += 1
+        if bootFailures > 1 {
+            showBootPanel(message, failed: true, canOpen: true)
+            return
+        }
+        NSLog("Attune retrying page: %@", message)
+        startPlayer("界面加载中断，正在重新连接…")
+    }
+
+    private func startPlayer(_ message: String = "正在启动本地播放器…") {
+        guard !isQuitting else { return }
+        resetBoot()
+        waitingForService = true
+        let run = bootGeneration
+        webView.stopLoading()
+        showBootPanel(message)
+        Task { @MainActor in
+            guard run == bootGeneration else { return }
+            await ensureBackendAndLoad(run)
+        }
+    }
+
+    private func availablePort(_ port: Int) -> Int? {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
         var reuse: Int32 = 1
         Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
@@ -2699,32 +2769,42 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(port).bigEndian
-        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
-        let res = withUnsafePointer(to: &addr) {
+        addr.sin_addr = in_addr(s_addr: inet_addr(ProcessInfo.processInfo.environment["ATTUNE_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"))
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let res = withUnsafeMutablePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                guard Darwin.bind(fd, $0, len) == 0 else { return Int32(-1) }
+                return Darwin.getsockname(fd, $0, &len)
             }
         }
-        return res == 0
+        return res == 0 ? Int(UInt16(bigEndian: addr.sin_port)) : nil
     }
 
-    private func pickAvailablePort() -> Int {
+    private func pickAvailablePort() -> Int? {
         for p in kDefaultPort..<(kDefaultPort + 30) {
-            if isPortAvailable(p) { return p }
+            if let port = availablePort(p) { return port }
         }
-        return kDefaultPort
+        return availablePort(0)
     }
 
-    private func isBackendHealthy(port: Int? = nil) async -> Bool {
-        let p = port ?? activePort
-        guard let url = URL(string: "http://127.0.0.1:\(p)/api/health") else { return false }
+    private func isBackendHealthy() async -> Bool {
+        guard let proc = managedBackend, proc.isRunning, !backendInstance.isEmpty,
+              let url = URL(string: baseURLString + "/api/health") else { return false }
         var req = URLRequest(url: url)
         req.timeoutInterval = 0.8
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return false }
-            let txt = String(data: data, encoding: .utf8) ?? ""
-            return txt.contains("\"Attune\"") || txt.contains("\"ok\":true")
+            let (data, resp) = try await loopback.data(for: req)
+            guard proc === managedBackend, proc.isRunning,
+                  let http = resp as? HTTPURLResponse, http.url == url, http.statusCode == 200,
+                  http.value(forHTTPHeaderField: "X-Attune-Instance") == backendInstance,
+                  let health = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  health["ok"] as? Bool == true, health["name"] as? String == "Attune",
+                  (health["sources"] as? Int ?? 0) > 0,
+                  let version = health["version"] as? String else { return false }
+            if let expected = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                return version == expected
+            }
+            return Bundle.main.bundleURL.pathExtension != "app"
         } catch {
             return false
         }
@@ -2748,6 +2828,11 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             proc.arguments = []
             proc.currentDirectoryURL = URL(fileURLWithPath: kUserDataDir)
         } else {
+            // A damaged installed bundle must never silently run an unrelated checkout.
+            guard Bundle.main.bundleURL.pathExtension != "app" else {
+                lastBackendError = "安装包内的播放器缺失或不可执行，请重新下载完整的 DMG。"
+                return false
+            }
             // Local developer source checkout fallback
             let repoRoot = ProcessInfo.processInfo.environment["ATTUNE_HOME"] ?? kDefaultRepoRoot
             let pythonBin = "\(repoRoot)/.venv/bin/python"
@@ -2768,6 +2853,8 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(basePath)"
         env["HOST"] = env["ATTUNE_LOCAL_ONLY"] == "1" ? "127.0.0.1" : "0.0.0.0"
         env["PORT"] = String(activePort)
+        backendInstance = UUID().uuidString
+        env["ATTUNE_DESKTOP_INSTANCE"] = backendInstance
         env["ATTUNE_MAC_UPDATE_HOST"] = String(ProcessInfo.processInfo.processIdentifier)
         env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
@@ -2802,14 +2889,16 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                 }
                 s.backendCrashCount += 1
                 if s.backendCrashCount > 3 {
-                    s.lastBackendError = "本地音源引擎连续退出（状态码 \(p.terminationStatus)）。"
+                    s.lastBackendError = "本地音源引擎连续退出（状态码 \(p.terminationStatus)）。请查看日志或重新加载。"
+                    s.managedBackend = nil
+                    s.resetBoot()
+                    s.showBootPanel(s.lastBackendError, failed: true)
                     return
                 }
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                guard !s.isQuitting else { return }
-                if !(await s.isBackendHealthy()) {
-                    s.spawnBackendProcess()
-                }
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !s.isQuitting, p === s.managedBackend else { return }
+                s.managedBackend = nil
+                if !s.waitingForService { s.startPlayer("正在重新连接播放器…") }
             }
         }
         do {
@@ -2824,28 +2913,22 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
     }
 
-    private func ensureBackendAndLoad() async {
-        backendCrashCount = 0
-        lastBackendError = ""
-        activePort = kDefaultPort
-        if !(await isBackendHealthy(port: kDefaultPort)) {
-            if !isPortAvailable(kDefaultPort) {
-                activePort = pickAvailablePort()
-            }
-            if !spawnBackendProcess() {
-                loadBootErrorHTML(reason: lastBackendError.isEmpty ? "无法启动本地音源引擎" : lastBackendError)
-                return
-            }
-            for _ in 0..<180 {
-                try? await Task.sleep(nanoseconds: 125_000_000)
-                if await isBackendHealthy() { break }
+    private func ensureBackendAndLoad(_ run: Int) async {
+        let deadline = ProcessInfo.processInfo.systemUptime + 24
+        while run == bootGeneration && !isQuitting {
+            if managedBackend == nil {
                 if backendCrashCount > 3 { break }
+                guard let port = pickAvailablePort() else {
+                    lastBackendError = "本机没有可用的服务端口，请检查网络设置后重试。"
+                    break
+                }
+                activePort = port
+                if !spawnBackendProcess() { break }
             }
-        }
-        if await isBackendHealthy() {
-            if let url = URL(string: "\(baseURLString)/") {
-                // The resolved port can differ from the default. Restrict this launch
-                // flag to the local player's top-level document, before app.js runs.
+            let healthy = await isBackendHealthy()
+            guard run == bootGeneration, !isQuitting else { return }
+            if healthy, let url = URL(string: baseURLString + "/") {
+                waitingForService = false
                 if CommandLine.arguments.contains("--no-autoplay") {
                     let source = "if (location.origin === '\(baseURLString)' && location.pathname === '/') window.__attuneQuietLaunch = true;"
                     let controller = webView.configuration.userContentController
@@ -2853,14 +2936,50 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
                     }
                 }
-                webView.load(URLRequest(url: url))
+                showBootPanel("正在打开曲库…")
+                bootNavigation = webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12))
+                armPageTimeout()
+                return
             }
-        } else {
-            let msg = lastBackendError.isEmpty
-                ? "本地音源服务（端口 \(activePort)）启动超时。若首次打开被 macOS 安全机制拦截，请在终端运行 xattr -cr /Applications/Attune.app 后点击重试。"
-                : lastBackendError
-            loadBootErrorHTML(reason: msg)
+            if ProcessInfo.processInfo.systemUptime >= deadline { break }
+            try? await Task.sleep(nanoseconds: 150_000_000)
         }
+        guard run == bootGeneration, !isQuitting else { return }
+        resetBoot()
+        let reason = lastBackendError.isEmpty ? "未能连接安装包内的播放器。请重新加载，或查看本机启动日志。" : lastBackendError
+        // Detach before terminating so a subsequent manual retry owns its own process.
+        let proc = managedBackend
+        managedBackend = nil
+        if proc?.isRunning == true { proc?.terminate() }
+        showBootPanel(reason, failed: true)
+    }
+
+    private func armPageTimeout() {
+        let run = bootGeneration
+        bootTimer?.cancel()
+        bootTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 14_000_000_000)
+            guard let self, !Task.isCancelled, run == self.bootGeneration else { return }
+            self.recoverPage("本地服务已启动，但播放器页面未能加载。请重新加载或在浏览器打开。")
+        }
+    }
+
+    private func failedNavigation(_ view: WKWebView, _ navigation: WKNavigation?, _ error: Error) {
+        guard view === webView, let navigation, navigation === bootNavigation,
+              (error as NSError).code != NSURLErrorCancelled else { return }
+        recoverPage("播放器页面打开失败（错误 \((error as NSError).code)）。请重新加载或在浏览器打开。")
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failedNavigation(view, navigation, error)
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failedNavigation(view, navigation, error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        if view === webView { recoverPage("系统已停止播放器页面。请重新加载或在浏览器打开。") }
     }
 
     // MARK: - Appearance & Lyrics State Sync
@@ -2974,9 +3093,10 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
     @objc private func menuCheckUpdate() { showMainWindow(); if isMiniMode { setMiniPlayerMode(false) }; sendNativeActionToJS("checkUpdate") }
     @objc private func menuReloadWeb() {
-        guard let url = URL(string: "\(baseURLString)/") else { return }
-        if webView.url == url { webView.reload() }
-        else { webView.load(URLRequest(url: url)) }
+        bootFailures = 0
+        backendCrashCount = 0
+        lastBackendError = ""
+        startPlayer("正在重新加载…")
     }
     @objc private func menuQuitApp() { isQuitting = true; NSApp.terminate(nil) }
 
@@ -3203,15 +3323,23 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ]
         case "wallpaper":
             handleWallpaper(message, body)
-        case "retryBoot":
-            if let proc = managedBackend, proc.isRunning { proc.terminate() }
-            managedBackend = nil
-            loadBootSplashHTML()
-            Task { @MainActor in await ensureBackendAndLoad() }
         case "ready":
-            if message.webView === webView { inputMonitor.start() }
+            guard message.webView === webView, message.frameInfo.isMainFrame,
+                  message.frameInfo.request.url?.absoluteString == baseURLString + "/",
+                  !waitingForService, managedBackend?.isRunning == true else { return }
+            playerReady()
+            if #available(macOS 14.2, *) {
+                evalJS("window.__attuneInputPreference?.()")
+            }
             if let theme = body["theme"] as? String { applyWindowTheme(theme) }
             syncLyricsStateEverywhere()
+        case "inputPreference":
+            guard #available(macOS 14.2, *), message.webView === webView,
+                  message.frameInfo.isMainFrame, message.frameInfo.request.url?.absoluteString == baseURLString + "/",
+                  let enabled = body["enabled"] as? Bool else { return }
+            if enabled { inputMonitor.start() }
+            else if observesInput { inputMonitor.stop() }
+            observesInput = enabled
         case "theme":
             if let theme = body["theme"] as? String { applyWindowTheme(theme) }
         case "setAppIcon":
@@ -3331,6 +3459,14 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     // MARK: - WKNavigationDelegate, Downloads & WKUIDelegate
 
+    // The desktop player only outputs sound. Never ask the user for input
+    // permission, including in a WebKit page that was reloaded after a crash.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.allow); return }
         if webView === preferencesView && url.absoluteString != preferencesURL {
@@ -3352,6 +3488,24 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        if webView === self.webView, navigationResponse.isForMainFrame,
+           let http = navigationResponse.response as? HTTPURLResponse,
+           http.url?.absoluteString == baseURLString + "/" {
+            guard http.value(forHTTPHeaderField: "X-Attune-Instance") == backendInstance,
+                  http.mimeType == "text/html", [200, 401].contains(http.statusCode) else {
+                decisionHandler(.cancel)
+                recoverPage("本机返回的页面与安装包不匹配，请重新加载。")
+                return
+            }
+            // The optional password form is already a complete, interactive document.
+            if http.statusCode == 401 {
+                resetBoot()
+                bootPanel?.removeFromSuperview()
+                bootPanel = nil
+            } else if bootTimer == nil || bootTimer?.isCancelled == true {
+                armPageTimeout()
+            }
+        }
         if let http = navigationResponse.response as? HTTPURLResponse,
            let disp = http.value(forHTTPHeaderField: "Content-Disposition"),
            disp.lowercased().contains("attachment") {

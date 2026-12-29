@@ -1,6 +1,6 @@
 # Attune · 知音移动端指南
 
-知音 4.3.6 支持独立安装。请选择 [iPhone 与 iPad 安装入口](https://fueryang0624.github.io/Attune/ios/) 或 [Android 安装包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk)。装好就可以在手机上搜歌，只有配对同步时才需要电脑。
+知音 4.3.7 支持独立安装。请选择 [iPhone 与 iPad 安装入口](https://fueryang0624.github.io/Attune/ios/) 或 [Android 安装包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android.apk)。装好就可以在手机上搜歌，只有配对同步时才需要电脑。
 
 ## 1. 连接电脑曲库
 
@@ -12,7 +12,7 @@
 
 iPhone 和 iPad 可通过 [SideStore 或 AltStore Classic](IOS.md) 安装。首次配置 SideStore 可用 Windows、Mac 或 Linux，已有工具可在 Safari 打开安装入口，选择安装或添加知音安装源。免费签名 7 天有效。已有音频可从「我的 → 本地」导入。
 
-Android [常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
+Android [常规 APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android.apk) 会升级原应用。[独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android-FieldTest.apk) 可与正式版并存，各自保存数据。两者都能在手机上直接搜歌。
 
 底部有「发现」「播放」「我的」三个入口。在「发现」或「我的」点底部曲名可回到播放页，播放页底部可切歌、播放或暂停。设置在「我的」里。点「播放与下载」「桌面歌词」「网络与自检」「外观与图标」「多端同步」或「更新与关于」进入对应页面。返回时先回设置目录。
 
@@ -69,7 +69,7 @@ Android 播放时可在系统媒体面板查看歌名、封面和进度，或控
 
 ### 用独立测试包检查移动网络连播
 
-1. 打开「我的 → 移动网络连播测试」。在同一 Wi-Fi 下扫描电脑端的同步二维码，或输入短码。选一张至少有两首未下载曲目的歌单。4.3.6 电脑端会排除已知的同名下载，未核对时手机会提示。
+1. 打开「我的 → 移动网络连播测试」。在同一 Wi-Fi 下扫描电脑端的同步二维码，或输入短码。选一张至少有两首未下载曲目的歌单。4.3.7 电脑端会排除已知的同名下载，未核对时手机会提示。
 2. 关闭电脑，关闭手机 Wi-Fi 和 VPN，打开移动数据。选择起点和首数，点「清除测试缓存并连播」。这只会清理独立测试包的临时音频缓存。
 3. 等待自然播完。中途拖动进度、切歌或切换网络会影响验证。结果保存在手机里，可手动复制，不含曲名和链接。
 

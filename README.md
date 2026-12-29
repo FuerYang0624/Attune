@@ -7,17 +7,17 @@
 
 ## 安装与升级
 
-**4.3.6 正式版**。日常使用下载表格里的安装包。如需单独测试移动网络，可另装 [Android 独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android-FieldTest.apk)。测试入口在「我的 → 移动网络连播测试」。
+**4.3.7 正式版**。日常使用下载表格里的安装包。如需单独测试移动网络，可另装 [Android 独立测试包](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android-FieldTest.apk)。测试入口在「我的 → 移动网络连播测试」。
 
-| 设备 | 下载 4.3.6 | 其他入口 | 安装 |
+| 设备 | 下载 4.3.7 | 其他入口 | 安装 |
 | --- | --- | --- | --- |
-| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
-| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
-| iPhone / iPad · 系统 15.4 起 | [手机安装](https://fueryang0624.github.io/Attune/ios/) | [首次设置](mobile/IOS.md) · [Xcode 工程](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-iOS-Xcode.zip) | 用 SideStore 安装，首次设置需电脑 |
-| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
-| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.6/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
+| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
+| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
+| iPhone / iPad · 系统 15.4 起 | [手机安装](https://fueryang0624.github.io/Attune/ios/) | [首次设置](mobile/IOS.md) · [Xcode 工程](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-iOS-Xcode.zip) | 用 SideStore 安装，首次设置需电脑 |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
+| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.3.7/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
 
-备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.6) 上同名文件的 SHA-256 核对。
+备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 发布页](https://github.com/FuerYang0624/Attune/releases/tag/v4.3.7) 上同名文件的 SHA-256 核对。
 
 **iOS**　用 Safari 打开「手机安装」，点「用 SideStore 安装」并确认。首次设置可用 Windows、Mac 或 Linux。工具会用你的 Apple 账号签名，免费签名 7 天有效。直接下载 IPA 无法安装。
 

@@ -4344,7 +4344,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '4.3.6') {
+  async function checkAppUpdate(currentVersion = '4.3.7') {
     const repo = 'FuerYang0624/Attune';
     const platform = global.Capacitor?.getPlatform?.();
     const isIOS = platform === 'ios' || /iphone|ipad|ipod/i.test(navigator.userAgent || '');

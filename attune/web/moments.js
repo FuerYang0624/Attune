@@ -85,7 +85,8 @@
     if (scene.dataset.picture!==id || id==='gallery') {
       scene.dataset.picture=id;
       scene.dataset.group=group;
-      scene.style.backgroundImage=url?'url("'+url+'")':'none';
+      // The thumbnail is available even on the first launch offline.
+      scene.style.backgroundImage=url?'url("'+url+'")'+(current.thumb?',url("'+current.thumb+'")':''):'none';
       scene.replaceChildren();
       canvas=null;
       if (group==='fx') {

@@ -14,6 +14,25 @@ import argparse
 import multiprocessing
 
 
+def _watch_mac_host():
+    # Foundation starts Process in its own process group. A force-quit can
+    # otherwise leave a second server listening long after its owner is gone.
+    parent = os.environ.get("ATTUNE_MAC_UPDATE_HOST", "")
+    if (sys.platform != "darwin" or not os.environ.get("ATTUNE_DESKTOP_INSTANCE")
+            or not parent.isdecimal() or int(parent) <= 1):
+        return
+    import signal
+    import threading
+    import time
+
+    def watch():
+        while os.getppid() == int(parent):
+            time.sleep(1)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, daemon=True, name="attune-owner").start()
+
+
 def _configure_frozen_env():
     # Ensure TLS certificates work inside PyInstaller-bundled apps on clean machines
     if getattr(sys, "frozen", False):
@@ -29,6 +48,7 @@ def _configure_frozen_env():
 
 def main():
     multiprocessing.freeze_support()
+    _watch_mac_host()
     _configure_frozen_env()
     parser = argparse.ArgumentParser(description="Attune (知音) — Multi-source Hi-Fi Music Workspace")
     parser.add_argument("--host", default=None, help="Bind host (default: 127.0.0.1, or 0.0.0.0 with --lan)")

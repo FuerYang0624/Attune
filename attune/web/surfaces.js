@@ -1,5 +1,59 @@
 'use strict';
 
+// A fresh WebView may have no writable storage (managed profile, quota
+// exhausted, or the data directory is in use). A failed preference write
+// should never prevent the player from opening or a search from starting.
+(() => {
+  let store;
+  try {
+    store = window.localStorage;
+    const probe = 'attune_storage_probe_' + Date.now();
+    store.setItem(probe, '1');
+    store.removeItem(probe);
+    return;
+  } catch {}
+  const values = new Map();
+  try {
+    for (let i=0; i<store.length; i++) {
+      const name = store.key(i);
+      values.set(name, store.getItem(name));
+    }
+  } catch {}
+  const session = {
+    get length() { return values.size; },
+    key: i => [...values.keys()][i] ?? null,
+    getItem: key => values.get(String(key)) ?? null,
+    setItem: (key,value) => { values.set(String(key),String(value)); },
+    removeItem: key => { values.delete(String(key)); },
+    clear: () => values.clear(),
+  };
+  Object.defineProperty(window,'localStorage',{value:session,configurable:true});
+  document.documentElement.dataset.temporaryPreferences = '1';
+})();
+
+// The macOS shell has an independent AppKit recovery panel. On Windows
+// and Linux, keep a retry path even if another script fails to load.
+if (new URLSearchParams(location.search).get('desktop')==='1') {
+  const deadline=setTimeout(()=>{
+    if (!document.body || document.documentElement.dataset.playerReady==='1') return;
+    const panel=document.createElement('div');
+    panel.setAttribute('role','alert');
+    panel.style.cssText='position:fixed;inset:0;background:Canvas;color:CanvasText;z-index:2147483646;display:grid;place-content:center;text-align:center;gap:18px;padding:24px;font:15px system-ui;';
+    const label=document.createElement('strong');
+    label.textContent='知音未能打开，重新加载后会保留你的歌单。';
+    const retry=document.createElement('button');
+    retry.textContent='重新加载';
+    retry.style.cssText='justify-self:center;padding:9px 20px;border:0;border-radius:9px;background:#414bb8;color:white;font:inherit;cursor:pointer';
+    retry.onclick=()=>location.reload();
+    panel.append(label,retry);
+    document.body.appendChild(panel);
+    retry.focus();
+    window.addEventListener('attune-player-ready',()=>panel.remove(),{once:true});
+  },15000);
+  window.addEventListener('attune-player-ready',()=>clearTimeout(deadline),{once:true});
+}
+
+
 // Apply the saved material before the first paint, independently of palette,
 // wallpaper and effect preferences. A missing value is the existing glass UI.
 window.AttuneSurface = (() => {

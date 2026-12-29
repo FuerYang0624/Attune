@@ -25,6 +25,10 @@ def register_player_media(window, address):
         from Microsoft.Web.WebView2.Core import CoreWebView2PermissionKind, CoreWebView2PermissionState
 
         def permission_requested(sender, args):
+            if args.PermissionKind == CoreWebView2PermissionKind.Microphone:
+                args.State = CoreWebView2PermissionState.Deny
+                args.SavesInProfile = False
+                return
             if args.PermissionKind != CoreWebView2PermissionKind.Autoplay:
                 return
             if _player_origin(args.Uri) != origin:

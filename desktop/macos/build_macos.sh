@@ -36,12 +36,13 @@ echo "[2/6] Building standalone embedded backend engine (attune-backend) via PyI
   cd "$REPO_ROOT"
   # Independent checkouts must not share PyInstaller's mutable binary cache.
   export PYINSTALLER_CONFIG_DIR="${PYINSTALLER_CONFIG_DIR:-$REPO_ROOT/build/pyinstaller-cache}"
+  WEB_STAGE="$("$PY_BIN" desktop/stage_web.py)"
   "$PY_BIN" -m PyInstaller --noconfirm --clean --onedir \
     --name "attune-backend" \
     --distpath "$DIST_DIR" \
     --workpath "$REPO_ROOT/build/pyi_macos" \
     --specpath "$REPO_ROOT/build/pyi_macos" \
-    --add-data "$REPO_ROOT/attune/web:attune/web" \
+    --add-data "$WEB_STAGE:attune/web" \
     --collect-all "musicdl" \
     --collect-all "curl_cffi" \
     --collect-data "certifi" \

@@ -10,6 +10,7 @@ cd "$REPO_ROOT"
 python3 -m pip install --upgrade pip
 python3 -m pip install -r requirements.txt "pyinstaller>=6.10,<7" "pywebview[pyside6]>=6.2.1,<7" "PySide6>=6.7,<6.10"
 
+WEB_STAGE="$(python3 desktop/stage_web.py)"
 python3 -m PyInstaller --noconfirm --clean \
   --name "Attune" \
   --paths "$REPO_ROOT" \
@@ -18,7 +19,7 @@ python3 -m PyInstaller --noconfirm --clean \
   --hidden-import "PySide6.QtWebChannel" \
   --collect-data "webview" \
   --hidden-import "attune.server" \
-  --add-data "attune/web:attune/web" \
+  --add-data "$WEB_STAGE:attune/web" \
   --collect-all "musicdl" \
   --collect-all "curl_cffi" \
   --collect-data "certifi" \

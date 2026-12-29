@@ -19,7 +19,7 @@ def _offline(event, args):
 
 def _check_assets(wait_for_health):
     from attune import APP_NAME, __version__
-    from attune.server import app, ICON_CATALOG, MANAGER, DATA_DIR, SOURCE_ORDER
+    from attune.server import app, ICON_CATALOG, MANAGER, DATA_DIR, SOURCE_ORDER, STATIC_DIR
     from werkzeug.serving import make_server
 
     for source in ("QQ", "Netease", "Kuwo", "Kugou", "Migu", "Soda"):
@@ -73,8 +73,15 @@ def _check_assets(wait_for_health):
             if not photos:
                 raise RuntimeError("No built-in wallpapers")
             for photo in photos:
-                for folder in ("photos", "photos/thumbs"):
-                    assets.add(f"/static/{folder}/{photo['id']}.jpg")
+                assets.add(f"/static/photos/thumbs/{photo['id']}.jpg")
+        if getattr(sys, "frozen", False):
+            web = Path(STATIC_DIR)
+            if list((web / "photos").glob("*.jpg")) or list((web / "assets/wallpapers").glob("*.jpg")):
+                raise RuntimeError("Original wallpapers must not be in the installer")
+            with client.get("/static/photos/originals.json") as manifest:
+                files = manifest.get_json()["files"]
+                if not all(f"photos/{photo['id']}.jpg" in files for photo in photos):
+                    raise RuntimeError("Incomplete wallpaper index")
         assets.add("/static/photos/online.json")
         for asset in assets:
             with client.get(asset) as response:
@@ -235,61 +242,83 @@ def check_player(opener=_open_test_player):
             if path == "/":
                 html = (Path(backend.STATIC_DIR) / "index.html").read_text(encoding="utf-8")
                 test = """<script>
-                addEventListener('load', () => {
+                addEventListener('load', async () => {
                   let sent=false;
-                  const tracks=[], started=[], ended=[];
+                  const started=[], ended=[], timings={};
                   const done = (ok,detail) => {
                     if (sent) return;
                     sent=true;
                     fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},
                       body:JSON.stringify({ok,detail})});
                   };
-                  const fail=()=>done(false,{error:audio?.error?.code,notice:document.getElementById('toast')?.textContent,
-                    found:tracks.length,started,ended,time:audio?.currentTime});
-                  setTimeout(fail,109000);
+                  const fail=(reason)=>done(false,{reason:String(reason),error:document.querySelector('audio')?.error?.code,
+                    notice:document.querySelector('#toast')?.textContent,found:document.querySelectorAll('#results .row').length,
+                    started,ended,time:document.querySelector('audio')?.currentTime});
+                  const until=async (fn,ms=13000)=>{
+                    const start=performance.now();
+                    while (!fn()) {
+                      if (performance.now()-start>ms) throw Error('Timed out: '+String(fn));
+                      await new Promise(r=>setTimeout(r,50));
+                    }
+                  };
+                  setTimeout(()=>fail('timeout'),109000);
                   try {
-                    repeatMode='off';
-                    shuffleOn=false;
-                    playQuality='high';
-                    const source=new EventSource('/api/search?q=Fixture&sources=NeteaseMusicClient&limit=3');
-                    source.addEventListener('result',event=>tracks.push(JSON.parse(event.data)));
-                    source.onerror=()=>{source.close();fail();};
-                    source.addEventListener('done',()=>{
-                      source.close();
-                      tracks.sort((a,b)=>Number(a.identifier)-Number(b.identifier));
-                      if (tracks.length!==2 || tracks.some(t=>!t.needs_resolve || t.token)) return fail();
-                      document.addEventListener('playing',event=>{
-                        if (event.target!==audio) return;
-                        const cur=currentTrack();
-                        if (!cur?.token || !audio.currentSrc.endsWith('/api/stream/'+cur.token) ||
-                            queueIndex!==started.length || audio.currentTime>1) return fail();
-                        started.push([cur.identifier,performance.now()]);
-                      },true);
-                      document.addEventListener('ended',event=>{
-                        if (event.target!==audio) return;
-                        const id=currentTrack()?.identifier, expected=39.6+ended.length*1.2;
-                        if (id!==String(901+ended.length) || !started[ended.length] ||
-                            Math.abs(audio.currentTime-expected)>.25 ||
-                            performance.now()-started[ended.length][1]<(expected-1)*1000) return fail();
-                        ended.push([id,audio.currentTime,performance.now()]);
-                        if (ended.length===2) done(true,{started,ended,switchMs:started[1][1]-ended[0][2],
-                          mp3:audio.canPlayType('audio/mpeg'),flac:audio.canPlayType('audio/flac')});
-                      },true);
-                      startQueueFromList(tracks,0,'fixture');
-                    });
-                  } catch(e){done(false,String(e));}
+                    await until(()=>selectedSources.size===1);
+                    if (playQuality!=='hires') throw Error('unexpected initial quality');
+                    timings.ready=performance.now();
+                    const input=document.getElementById('searchInput');
+                    input.value='本机测试';
+                    document.getElementById('searchForm').requestSubmit();
+                    const row=id=>document.querySelector('#results .row[data-tid$=":'+id+'"]');
+                    await until(()=>row(901) && row(902));
+                    timings.searchMs=performance.now()-timings.ready;
+                    if (searchResults.length!==2 || searchResults.some(t=>!t.needs_resolve || t.token)) return fail('not cold');
+                    document.addEventListener('playing',event=>{
+                      if (event.target!==audio) return;
+                      const cur=currentTrack();
+                      if (started[queueIndex]?.[0]===cur?.identifier) return;
+                      if (!cur?.token || !audio.currentSrc.endsWith('/api/stream/'+cur.token) ||
+                          queueIndex!==started.length || audio.currentTime>1) return fail('unexpected start');
+                      if (!started.length) timings.clickToPlayingMs=performance.now()-timings.click;
+                      started.push([cur.identifier,performance.now()]);
+                    },true);
+                    document.addEventListener('ended',event=>{
+                      if (event.target!==audio) return;
+                      const id=currentTrack()?.identifier, expected=39.6+ended.length*1.2;
+                      if (id!==String(901+ended.length) || !started[ended.length] ||
+                          Math.abs(audio.currentTime-expected)>.25 ||
+                          performance.now()-started[ended.length][1]<(expected-1)*1000) return fail('short playback');
+                      ended.push([id,audio.currentTime,performance.now()]);
+                      if (ended.length===2) done(true,{timings,started,ended,switchMs:started[1][1]-ended[0][2],
+                        mp3:audio.canPlayType('audio/mpeg'),flac:audio.canPlayType('audio/flac')});
+                    },true);
+                    timings.click=performance.now();
+                    row(901).querySelector('.r-title .name').click();
+                    await until(()=>started.length===1,21000);
+                    if (playQueue.length!==1) return fail('single selection replaced the queue');
+                    row(902).querySelector('.a-more').click();
+                    const next=[...document.querySelectorAll('#ctxMenu .ctx-item')].find(b=>b.textContent.includes('下一首播放'));
+                    if (!next) throw Error('missing next action');
+                    next.click();
+                    await until(()=>playQueue.length===2);
+                  } catch(e){fail(e);}
                 });
                 </script>"""
+                html = html.replace("<head>", "<head><script>window.__attuneQuietLaunch=true</script>", 1)
                 return Response(html.replace("</body>", test + "</body>"), mimetype="text/html",
                                 headers={"Content-Security-Policy": "default-src 'self' data: blob: 'unsafe-inline'"})
             if path == "/result":
                 report.update(request.get_json())
                 finished.set()
                 return Response(status=204)
-            if path == "/catalogue" and request.form.get("s") == "Fixture":
+            if path == "/api/bootstrap":
+                return jsonify(sources=[backend.SUPPORTED_SOURCES['NeteaseMusicClient']],
+                               categories=backend.CATEGORY_META, playlists=[], favorite_ids=[],
+                               charts={"top100": []}, daily={"tracks": []})
+            if path == "/catalogue" and request.values.get("s") == "本机测试":
                 looked_up.set()
                 return jsonify(result={"songs": [
-                    {"id": int(key), "name": "Fixture " + key, "ar": [{"name": "Fixture"}],
+                    {"id": int(key), "name": "本机测试 " + key, "ar": [{"name": "Fixture"}],
                      "dt": 39600 + i*1200, "al": {"name": "Silence"}}
                     for i, key in enumerate(contents)
                 ]})

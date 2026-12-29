@@ -20,7 +20,7 @@ function prepare() {
   audio.pause = audio.load = () => {};
   ensureAudioGraph = () => {};
   window.fetch = async url=> url==='/api/bootstrap'
-    ? await new Promise(resolve=>window.completeBoot=tracks=>resolve(Response.json({daily:{tracks},charts:{}})))
+    ? await new Promise(resolve=>window.completeBoot=tracks=>resolve(Response.json({sources:[{id:'Fixture',name:'Fixture'}],daily:{tracks},charts:{}})))
     : Response.json({});
   window.songs = Array.from({length:100},(_,i)=>({
     song_name:'T'+i,singers:'A',track_id:'id'+i,is_local:true,local_path:'mock'+i,duration_sec:180,

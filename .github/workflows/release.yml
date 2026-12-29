@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       stage_release:
-        description: 'Build Windows, Linux, Android and iOS and tag release/vX.Y.Z after checks. Pair with a locally verified Mac DMG.'
+        description: 'Test all five platforms and tag release/vX.Y.Z after all packages pass.'
         type: boolean
         default: false
       android_only:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   build-macos:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.stage_release && inputs.build_ios != 'only')
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && (inputs.stage_release || inputs.build_ios != 'only'))
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -42,11 +42,15 @@ jobs:
         run: |
           python3 scripts/check_playback.py
           python3 scripts/check_gallery.py
+          python3 scripts/check_wallpaper_store.py
+          python3 scripts/check_desktop_delivery.py
           node scripts/check_photo_keywords.cjs
       - name: Build Self-Contained Native macOS App & DMG
         env:
           ATTUNE_SKIP_INSTALL: "1"
         run: bash desktop/macos/build_macos.sh
+      - name: Install the DMG copy with a clean profile and test WebKit and crash recovery
+        run: python3 scripts/macos_install_smoke.py dist/Attune-macOS-arm64.dmg --restart
       - uses: actions/upload-artifact@v4
         with:
           name: Attune-macOS-arm64
@@ -319,7 +323,7 @@ jobs:
   # workflow token avoids recursively triggering a second set of builds.
   stage-release:
     if: github.event_name == 'workflow_dispatch' && inputs.stage_release && !inputs.android_only
-    needs: [build-windows, build-linux, build-android, build-ios]
+    needs: [build-macos, build-windows, build-linux, build-android, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
