@@ -1,6 +1,7 @@
 """Cold launch of a shipped Apple Silicon DMG. Never touch the installed player."""
 import argparse
 from contextlib import ExitStack
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -167,9 +168,20 @@ def check(dmg, restart):
         stack.callback(server.shutdown)
         server.requests = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        launch(target, folder, manifest["version"], restart, server.server_port)
+        try:
+            launch(target, folder, manifest["version"], restart, server.server_port)
+        except AssertionError:
+            if any("com.apple.quarantine" in os.listxattr(p) for p in (dmg, target)):
+                print("Image or app has a download quarantine marker. Check macOS launch policy "
+                      "and test a freshly built DMG on this host.")
+            raise
         assert not server.requests, "app accessed a foreign service"
         print("PASS occupied port skipped without requests")
+        checksum = hashlib.sha256()
+        with dmg.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                checksum.update(block)
+        print(f"Tested image SHA-256 {checksum.hexdigest()}  {dmg.name}")
 
 
 if __name__ == "__main__":

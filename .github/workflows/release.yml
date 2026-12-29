@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       stage_release:
-        description: 'Test all five platforms and tag release/vX.Y.Z after all packages pass.'
+        description: 'Pair a locally tested Mac DMG with Windows, Linux, Android and iOS. Create a tag only, without publishing.'
         type: boolean
         default: false
       android_only:
@@ -25,8 +25,10 @@ permissions:
   contents: write
 
 jobs:
+  # A staged release uses the maintainer's verified Apple Silicon DMG.
+  # Normal builds and automatic tag publication always require the hosted Mac.
   build-macos:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && (inputs.stage_release || inputs.build_ios != 'only'))
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.stage_release && inputs.build_ios != 'only')
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -319,11 +321,13 @@ jobs:
             mobile/dist_ios/Attune-iOS-Unsigned.ipa
             mobile/dist_ios/Attune-iOS-Xcode.zip
 
-  # Only this explicit manual mode prepares a tag without publishing. The
-  # workflow token avoids recursively triggering a second set of builds.
+  # Before dispatch, build the same commit on Apple Silicon (ATTUNE_SKIP_INSTALL=1)
+  # and run scripts/macos_install_smoke.py dist/Attune-macOS-arm64.dmg --restart.
+  # Compare its SHA-256 with the uploaded DMG before publishing the manual draft.
+  # The workflow token avoids recursively triggering automatic publication.
   stage-release:
     if: github.event_name == 'workflow_dispatch' && inputs.stage_release && !inputs.android_only
-    needs: [build-macos, build-windows, build-linux, build-android, build-ios]
+    needs: [build-windows, build-linux, build-android, build-ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
