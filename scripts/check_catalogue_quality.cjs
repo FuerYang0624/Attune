@@ -10,7 +10,7 @@ async function catalogue() {
   let clip=false, failures=0, title='测试录音';
   const failover={async fetchMiguJson({isListen,url}) {
     if (!isListen) { failures++; return {ok:false}; }
-    await delay(90);
+    await delay(200); // Exercise late lookup beyond the 95 ms playback head start.
     const type=new URL(url).searchParams.get('toneFlag');
     return {ok:true,text:JSON.stringify({data:{url:'https://offline.invalid/'+type+'.flac'}})};
   }, async probeAudioUrl({url}){
@@ -21,6 +21,10 @@ async function catalogue() {
   }};
   window.Capacitor={Plugins:{AttuneNative:failover,CapacitorHttp:{async request(req) {
     const u=new URL(req.url), host=u.hostname;
+    // iTunes podcasts have playable episode IDs and share a host with
+    // the metadata-only Apple Music directory. Only the latter is redundant.
+    if (host==='itunes.apple.com' && u.searchParams.get('entity')==='podcastEpisode' &&
+        u.searchParams.get('media')==='podcast') return ok({results:[]});
     log.push(host);
     if (host==='itunes.apple.com') {
       check(req.disableRedirects && !req.headers['User-Agent'].includes('iPhone'),'JSON instead of music-app redirect');

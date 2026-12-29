@@ -23,12 +23,14 @@ def check(root):
 
     client = server.app.test_client()
     gate = threading.Event()
+    provider_started = threading.Event()
     calls = []
     rows = [{'song_name': 'Fixture', 'singers': 'Sample', 'rank': 1,
              'identifier': '42', 'source_id': 'NeteaseMusicClient'}]
 
     def stalled():
         calls.append('slow')
+        provider_started.set()
         gate.wait(4)
         return []
 
@@ -42,6 +44,9 @@ def check(root):
           patch.object(discovery, '_fetch_artist_studio_catalog', return_value=[])):
         try:
             charts.get_charts(wait_timeout=0)
+            # Explicitly stall the provider before measuring bootstrap. The
+            # UI is now fast enough to return before this thread is scheduled.
+            assert provider_started.wait(timeout=2)
             started = time.monotonic()
             initial = client.get('/api/bootstrap').get_json()
             elapsed = time.monotonic() - started
